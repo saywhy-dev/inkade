@@ -2,7 +2,6 @@ import { formatMarkdownBlockquote } from "@inkade/clipper-core/utils";
 import { asEntityCommentId, ID_PREFIXES, isPrefixedId } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
 import type { ClipperOfflineQueueItem } from "../shared/storage/types.ts";
-import { syncClipPage } from "./clip-sync.ts";
 import { appendClipToDaily } from "./connection.ts";
 import {
   assembleOfflineQueueMarkdown,
@@ -271,13 +270,16 @@ export const OFFLINE_ACTION_REGISTRY: {
 } = {
   "clip-page": {
     execute: async (client, item) => {
+      const { executeUnifiedClip } = await import("./unified-clip.ts");
       const syncMeta = readSyncMetaFromPayload(item.payload);
       const cleanPayload = stripOutboundConfirmationFromPayload(stripSyncMetaFromPayload(item.payload));
-      await syncClipPage(client, {
+      await executeUnifiedClip(client, {
         ...cleanPayload,
         ...(syncMeta
           ? {
-              entityId: syncMeta.documentId ?? (cleanPayload.existingDocumentId ? undefined : undefined),
+              entityId:
+                syncMeta.documentId ??
+                (cleanPayload.existingDocumentId ? undefined : undefined),
               ...(syncMeta.ingestedDocumentId
                 ? { ingestedDocumentId: syncMeta.ingestedDocumentId }
                 : {}),
@@ -287,6 +289,12 @@ export const OFFLINE_ACTION_REGISTRY: {
               ...(syncMeta.baseVersion !== undefined ? { baseVersion: syncMeta.baseVersion } : {}),
               ...(syncMeta.baseContentSha256 !== undefined
                 ? { baseContentSha256: syncMeta.baseContentSha256 }
+                : {}),
+              ...(syncMeta.notePersisted !== undefined
+                ? { notePersisted: syncMeta.notePersisted }
+                : {}),
+              ...(syncMeta.noteFingerprint !== undefined
+                ? { noteFingerprint: syncMeta.noteFingerprint }
                 : {}),
               ...(syncMeta.snapshotAttachmentId
                 ? { snapshotAttachmentId: syncMeta.snapshotAttachmentId }

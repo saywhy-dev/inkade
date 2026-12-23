@@ -32,8 +32,8 @@ import type React from "react";
 import { useMemo } from "react";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import {
-  type BriefingScheduleFrequency,
   buildCronFromSimpleSchedule,
+  type SimpleBriefingScheduleFrequency,
   computeNextBriefingOccurrence,
   formatTimeInputValue,
   parseCronToSimpleSchedule,
@@ -99,15 +99,24 @@ function BriefingPlainScheduleFields({
     [locale],
   );
 
-  const applyFrequency = (nextFreq: Exclude<BriefingScheduleFrequency, "custom">): void => {
+  const applyFrequency = (nextFreq: SimpleBriefingScheduleFrequency): void => {
     const nextCron = buildCronFromSimpleSchedule({
       frequency: nextFreq,
-      hour: parsed.hour,
-      minute: parsed.minute,
+      hour: parsed.hour ?? 9,
+      minute: parsed.minute ?? 0,
       weekday: parsed.weekday,
     });
     setDraft((p) => ({ ...p, cronExpr: nextCron }));
   };
+  const isCustom = parsed.frequency === "custom";
+  let timePickerValue = "";
+  if (parsed.frequency === "custom") {
+    if (parsed.hour !== null && parsed.minute !== null) {
+      timePickerValue = formatTimeInputValue(parsed.hour, parsed.minute);
+    }
+  } else {
+    timePickerValue = formatTimeInputValue(parsed.hour, parsed.minute);
+  }
 
   const tzLabel = draft.timezone.trim();
   const displayTz = tzLabel.length > 0 ? tzLabel : "UTC";
@@ -119,10 +128,21 @@ function BriefingPlainScheduleFields({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-foreground">{t("settings.briefingScheduleTitle")}</span>
-        {parsed.frequency === "custom" ? (
-          <span className="text-[11px] text-muted-foreground">
-            {t("settings.briefingScheduleFreqCustom")}
-          </span>
+        {isCustom ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {t("settings.briefingScheduleFreqCustom")}
+            </span>
+            <Button
+              data-testid="briefing-custom-to-simple"
+              onClick={() => applyFrequency("daily")}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("settings.briefingScheduleSwitchToSimple")}
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -130,6 +150,7 @@ function BriefingPlainScheduleFields({
         <SegmentedControlItem
           className="flex-1 justify-center"
           data-testid="briefing-freq-daily"
+          disabled={isCustom}
           onClick={() => applyFrequency("daily")}
           pressed={parsed.frequency === "daily"}
         >
@@ -138,6 +159,7 @@ function BriefingPlainScheduleFields({
         <SegmentedControlItem
           className="flex-1 justify-center"
           data-testid="briefing-freq-weekdays"
+          disabled={isCustom}
           onClick={() => applyFrequency("weekdays")}
           pressed={parsed.frequency === "weekdays"}
         >
@@ -146,6 +168,7 @@ function BriefingPlainScheduleFields({
         <SegmentedControlItem
           className="flex-1 justify-center"
           data-testid="briefing-freq-weekly"
+          disabled={isCustom}
           onClick={() => applyFrequency("weekly")}
           pressed={parsed.frequency === "weekly"}
         >
@@ -159,7 +182,7 @@ function BriefingPlainScheduleFields({
             <span className="text-[11px] text-muted-foreground">{t("settings.briefingScheduleWeekdayLabel")}</span>
             <Select
               onValueChange={(val) => {
-                if (!val) return;
+                if (!val || parsed.frequency !== "weekly") return;
                 const nextCron = buildCronFromSimpleSchedule({
                   frequency: "weekly",
                   hour: parsed.hour,
@@ -189,14 +212,15 @@ function BriefingPlainScheduleFields({
           <TimePicker
             ariaLabel={t("settings.briefingScheduleTimeLabel")}
             clearable={false}
+            disabled={isCustom}
             onChange={(nextVal) => {
+              if (parsed.frequency === "custom") return;
               const nextTime = parseTimeInputValue(nextVal);
               if (!nextTime) return;
-              const nextFreq = parsed.frequency === "custom" ? "daily" : parsed.frequency;
               setDraft((p) => ({
                 ...p,
                 cronExpr: buildCronFromSimpleSchedule({
-                  frequency: nextFreq,
+                  frequency: parsed.frequency,
                   hour: nextTime.hour,
                   minute: nextTime.minute,
                   weekday: parsed.weekday,
@@ -206,7 +230,7 @@ function BriefingPlainScheduleFields({
             size="sm"
             stepMinutes={15}
             testId="briefing-schedule-time"
-            value={formatTimeInputValue(parsed.hour, parsed.minute)}
+            value={timePickerValue}
           />
         </label>
 

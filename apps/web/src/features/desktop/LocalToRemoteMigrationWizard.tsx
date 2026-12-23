@@ -11,7 +11,7 @@ import {
   type MigrationProgressPhase,
 } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InkadeClient } from "@inkade/sdk";
+import { InkadeClient, isLikelyNetworkError } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Button,
@@ -37,10 +37,9 @@ import {
   TransferHorizontalIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CORE_ENTITY_TYPES,
-  ignoreExpectedError,
   MIGRATION_TARGET_STATES,
   SYNC_CHANGELOG_OPS,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -64,6 +63,23 @@ function createDefaultRemoteClient(params: { readonly serverUrl: string; readonl
   return new InkadeClient({ baseUrl: params.serverUrl, token: params.token });
 }
 
+interface PreflightTargetSnapshot {
+  readonly serverUrl: string;
+  readonly token: string;
+  readonly strategy: LocalToRemoteMigrationMode;
+}
+
+interface LocalSourceCountsDiagnostic {
+  readonly kind: "offline" | "error";
+  readonly message: string;
+  readonly detail: string | null;
+}
+
+interface LocalSourceCountsResult {
+  readonly counts: { readonly docs: number; readonly tasks: number; readonly attachments: number } | null;
+  readonly diagnostic: LocalSourceCountsDiagnostic | null;
+}
+
 interface MigrationWizardState {
   readonly strategy: LocalToRemoteMigrationMode;
   readonly remoteUrl: string;
@@ -76,23 +92,68 @@ interface MigrationWizardState {
   readonly errorDetail: string | null;
   readonly errorCode: string | null;
   readonly preflight: MigrationTargetPreflight | null;
+  readonly preflightFor: PreflightTargetSnapshot | null;
   readonly preflightLoading: boolean;
   readonly allowClearPristineSeeds: boolean;
   readonly localSourceCounts: { readonly docs: number; readonly tasks: number; readonly attachments: number } | null;
+  readonly localSourceDiagnostic: LocalSourceCountsDiagnostic | null;
 }
+
+function toPreflightSnapshot(state: Pick<MigrationWizardState, "remoteUrl" | "token" | "strategy">): PreflightTargetSnapshot {
+  return {
+    serverUrl: state.remoteUrl.trim(),
+    token: state.token.trim(),
+    strategy: state.strategy,
+  };
+}
+
+function samePreflightSnapshot(
+  left: PreflightTargetSnapshot | null,
+  right: PreflightTargetSnapshot | null,
+): boolean {
+  if (!left || !right) return false;
+  return (
+    left.serverUrl === right.serverUrl &&
+    left.token === right.token &&
+    left.strategy === right.strategy
+  );
+}
+
+function isPreflightCurrent(
+  state: MigrationWizardState,
+  snapshot: PreflightTargetSnapshot,
+): boolean {
+  if (state.preflightLoading || !state.preflight || !state.preflightFor) return false;
+  return samePreflightSnapshot(state.preflightFor, snapshot);
+}
+
+type LocalPullWithSignal = (
+  input: Parameters<MigrationClientLike["sync"]["pull"]>[0],
+  options?: { readonly signal?: AbortSignal | undefined },
+) => ReturnType<MigrationClientLike["sync"]["pull"]>;
+
+type PreflightWithSignal = (options?: {
+  readonly signal?: AbortSignal | undefined;
+}) => Promise<MigrationTargetPreflight>;
 
 async function readLocalSourceCounts(
   localClient: MigrationClientLike | null,
-): Promise<{ readonly docs: number; readonly tasks: number; readonly attachments: number } | null> {
-  if (!localClient?.sync?.pull) return null;
+  signal: AbortSignal | undefined,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): Promise<LocalSourceCountsResult> {
+  if (!localClient?.sync?.pull) return { counts: null, diagnostic: null };
   try {
-    const pull = await localClient.sync.pull({
-      clientId: "preflight-preview",
-      minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
-      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      mode: "bootstrap_full",
-      lastSyncSeq: 0,
-    });
+    const pullWithSignal: LocalPullWithSignal = localClient.sync.pull.bind(localClient);
+    const pull = await pullWithSignal(
+      {
+        clientId: "preflight-preview",
+        minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        mode: "bootstrap_full",
+        lastSyncSeq: 0,
+      },
+      signal ? { signal } : undefined,
+    );
     let docs = 0;
     let tasks = 0;
     let attachments = 0;
@@ -102,10 +163,28 @@ async function readLocalSourceCounts(
       else if (entry.entityType === CORE_ENTITY_TYPES.byKey.Task) tasks += 1;
       else if (entry.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) attachments += 1;
     }
-    return { docs, tasks, attachments };
+    return { counts: { docs, tasks, attachments }, diagnostic: null };
   } catch (err) {
-    ignoreExpectedError(err, "optimistic_secondary");
-    return null;
+    if (signal?.aborted) return { counts: null, diagnostic: null };
+    if (isLikelyNetworkError(err)) {
+      return {
+        counts: null,
+        diagnostic: {
+          kind: "offline",
+          message: t("settings.migrationSourceCountOffline"),
+          detail: null,
+        },
+      };
+    }
+    const resolved = resolveUserFacingError(err);
+    return {
+      counts: null,
+      diagnostic: {
+        kind: "error",
+        message: t("settings.migrationSourceCountFailed", { message: resolved.description }),
+        detail: resolved.technicalDetail ?? null,
+      },
+    };
   }
 }
 
@@ -115,11 +194,18 @@ function createPreflightRunner(
   localClient: MigrationClientLike | null,
   createRemoteClient: (params: { readonly serverUrl: string; readonly token: string }) => MigrationClientLike,
   setState: React.Dispatch<React.SetStateAction<MigrationWizardState>>,
+  requestSeqRef: React.MutableRefObject<number>,
+  abortRef: React.MutableRefObject<AbortController | null>,
 ): () => Promise<void> {
   return async () => {
-    const serverUrl = state.remoteUrl.trim();
-    const token = state.token.trim();
+    const snapshot = toPreflightSnapshot(state);
+    const { serverUrl, token } = snapshot;
     if (!serverUrl || !token) return;
+    abortRef.current?.abort();
+    const requestId = requestSeqRef.current + 1;
+    requestSeqRef.current = requestId;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setState((prev) => ({
       ...prev,
       preflightLoading: true,
@@ -127,34 +213,63 @@ function createPreflightRunner(
       errorDetail: null,
       errorCode: null,
       preflight: null,
+      preflightFor: null,
       localSourceCounts: null,
+      localSourceDiagnostic: null,
       allowClearPristineSeeds: false,
     }));
+    const isLatest = (): boolean =>
+      requestSeqRef.current === requestId && !controller.signal.aborted;
     try {
       const remoteClient = createRemoteClient({ serverUrl, token });
       if (!remoteClient.migration) {
-        setState((prev) => ({
-          ...prev,
-          preflightLoading: false,
-          errorMessage: t("desktop.preflightUnavailable"),
-          errorDetail: null,
-          errorCode: null,
-        }));
+        if (!isLatest()) return;
+        setState((prev) => {
+          if (!samePreflightSnapshot(toPreflightSnapshot(prev), snapshot)) return prev;
+          return {
+            ...prev,
+            preflightLoading: false,
+            errorMessage: t("desktop.preflightUnavailable"),
+            errorDetail: null,
+            errorCode: null,
+          };
+        });
         return;
       }
-      const [result, localSourceCounts] = await Promise.all([
-        remoteClient.migration.preflight(),
-        readLocalSourceCounts(localClient),
+      const preflightWithSignal: PreflightWithSignal = remoteClient.migration.preflight.bind(remoteClient.migration);
+      const [result, localCounts] = await Promise.all([
+        preflightWithSignal({ signal: controller.signal }),
+        readLocalSourceCounts(localClient, controller.signal, t),
       ]);
-      setState((prev) => ({ ...prev, preflight: result, localSourceCounts, preflightLoading: false }));
+      if (!isLatest()) return;
+      setState((prev) => {
+        if (!samePreflightSnapshot(toPreflightSnapshot(prev), snapshot)) return prev;
+        return {
+          ...prev,
+          preflight: result,
+          preflightFor: snapshot,
+          localSourceCounts: localCounts.counts,
+          localSourceDiagnostic: localCounts.diagnostic,
+          preflightLoading: false,
+          allowClearPristineSeeds: false,
+        };
+      });
     } catch (error) {
+      if (!isLatest()) return;
       const resolved = resolveUserFacingError(error);
-      setState((prev) => ({
-        ...prev,
-        preflightLoading: false,
-        errorMessage: resolved.description,
-        errorDetail: resolved.technicalDetail ?? null,
-      }));
+      setState((prev) => {
+        if (!samePreflightSnapshot(toPreflightSnapshot(prev), snapshot)) return prev;
+        return {
+          ...prev,
+          preflightLoading: false,
+          preflight: null,
+          preflightFor: null,
+          errorMessage: resolved.description,
+          errorDetail: resolved.technicalDetail ?? null,
+        };
+      });
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
     }
   };
 }
@@ -168,17 +283,22 @@ async function executeWizardMigration(
   setState: React.Dispatch<React.SetStateAction<MigrationWizardState>>,
   onCompleted: ((result: MigrateLocalToRemoteResult) => void) | undefined,
 ): Promise<void> {
-  const trimmedUrl = state.remoteUrl.trim();
-  const trimmedToken = state.token.trim();
-  if (!trimmedUrl || !trimmedToken) return;
+  const snapshot = toPreflightSnapshot(state);
+  if (!snapshot.serverUrl || !snapshot.token) return;
+  if (!isPreflightCurrent(state, snapshot)) return;
+  const allowClearPristineSeeds =
+    state.strategy === "blank_remote" &&
+    state.preflight?.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly &&
+    state.allowClearPristineSeeds;
+  if (state.allowClearPristineSeeds && !allowClearPristineSeeds) {
+    setState((prev) => ({ ...prev, allowClearPristineSeeds: false }));
+  }
   setState((prev) => ({ ...prev, running: true, errorMessage: null, errorDetail: null, errorCode: null, result: null }));
   try {
-    const remoteClient = createRemoteClient({ serverUrl: trimmedUrl, token: trimmedToken });
+    const remoteClient = createRemoteClient({ serverUrl: snapshot.serverUrl, token: snapshot.token });
     const nextResult = await runMigration({
       mode: state.strategy, localClient: resolvedLocalClient, remoteClient,
-      ...(state.strategy === "blank_remote" && state.preflight?.state === MIGRATION_TARGET_STATES.byKey.PristineSeededOnly && state.allowClearPristineSeeds
-        ? { blankRemoteSeedPolicy: "clear_pristine_seeds" as const }
-        : {}),
+      ...(allowClearPristineSeeds ? { blankRemoteSeedPolicy: "clear_pristine_seeds" as const } : {}),
       ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
       onProgress: (event) => setState((prev) => ({ ...prev, progress: event })),
     });
@@ -334,8 +454,19 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
     remoteUrl: props.initialRemoteUrl ?? "",
     token: props.initialToken ?? "",
     running: false, progress: null, checkpoint: null, result: null, errorMessage: null, errorDetail: null, errorCode: null,
-    preflight: null, preflightLoading: false, allowClearPristineSeeds: false, localSourceCounts: null,
+    preflight: null, preflightFor: null, preflightLoading: false, allowClearPristineSeeds: false, localSourceCounts: null, localSourceDiagnostic: null,
   });
+  const preflightRequestSeqRef = useRef(0);
+  const preflightAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      preflightRequestSeqRef.current += 1;
+      preflightAbortRef.current?.abort();
+      preflightAbortRef.current = null;
+    },
+    [],
+  );
 
   const resolvedLocalClient = props.localClient ?? sdkContext?.client ?? null;
   const runMigrationFn = props.runMigration ?? migrateLocalToRemote;
@@ -349,13 +480,41 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
     );
   };
 
-  const canSubmit = Boolean(resolvedLocalClient && state.remoteUrl.trim() && state.token.trim() && !state.running);
+  const currentSnapshot = toPreflightSnapshot(state);
+  const preflightMatchesCurrentInput = isPreflightCurrent(state, currentSnapshot);
+  const canSubmit = Boolean(
+    resolvedLocalClient &&
+      currentSnapshot.serverUrl &&
+      currentSnapshot.token &&
+      !state.running &&
+      preflightMatchesCurrentInput,
+  );
 
   const invalidatePreflight = (patch: Partial<Pick<typeof state, "strategy" | "remoteUrl" | "token">>): void => {
-    setState((prev) => ({ ...prev, ...patch, preflight: null, localSourceCounts: null, allowClearPristineSeeds: false }));
+    preflightRequestSeqRef.current += 1;
+    preflightAbortRef.current?.abort();
+    preflightAbortRef.current = null;
+    setState((prev) => ({
+      ...prev,
+      ...patch,
+      preflight: null,
+      preflightFor: null,
+      preflightLoading: false,
+      localSourceCounts: null,
+      localSourceDiagnostic: null,
+      allowClearPristineSeeds: false,
+    }));
   };
 
-  const runPreflight = createPreflightRunner(t, state, resolvedLocalClient, createRemoteClientFn, setState);
+  const runPreflight = createPreflightRunner(
+    t,
+    state,
+    resolvedLocalClient,
+    createRemoteClientFn,
+    setState,
+    preflightRequestSeqRef,
+    preflightAbortRef,
+  );
 
   const preflightCallout = state.preflight ? (
     <MigrationPreflightCallout
@@ -403,6 +562,18 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
         <p className="text-xs text-foreground" data-testid="migration-local-source-summary">
           {t("settings.migrationSourceSummary", state.localSourceCounts)}
         </p>
+      ) : null}
+      {state.localSourceDiagnostic ? (
+        <div
+          className={state.localSourceDiagnostic.kind === "error" ? "text-xs text-destructive-text" : "text-xs text-warning-text"}
+          data-testid="migration-local-source-diagnostic"
+          role={state.localSourceDiagnostic.kind === "error" ? "alert" : "status"}
+        >
+          <p>{state.localSourceDiagnostic.message}</p>
+          {state.localSourceDiagnostic.detail ? (
+            <p className="mt-0.5 break-words font-mono text-[11px] opacity-90">{state.localSourceDiagnostic.detail}</p>
+          ) : null}
+        </div>
       ) : null}
       {preflightCallout}
       {state.errorCode === "REMOTE_WORKSPACE_PRISTINE_SEEDS" ||

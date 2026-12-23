@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { extractReferencedAttachmentIds, ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import { extractReferencedAttachmentIds, sha256Hex } from "@inkade/core/pure";
 import type {
   AttachmentId,
   DocumentId,
@@ -9,10 +9,12 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
+import { formatRedactedDiagnostic } from "../shared/webext.ts";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import type { ClipExtractionMode } from "../shared/storage/types.ts";
 import { appendClipToDaily, appendClipToDailySafely, resolveTargetSpaceId } from "./connection.ts";
 import {
+  fallbackFailedPreparedImages,
   mirrorImagesAndPatchDocument,
   prepareClipImages,
   uploadPreparedClipImages,
@@ -21,9 +23,11 @@ import {
 import {
   createClipperAttachmentId,
   createClipperDocumentId,
+  hasSyncPushSupport,
   pushSingleSyncMutation,
   recordAttemptedSyncMeta,
   resolveDocumentFromSyncResult,
+  type ClipperQueuedSyncMeta,
 } from "./sync-protocol.ts";
 
 export interface SyncClipPageInput {
@@ -56,6 +60,8 @@ export interface SyncClipPageInput {
   readonly dailyNodeId?: OutlineNodeId | undefined;
   readonly dailyMutationId?: string | undefined;
   readonly preallocatedImageIds?: ReadonlyMap<string, AttachmentId> | undefined;
+  readonly notePersisted?: boolean | undefined;
+  readonly noteFingerprint?: string | undefined;
 }
 
 export interface SyncClipPageResult {
@@ -114,8 +120,9 @@ async function uploadPreparedHtmlSnapshot(
     });
     return uploaded.attachment.id;
   } catch (err) {
-    // snapshot.html is auxiliary; the clip body already committed. Return undefined so callers omit the ref.
-    ignoreExpectedError(err, "optimistic_secondary");
+    // snapshot.html is auxiliary; the clip body already committed. Return undefined so callers omit
+    // the ref, but keep a diagnostic instead of silently swallowing the failure.
+    console.warn("[Inkade Clipper] HTML snapshot upload failed:", documentId, err);
     return undefined;
   }
 }
@@ -270,19 +277,30 @@ async function upsertClipDocument(
   return resolveDocumentFromSyncResult(client, pushed.result, deterministicDocId);
 }
 
+interface NotePersistenceState {
+  readonly notePersisted: boolean;
+  readonly noteFingerprint?: string | undefined;
+}
+
 async function persistPersonalNoteComment(
   client: InkadeClient,
   documentId: DocumentId,
   personalNote: string | undefined,
-): Promise<void> {
+  persisted: { readonly notePersisted?: boolean | undefined; readonly noteFingerprint?: string | undefined } = {},
+): Promise<NotePersistenceState> {
   const cleanNote = personalNote?.trim();
-  if (!cleanNote) return;
+  if (!cleanNote) return { notePersisted: false };
+  const noteFingerprint = sha256Hex(cleanNote);
+  if (persisted.notePersisted === true && persisted.noteFingerprint === noteFingerprint) {
+    return { notePersisted: true, noteFingerprint };
+  }
   await client.comments.create({
     targetType: "document",
     targetId: documentId,
     anchorKind: "entity",
     bodyMarkdown: cleanNote,
   });
+  return { notePersisted: true, noteFingerprint };
 }
 
 async function ingestClipViaServer(
@@ -294,8 +312,17 @@ async function ingestClipViaServer(
   saveHtmlSnapshot: boolean,
 ): Promise<SyncClipPageResult> {
   if (input.ingestedDocumentId) {
+    let noteState: NotePersistenceState = { notePersisted: false };
     try {
-      await persistPersonalNoteComment(client, input.ingestedDocumentId, input.personalNote);
+      noteState = await persistPersonalNoteComment(
+        client,
+        input.ingestedDocumentId,
+        input.personalNote,
+        {
+          notePersisted: input.notePersisted,
+          noteFingerprint: input.noteFingerprint,
+        },
+      );
       const dailyNode = input.appendToDaily
         ? await appendClipToDaily(client, {
             title: finalTitle,
@@ -320,6 +347,12 @@ async function ingestClipViaServer(
         entityId: input.ingestedDocumentId,
         documentId: input.ingestedDocumentId,
         ingestedDocumentId: input.ingestedDocumentId,
+        ...(noteState.notePersisted
+          ? {
+              notePersisted: true,
+              noteFingerprint: noteState.noteFingerprint,
+            }
+          : {}),
       });
       throw err;
     }
@@ -334,8 +367,17 @@ async function ingestClipViaServer(
     saveHtmlSnapshot,
   });
   let dailyNode: OutlineNode | undefined;
+  let noteState: NotePersistenceState = { notePersisted: false };
   try {
-    await persistPersonalNoteComment(client, ingested.document.id, input.personalNote);
+    noteState = await persistPersonalNoteComment(
+      client,
+      ingested.document.id,
+      input.personalNote,
+      {
+        notePersisted: input.notePersisted,
+        noteFingerprint: input.noteFingerprint,
+      },
+    );
     dailyNode = input.appendToDaily
       ? await appendClipToDaily(client, {
           title: ingested.document.title,
@@ -353,6 +395,12 @@ async function ingestClipViaServer(
       entityId: ingested.document.id,
       documentId: ingested.document.id,
       ingestedDocumentId: ingested.document.id,
+      ...(noteState.notePersisted
+        ? {
+            notePersisted: true,
+            noteFingerprint: noteState.noteFingerprint,
+          }
+        : {}),
     });
     throw err;
   }
@@ -364,6 +412,343 @@ async function ingestClipViaServer(
     ...(dailyNode ? { dailyNode } : {}),
     mode: "server-ingest",
   };
+}
+
+async function rollbackFailedMirroredImages(
+  client: InkadeClient,
+  doc: DocumentRecord,
+  effectiveMarkdown: string,
+  failedImages: readonly PreparedClipImage[],
+  uploadedCount: number,
+  baseSourceMeta: Record<string, unknown>,
+  snapshotAttachmentId: AttachmentId | undefined,
+): Promise<DocumentRecord> {
+  const currentMarkdown = doc.contentMarkdown || effectiveMarkdown;
+  const fallbackMarkdown = fallbackFailedPreparedImages(currentMarkdown, failedImages);
+  const sourceMeta: Record<string, unknown> = {
+    ...baseSourceMeta,
+    mirroredImages: uploadedCount,
+    ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+  };
+  const referencedAttachmentIds = [
+    ...new Set([
+      ...extractReferencedAttachmentIds(fallbackMarkdown),
+      ...(snapshotAttachmentId ? [snapshotAttachmentId] : []),
+    ]),
+  ];
+  if (
+    fallbackMarkdown !== currentMarkdown &&
+    hasSyncPushSupport(client) &&
+    doc.version !== undefined
+  ) {
+    const baseContentSha256 = sha256Hex(currentMarkdown);
+    const pushed = await pushSingleSyncMutation(client, {
+      op: {
+        op: "prose.patch",
+        documentId: doc.id,
+        baseVersion: doc.version,
+        baseContentSha256,
+        contentMarkdown: fallbackMarkdown,
+        contentSha256: sha256Hex(fallbackMarkdown),
+        referencedAttachmentIds,
+      },
+      metaForRetry: {
+        entityId: doc.id,
+        documentId: doc.id,
+        baseVersion: doc.version,
+        baseContentSha256,
+        ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+      },
+    });
+    let nextDoc = await resolveDocumentFromSyncResult(client, pushed.result, doc.id);
+    const nextVersion = pushed.result.newVersion ?? nextDoc.version;
+    if (typeof client.documents?.update === "function") {
+      nextDoc = await client.documents.update(doc.id, {
+        expectedVersion: nextVersion,
+        sourceMeta,
+      });
+    }
+    return nextDoc;
+  }
+  if (typeof client.documents?.update === "function") {
+    return client.documents.update(doc.id, {
+      ...(doc.version !== undefined ? { expectedVersion: doc.version } : {}),
+      ...(fallbackMarkdown !== currentMarkdown
+        ? {
+            contentMarkdown: fallbackMarkdown,
+            changeSummary: t("clipper.changeSummaryClipImagesMirrored"),
+          }
+        : {}),
+      sourceMeta,
+    });
+  }
+  return doc;
+}
+
+function noteMetaPatch(noteState: NotePersistenceState): Partial<ClipperQueuedSyncMeta> {
+  return noteState.notePersisted
+    ? { notePersisted: true, noteFingerprint: noteState.noteFingerprint }
+    : {};
+}
+
+async function syncMetadataOnlyClip(
+  client: InkadeClient,
+  input: SyncClipPageInput,
+  existingDocumentId: DocumentId,
+  context: {
+    readonly mode: ClipExtractionMode;
+    readonly finalTitle: string;
+    readonly tags: readonly string[];
+  },
+): Promise<SyncClipPageResult> {
+  const doc = await client.documents.update(existingDocumentId, {
+    ...(input.spaceId ? { spaceId: input.spaceId } : {}),
+    title: context.finalTitle,
+    tags: [...context.tags],
+    ...(input.properties !== undefined ? { properties: input.properties } : {}),
+    ...(input.baseVersion !== undefined ? { expectedVersion: input.baseVersion } : {}),
+    changeSummary: t("clipper.changeSummaryClipMetadataUpdated"),
+  });
+  let noteState: NotePersistenceState = { notePersisted: false };
+  try {
+    noteState = await persistPersonalNoteComment(client, doc.id, input.personalNote, {
+      notePersisted: input.notePersisted,
+      noteFingerprint: input.noteFingerprint,
+    });
+    const dailyNode = input.appendToDaily
+      ? await appendClipToDailySafely(client, {
+          title: doc.title,
+          url: input.extracted.url,
+          customMarkdown: input.dailyLineOverride,
+          nodeId: input.dailyNodeId,
+          mutationId: input.dailyMutationId,
+          clientId: input.clientId,
+        })
+      : undefined;
+    return {
+      document: doc,
+      mirroredImages: 0,
+      mirrorPending: false,
+      conflictSkipped: false,
+      ...(dailyNode ? { dailyNode } : {}),
+      mode: context.mode,
+    };
+  } catch (err) {
+    recordAttemptedSyncMeta(err, {
+      entityId: doc.id,
+      documentId: doc.id,
+      ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+      ...noteMetaPatch(noteState),
+    });
+    throw err;
+  }
+}
+
+interface ClientDomAssets {
+  readonly preparedSnapshot?: PreparedHtmlSnapshot | undefined;
+  readonly effectiveMarkdown: string;
+  readonly preparedImages: readonly PreparedClipImage[];
+}
+
+async function prepareClientDomAssets(
+  input: SyncClipPageInput,
+  isAsyncMirror: boolean,
+  rawContentMarkdown: string,
+  mirrorImages: boolean,
+  saveHtmlSnapshot: boolean,
+): Promise<ClientDomAssets> {
+  const preparedSnapshot = prepareHtmlSnapshot(
+    input.extracted.htmlSnapshot,
+    saveHtmlSnapshot,
+    input.snapshotAttachmentId,
+  );
+  let effectiveMarkdown = rawContentMarkdown;
+  let preparedImages: readonly PreparedClipImage[] = [];
+  if (!isAsyncMirror && mirrorImages && input.extracted.imageUrls.length > 0) {
+    const prepared = await prepareClipImages({
+      originalMarkdown: rawContentMarkdown,
+      imageUrls: input.extracted.imageUrls,
+      sourcePageUrl: input.extracted.url,
+      compressWebp: input.compressWebp,
+      fetchFn: input.fetchFn,
+      preallocatedAttachmentIds: input.preallocatedImageIds,
+    });
+    effectiveMarkdown = prepared.updatedMarkdown;
+    preparedImages = prepared.preparedImages;
+  }
+  return { preparedSnapshot, effectiveMarkdown, preparedImages };
+}
+
+function buildClientDomAttachmentIds(assets: ClientDomAssets): AttachmentId[] {
+  return [
+    ...new Set([
+      ...extractReferencedAttachmentIds(assets.effectiveMarkdown),
+      ...assets.preparedImages.map((img) => img.attachmentId),
+      ...(assets.preparedSnapshot ? [assets.preparedSnapshot.attachmentId] : []),
+    ]),
+  ];
+}
+
+function buildInitialClientDomSourceMeta(
+  baseSourceMeta: Record<string, unknown>,
+  assets: ClientDomAssets,
+  isAsyncMirror: boolean,
+): Record<string, unknown> {
+  return {
+    ...baseSourceMeta,
+    ...(assets.preparedSnapshot ? { snapshotAttachmentId: assets.preparedSnapshot.attachmentId } : {}),
+    ...(!isAsyncMirror ? { mirroredImages: assets.preparedImages.length } : {}),
+  };
+}
+
+async function finalizeNonAsyncClientDomAssets(
+  client: InkadeClient,
+  doc: DocumentRecord,
+  assets: ClientDomAssets,
+  baseSourceMeta: Record<string, unknown>,
+): Promise<{
+  readonly document: DocumentRecord;
+  readonly mirroredImages: number;
+  readonly snapshotAttachmentId?: AttachmentId | undefined;
+}> {
+  const snapshotAttachmentId = assets.preparedSnapshot
+    ? await uploadPreparedHtmlSnapshot(client, doc.id, assets.preparedSnapshot)
+    : undefined;
+  let uploadedImages = 0;
+  let failedUploadImages: readonly PreparedClipImage[] = [];
+  if (assets.preparedImages.length > 0) {
+    const uploadRes = await uploadPreparedClipImages(client, doc.id, assets.preparedImages);
+    uploadedImages = uploadRes.uploadedCount;
+    const uploadedIds = new Set(uploadRes.uploadedIds);
+    failedUploadImages = assets.preparedImages.filter((img) => !uploadedIds.has(img.attachmentId));
+  }
+  const finalDoc =
+    failedUploadImages.length > 0
+      ? await rollbackFailedMirroredImages(
+          client,
+          doc,
+          assets.effectiveMarkdown,
+          failedUploadImages,
+          uploadedImages,
+          baseSourceMeta,
+          snapshotAttachmentId,
+        )
+      : doc;
+  return {
+    document: finalDoc,
+    mirroredImages: uploadedImages,
+    ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+  };
+}
+
+function scheduleAsyncClientDomAssets(
+  client: InkadeClient,
+  doc: DocumentRecord,
+  input: SyncClipPageInput,
+  rawContentMarkdown: string,
+  baseSourceMeta: Record<string, unknown>,
+  mirrorImages: boolean,
+  preparedSnapshot: PreparedHtmlSnapshot | undefined,
+): Promise<void> {
+  const task = runAsyncPostCreateAssets(
+    client,
+    doc,
+    input,
+    rawContentMarkdown,
+    baseSourceMeta,
+    mirrorImages,
+    preparedSnapshot,
+  )
+    .then(() => undefined)
+    .catch((err) => {
+      console.warn(
+        "[Inkade Clipper] Background asset mirroring failed for clip:",
+        doc.id,
+        formatRedactedDiagnostic(err),
+      );
+    });
+  return task;
+}
+
+async function runClientDomPostCreate(
+  client: InkadeClient,
+  doc: DocumentRecord,
+  input: SyncClipPageInput,
+  context: {
+    readonly rawContentMarkdown: string;
+    readonly baseSourceMeta: Record<string, unknown>;
+    readonly mirrorImages: boolean;
+    readonly isAsyncMirror: boolean;
+  },
+  assets: ClientDomAssets,
+): Promise<SyncClipPageResult> {
+  let noteState: NotePersistenceState = { notePersisted: false };
+  try {
+    noteState = await persistPersonalNoteComment(client, doc.id, input.personalNote, {
+      notePersisted: input.notePersisted,
+      noteFingerprint: input.noteFingerprint,
+    });
+    const dailyNode = input.appendToDaily
+      ? await appendClipToDailySafely(client, {
+          title: doc.title,
+          url: input.extracted.url,
+          customMarkdown: input.dailyLineOverride,
+          nodeId: input.dailyNodeId,
+          mutationId: input.dailyMutationId,
+          clientId: input.clientId,
+        })
+      : undefined;
+
+    if (context.isAsyncMirror && input.onBackgroundTasks) {
+      const task = scheduleAsyncClientDomAssets(
+        client,
+        doc,
+        input,
+        context.rawContentMarkdown,
+        context.baseSourceMeta,
+        context.mirrorImages,
+        assets.preparedSnapshot,
+      );
+      input.onBackgroundTasks(task);
+      return {
+        document: doc,
+        mirroredImages: 0,
+        mirrorPending: context.mirrorImages && input.extracted.imageUrls.length > 0,
+        conflictSkipped: false,
+        ...(assets.preparedSnapshot
+          ? { snapshotAttachmentId: assets.preparedSnapshot.attachmentId }
+          : {}),
+        ...(dailyNode ? { dailyNode } : {}),
+        mode: "client-dom",
+      };
+    }
+
+    const finalized = await finalizeNonAsyncClientDomAssets(
+      client,
+      doc,
+      assets,
+      context.baseSourceMeta,
+    );
+    return {
+      document: finalized.document,
+      mirroredImages: finalized.mirroredImages,
+      mirrorPending: false,
+      conflictSkipped: false,
+      ...(finalized.snapshotAttachmentId
+        ? { snapshotAttachmentId: finalized.snapshotAttachmentId }
+        : {}),
+      ...(dailyNode ? { dailyNode } : {}),
+      mode: "client-dom",
+    };
+  } catch (err) {
+    recordAttemptedSyncMeta(err, {
+      entityId: doc.id,
+      documentId: doc.id,
+      ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
+      ...noteMetaPatch(noteState),
+    });
+    throw err;
+  }
 }
 
 /**
@@ -383,148 +768,49 @@ export async function syncClipPage(
   const rawContentMarkdown = input.markdownOverride ?? input.extracted.markdown;
 
   if (input.existingDocumentId && input.updateMetadataOnly) {
-    const doc = await client.documents.update(input.existingDocumentId, {
-      ...(input.spaceId ? { spaceId: input.spaceId } : {}),
-      title: finalTitle,
-      tags: [...tags],
-      ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      changeSummary: t("clipper.changeSummaryClipMetadataUpdated"),
-    });
-    await persistPersonalNoteComment(client, doc.id, input.personalNote);
-    const dailyNode = input.appendToDaily
-      ? await appendClipToDailySafely(client, {
-          title: doc.title,
-          url: input.extracted.url,
-          customMarkdown: input.dailyLineOverride,
-          nodeId: input.dailyNodeId,
-          mutationId: input.dailyMutationId,
-          clientId: input.clientId,
-        })
-      : undefined;
-    return {
-      document: doc,
-      mirroredImages: 0,
-      mirrorPending: false,
-      conflictSkipped: false,
-      ...(dailyNode ? { dailyNode } : {}),
+    return syncMetadataOnlyClip(client, input, input.existingDocumentId, {
       mode,
-    };
+      finalTitle,
+      tags,
+    });
   }
-
   if (mode === "server-ingest") {
     return ingestClipViaServer(client, input, finalTitle, tags, mirrorImages, saveHtmlSnapshot);
   }
-
   const baseSourceMeta: Record<string, unknown> = {
     ...input.extracted.meta,
     extractor: `extension-${input.extracted.extractor}`,
   };
-
   const isAsyncMirror = Boolean(input.asyncMirror && input.onBackgroundTasks);
   const deterministicDocId = input.existingDocumentId ?? input.entityId ?? createClipperDocumentId();
-  const preparedSnapshot = prepareHtmlSnapshot(
-    input.extracted.htmlSnapshot,
+  const assets = await prepareClientDomAssets(
+    input,
+    isAsyncMirror,
+    rawContentMarkdown,
+    mirrorImages,
     saveHtmlSnapshot,
-    input.snapshotAttachmentId,
   );
-
-  let effectiveMarkdown = rawContentMarkdown;
-  let preparedImages: readonly PreparedClipImage[] = [];
-
-  if (!isAsyncMirror && mirrorImages && input.extracted.imageUrls.length > 0) {
-    const prepared = await prepareClipImages({
-      originalMarkdown: rawContentMarkdown,
-      imageUrls: input.extracted.imageUrls,
-      sourcePageUrl: input.extracted.url,
-      compressWebp: input.compressWebp,
-      fetchFn: input.fetchFn,
-      preallocatedAttachmentIds: input.preallocatedImageIds,
-    });
-    effectiveMarkdown = prepared.updatedMarkdown;
-    preparedImages = prepared.preparedImages;
-  }
-
-  const referencedAttachmentIds = [
-    ...new Set([
-      ...extractReferencedAttachmentIds(effectiveMarkdown),
-      ...preparedImages.map((img) => img.attachmentId),
-      ...(preparedSnapshot ? [preparedSnapshot.attachmentId] : []),
-    ]),
-  ];
-
-  const initialSourceMeta: Record<string, unknown> = {
-    ...baseSourceMeta,
-    ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
-    ...(!isAsyncMirror ? { mirroredImages: preparedImages.length } : {}),
-  };
-
+  const initialSourceMeta = buildInitialClientDomSourceMeta(baseSourceMeta, assets, isAsyncMirror);
   const doc = await upsertClipDocument(
     client,
     {
       ...input,
-      ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
+      ...(assets.preparedSnapshot
+        ? { snapshotAttachmentId: assets.preparedSnapshot.attachmentId }
+        : {}),
     },
     finalTitle,
-    effectiveMarkdown,
+    assets.effectiveMarkdown,
     initialSourceMeta,
     tags,
-    referencedAttachmentIds,
+    buildClientDomAttachmentIds(assets),
     deterministicDocId,
   );
-
-  const dailyNode = input.appendToDaily
-    ? await appendClipToDailySafely(client, {
-        title: doc.title,
-        url: input.extracted.url,
-        customMarkdown: input.dailyLineOverride,
-        nodeId: input.dailyNodeId,
-        mutationId: input.dailyMutationId,
-        clientId: input.clientId,
-      })
-    : undefined;
-
-  if (isAsyncMirror && input.onBackgroundTasks) {
-    input.onBackgroundTasks(
-      runAsyncPostCreateAssets(
-        client,
-        doc,
-        input,
-        rawContentMarkdown,
-        baseSourceMeta,
-        mirrorImages,
-        preparedSnapshot,
-      )
-        .then(() => undefined)
-        .catch(() => {
-          /* Background asset mirroring failures are non-fatal to the saved clip */
-        }),
-    );
-    return {
-      document: doc,
-      mirroredImages: 0,
-      mirrorPending: mirrorImages && input.extracted.imageUrls.length > 0,
-      conflictSkipped: false,
-      ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
-      ...(dailyNode ? { dailyNode } : {}),
-      mode: "client-dom",
-    };
-  }
-
-  const snapshotAttachmentId = preparedSnapshot
-    ? await uploadPreparedHtmlSnapshot(client, doc.id, preparedSnapshot)
-    : undefined;
-
-  if (preparedImages.length > 0) {
-    await uploadPreparedClipImages(client, doc.id, preparedImages);
-  }
-
-  return {
-    document: doc,
-    mirroredImages: preparedImages.length,
-    mirrorPending: false,
-    conflictSkipped: false,
-    ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
-    ...(dailyNode ? { dailyNode } : {}),
-    mode: "client-dom",
-  };
+  return runClientDomPostCreate(
+    client,
+    doc,
+    input,
+    { rawContentMarkdown, baseSourceMeta, mirrorImages, isAsyncMirror },
+    assets,
+  );
 }

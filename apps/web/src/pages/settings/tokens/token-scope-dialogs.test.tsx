@@ -16,6 +16,7 @@ import { makeTestSpace, WEB_TEST_ISO } from "../../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
 import { MatchTester } from "../scope-rules/MatchTester.tsx";
 import { CreateTokenDialog } from "./CreateTokenDialog.tsx";
+import { EditScopeDialog } from "./EditScopeDialog.tsx";
 import { toMutableTokenScope } from "./token-scope-utils.ts";
 import { TokenRevealDialog } from "./TokenRevealDialog.tsx";
 
@@ -86,6 +87,116 @@ describe("S5.1 Token dialogs & Scope rule MatchTester", () => {
     });
     expect(submitBtn()?.disabled).toBe(false);
     expect(createdCount).toBe(0);
+  });
+
+  it("CreateTokenDialog clears all-workspace confirmation when AutonomyDial switches away from write and requires it again on return", async () => {
+    const spaces: readonly Space[] = [
+      makeTestSpace({ id: asSpaceId("spc_research"), name: "Research", slug: "research" }),
+    ];
+    mounted = await renderWithApp(
+      <CreateTokenDialog
+        availableTags={[]}
+        onCreate={() => undefined}
+        onOpenChange={() => undefined}
+        open
+        pending={false}
+        spaces={spaces}
+      />,
+      { container: harness!.container },
+    );
+    const submitBtn = () =>
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button")).find(
+        (btn) => btn.getAttribute("type") === "submit",
+      );
+    const allSpacesCheckbox = Array.from(document.body.querySelectorAll("label")).find((lbl) =>
+      lbl.textContent?.includes("All Workspace Spaces"),
+    )?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+    await act(async () => {
+      allSpacesCheckbox?.click();
+      await Promise.resolve();
+    });
+    const confirmBox = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="create-token-all-workspace-confirm"]',
+    );
+    await act(async () => {
+      confirmBox?.click();
+      await Promise.resolve();
+    });
+    expect(submitBtn()?.disabled).toBe(false);
+
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-autonomy-stop="read_only"]')?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-autonomy-stop="autonomous"]')?.click();
+      await Promise.resolve();
+    });
+    expect(document.body.querySelector('[data-testid="create-token-all-workspace-confirm"]')).not.toBeNull();
+    expect(submitBtn()?.disabled).toBe(true);
+  });
+
+  it("EditScopeDialog re-requires confirmation after AutonomyDial leaves and returns to all-workspace write", async () => {
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research", slug: "research" });
+    const token: ApiTokenRecord = {
+      id: asApiTokenId("tok_full_write"),
+      workspaceId: asWorkspaceId("ws_default"),
+      name: "Full Write",
+      tokenPrefix: "ink_wr",
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      lastUsedAt: null,
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    let saved = 0;
+    mounted = await renderWithApp(
+      <EditScopeDialog
+        availableTags={[]}
+        editingToken={token}
+        onClose={() => undefined}
+        onSave={() => {
+          saved += 1;
+        }}
+        pending={false}
+        spaces={[space]}
+      />,
+      { container: harness!.container },
+    );
+    const saveBtn = () =>
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+        btn.textContent?.includes("Save & Apply Immediately"),
+      );
+    expect(saveBtn()?.disabled).toBe(false);
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-autonomy-stop="read_only"]')?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-autonomy-stop="autonomous"]')?.click();
+      await Promise.resolve();
+    });
+    const confirmBox = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="edit-scope-all-workspace-confirm"]',
+    );
+    expect(confirmBox).not.toBeNull();
+    expect(saveBtn()?.disabled).toBe(true);
+    await act(async () => {
+      confirmBox?.click();
+      await Promise.resolve();
+    });
+    expect(saveBtn()?.disabled).toBe(false);
+    await act(async () => {
+      saveBtn()?.click();
+      await Promise.resolve();
+    });
+    expect(saved).toBe(1);
   });
 
   it("TokenRevealDialog surfaces retry state on clipboard failure and gates close behind confirmation", async () => {

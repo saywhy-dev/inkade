@@ -57,6 +57,8 @@ export interface PreparedSyncReplayEntry {
   readonly snapshotSha256?: string | undefined;
   readonly snapshotAttachmentId?: AttachmentId | undefined;
   readonly preparedImages: readonly PreparedClipImage[];
+  readonly personalNote?: string | undefined;
+  readonly noteAlreadyPersisted?: boolean | undefined;
 }
 
 export interface ReplayPrepState {

@@ -191,13 +191,19 @@ export function capClipperQueueItems(
 }
 
 const NETWORK_ERROR_RE =
-  /failed to fetch|networkerror|network request failed|fetch failed|econnrefused|enotfound|etimedout|timeout|offline/i;
+  /failed to fetch|networkerror|network request failed|fetch failed|load failed|econnrefused|enotfound|etimedout|econnreset|timeout|offline/i;
+
+function isOfflineNavigator(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
 
 export function isRetryableNetworkError(error: unknown): boolean {
   if (isInkadeApiError(error)) return isRetryableOfflineStatus(error.status);
-  if (error instanceof TypeError) return true;
+  if (error instanceof TypeError) {
+    return NETWORK_ERROR_RE.test(error.message) || isOfflineNavigator();
+  }
   const msg = error instanceof Error ? error.message : String(error);
-  return NETWORK_ERROR_RE.test(msg) || (typeof navigator !== "undefined" && navigator.onLine === false);
+  return NETWORK_ERROR_RE.test(msg) || isOfflineNavigator();
 }
 
 export function buildInitialQueueError(

@@ -11,10 +11,12 @@ import {
   countClipperQueueBuckets,
 } from "./offline-queue-policy.ts";
 import {
+  clearOfflineQueueViaBackground,
   enqueueOfflineAction,
   enqueueOfflineActionViaBackground,
   flushOfflineQueueViaBackground,
   listClipperEvictedItems,
+  removeOfflineQueueItemViaBackground,
   toOfflineEnqueueRequest,
 } from "./offline-queue.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
@@ -214,6 +216,103 @@ describe("@inkade/clipper offline queue single-writer & overflow recovery", () =
       scopeKey: flushSnapshot.scopeKey,
       counts: { total: 0 },
     });
+  });
+
+  test("S11-F09: explicit worker flush failure throws instead of replaying the queue in the UI realm", async () => {
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: (msg) => {
+        expect(msg).toEqual({ type: CLIPPER_MESSAGES.flushOfflineQueue });
+        return Promise.resolve({ ok: false, error: "worker flush failed" });
+      },
+    });
+    let clientTouched = false;
+    const client = {
+      sync: {
+        push: () => {
+          clientTouched = true;
+          return Promise.resolve({ results: [] });
+        },
+      },
+    } as never;
+    const error = await flushOfflineQueueViaBackground(client).then(
+      () => null,
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+    expect(error).toBe("worker flush failed");
+    expect(clientTouched).toBe(false);
+  });
+
+  test("S11-F09: clear/remove routes execute in the background single writer and client helpers use them", async () => {
+    const keep = await enqueueOfflineAction(clipPayload(11));
+    const removeMe = await enqueueOfflineAction(clipPayload(12));
+
+    const removeAck = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.removeOfflineQueueItem, id: removeMe.id },
+        { tabId: 2 },
+        removeAck.sendResponse,
+      ),
+    ).toBe(true);
+    const removedResult = (await removeAck.promise) as {
+      readonly ok: boolean;
+      readonly snapshot?: { readonly items: readonly { readonly id: string }[] };
+    };
+    expect(removedResult.ok).toBe(true);
+    expect(removedResult.snapshot?.items.map((item) => item.id)).toEqual([keep.id]);
+    expect((await loadOfflineQueueItems()).map((item) => item.id)).toEqual([keep.id]);
+
+    const clearAck = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.clearOfflineQueue },
+        { tabId: 2 },
+        clearAck.sendResponse,
+      ),
+    ).toBe(true);
+    const clearedResult = (await clearAck.promise) as {
+      readonly ok: boolean;
+      readonly snapshot?: { readonly items: readonly unknown[] };
+    };
+    expect(clearedResult.ok).toBe(true);
+    expect(clearedResult.snapshot?.items).toEqual([]);
+    expect(await loadOfflineQueueItems()).toEqual([]);
+
+    // UI helpers send worker messages and never bypass them with a local write when worker replies.
+    const requested: unknown[] = [];
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: (msg) => {
+        requested.push(msg);
+        if ((msg as { type?: string }).type === CLIPPER_MESSAGES.clearOfflineQueue) {
+          return Promise.resolve({
+            ok: true,
+            snapshot: {
+              revision: 9,
+              scopeKey: null,
+              items: [],
+              counts: { pending: 0, retryWait: 0, deadLetter: 0, evicted: 0, total: 0 },
+            },
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          snapshot: {
+            revision: 10,
+            scopeKey: null,
+            items: [],
+            counts: { pending: 0, retryWait: 0, deadLetter: 0, evicted: 0, total: 0 },
+          },
+        });
+      },
+    });
+    await clearOfflineQueueViaBackground();
+    await removeOfflineQueueItemViaBackground("oq_x");
+    expect(requested).toEqual([
+      { type: CLIPPER_MESSAGES.clearOfflineQueue },
+      { type: CLIPPER_MESSAGES.removeOfflineQueueItem, id: "oq_x" },
+    ]);
   });
 
   test("toOfflineEnqueueRequest keeps deterministic retry metadata across the message boundary", () => {

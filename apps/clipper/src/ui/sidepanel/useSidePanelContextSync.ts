@@ -44,7 +44,7 @@ export interface SidePanelRefreshOptions {
 
 export function useSidePanelContextSync(
   dirtyNoteIdsRef: MutableRefObject<Set<string>>,
-  flushPendingNotesRef?: MutableRefObject<(() => void) | null>,
+  flushPendingNotesRef?: MutableRefObject<((contextKey?: string) => void) | null>,
   activeContextKeyRef?: MutableRefObject<string>,
   commitBeforeSwitchRef?: MutableRefObject<(() => void) | null>,
   onContextSwitchRef?: MutableRefObject<(() => void) | null>,
@@ -290,17 +290,10 @@ export function useSidePanelContextSync(
           if (prevKey) {
             persistCurrentDraft(prevKey);
             if (!scopeChanged) {
-              flushPendingNotesRef?.current?.();
+              flushPendingNotesRef?.current?.(prevKey);
             }
             commitBeforeSwitchRef?.current?.();
           }
-          activeTabIdRef.current = nextIdentity.tabId;
-          activeTabUrlRef.current = nextIdentity.url;
-          activeScopeKeyRef.current = scopeKey;
-          contextKeyRef.current = nextIdentity.key;
-          onContextSwitchRef?.current?.();
-          setSwitching(true);
-
           const restoredDraft =
             draftStoreRef.current.get(nextIdentity.key) ??
             createEmptyCaptureDraft({
@@ -308,6 +301,19 @@ export function useSidePanelContextSync(
               appendToDaily: cfg.defaultAppendToDaily,
               highlightColor: cfg.highlightColor,
             });
+          const restoredNoteIds = [...restoredDraft.dirtyNoteIds];
+          const restoredAdeDraft =
+            tab?.url && !isRestrictedTabUrl(tab.url) ? await loadAdeDraft(tab.url) : "";
+          if (seq !== contextSeqRef.current) return;
+
+          // Commit the new context refs and store state atomically only after the async ADE
+          // draft load settled for the still-current sequence; never expose a half-switched key.
+          activeTabIdRef.current = nextIdentity.tabId;
+          activeTabUrlRef.current = nextIdentity.url;
+          activeScopeKeyRef.current = scopeKey;
+          contextKeyRef.current = nextIdentity.key;
+          onContextSwitchRef?.current?.();
+          setSwitching(true);
           editedFlagsRef.current = {
             titleEdited: restoredDraft.titleEdited,
             tagsEdited: restoredDraft.tagsEdited,
@@ -315,12 +321,9 @@ export function useSidePanelContextSync(
             appendEdited: restoredDraft.appendEdited,
           };
           dirtyNoteIdsRef.current.clear();
-          for (const id of restoredDraft.dirtyNoteIds) {
+          for (const id of restoredNoteIds) {
             dirtyNoteIdsRef.current.add(id);
           }
-
-          const restoredAdeDraft = tab?.url && !isRestrictedTabUrl(tab.url) ? await loadAdeDraft(tab.url) : "";
-          if (seq !== contextSeqRef.current) return;
 
           patch({
             activeTab: tab,

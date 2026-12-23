@@ -1,7 +1,11 @@
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { saveImageClipToInkade } from "../../core/sync.ts";
-import { executeUnifiedClip } from "../../core/unified-clip.ts";
+import {
+  buildResolvedClipPlanPayload,
+  executeUnifiedClip,
+  resolveTemplatePlanForArticle,
+} from "../../core/unified-clip.ts";
 import { resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import type { ClipPageOfflinePayload } from "../../shared/storage/types.ts";
 import {
@@ -11,6 +15,7 @@ import {
 } from "../../shared/webext.ts";
 import { SEMANTIC_BADGE_ERROR, SEMANTIC_BADGE_SUCCESS } from "../types.ts";
 import {
+  awaitTrackedBackgroundTasks,
   broadcastClipperStateChanged,
   extractBundleFromTab,
   formatClipSuccessMessage,
@@ -46,7 +51,7 @@ export async function handleClipPageAction(
   }
 
   const templates = await loadActiveTemplates();
-  const offlinePayload: ClipPageOfflinePayload = {
+  let offlinePayload: ClipPageOfflinePayload = {
     extracted: bundle.article,
     spaceId: settings.defaultSpaceId || undefined,
     tags: [...settings.defaultTags],
@@ -55,23 +60,56 @@ export async function handleClipPageAction(
     compressWebp: settings.compressImagesToWebp,
     saveHtmlSnapshot: settings.saveHtmlSnapshot,
     appendToDaily: settings.defaultAppendToDaily,
+    dedupeByUrl: true,
+    preserveExistingTags: true,
+  };
+  const offlineAction = {
+    kind: "clip-page" as const,
+    label: bundle.article.title,
+    get payload(): ClipPageOfflinePayload {
+      return offlinePayload;
+    },
   };
 
   await runBackgroundSyncAction({
     delivery: { mode: "toast", tabId: tab.id, errorKey: "clipper.clipFailed" },
-    offlineAction: { kind: "clip-page", label: bundle.article.title, payload: offlinePayload },
+    offlineAction,
     queuedMessage:
       offlinePayload.mode === "server-ingest"
         ? t("clipper.clipQueuedAwaitConfirm", { title: bundle.article.title })
         : undefined,
     run: async () => {
       const client = createClipperSdkClient(settings);
+      const resolvedPlan = await resolveTemplatePlanForArticle({
+        article: bundle.article,
+        templates,
+        aiProvider: settings.aiProvider,
+        client,
+        selection: bundle.selection,
+        selectionMarkdown: bundle.selectionMarkdown,
+      });
+      const planned = buildResolvedClipPlanPayload({
+        extractedTitle: bundle.article.title,
+        base: offlinePayload,
+        template: resolvedPlan.template,
+        plan: resolvedPlan.plan,
+        preferTemplateDefaults: true,
+      });
+      offlinePayload = {
+        ...offlinePayload,
+        title: planned.title,
+        markdownOverride: planned.markdownOverride,
+        tags: planned.tags,
+        properties: planned.properties,
+        dailyLineOverride: planned.dailyLineOverride,
+        appendToDaily: planned.appendToDaily,
+        mirrorImages: planned.mirrorImages,
+        saveHtmlSnapshot: planned.saveHtmlSnapshot,
+        spaceId: planned.spaceId,
+        templateBehavior: planned.templateBehavior,
+      };
       const res = await executeUnifiedClip(client, {
         ...offlinePayload,
-        dedupeByUrl: true,
-        preserveExistingTags: true,
-        templates,
-        preferTemplateDefaults: true,
         aiProvider: settings.aiProvider,
         selection: bundle.selection,
         selectionMarkdown: bundle.selectionMarkdown,
@@ -96,6 +134,7 @@ export async function handleClipPageAction(
       });
     },
   });
+  await awaitTrackedBackgroundTasks();
 }
 
 export async function handleClipLinkAction(

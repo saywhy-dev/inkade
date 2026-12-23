@@ -79,6 +79,8 @@ export interface ClipPageOfflinePayload {
   readonly dailyLineOverride?: string | undefined;
   readonly tabId?: number | undefined;
   readonly templateBehavior?: ClipperTemplateBehavior | undefined;
+  readonly dedupeByUrl?: boolean | undefined;
+  readonly preserveExistingTags?: boolean | undefined;
 }
 
 export interface SaveHighlightOfflinePayload {

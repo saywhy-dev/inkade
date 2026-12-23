@@ -10,14 +10,18 @@ import {
   type OutboundConfirmationMeta,
 } from "../../core/offline-action-registry.ts";
 import {
-  clearOfflineQueue,
+  clearOfflineQueueViaBackground,
   flushOfflineQueueViaBackground,
-  removeOfflineQueueItem,
+  removeOfflineQueueItemViaBackground,
   retryOfflineQueueItemViaBackground,
 } from "../../core/offline-queue.ts";
 import { AI_PROVIDER_REGISTRY } from "../../shared/clipper-catalog.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
-import { DEFAULT_AI_PROVIDER, normalizeServerUrl } from "../../shared/storage/settings.ts";
+import {
+  DEFAULT_AI_PROVIDER,
+  loadClipperSettings,
+  normalizeServerUrl,
+} from "../../shared/storage/settings.ts";
 import type { ClipperAiProviderKind, ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { useTransientFlag } from "../../shared/useTransientFlag.ts";
 import { formatLocalizedClipperError } from "../../shared/error-format.ts";
@@ -111,6 +115,16 @@ export function useOptionsQueueAndAi(options: {
     });
   }, [getCredentials]);
 
+  const buildSavedClient = useCallback(async () => {
+    const saved = await loadClipperSettings();
+    const serverUrl = normalizeServerUrl(saved.serverUrl);
+    const token = saved.token.trim();
+    if (!serverUrl || !token) {
+      throw new Error("Clipper connection is not configured");
+    }
+    return createClipperSdkClient({ serverUrl, token });
+  }, []);
+
   const handleAiProviderChange = useCallback(
     (nextKind: ClipperAiProviderKind) => {
       const { aiKind, aiBaseUrl, aiModel } = getAiValues();
@@ -156,7 +170,7 @@ export function useOptionsQueueAndAi(options: {
   const handleFlushQueue = useCallback(async () => {
     setFlushingQueue(true);
     try {
-      const res = await flushOfflineQueueViaBackground(buildClient());
+      const res = await flushOfflineQueueViaBackground(await buildSavedClient());
       await refreshQueueItems();
       const baseText = t("clipper.offlineQueueFlushed", {
         synced: res.synced,
@@ -168,17 +182,27 @@ export function useOptionsQueueAndAi(options: {
           ? `${baseText} · ${t("clipper.offlineQueueSkippedConfirmHint", { count: skipped })}`
           : baseText;
       onStatus(res.remaining > 0 && res.lastError ? statusError(text) : statusSuccess(text));
+    } catch (err) {
+      onStatus(
+        statusError(
+          formatLocalizedClipperError(err, {
+            fallback: t("common.unknownError"),
+            isWriteOperation: true,
+            t,
+          }),
+        ),
+      );
     } finally {
       setFlushingQueue(false);
     }
-  }, [buildClient, onStatus, refreshQueueItems, t]);
+  }, [buildSavedClient, onStatus, refreshQueueItems, t]);
 
   const handleRetryQueueItem = useCallback(
     async (id: string, confirmOutbound?: OutboundConfirmationMeta) => {
       setBusyQueueId(id);
       try {
         const res = await retryOfflineQueueItemViaBackground(
-          buildClient(),
+          await buildSavedClient(),
           id,
           confirmOutbound ? { confirmOutbound } : undefined,
         );
@@ -205,7 +229,7 @@ export function useOptionsQueueAndAi(options: {
         setBusyQueueId(null);
       }
     },
-    [buildClient, onStatus, refreshQueueItems, t],
+    [buildSavedClient, onStatus, refreshQueueItems, t],
   );
 
   const handleCopyQueueMarkdown = useCallback(
@@ -226,26 +250,35 @@ export function useOptionsQueueAndAi(options: {
 
   const handleClearQueue = useCallback(async () => {
     try {
-      await clearOfflineQueue();
-      setOfflineQueue([]);
+      const snapshot = await clearOfflineQueueViaBackground();
+      if (snapshot) {
+        setOfflineQueue([...snapshot.items]);
+      } else {
+        await refreshQueueItems();
+      }
     } catch (err) {
       onStatus(
         statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
       );
     }
-  }, [onStatus, t]);
+  }, [onStatus, refreshQueueItems, t]);
 
   const handleRemoveQueueItem = useCallback(
     async (id: string) => {
       try {
-        setOfflineQueue(await removeOfflineQueueItem(id));
+        const snapshot = await removeOfflineQueueItemViaBackground(id);
+        if (snapshot) {
+          setOfflineQueue([...snapshot.items]);
+        } else {
+          await refreshQueueItems();
+        }
       } catch (err) {
         onStatus(
           statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
         );
       }
     },
-    [onStatus, t],
+    [onStatus, refreshQueueItems, t],
   );
 
   // Stable identity: `useOptionsController` spreads this into a `useEffect` dep list, so a fresh

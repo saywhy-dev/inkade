@@ -27,7 +27,7 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { AutonomyDial } from "../../../features/agents/AutonomyDial.tsx";
 import { ScopeTreePicker } from "../../../features/agents/ScopeTreePicker.tsx";
-import { DEFAULT_TOKEN_SCOPE } from "./token-scope-utils.ts";
+import { DEFAULT_TOKEN_SCOPE, getScopeConfirmationTransition } from "./token-scope-utils.ts";
 
 export interface EditScopeDialogProps {
   readonly editingToken: ApiTokenRecord | null;
@@ -71,6 +71,15 @@ export function EditScopeDialog({
   const submitBlocked =
     isSpaceSelectionEmpty || (escalatedToAllWorkspace && !allWorkspaceConfirmed);
 
+  const applyScopeUpdate = (next: TokenScope): void => {
+    const transition = getScopeConfirmationTransition(next, startedAsAllWorkspaceWrite);
+    if (!transition.requiresConfirmation) {
+      setAllWorkspaceConfirmed(false);
+      if (transition.markLeftAllWorkspace) setLeftAllWorkspace(true);
+    }
+    setScope(next);
+  };
+
   return (
     <Dialog onOpenChange={(open) => { if (!open) onClose(); }} open={Boolean(editingToken)}>
       <DialogPopup className="max-w-xl">
@@ -83,7 +92,7 @@ export function EditScopeDialog({
         <DialogPanel className="flex flex-col gap-4">
           <AutonomyDial
             onChange={(mode: ExecutionMode) =>
-              setScope((prev) => ({ ...prev, ...quietModeToScopePatch(mode) }))
+              applyScopeUpdate({ ...scope, ...quietModeToScopePatch(mode) })
             }
             summary={summary}
             value={summary.mode}
@@ -92,15 +101,7 @@ export function EditScopeDialog({
           <Separator />
           <ScopeTreePicker
             availableTags={availableTags}
-            onChange={(next) => {
-              if (next.spaceIds !== "*" || next.permission === TOKEN_PERMISSIONS.byKey.Read) {
-                setAllWorkspaceConfirmed(false);
-                if (startedAsAllWorkspaceWrite) {
-                  setLeftAllWorkspace(true);
-                }
-              }
-              setScope(next);
-            }}
+            onChange={applyScopeUpdate}
             spaces={spaces}
             value={scope}
             variant="embedded"

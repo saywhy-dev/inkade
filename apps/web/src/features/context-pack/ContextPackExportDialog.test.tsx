@@ -74,7 +74,8 @@ describe("ContextPackExportDialog", () => {
       await waitForCondition(() => byTestId(harness!, "context-pack-export-preview"), {
         label: "context pack export preview",
       });
-      expect(seen[0]).toMatchObject({ documentIds: ["doc_1", "doc_2"], promptPreset: "none" });
+      expect(seen[0]).toMatchObject({ documentIds: ["doc_1", "doc_2"] });
+      expect(seen[0]?.promptPreset).toBeUndefined();
       expect(seen[0]?.maxTokens).toBeGreaterThan(0);
 
       const scope = byTestId(harness!, "context-pack-export-scope")!;
@@ -213,6 +214,46 @@ describe("ContextPackExportDialog", () => {
       expect(byTestId(harness!, "context-pack-export-handoff-btn")).not.toBeNull();
     } finally {
       await handle.unmount();
+    }
+  });
+
+  test("forwards AbortSignal to renderAdhoc and treats 429 as a normal failure rather than permission denial", async () => {
+    const seenOptions: Array<{ readonly signal?: AbortSignal | undefined } | undefined> = [];
+    const client = createTestInkadeClient();
+    Object.defineProperty(client.contextPacks, "renderAdhoc", {
+      configurable: true,
+      value: (_input: RenderAdhocContextPackInput, options?: { readonly signal?: AbortSignal }) => {
+        seenOptions.push(options);
+        return Promise.resolve(render());
+      },
+    });
+    const okHandle = await openDialog(harness!, client);
+    try {
+      await waitForCondition(() => seenOptions.length === 1, { label: "render options captured" });
+      expect(seenOptions[0]?.signal).toBeDefined();
+    } finally {
+      await okHandle.unmount();
+    }
+
+    const rateLimitedClient = createTestInkadeClient();
+    Object.defineProperty(rateLimitedClient.contextPacks, "renderAdhoc", {
+      configurable: true,
+      value: () =>
+        Promise.reject(
+          new InkadeApiError(429, "RATE_LIMITED", "Too many requests; permission still valid"),
+        ),
+    });
+    const limitedHandle = await openDialog(harness!, rateLimitedClient);
+    try {
+      await waitForCondition(() => byTestId(harness!, "context-pack-export-error"), {
+        label: "error state for 429",
+      });
+      const errorText = byTestId(harness!, "context-pack-export-error")!.textContent ?? "";
+      expect(errorText).not.toContain("权限");
+      expect(errorText).not.toContain("denied");
+      expect(byTestId(harness!, "context-pack-export-offline-fallback")).toBeNull();
+    } finally {
+      await limitedHandle.unmount();
     }
   });
 

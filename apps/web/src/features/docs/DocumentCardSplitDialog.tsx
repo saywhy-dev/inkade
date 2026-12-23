@@ -24,12 +24,14 @@ import {
   Select,
   SelectItem,
   SelectPopup,
+  resolveUserFacingError,
   SelectTrigger,
   SelectValue,
   ThinkingIndicator,
 } from "@inkade/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import {
   checkCardDuplicatesAndRelated,
   executeCardSplitDecisions,
@@ -59,14 +61,31 @@ function buildInitialDecisions(
   return map;
 }
 
+type CardSplitOutcomeStatus = CardSplitExecutionSummary["outcomes"][number]["status"];
+
+const CARD_SPLIT_OUTCOME_LABEL_KEYS: Readonly<
+  Record<
+    CardSplitOutcomeStatus,
+    | "editor.cardSplitMergeConflict"
+    | "editor.cardSplitAlreadyMerged"
+    | "editor.cardSplitBacklinkBadge"
+    | "common.cardSplitOutcomeSkipped"
+    | "common.cardSplitOutcomeFailed"
+  >
+> = {
+  created: "editor.cardSplitBacklinkBadge",
+  merged: "editor.cardSplitBacklinkBadge",
+  already_merged: "editor.cardSplitAlreadyMerged",
+  conflict: "editor.cardSplitMergeConflict",
+  skipped: "common.cardSplitOutcomeSkipped",
+  failed: "common.cardSplitOutcomeFailed",
+};
+
 function resolveOutcomeLabel(
-  status: CardSplitExecutionSummary["outcomes"][number]["status"],
+  status: CardSplitOutcomeStatus,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (status === "conflict") return t("editor.cardSplitMergeConflict");
-  if (status === "already_merged") return t("editor.cardSplitAlreadyMerged");
-  if (status === "created" || status === "merged") return t("editor.cardSplitBacklinkBadge");
-  return status;
+  return t(CARD_SPLIT_OUTCOME_LABEL_KEYS[status]);
 }
 
 function resolveDecisionActionLabelKey(
@@ -108,11 +127,16 @@ function CardSplitResultBanner({
       </div>
       <ul className="flex flex-col gap-1 text-[11px] text-muted-foreground">
         {summary.outcomes.map((outcome) => (
-          <li className="flex items-center justify-between gap-2" key={outcome.candidateId}>
-            <span className="truncate">{outcome.title}</span>
-            <span className="shrink-0 font-mono">
-              {resolveOutcomeLabel(outcome.status, t)}
-            </span>
+          <li className="flex flex-col gap-0.5" key={outcome.candidateId}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate">{outcome.title}</span>
+              <span className="shrink-0 font-mono">
+                {resolveOutcomeLabel(outcome.status, t)}
+              </span>
+            </div>
+            {outcome.error ? (
+              <span className="break-words text-[10px] text-destructive-text">{outcome.error}</span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -124,11 +148,56 @@ function filterWritableSpaces(
   spaces: readonly Space[],
   scope: TokenScope | undefined,
 ): readonly Space[] {
-  if (!scope) return spaces;
+  if (!scope) return [];
   if (PERMISSION_RANK[scope.permission] < PERMISSION_RANK.write) return [];
   const allowed = resolveAllowedSpaceIds(scope, spaces);
   if (allowed === "*") return spaces;
   return spaces.filter((space) => allowed.has(space.id));
+}
+
+const CARD_SPLIT_SEARCH_CONCURRENCY = 4;
+const EMPTY_CARD_SPLIT_HINTS: readonly CardSplitMatchHint[] = [];
+
+interface CardSplitSearchTaskResult {
+  readonly candidateId: string;
+  readonly hints?: readonly CardSplitMatchHint[];
+  readonly error?: unknown;
+}
+
+async function runBoundedCardSplitSearch(params: {
+  readonly candidates: readonly CardSplitCandidate[];
+  readonly client: NonNullable<ReturnType<typeof useOptionalInkadeSdkContext>>["client"];
+  readonly sourceDocId: DocumentId;
+  readonly signal: AbortSignal;
+}): Promise<CardSplitSearchTaskResult[]> {
+  const results: Array<CardSplitSearchTaskResult | undefined> = [];
+  let cursor = 0;
+  const workerCount = Math.min(CARD_SPLIT_SEARCH_CONCURRENCY, params.candidates.length);
+  const runWorker = async (): Promise<void> => {
+    while (cursor < params.candidates.length) {
+      const index = cursor;
+      cursor += 1;
+      const candidate = params.candidates[index];
+      if (!candidate) continue;
+      try {
+        const hints = await checkCardDuplicatesAndRelated({
+          client: params.client,
+          candidate,
+          sourceDocId: params.sourceDocId,
+          signal: params.signal,
+        });
+        results[index] = { candidateId: candidate.id, hints };
+      } catch (error) {
+        results[index] = { candidateId: candidate.id, error };
+      }
+    }
+  };
+  const workers: Array<Promise<void>> = [];
+  for (let index = 0; index < workerCount; index += 1) {
+    workers.push(runWorker());
+  }
+  await Promise.all(workers);
+  return results.filter((result): result is CardSplitSearchTaskResult => result !== undefined);
 }
 
 export function DocumentCardSplitDialog({
@@ -148,10 +217,16 @@ export function DocumentCardSplitDialog({
   const [targetSpaceId, setTargetSpaceId] = useState<SpaceId>(sourceDoc.spaceId);
   const [hintsById, setHintsById] = useState<Record<string, readonly CardSplitMatchHint[]>>({});
   const [checking, setChecking] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [executeError, setExecuteError] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, CardSplitDecision>>({});
   const [executing, setExecuting] = useState(false);
   const executingRef = useRef(false);
   const [summary, setSummary] = useState<CardSplitExecutionSummary | null>(null);
+  const lastResetKeyRef = useRef<string | null>(null);
+  const resetKey = `${sourceDoc.id}:${open ? "open" : "closed"}`;
+  const scopeReady =
+    Boolean(whoamiQuery.data?.scope) && !whoamiQuery.isPending && !whoamiQuery.isError;
 
   const candidates = useMemo(
     () =>
@@ -166,35 +241,51 @@ export function DocumentCardSplitDialog({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      lastResetKeyRef.current = null;
+      return;
+    }
+    if (lastResetKeyRef.current === resetKey) return;
+    lastResetKeyRef.current = resetKey;
     setTargetSpaceId(sourceDoc.spaceId);
     setSummary(null);
+    setExecuteError(null);
+    setSearchError(null);
+    setChecking(false);
     setDecisions(buildInitialDecisions(candidates));
     setHintsById({});
+  }, [candidates, open, resetKey, sourceDoc.spaceId]);
+
+  useEffect(() => {
+    if (!open) return;
     const client = sdkCtx?.client;
-    if (!client || candidates.length === 0) return;
+    if (!client || candidates.length === 0) {
+      setChecking(false);
+      setSearchError(null);
+      return;
+    }
 
     const controller = new AbortController();
     setChecking(true);
+    setSearchError(null);
     void (async () => {
       try {
-        const entries = await Promise.all(
-          candidates.map(async (candidate) => {
-            const hints = await checkCardDuplicatesAndRelated({
-              client,
-              candidate,
-              sourceDocId: sourceDoc.id,
-              signal: controller.signal,
-            });
-            return [candidate.id, hints] as const;
-          }),
-        );
-        if (!controller.signal.aborted) {
-          const next: Record<string, readonly CardSplitMatchHint[]> = {};
-          for (const [id, hints] of entries) {
-            next[id] = hints;
-          }
-          setHintsById(next);
+        const results = await runBoundedCardSplitSearch({
+          candidates,
+          client,
+          sourceDocId: sourceDoc.id,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const next: Record<string, readonly CardSplitMatchHint[]> = {};
+        let firstError: unknown = null;
+        for (const result of results) {
+          if (result.hints) next[result.candidateId] = result.hints;
+          else if (result.error !== undefined && firstError === null) firstError = result.error;
+        }
+        setHintsById(next);
+        if (firstError !== null) {
+          setSearchError(resolveUserFacingError(firstError).description);
         }
       } finally {
         if (!controller.signal.aborted) setChecking(false);
@@ -202,7 +293,7 @@ export function DocumentCardSplitDialog({
     })();
 
     return () => controller.abort();
-  }, [candidates, open, sdkCtx?.client, sourceDoc.id, sourceDoc.spaceId]);
+  }, [candidates, open, sdkCtx?.client, sourceDoc.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -221,7 +312,7 @@ export function DocumentCardSplitDialog({
     const defaultMergeTarget = hints ? hints[0]?.documentId : undefined;
     setDecisions((prev) => {
       const existingTarget = prev[candidateId]?.targetDocumentId;
-      const targetDocumentId = existingTarget !== undefined ? existingTarget : defaultMergeTarget;
+      const targetDocumentId = existingTarget ?? defaultMergeTarget;
       return {
         ...prev,
         [candidateId]: {
@@ -240,8 +331,9 @@ export function DocumentCardSplitDialog({
   };
 
   const canCreateInTarget =
-    spaces.length === 0 ||
-    (writableSpaces.length > 0 && writableSpaces.some((s) => s.id === targetSpaceId));
+    scopeReady &&
+    writableSpaces.length > 0 &&
+    writableSpaces.some((space) => space.id === targetSpaceId);
 
   const actionableCount = candidates.filter((cand) => {
     const decision = decisions[cand.id];
@@ -253,9 +345,10 @@ export function DocumentCardSplitDialog({
 
   const handleExecute = async (): Promise<void> => {
     const client = sdkCtx?.client;
-    if (!client || executingRef.current || executing || actionableCount === 0) return;
+    if (!client || !scopeReady || executingRef.current || executing || actionableCount === 0) return;
     executingRef.current = true;
     setExecuting(true);
+    setExecuteError(null);
     try {
       const result = await executeCardSplitDecisions({
         client,
@@ -263,9 +356,23 @@ export function DocumentCardSplitDialog({
         targetSpaceId,
         candidates,
         decisions,
+        sourceLabel: t("common.cardSplitSourceLabel"),
+        untitledLabel: t("common.untitled"),
       });
       setSummary(result);
+      if (result.failedCount > 0) {
+        const failedOutcome = result.outcomes.find((outcome) => outcome.status === "failed");
+        const title = t("common.cardSplitExecuteFailed");
+        setExecuteError(
+          failedOutcome?.error ? `${title}: ${failedOutcome.error}` : title,
+        );
+        inkadeNotifier.error(title, failedOutcome?.error);
+      }
       onCompleted?.(result);
+    } catch (error) {
+      const resolved = resolveUserFacingError(error, { isWriteOperation: true });
+      setExecuteError(resolved.description);
+      inkadeNotifier.error(t("common.cardSplitExecuteFailed"), error);
     } finally {
       executingRef.current = false;
       setExecuting(false);
@@ -321,6 +428,19 @@ export function DocumentCardSplitDialog({
           )}
 
           {summary && <CardSplitResultBanner summary={summary} />}
+          {searchError ? (
+            <InlineCallout testId="card-split-search-error" tone="warning">
+              <div className="flex flex-col gap-0.5 text-xs">
+                <span className="font-medium">{t("common.cardSplitSearchFailed")}</span>
+                <span className="text-[11px] text-muted-foreground">{searchError}</span>
+              </div>
+            </InlineCallout>
+          ) : null}
+          {executeError ? (
+            <InlineCallout testId="card-split-execute-error" tone="danger">
+              <span className="text-xs">{executeError}</span>
+            </InlineCallout>
+          ) : null}
 
           {candidates.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">
@@ -331,13 +451,16 @@ export function DocumentCardSplitDialog({
               <div className="flex flex-col gap-2.5 pr-2">
                 {candidates.map((candidate) => {
                   const candidateHints = hintsById[candidate.id];
-                  const hints: readonly CardSplitMatchHint[] = candidateHints ? candidateHints : [];
+                  const hints: readonly CardSplitMatchHint[] = candidateHints ?? EMPTY_CARD_SPLIT_HINTS;
                   const duplicateCount = hints.filter((h) => h.isDuplicate).length;
                   const relatedCount = hints.length - duplicateCount;
                   const existingDecision = decisions[candidate.id];
                   const decision: CardSplitDecision = existingDecision
                     ? existingDecision
                     : { action: "create" };
+                  const selectedMergeTitle = decision.targetDocumentId
+                    ? hints.find((hint) => hint.documentId === decision.targetDocumentId)?.title
+                    : undefined;
 
                   return (
                     <div
@@ -396,7 +519,7 @@ export function DocumentCardSplitDialog({
                                 setCardMergeTarget(candidate.id, next as DocumentId);
                               }
                             }}
-                            value={decision.targetDocumentId ? decision.targetDocumentId : ""}
+                            value={decision.targetDocumentId === undefined ? "" : decision.targetDocumentId}
                           >
                             <SelectTrigger
                               aria-label={t("editor.cardSplitMergeTargetLabel")}
@@ -405,8 +528,8 @@ export function DocumentCardSplitDialog({
                               size="sm"
                             >
                               <SelectValue>
-                                {hints.find((h) => h.documentId === decision.targetDocumentId)?.title
-                                  ? hints.find((h) => h.documentId === decision.targetDocumentId)?.title
+                                {selectedMergeTitle
+                                  ? selectedMergeTitle
                                   : t("editor.cardSplitMergePlaceholder")}
                               </SelectValue>
                             </SelectTrigger>
@@ -434,12 +557,10 @@ export function DocumentCardSplitDialog({
           </Button>
           <Button
             data-testid="card-split-execute-btn"
-            disabled={executing || actionableCount === 0}
+            disabled={executing || !scopeReady || actionableCount === 0}
             loading={executing}
             onClick={() => {
-              void handleExecute().catch(() => {
-                setExecuting(false);
-              });
+              void handleExecute();
             }}
             size="sm"
             type="button"

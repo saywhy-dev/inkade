@@ -10,6 +10,7 @@ import {
   type FetchLike,
   type InkadeClient,
 } from "@inkade/sdk";
+import { formatRedactedDiagnostic } from "../shared/webext.ts";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
 import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
 import { readResponseBytesCapped } from "./response-body-cap.ts";
@@ -361,6 +362,8 @@ export interface UploadPreparedClipImagesResult {
   readonly failedCount: number;
   readonly timedOutCount: number;
   readonly unknownOutcomeIds: readonly AttachmentId[];
+  readonly uploadedIds: readonly AttachmentId[];
+  readonly failedIds: readonly AttachmentId[];
 }
 
 /**
@@ -377,6 +380,8 @@ export async function uploadPreparedClipImages(
   let failedCount = 0;
   let timedOutCount = 0;
   const unknownOutcomeIds: AttachmentId[] = [];
+  const uploadedIds: AttachmentId[] = [];
+  const failedIds: AttachmentId[] = [];
   let nextIdx = 0;
   const uploadTimeoutMs = options?.timeoutMs ?? IMAGE_UPLOAD_TIMEOUT_MS;
 
@@ -431,8 +436,10 @@ export async function uploadPreparedClipImages(
             );
         });
         uploadedCount++;
+        uploadedIds.push(img.attachmentId);
       } catch (err) {
         failedCount++;
+        failedIds.push(img.attachmentId);
         if (isUnknownWriteOutcome(err) || composed.didTimeout() || isTimeoutError(err)) {
           timedOutCount++;
           unknownOutcomeIds.push(img.attachmentId);
@@ -445,13 +452,33 @@ export async function uploadPreparedClipImages(
 
   const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, Math.max(1, images.length));
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return { uploadedCount, failedCount, timedOutCount, unknownOutcomeIds };
+  return {
+    uploadedCount,
+    failedCount,
+    timedOutCount,
+    unknownOutcomeIds,
+    uploadedIds,
+    failedIds,
+  };
+}
+
+/** Restores original remote URLs for prepared images that failed to upload. */
+export function fallbackFailedPreparedImages(
+  markdown: string,
+  failedImages: readonly PreparedClipImage[],
+): string {
+  let next = markdown;
+  for (const img of failedImages) {
+    next = next.split(img.downloadUrl).join(img.originalUrl);
+  }
+  return next;
 }
 
 interface PatchMirroredDocumentResult {
   readonly conflictSkipped: boolean;
   readonly finalMarkdown: string;
   readonly outcomeUnknown: boolean;
+  readonly nextVersion?: number | undefined;
 }
 
 function isVersionConflictError(error: unknown): boolean {
@@ -528,23 +555,35 @@ async function patchMirroredDocument(
       (input.baseSourceMeta !== undefined || input.snapshotAttachmentId !== undefined)
     ) {
       try {
-        await client.documents.update(input.documentId, {
+        const updatedMetaDoc = await client.documents.update(input.documentId, {
           ...(nextVersion !== undefined ? { expectedVersion: nextVersion } : {}),
           sourceMeta,
         });
+        if (typeof updatedMetaDoc?.version === "number") {
+          nextVersion = updatedMetaDoc.version;
+        }
       } catch (metaErr) {
         if (isUnknownWriteOutcome(metaErr)) {
           outcomeUnknown = true;
         } else {
-          ignoreExpectedError(metaErr, "optimistic_secondary");
+          console.warn(
+            "[Inkade Clipper] Failed to update mirrored document sourceMeta:",
+            input.documentId,
+            metaErr,
+          );
         }
       }
     }
-    return { conflictSkipped: false, finalMarkdown, outcomeUnknown };
+    return {
+      conflictSkipped: false,
+      finalMarkdown,
+      outcomeUnknown,
+      ...(nextVersion !== undefined ? { nextVersion } : {}),
+    };
   }
 
   try {
-    await client.documents.update(input.documentId, {
+    const updatedDoc = await client.documents.update(input.documentId, {
       ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
       ...(hasMarkdownChanges
         ? {
@@ -554,13 +593,18 @@ async function patchMirroredDocument(
         : {}),
       sourceMeta,
     });
+    return {
+      conflictSkipped: false,
+      finalMarkdown: prepared.updatedMarkdown,
+      outcomeUnknown: false,
+      ...(typeof updatedDoc?.version === "number" ? { nextVersion: updatedDoc.version } : {}),
+    };
   } catch (error) {
     if (isVersionConflictError(error)) {
       return { conflictSkipped: true, finalMarkdown: input.originalMarkdown, outcomeUnknown: false };
     }
     throw error;
   }
-  return { conflictSkipped: false, finalMarkdown: prepared.updatedMarkdown, outcomeUnknown: false };
 }
 
 /**
@@ -583,8 +627,7 @@ export async function mirrorImagesAndPatchDocument(
     batchTimeoutMs: input.batchTimeoutMs,
   });
 
-  const mirroredImages = prepared.preparedImages.length;
-  if (mirroredImages === 0 && !input.snapshotAttachmentId) {
+  if (prepared.preparedImages.length === 0 && !input.snapshotAttachmentId) {
     return {
       mirroredImages: 0,
       failedImages: prepared.failedImages,
@@ -605,7 +648,8 @@ export async function mirrorImagesAndPatchDocument(
     };
   }
 
-  const referencedAttachmentIds = [
+  const initialMirroredImages = prepared.preparedImages.length;
+  const initialReferencedAttachmentIds = [
     ...new Set([
       ...extractReferencedAttachmentIds(prepared.updatedMarkdown),
       ...prepared.preparedImages.map((img) => img.attachmentId),
@@ -613,7 +657,12 @@ export async function mirrorImagesAndPatchDocument(
     ]),
   ];
 
-  const patched = await patchMirroredDocument(client, input, prepared, referencedAttachmentIds);
+  const patched = await patchMirroredDocument(
+    client,
+    input,
+    prepared,
+    initialReferencedAttachmentIds,
+  );
   if (patched.conflictSkipped) {
     return {
       mirroredImages: 0,
@@ -626,25 +675,92 @@ export async function mirrorImagesAndPatchDocument(
 
   let outcomeUnknown = patched.outcomeUnknown;
   let uploadUnknownIds: readonly AttachmentId[] = [];
-  if (prepared.preparedImages.length > 0) {
+  let uploadedIds: readonly AttachmentId[] = [];
+  let uploadFailedCount = 0;
+  if (initialMirroredImages > 0) {
     const uploadRes = await uploadPreparedClipImages(
       client,
       input.documentId,
       prepared.preparedImages,
       { signal: input.signal },
     );
+    uploadedIds = uploadRes.uploadedIds;
+    uploadFailedCount = uploadRes.failedIds.length;
     if (uploadRes.unknownOutcomeIds.length > 0) {
       outcomeUnknown = true;
       uploadUnknownIds = uploadRes.unknownOutcomeIds;
     }
   }
 
+  const uploadedIdSet = new Set(uploadedIds);
+  const failedPreparedImages = prepared.preparedImages.filter(
+    (img) => !uploadedIdSet.has(img.attachmentId),
+  );
+  const successfulImages = prepared.preparedImages.filter((img) =>
+    uploadedIdSet.has(img.attachmentId),
+  );
+  const mirroredImages = successfulImages.length;
+  const failedImages = prepared.failedImages + uploadFailedCount;
+
+  if (failedPreparedImages.length > 0) {
+    const fallbackMarkdown = fallbackFailedPreparedImages(
+      patched.finalMarkdown,
+      failedPreparedImages,
+    );
+    const fallbackPrepared: PrepareClipImagesResult = {
+      ...prepared,
+      preparedImages: successfulImages,
+      failedImages,
+      updatedMarkdown: fallbackMarkdown,
+    };
+    const rollbackVersion = patched.nextVersion ?? input.expectedVersion;
+    try {
+      const rollbackPatched = await patchMirroredDocument(
+        client,
+        {
+          ...input,
+          originalMarkdown: patched.finalMarkdown,
+          baseContentSha256: sha256Hex(patched.finalMarkdown),
+          ...(rollbackVersion !== undefined ? { expectedVersion: rollbackVersion } : {}),
+        },
+        fallbackPrepared,
+        [
+          ...new Set([
+            ...extractReferencedAttachmentIds(fallbackMarkdown),
+            ...successfulImages.map((img) => img.attachmentId),
+            ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
+          ]),
+        ],
+      );
+      outcomeUnknown = outcomeUnknown || rollbackPatched.outcomeUnknown;
+      return {
+        mirroredImages,
+        failedImages,
+        totalBytes: prepared.totalBytes,
+        conflictSkipped: rollbackPatched.conflictSkipped,
+        updatedMarkdown: rollbackPatched.finalMarkdown,
+        ...(prepared.timedOut ? { timedOut: true } : {}),
+        ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
+        ...(uploadUnknownIds.length > 0 ? { uploadUnknownIds } : {}),
+      };
+    } catch (rollbackErr) {
+      console.warn(
+        "[Inkade Clipper] Failed to roll back failed mirrored image links:",
+        input.documentId,
+        formatRedactedDiagnostic(rollbackErr),
+      );
+    }
+  }
+
   return {
     mirroredImages,
-    failedImages: prepared.failedImages,
+    failedImages,
     totalBytes: prepared.totalBytes,
     conflictSkipped: false,
-    updatedMarkdown: patched.finalMarkdown,
+    updatedMarkdown:
+      failedPreparedImages.length > 0
+        ? fallbackFailedPreparedImages(patched.finalMarkdown, failedPreparedImages)
+        : patched.finalMarkdown,
     ...(prepared.timedOut ? { timedOut: true } : {}),
     ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
     ...(uploadUnknownIds.length > 0 ? { uploadUnknownIds } : {}),

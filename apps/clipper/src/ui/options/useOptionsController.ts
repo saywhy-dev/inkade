@@ -79,6 +79,7 @@ export function useOptionsController() {
   const [spaces, setSpaces] = useState<readonly Space[]>([]);
   const [tagSuggestions, setTagSuggestions] = useState<readonly TagSuggestionItem[]>([]);
   const [connInfo, setConnInfo] = useState<ClipperConnectionInfo | null>(null);
+  const [hasSavedCredentials, setHasSavedCredentials] = useState(false);
   const [testing, setTesting] = useState(false);
   const [probing, setProbing] = useState(false);
   const [connectionConflict, setConnectionConflict] =
@@ -149,6 +150,7 @@ export function useOptionsController() {
 
   const hydrateFromSettings = useCallback(
     async (loaded: ClipperSettings) => {
+      setHasSavedCredentials(Boolean(loaded.serverUrl.trim() && loaded.token.trim()));
       resetConnectionForm({
         serverUrl: loaded.serverUrl,
         webAppUrl: loaded.webAppUrl,
@@ -568,6 +570,7 @@ export function useOptionsController() {
       watchedServerUrl,
       watchedToken,
       hasValidCredentials,
+      hasSavedCredentials,
       canRecoverQuarantine,
       quarantineSlots,
       quarantineMaxSlots,
@@ -601,6 +604,7 @@ export function useOptionsController() {
       watchedServerUrl,
       watchedToken,
       hasValidCredentials,
+      hasSavedCredentials,
       canRecoverQuarantine,
       quarantineSlots,
       quarantineMaxSlots,

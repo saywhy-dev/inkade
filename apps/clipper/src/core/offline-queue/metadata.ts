@@ -186,6 +186,12 @@ function buildClipPageMeta(
     ...(overrides?.ingestedDocumentId ? { ingestedDocumentId: overrides.ingestedDocumentId } : {}),
     ...(baseVersion !== undefined ? { baseVersion } : {}),
     ...(baseContentSha256 !== undefined ? { baseContentSha256 } : {}),
+    ...(overrides?.notePersisted
+      ? {
+          notePersisted: true,
+          ...(overrides.noteFingerprint ? { noteFingerprint: overrides.noteFingerprint } : {}),
+        }
+      : {}),
     ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
     ...(dailyDate ? { dailyDate } : {}),
     ...(nodeId ? { nodeId } : {}),

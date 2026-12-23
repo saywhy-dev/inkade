@@ -48,6 +48,7 @@ export const enUSClipper = {
     noActiveTabEmpty: "No readable active tab found. Open a webpage and try again.",
     restrictedTabHint: "This is a restricted browser page (such as settings or an extension page). Switch to a normal webpage to clip.",
     extractFailedCopyHint: "Copy Title & URL",
+    clipboardCopyFailed: "Copy failed. Select the title and URL to copy manually.",
     wordCountMeta: "{{count}} words",
     imageCountMeta: "{{count}} images",
     extractorBadge: "Extractor: {{name}}",

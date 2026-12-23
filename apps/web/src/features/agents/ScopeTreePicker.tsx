@@ -54,10 +54,9 @@ function toggleScopeTrustTier(
   const next = current.includes(tier)
     ? current.filter((item) => item !== tier)
     : [...current, tier];
-  // An explicit empty set is a deny-all contract; the picker never emits it silently.
-  if (next.length === 0 || next.length === CONTENT_TRUST_TIERS.values.length) {
-    const { allowedTrustTiers: _omitted, ...rest } = value;
-    return rest;
+  // Explicit empty allowlist is fail-closed (deny all); only the "All" button clears the field.
+  if (next.length === 0) {
+    return { ...value, allowedTrustTiers: [] };
   }
   return { ...value, allowedTrustTiers: next };
 }

@@ -1,17 +1,19 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   asApiTokenId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
   CONNECT_PRESET_TEMPLATES,
+  type ConnectHostKind,
   type CreateApiTokenInput,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   installWebDomHarness,
+  waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { createInkadeClient } from "@inkade/sdk";
@@ -227,6 +229,90 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     }
   });
 
+  it("resets issued secret, manual token, and config progress when switching preset or host", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const daily = makeTestSpace({ id: asSpaceId("spc_daily"), name: "Daily", slug: "daily" });
+    const client = createTestInkadeClient();
+    const queryClient = createTestQueryClient();
+
+    function ControlledSection(): React.ReactElement {
+      const [issuedSecret, setIssuedSecret] = useState("ink_old_secret");
+      const [manualToken, setManualToken] = useState("ink_old_secret");
+      const [configCopied, setConfigCopied] = useState(true);
+      const [selectedHost, setSelectedHost] = useState<ConnectHostKind>("claude_code");
+      return (
+        <TokenPresetSection
+          configCopied={configCopied}
+          hostKinds={["claude_code", "cursor"] as const}
+          hostLabelMap={{
+            claude_code: "Claude Code",
+            cursor: "Cursor",
+            codex: "Codex",
+            antigravity: "Antigravity",
+            copilot: "Copilot",
+            opencode: "OpenCode",
+            pi: "Pi",
+            bb_paseo: "BB",
+            http_url: "HTTP",
+          }}
+          isAdmin
+          issuedSecret={issuedSecret}
+          manualToken={manualToken}
+          onConfigCopied={() => setConfigCopied(true)}
+          onConfigCopiedChange={setConfigCopied}
+          onIssuedSecretChange={setIssuedSecret}
+          onManualTokenChange={setManualToken}
+          onSelectHost={setSelectedHost}
+          onServerAliasChange={() => undefined}
+          selectedHost={selectedHost}
+          serverAlias="inkade"
+          snippetText=""
+          spaces={[daily]}
+        />
+      );
+    }
+
+    const view = await renderWithApp(<ControlledSection />, { client, queryClient });
+    try {
+      expect(view.container.textContent).toContain("ink_old_secret");
+      expect(
+        view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state"),
+      ).toBe("done");
+      const researchPresetButton = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Research Assistant"),
+      );
+      await act(async () => {
+        researchPresetButton?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.textContent).not.toContain("ink_old_secret");
+      expect(
+        view.container.querySelector('[data-testid="connect-state-config_generated"]')?.getAttribute("data-state"),
+      ).toBe("pending");
+      expect(
+        view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state"),
+      ).toBe("pending");
+
+      const manualInput = view.container.querySelector<HTMLInputElement>(
+        'input[placeholder*="existing Bearer"]',
+      );
+      expect(manualInput?.value ?? "").toBe("");
+
+      // Host switch also clears any issued material for the previous host.
+      const cursorButton = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.trim() === "Cursor",
+      );
+      await act(async () => {
+        cursorButton?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.textContent).not.toContain("ink_old_secret");
+    } finally {
+      await queryClient.cancelQueries();
+      await view.unmount();
+    }
+  });
+
   it("defaults useConnectAiWorkspaceState isAdmin to false when whoami has not loaded", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     let capturedIsAdmin: boolean | undefined;
@@ -263,6 +349,80 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     const view = await renderWithApp(<Probe />, { client, queryClient });
     try {
       expect(capturedIsAdmin).toBe(false);
+    } finally {
+      await queryClient.cancelQueries();
+      await view.unmount();
+    }
+  });
+
+  it("does not treat historical token usage as handshake online and scans audit batches beyond 20", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let captured!: ReturnType<typeof useConnectAiWorkspaceState>;
+    const auditLimits: string[] = [];
+    const token = {
+      id: asApiTokenId("tok_old_use"),
+      workspaceId: asWorkspaceId("ws_1"),
+      name: "Old Token",
+      tokenPrefix: "ink_old",
+      scope: { permission: "write" as const, spaceIds: "*" as const, includeDescendants: true, denyHardDelete: true },
+      lastUsedAt: "2020-01-01T00:00:00.000Z",
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+    };
+    const batches = Array.from({ length: 25 }, (_, index) => ({
+      batchId: `bat_${index + 1}`,
+      executionMode: "autonomous" as const,
+      tokenId: index === 24 ? token.id : null,
+      tokenName: index === 24 ? token.name : null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      targets: [],
+      mutationCount: index === 24 ? 1 : 0,
+      reversible: true,
+      reversed: false,
+      summary: "batch",
+    }));
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/tokens")) {
+        return Promise.resolve(new Response(JSON.stringify({ tokens: [token] }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/api/v1/audit-batches")) {
+        const limit = new URL(url).searchParams.get("limit");
+        if (limit) auditLimits.push(limit);
+        return Promise.resolve(new Response(JSON.stringify({ batches }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/api/v1/wake/sessions")) {
+        return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/api/v1/spaces")) return Promise.resolve(new Response(JSON.stringify({ spaces: [] }), { status: 200 }));
+      if (url.includes("/api/v1/projects")) return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+      if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
+      if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "user",
+      userId: asUserId("usr_admin"),
+      workspaceId: asWorkspaceId("ws_1"),
+      workspaceRole: "admin",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+    });
+    function Probe() {
+      captured = useConnectAiWorkspaceState();
+      return null;
+    }
+    const view = await renderWithApp(<Probe />, { client, queryClient });
+    try {
+      await waitForCondition(
+        () => captured.activeTokens.length === 1 && captured.verifiedWriteTokenIds.has(token.id),
+        { label: "connect AI state loaded with batch 25 verification" },
+      );
+      expect(captured.hasHandshakeOnline).toBe(false);
+      expect(auditLimits[0]).toBe("200");
     } finally {
       await queryClient.cancelQueries();
       await view.unmount();

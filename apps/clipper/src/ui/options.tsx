@@ -393,7 +393,7 @@ function OptionsView() {
                   busyQueueId={controller.busyQueueId}
                   copiedQueueId={controller.copiedQueueId}
                   flushingQueue={controller.flushingQueue}
-                  hasValidCredentials={controller.hasValidCredentials}
+                  hasValidCredentials={controller.hasSavedCredentials}
                   offlineQueue={controller.offlineQueue}
                   onClearDrafts={() => void controller.handleClearDrafts()}
                   onClearQueue={() => void controller.handleClearQueue()}

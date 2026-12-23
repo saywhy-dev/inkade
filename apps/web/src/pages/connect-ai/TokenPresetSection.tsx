@@ -31,6 +31,10 @@ import {
   ConnectHostSelector,
   TokenPresetCustomizePanel,
 } from "./TokenPresetCustomizePanel.tsx";
+import {
+  DEFAULT_CONNECT_SERVER_ALIAS,
+  PRESET_TOKEN_SPACE_SELECTION_REQUIRED,
+} from "./connect-ai-constants.ts";
 
 export interface TokenPresetSectionProps {
   readonly hostKinds: readonly ConnectHostKind[];
@@ -48,6 +52,7 @@ export interface TokenPresetSectionProps {
   readonly hasHandshakeOnline?: boolean | undefined;
   readonly hasVerifiedWrite?: boolean | undefined;
   readonly onConfigCopied?: (() => void) | undefined;
+  readonly onConfigCopiedChange?: ((copied: boolean) => void) | undefined;
   readonly onIssuedSecretChange: (secret: string) => void;
   readonly onManualTokenChange: (token: string) => void;
 }
@@ -74,7 +79,7 @@ export function buildPresetTokenInput(
   } else if (tmpl.defaultSpaceSlugs === "*" && !tmpl.requiresSpaceSelection) {
     resolvedSpaceIds = "*";
   } else {
-    throw new Error("At least one space must be selected before generating this preset token");
+    throw new Error(PRESET_TOKEN_SPACE_SELECTION_REQUIRED);
   }
   const scope: TokenScope = { ...tmpl.scopeTemplate, spaceIds: resolvedSpaceIds, denyHardDelete: true };
   return {
@@ -220,6 +225,7 @@ function TokenPresetSnippetOutput({
   readonly selectedHost: ConnectHostKind;
   readonly hostLabel: string;
   readonly onConfigCopied?: (() => void) | undefined;
+  readonly onConfigCopiedChange?: ((copied: boolean) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -315,6 +321,7 @@ export function TokenPresetSection({
   hasHandshakeOnline = false,
   hasVerifiedWrite = false,
   onConfigCopied,
+  onConfigCopiedChange,
   onIssuedSecretChange,
   onManualTokenChange,
 }: TokenPresetSectionProps): React.ReactElement {
@@ -344,7 +351,15 @@ export function TokenPresetSection({
     return resolvePresetDefaultSpaceIds(selectedPreset, spaces);
   }, [customSpaceSelection, selectedPreset, selectedPresetId, spaces]);
 
+  const resetIssuedMaterial = (): void => {
+    onIssuedSecretChange("");
+    onManualTokenChange("");
+    onConfigCopiedChange?.(false);
+  };
+
   const handleSelectPreset = (presetId: ConnectPresetId): void => {
+    if (presetId === selectedPresetId) return;
+    resetIssuedMaterial();
     setSelectedPresetId(presetId);
     setCustomSpaceSelection(null);
     setFullWorkspaceOptIn(false);
@@ -357,6 +372,12 @@ export function TokenPresetSection({
     ) {
       setCustomizeOpen(true);
     }
+  };
+
+  const handleSelectHost = (host: ConnectHostKind): void => {
+    if (host === selectedHost) return;
+    resetIssuedMaterial();
+    onSelectHost(host);
   };
 
   const allowAllSpaces =
@@ -382,7 +403,7 @@ export function TokenPresetSection({
   const hasCustomOverrides =
     customSpaceSelection !== null ||
     fullWorkspaceOptIn ||
-    serverAlias.trim() !== "inkade" ||
+    serverAlias.trim() !== DEFAULT_CONNECT_SERVER_ALIAS ||
     (manualToken.trim() !== "" && manualToken !== issuedSecret);
 
   return (
@@ -392,13 +413,24 @@ export function TokenPresetSection({
           isAdmin={isAdmin}
           isPending={generateTokenMutation.isPending}
           issuedSecret={issuedSecret}
-          onGenerate={(preset) =>
-            generateTokenMutation.mutate(
-              buildPresetTokenInput(preset, presetSpaceIds, {
-                allowFullWorkspace: fullWorkspaceReady,
-              }),
-            )
-          }
+          onGenerate={(preset) => {
+            try {
+              generateTokenMutation.mutate(
+                buildPresetTokenInput(preset, presetSpaceIds, {
+                  allowFullWorkspace: fullWorkspaceReady,
+                }),
+              );
+            } catch (error) {
+              if (
+                error instanceof Error &&
+                error.message === PRESET_TOKEN_SPACE_SELECTION_REQUIRED
+              ) {
+                inkadeNotifier.error(t("connect.spaceSelectionRequired"));
+                return;
+              }
+              inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), error);
+            }
+          }}
           selectedPreset={selectedPreset}
           spaceSelectionMissing={spaceSelectionMissing}
         />
@@ -414,7 +446,7 @@ export function TokenPresetSection({
         <ConnectHostSelector
           hostKinds={hostKinds}
           hostLabelMap={hostLabelMap}
-          onSelectHost={onSelectHost}
+          onSelectHost={handleSelectHost}
           selectedHost={selectedHost}
         />
       </SettingRow>
@@ -481,7 +513,7 @@ export function TokenPresetSection({
           spaces={spaces}
         />
         <ConnectionProgressStrip
-          configCopied={configCopied}
+          configCopied={Boolean(configCopied && issuedSecret)}
           configGenerated={Boolean(issuedSecret)}
           handshakeOnline={hasHandshakeOnline}
           writeVerified={hasVerifiedWrite}

@@ -1,5 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -33,6 +33,7 @@ import {
 import { appendRolloverOriginBacklink } from "./daily-outline-helpers.ts";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
 import { useDailyMutations } from "./useDailyMutations.ts";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 function makeDailyDoc(id: string, date: string): DocumentRecord {
@@ -399,6 +400,232 @@ describe("Web Daily yesterday rollover tasks & origin backlink", () => {
           nodeId: rolledRoot.id,
           contentMarkdown: "Finish report ([[2026-12-22]])",
         },
+      ]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("warns when rollover backlink batch fails instead of swallowing it silently", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevDate = "2026-12-22";
+    const todayDate = "2026-12-23";
+    const prevDoc = makeDailyDoc("doc_prev_warn", prevDate);
+    const todayDoc = makeDailyDoc("doc_today_warn", todayDate);
+    const rolledRoot: OutlineNode = makeTestNode({
+      id: asOutlineNodeId("n_rolled_warn"),
+      documentId: todayDoc.id,
+      orderKey: "a0",
+      contentMarkdown: "Finish report",
+      contentText: "Finish report",
+      checked: false,
+    });
+    const client = createTestInkadeClient();
+    client.outlineNodes.rollover = () => Promise.resolve([rolledRoot]);
+    client.outlineNodes.batch = () => Promise.reject(new Error("backlink write failed"));
+    const warningSpy = spyOn(inkadeNotifier, "warning");
+    let rolloverAllMutateAsync!: ReturnType<typeof useDailyMutations>["rolloverAllMutation"]["mutateAsync"];
+    function Harness() {
+      const { t } = useInkadeTranslation();
+      const mutations = useDailyMutations({
+        t,
+        activeDate: todayDate,
+        dailyDoc: todayDoc,
+        spaces: [makeTestSpace({ id: todayDoc.spaceId })],
+        prevOutlineDocId: prevDoc.id,
+        prevOutlineDate: prevDate,
+        rolloverTodos: [],
+        dismissRollover: () => {},
+        quotingDocId: null,
+        setQuotingDocId: () => {},
+        setExtraRolloverDatesById: () => {},
+        setRecentApprovalIds: () => {},
+        setSteeringDraftById: () => {},
+      });
+      rolloverAllMutateAsync = mutations.rolloverAllMutation.mutateAsync;
+      return null;
+    }
+    const handle = await renderWithApp(<Harness />, { container: harness.container, client });
+    try {
+      await act(async () => {
+        await rolloverAllMutateAsync();
+      });
+      expect(warningSpy).toHaveBeenCalled();
+      expect(String(warningSpy.mock.calls[0]?.[0] ?? "")).toContain("origin backlinks failed");
+    } finally {
+      warningSpy.mockRestore();
+      await handle.unmount();
+    }
+  });
+
+  it("compensates by deleting cloned target nodes when rollover second-phase source marking fails", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevDate = "2026-12-22";
+    const todayDate = "2026-12-23";
+    const prevDoc = makeDailyDoc("doc_prev_comp", prevDate);
+    const todayDoc = makeDailyDoc("doc_today_comp", todayDate);
+    const parentNode: OutlineNode = makeTestNode({
+      id: asOutlineNodeId("n_comp_parent"),
+      documentId: prevDoc.id,
+      orderKey: "a0",
+      contentMarkdown: "Parent item",
+      contentText: "Parent item",
+      checked: false,
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.outlineNodes(prevDoc.id), [parentNode]);
+    queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(todayDate), {
+      document: todayDoc,
+      nodes: [],
+      created: false,
+    });
+    const batchCalls: Array<{ readonly documentId?: string | undefined; readonly operations: readonly OutlineBatchOperation[] }> = [];
+    const client = createTestInkadeClient();
+    client.outlineNodes.batch = (input) => {
+      batchCalls.push({ documentId: input.documentId, operations: input.operations });
+      if (input.documentId === prevDoc.id) {
+        return Promise.reject(new Error("mark source failed"));
+      }
+      if (batchCalls.length === 1) {
+        return Promise.resolve({
+          documentId: input.documentId ?? todayDoc.id,
+          tempIdMap: { rollover_1: asOutlineNodeId("n_cloned_comp") },
+          created: [makeTestNode({ id: asOutlineNodeId("n_cloned_comp"), documentId: todayDoc.id })],
+          updated: [],
+          moved: [],
+          deletedIds: [],
+          nodes: [],
+        });
+      }
+      return Promise.resolve({
+        documentId: input.documentId ?? todayDoc.id,
+        tempIdMap: {},
+        created: [],
+        updated: [],
+        moved: [],
+        deletedIds: [],
+        nodes: [],
+      });
+    };
+    let rolloverMutateAsync!: ReturnType<typeof useDailyMutations>["rolloverSelectedMutation"]["mutateAsync"];
+    function Harness() {
+      const { t } = useInkadeTranslation();
+      const mutations = useDailyMutations({
+        t,
+        activeDate: todayDate,
+        dailyDoc: todayDoc,
+        spaces: [makeTestSpace({ id: todayDoc.spaceId })],
+        prevOutlineDocId: prevDoc.id,
+        prevOutlineDate: prevDate,
+        rolloverTodos: [parentNode],
+        dismissRollover: () => {},
+        quotingDocId: null,
+        setQuotingDocId: () => {},
+        setExtraRolloverDatesById: () => {},
+        setRecentApprovalIds: () => {},
+        setSteeringDraftById: () => {},
+      });
+      rolloverMutateAsync = mutations.rolloverSelectedMutation.mutateAsync;
+      return null;
+    }
+    const handle = await renderWithApp(<Harness />, { container: harness.container, client, queryClient });
+    try {
+      await act(async () => {
+        try {
+          await rolloverMutateAsync([parentNode.id]);
+        } catch {
+          // expected second-phase failure
+        }
+      });
+      expect(batchCalls).toHaveLength(3);
+      expect(batchCalls[2]?.documentId).toBe(todayDoc.id);
+      expect(batchCalls[2]?.operations).toEqual([
+        { op: "delete", nodeId: asOutlineNodeId("n_cloned_comp") },
+      ]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("compensates by deleting cloned target nodes when defer source marking fails", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const sourceDate = "2026-12-23";
+    const sourceDoc = makeDailyDoc("doc_defer_src", sourceDate);
+    const targetDate = "2026-12-24";
+    const targetDoc = makeDailyDoc("doc_defer_tgt", targetDate);
+    const node = makeTestNode({
+      id: asOutlineNodeId("n_defer_src"),
+      documentId: sourceDoc.id,
+      orderKey: "a0",
+      contentMarkdown: "Carry me",
+      contentText: "Carry me",
+      checked: false,
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate), {
+      document: sourceDoc,
+      nodes: [node],
+      created: false,
+    });
+    const batchCalls: Array<{ readonly documentId?: string | undefined; readonly operations: readonly OutlineBatchOperation[] }> = [];
+    const client = createTestInkadeClient();
+    client.documents.getDaily = () =>
+      Promise.resolve({ document: targetDoc, nodes: [], created: false });
+    client.outlineNodes.batch = (input) => {
+      batchCalls.push({ documentId: input.documentId, operations: input.operations });
+      if (input.documentId === sourceDoc.id) {
+        return Promise.reject(new Error("mark defer source failed"));
+      }
+      if (batchCalls.length === 1) {
+        return Promise.resolve({
+          documentId: input.documentId ?? targetDoc.id,
+          tempIdMap: { defer_1: asOutlineNodeId("n_cloned_defer") },
+          created: [makeTestNode({ id: asOutlineNodeId("n_cloned_defer"), documentId: targetDoc.id })],
+          updated: [],
+          moved: [],
+          deletedIds: [],
+          nodes: [],
+        });
+      }
+      return Promise.resolve({
+        documentId: input.documentId ?? targetDoc.id,
+        tempIdMap: {},
+        created: [],
+        updated: [],
+        moved: [],
+        deletedIds: [],
+        nodes: [],
+      });
+    };
+    let handleDeferNode!: ReturnType<typeof useDailyMutations>["handleDeferNode"];
+    function Harness() {
+      const { t } = useInkadeTranslation();
+      const mutations = useDailyMutations({
+        t,
+        activeDate: sourceDate,
+        dailyDoc: sourceDoc,
+        spaces: [makeTestSpace({ id: sourceDoc.spaceId })],
+        prevOutlineDocId: null,
+        rolloverTodos: [],
+        dismissRollover: () => {},
+        quotingDocId: null,
+        setQuotingDocId: () => {},
+        setExtraRolloverDatesById: () => {},
+        setRecentApprovalIds: () => {},
+        setSteeringDraftById: () => {},
+      });
+      handleDeferNode = mutations.handleDeferNode;
+      return null;
+    }
+    const handle = await renderWithApp(<Harness />, { container: harness.container, client, queryClient });
+    try {
+      await act(async () => {
+        await handleDeferNode(sourceDoc.id, sourceDate, [node], node, "tomorrow");
+      });
+      expect(batchCalls).toHaveLength(3);
+      expect(batchCalls[2]?.documentId).toBe(targetDoc.id);
+      expect(batchCalls[2]?.operations).toEqual([
+        { op: "delete", nodeId: asOutlineNodeId("n_cloned_defer") },
       ]);
     } finally {
       await handle.unmount();

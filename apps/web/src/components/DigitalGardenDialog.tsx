@@ -33,7 +33,7 @@ import {
 } from "@inkade/ui";
 import { GlobeIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 import {
@@ -203,14 +203,43 @@ export function DigitalGardenDialog({
 
   const [formState, setFormState] = useState<GardenFormState>(EMPTY_GARDEN_FORM);
   const [boundaryConfirmed, setBoundaryConfirmed] = useState(false);
+  const lastInitKeyRef = useRef<string | null>(null);
+  const initKey = [
+    initialSite ? initialSite.id : "",
+    presetSource ? presetSource.sourceType : "",
+    presetSource ? presetSource.sourceId : "",
+    presetSource && presetSource.suggestedTitle !== undefined ? presetSource.suggestedTitle : "",
+  ].join("|");
 
   useEffect(() => {
-    if (!open) return;
-    setBoundaryConfirmed(false);
-    setFormState(
-      createInitialGardenFormState({ matchedExistingSite, presetSource, activeSpaces, savedViews }),
-    );
-  }, [activeSpaces, matchedExistingSite, open, presetSource, savedViews]);
+    if (!open) {
+      lastInitKeyRef.current = null;
+      return;
+    }
+    if (lastInitKeyRef.current !== initKey) {
+      lastInitKeyRef.current = initKey;
+      setBoundaryConfirmed(false);
+      setFormState(
+        createInitialGardenFormState({ matchedExistingSite, presetSource, activeSpaces, savedViews }),
+      );
+      return;
+    }
+    // Queries may finish after the dialog opens. Backfill only while the form is still pristine
+    // so background refetches never overwrite what the user has already typed.
+    setFormState((prev) => {
+      if (prev.sourceId !== "" || prev.title !== "" || prev.slug !== "" || prev.subtitle !== "") {
+        return prev;
+      }
+      const next = createInitialGardenFormState({
+        matchedExistingSite,
+        presetSource,
+        activeSpaces,
+        savedViews,
+      });
+      if (next.sourceId === "" && next.title === "") return prev;
+      return next;
+    });
+  }, [activeSpaces, initKey, initialSite, matchedExistingSite, open, presetSource, savedViews]);
 
   const trimmedSourceId = formState.sourceId.trim();
   const previewInput = useMemo(

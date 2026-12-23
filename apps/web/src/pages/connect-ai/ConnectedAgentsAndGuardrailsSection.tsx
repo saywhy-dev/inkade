@@ -38,6 +38,7 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../settings/SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../settings/SettingsSkeletons.tsx";
 import { toMutableTokenScope } from "../settings/tokens/token-scope-utils.ts";
+import { TOKEN_RECENTLY_USED_WINDOW_MS } from "./connect-ai-constants.ts";
 
 export interface ConnectedAgentsAndGuardrailsSectionProps {
   readonly spaces: readonly Space[];
@@ -49,16 +50,24 @@ export interface ConnectedAgentsAndGuardrailsSectionProps {
 
 function getConnectionStateMeta(
   writeVerified: boolean,
-  handshakeOnline: boolean,
+  recentlyUsed: boolean,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): { readonly variant: "success" | "info" | "outline"; readonly label: string } {
   if (writeVerified) {
     return { variant: "success", label: t("connect.connectionWriteVerifiedBadge") };
   }
-  if (handshakeOnline) {
-    return { variant: "info", label: t("connect.connectionOnlineBadge") };
+  if (recentlyUsed) {
+    return { variant: "info", label: t("settings.connectTokenRecentlyUsedBadge") };
   }
   return { variant: "outline", label: t("connect.connectionPendingBadge") };
+}
+
+function isTokenRecentlyUsed(lastUsedAt: string | null, nowMs: number): boolean {
+  if (!lastUsedAt) return false;
+  const usedAtMs = Date.parse(lastUsedAt);
+  if (!Number.isFinite(usedAtMs)) return false;
+  const ageMs = nowMs - usedAtMs;
+  return ageMs >= 0 && ageMs <= TOKEN_RECENTLY_USED_WINDOW_MS;
 }
 
 export function ConnectedAgentsAndGuardrailsSection({
@@ -77,6 +86,7 @@ export function ConnectedAgentsAndGuardrailsSection({
     () => (tokensQuery.data ?? []).filter((tok) => tok.revokedAt === null),
     [tokensQuery.data],
   );
+  const nowMs = Date.now();
   const targetToken = useMemo(
     () => activeTokens.find((tok) => tok.id === selectedTokenId) ?? activeTokens[0] ?? null,
     [activeTokens, selectedTokenId],
@@ -110,7 +120,11 @@ export function ConnectedAgentsAndGuardrailsSection({
     <div className="rounded-[var(--radius-panel)]" data-setting-id="integrations-connected-agents">
       <SettingsGroup
         action={
-          <Badge size="sm" variant={onlineBridgeCount > 0 ? "success" : "secondary"}>
+          <Badge
+            size="sm"
+            title={onlineBridgeCount > 0 ? t("connect.connectionOnlineBadge") : undefined}
+            variant={onlineBridgeCount > 0 ? "success" : "secondary"}
+          >
             {t("connect.bridgeSessionsCount", {
               online: onlineBridgeCount,
               total: bridgeSessions.length,
@@ -187,7 +201,7 @@ export function ConnectedAgentsAndGuardrailsSection({
           {activeTokens.map((tok) => {
             const stateMeta = getConnectionStateMeta(
               verifiedWriteTokenIds?.has(tok.id) ?? false,
-              tok.lastUsedAt !== null,
+              isTokenRecentlyUsed(tok.lastUsedAt, nowMs),
               t,
             );
             return (

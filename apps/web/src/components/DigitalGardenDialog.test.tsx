@@ -1,15 +1,16 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asPublicSiteId, asWorkspaceId, type PublicSite } from "@inkade/core";
+import { asPublicSiteId, asSpaceId, asWorkspaceId, type PublicSite } from "@inkade/core";
 import { act } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
-import { createTestInkadeClient } from "../test-utils/factories.ts";
-import { renderWithApp } from "../test-utils/render-with-app.tsx";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { createTestInkadeClient, makeTestSpace } from "../test-utils/factories.ts";
+import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
 import { DigitalGardenDialog } from "./DigitalGardenDialog.tsx";
 
 const SITE: PublicSite = {
@@ -132,6 +133,55 @@ describe("DigitalGardenDialog", () => {
       await waitForCondition(() => requests.length > 0, { label: "garden update request" });
       expect(requests[0]!.method).toBe("PATCH");
       expect(requests[0]!.body.title).toBe("Updated Garden");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("preserves user edits when activeSpaces query refetches with a new array reference", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_refetch"), name: "Default Space", slug: "default-space" });
+    const client = createTestInkadeClient((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(new Response(JSON.stringify({ spaces: [space] }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/public-sites/preview")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          sourceType: "space",
+          sourceId: space.id,
+          isDynamicRule: true,
+          documentCount: 1,
+          attachmentCount: 0,
+          documents: [],
+          warnings: [],
+        }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/public-sites")) {
+        return Promise.resolve(new Response(JSON.stringify({ sites: [] }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }));
+    });
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <DigitalGardenDialog onOpenChange={() => {}} open />,
+      { container: harness!.container, client, queryClient },
+    );
+    try {
+      await waitForCondition(
+        () => (harness!.document.body.querySelector<HTMLInputElement>("#garden-title")?.value ?? "") === "Default Space",
+        { label: "garden initial form loaded from spaces query" },
+      );
+      const title = harness!.document.body.querySelector<HTMLInputElement>("#garden-title")!;
+      setInputValue(title, "User Typed Draft");
+      act(() => {
+        queryClient.setQueryData(inkadeQueryKeys.spaces(false), [{ ...space, name: "Default Space" }]);
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLInputElement>("#garden-title")?.value === "User Typed Draft",
+        { label: "user draft preserved after spaces refetch data replacement" },
+      );
+      expect(harness!.document.body.querySelector<HTMLInputElement>("#garden-title")?.value).toBe("User Typed Draft");
     } finally {
       await handle.unmount();
     }

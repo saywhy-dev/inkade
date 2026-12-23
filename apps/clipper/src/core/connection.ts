@@ -1,4 +1,4 @@
-import { ignoreExpectedError, todayLocalDateString } from "@inkade/core/pure";
+import { todayLocalDateString } from "@inkade/core/pure";
 import type {
   ClipLookupResult,
   OutlineNode,
@@ -8,6 +8,7 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import { formatRedactedDiagnostic } from "../shared/webext.ts";
 import {
   createClipperOutlineNodeId,
   hasSyncPushSupport,
@@ -150,7 +151,11 @@ export async function appendClipToDailySafely(
     return await appendClipToDaily(client, input);
   } catch (err) {
     // Daily append is optional and can be rejected when Daily is outside the token scope.
-    ignoreExpectedError(err, "optimistic_secondary");
+    // Keep the clip successful, but record the diagnostic instead of silently dropping it.
+    console.warn(
+      "[Inkade Clipper] Daily append failed; clip was saved without a daily entry:",
+      formatRedactedDiagnostic(err),
+    );
     return undefined;
   }
 }

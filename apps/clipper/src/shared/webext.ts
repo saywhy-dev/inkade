@@ -179,6 +179,14 @@ export interface WebExtApi {
       readonly permissions?: readonly string[] | undefined;
     }): Promise<boolean>;
   } | undefined;
+  readonly alarms?: {
+    create(name: string, alarmInfo: { readonly when?: number; readonly delayInMinutes?: number }): Promise<void> | void;
+    clear(name: string): Promise<boolean> | void;
+    readonly onAlarm?: {
+      addListener(listener: (alarm: { readonly name: string }) => void): void;
+      removeListener?(listener: (alarm: { readonly name: string }) => void): void;
+    } | undefined;
+  } | undefined;
   readonly declarativeNetRequest?: {
     getDynamicRules?(): Promise<WebExtDnrRule[]>;
     getSessionRules?(): Promise<WebExtDnrRule[]>;
@@ -213,17 +221,50 @@ export function isRestrictedTabUrl(rawUrl: string | undefined): boolean {
   return !(rawUrl.startsWith("http://") || rawUrl.startsWith("https://"));
 }
 
-function originPatternForUrl(rawUrl: string): string | null {
+function formatOriginHostForMatchPattern(hostname: string): string {
+  if (hostname.includes(":") && !hostname.startsWith("[")) {
+    return `[${hostname}]`;
+  }
+  return hostname;
+}
+
+export function originPatternForUrl(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
-    return `${parsed.protocol}//${parsed.host}/*`;
+    const host = formatOriginHostForMatchPattern(parsed.hostname);
+    if (!host) return null;
+    return `${parsed.protocol}//${host}/*`;
   } catch (err) {
     ignoreExpectedError(err, "parse_invalid");
     return null;
   }
+}
+
+type PermissionApiFailureKind = "unsupported" | "invalid_pattern" | "denied";
+
+function classifyPermissionApiFailure(err: unknown, _pattern: string): PermissionApiFailureKind {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/not available|unsupported|not supported|is not a function|undefined|null/i.test(message)) {
+    return "unsupported";
+  }
+  if (/invalid|match pattern|\bport\b|\bhost\b/i.test(message)) return "invalid_pattern";
+  return "denied";
+}
+
+function logPermissionApiFailure(
+  operation: "contains" | "request",
+  pattern: string,
+  err: unknown,
+): PermissionApiFailureKind {
+  const kind = classifyPermissionApiFailure(err, pattern);
+  console.warn(
+    `[Inkade Clipper] permissions.${operation} failed (${kind}) for ${pattern}:`,
+    err,
+  );
+  return kind;
 }
 
 const MAX_CLIPPER_DETAIL_CHARS = 800;
@@ -407,8 +448,10 @@ export async function hasHostOriginPermission(rawUrl: string): Promise<boolean> 
   try {
     return await ext.permissions.contains({ origins: [pattern] });
   } catch (err) {
-    ignoreExpectedError(err, "unsupported_platform");
-    return false;
+    const kind = logPermissionApiFailure("contains", pattern, err);
+    // An unsupported permission API must not permanently block the popup with a missing
+    // permission warning; explicit rejection or an internal invalid pattern remains false.
+    return kind === "unsupported";
   }
 }
 
@@ -423,7 +466,7 @@ export async function requestHostOriginPermission(rawUrl: string): Promise<boole
   try {
     return await ext.permissions.request({ origins: [pattern] });
   } catch (err) {
-    ignoreExpectedError(err, "unsupported_platform");
+    logPermissionApiFailure("request", pattern, err);
     return false;
   }
 }
@@ -500,7 +543,7 @@ export async function resolveTargetTab(preferredTabId?: number | null): Promise<
     const allTabs = await ext.tabs.query({});
     return [...allTabs].reverse().find((tab) => !isRestrictedTabUrl(tab.url)) ?? null;
   } catch (err) {
-    ignoreExpectedError(err, "not_found");
+    console.warn("[Inkade Clipper] Failed to resolve target tab:", err);
     return null;
   }
 }
@@ -536,7 +579,10 @@ export async function sendMessageEnsuringScript<T = unknown>(
     const retry = await ext.tabs.sendMessage<T | undefined>(tabId, message);
     return retry ?? null;
   } catch (err) {
-    ignoreExpectedError(err, "unsupported_platform");
+    console.warn(
+      `[Inkade Clipper] Failed to inject ${scriptFile} or retry tab message:`,
+      err,
+    );
     return null;
   }
 }

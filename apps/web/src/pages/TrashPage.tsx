@@ -1,4 +1,4 @@
-import { canPerformHardDelete, type DocumentId, type DocumentKind, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
+import { canPerformHardDelete, type DocumentId, type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
 import {
@@ -15,14 +15,12 @@ import {
   usePendingDocumentLifecycle,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { Badge, Button, Checkbox, cn, ConfirmActionDialog, InlineCallout, ScrollArea } from "@inkade/ui";
-import { AlertTriangleIcon, LockIcon, TrashIcon } from "@inkade/ui/icons";
+import { Button, cn, ConfirmActionDialog, InlineCallout, ScrollArea } from "@inkade/ui";
+import { AlertTriangleIcon } from "@inkade/ui/icons";
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../components/shell/WorkspaceLayout.tsx";
-import { ViewDisplayPopover } from "../features/shell/ViewDisplayPopover.tsx";
-import { ViewHeaderBar } from "../features/shell/ViewHeaderBar.tsx";
 import { getDocumentKindLabels } from "../features/shell/document-kind-ui-registry.ts";
 import { useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass } from "../features/shell/geometry.ts";
@@ -30,13 +28,12 @@ import { useAppNavigation } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
 import { usePendingConfirm } from "../lib/use-pending-confirm.ts";
+import { TrashHeaderBar } from "./trash/TrashBulkActionsBar.tsx";
+import { TrashPageBody } from "./trash/TrashPageBody.tsx";
 import {
-  TrashDocumentRow,
-  TrashEmptyState,
-  TrashErrorEmptyState,
-  TrashLoadingList,
-  TrashOfflineEmptyState,
-} from "./trash/TrashListViews.tsx";
+  restoreTrashDocumentsInBatches,
+  TrashBulkRestoreError,
+} from "./trash/trash-page-helpers.ts";
 import {
   applyConfirmedTrashDeletesToPages,
   collectEmptyTrashSnapshot,
@@ -96,278 +93,6 @@ function useTrashDocumentsInfiniteQuery(emptyErrorMessage: string) {
     getNextPageParam: (lastPage) =>
       lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
   });
-}
-
-interface TrashPageBodyProps {
-  readonly isPending: boolean;
-  readonly isError: boolean;
-  readonly isOffline: boolean;
-  readonly trashedDocs: readonly DocumentSummary[];
-  readonly totalTrashedCount: number;
-  readonly canHardDelete: boolean;
-  readonly hardDeleteReady: boolean;
-  readonly isReadOnly: boolean;
-  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
-  readonly spaceById: ReadonlyMap<SpaceId, Space>;
-  readonly restoringId: DocumentId | null;
-  readonly deletingId: DocumentId | null;
-  readonly hasNextPage: boolean;
-  readonly isFetchingNextPage: boolean;
-  readonly selectedKeys: ReadonlySet<string>;
-  readonly selectedCount: number;
-  readonly onToggleSelected: (doc: DocumentSummary) => void;
-  readonly onToggleAll: () => void;
-  readonly allSelected: boolean;
-  readonly onRestore: (documentId: DocumentId) => void;
-  readonly onHardDelete: (target: TrashDeleteTarget) => Promise<unknown> | void;
-  readonly onPreview: (doc: DocumentSummary) => void;
-  readonly onFetchNextPage: () => void;
-  readonly onRetry: () => void;
-  readonly onBulkRestore: () => void;
-  readonly onRequestBulkHardDelete: () => void;
-  readonly bulkRestorePending: boolean;
-  readonly bulkDeletePending: boolean;
-}
-
-function TrashSelectionBar({
-  allSelected,
-  canHardDelete,
-  hardDeleteReady,
-  hasNextPage,
-  isReadOnly,
-  loadedCount,
-  onRequestBulkHardDelete,
-  onBulkRestore,
-  onToggleAll,
-  bulkDeletePending,
-  bulkRestorePending,
-  selectedCount,
-  totalTrashedCount,
-}: {
-  readonly allSelected: boolean;
-  readonly canHardDelete: boolean;
-  readonly hardDeleteReady: boolean;
-  readonly hasNextPage: boolean;
-  readonly isReadOnly: boolean;
-  readonly loadedCount: number;
-  readonly onRequestBulkHardDelete: () => void;
-  readonly onBulkRestore: () => void;
-  readonly onToggleAll: () => void;
-  readonly bulkDeletePending: boolean;
-  readonly bulkRestorePending: boolean;
-  readonly selectedCount: number;
-  readonly totalTrashedCount: number;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const selectAllLabel = hasNextPage
-    ? t("trash.selectAllLoaded", { count: loadedCount })
-    : t("trash.selectAll");
-  const remainingCount = Math.max(0, totalTrashedCount - loadedCount);
-
-  return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Checkbox
-            aria-label={selectAllLabel}
-            checked={allSelected}
-            disabled={isReadOnly}
-            onCheckedChange={onToggleAll}
-          />
-          <span className="text-xs text-muted-foreground">
-            {t("trash.selectedCount", { count: selectedCount })}
-          </span>
-        </div>
-        {!isReadOnly && selectedCount > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              loading={bulkRestorePending}
-              onClick={onBulkRestore}
-              size="xs"
-              type="button"
-              variant="default"
-            >
-              <span>{t("trash.restoreSelected")}</span>
-            </Button>
-            {canHardDelete ? (
-              <Button
-                disabled={bulkDeletePending || !hardDeleteReady}
-                onClick={onRequestBulkHardDelete}
-                size="xs"
-                type="button"
-                variant="destructive-outline"
-              >
-                <TrashIcon className="size-3.5" />
-                <span>{t("trash.hardDeleteSelected")}</span>
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      {hasNextPage && selectedCount > 0 ? (
-        <p className="text-[11px] text-muted-foreground" data-testid="trash-loaded-only-hint">
-          {t("trash.loadedOnlyHint", { loaded: loadedCount, remaining: remainingCount })}
-        </p>
-      ) : (
-        <p className="text-[11px] text-muted-foreground">{t("trash.restorePrimaryHint")}</p>
-      )}
-    </div>
-  );
-}
-
-function TrashPageBody({
-  isPending,
-  isError,
-  isOffline,
-  trashedDocs,
-  totalTrashedCount,
-  canHardDelete,
-  hardDeleteReady,
-  isReadOnly,
-  kindLabels,
-  spaceById,
-  restoringId,
-  deletingId,
-  hasNextPage,
-  isFetchingNextPage,
-  selectedKeys,
-  selectedCount,
-  onToggleSelected,
-  onToggleAll,
-  allSelected,
-  onRestore,
-  onHardDelete,
-  onPreview,
-  onFetchNextPage,
-  onRetry,
-  onBulkRestore,
-  onRequestBulkHardDelete,
-  bulkRestorePending,
-  bulkDeletePending,
-}: TrashPageBodyProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  if (isPending) return <TrashLoadingList />;
-  if (isOffline && trashedDocs.length === 0) return <TrashOfflineEmptyState onRetry={onRetry} />;
-  if (isError && trashedDocs.length === 0) return <TrashErrorEmptyState onRetry={onRetry} />;
-  if (trashedDocs.length === 0) return <TrashEmptyState />;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <TrashSelectionBar
-        allSelected={allSelected}
-        bulkDeletePending={bulkDeletePending}
-        bulkRestorePending={bulkRestorePending}
-        canHardDelete={canHardDelete}
-        hardDeleteReady={hardDeleteReady}
-        hasNextPage={hasNextPage}
-        isReadOnly={isReadOnly}
-        loadedCount={trashedDocs.length}
-        onBulkRestore={onBulkRestore}
-        onRequestBulkHardDelete={onRequestBulkHardDelete}
-        onToggleAll={onToggleAll}
-        selectedCount={selectedCount}
-        totalTrashedCount={totalTrashedCount}
-      />
-      {trashedDocs.map((doc) => (
-        <TrashDocumentRow
-          canHardDelete={canHardDelete}
-          doc={doc}
-          hardDeleteReady={hardDeleteReady}
-          isDeleting={deletingId === doc.id}
-          isReadOnly={isReadOnly}
-          isRestoring={restoringId === doc.id}
-          key={doc.id}
-          kindLabel={kindLabels[doc.kind]}
-          onHardDelete={onHardDelete}
-          onPreview={onPreview}
-          onRestore={onRestore}
-          onToggleSelected={onToggleSelected}
-          selected={selectedKeys.has(toTrashDeleteTargetKey(doc.id, doc.trashGeneration))}
-          space={spaceById.get(doc.spaceId)}
-          spaceById={spaceById}
-        />
-      ))}
-      {hasNextPage && (
-        <div
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-1 pt-3 text-xs text-muted-foreground"
-          data-testid="trash-pagination-footer"
-        >
-          <span className="tabular-nums">
-            {t("trash.loadedCounter", { loaded: trashedDocs.length, total: totalTrashedCount })}
-          </span>
-          <Button loading={isFetchingNextPage} onClick={onFetchNextPage} size="xs" variant="outline">
-            {isFetchingNextPage ? t("trash.loadingMore") : t("trash.loadMore")}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TrashHeaderBar({
-  canHardDelete,
-  hardDeleteReady,
-  canvasWidth,
-  totalTrashedCount,
-  emptyPending,
-  isReadOnly,
-  onChangeCanvasWidth,
-  onRequestEmptyTrash,
-}: {
-  readonly canHardDelete: boolean;
-  readonly hardDeleteReady: boolean;
-  readonly canvasWidth: ReturnType<typeof useUserPreferences>["preferences"]["layout"]["workspaceCanvasWidth"];
-  readonly totalTrashedCount: number;
-  readonly emptyPending: boolean;
-  readonly isReadOnly: boolean;
-  readonly onChangeCanvasWidth: (
-    next: ReturnType<typeof useUserPreferences>["preferences"]["layout"]["workspaceCanvasWidth"],
-  ) => void;
-  readonly onRequestEmptyTrash: () => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <ViewHeaderBar
-      actions={
-        <div className="flex items-center gap-1.5">
-          {!canHardDelete && (
-            <Badge size="sm" variant="outline">
-              <LockIcon className="size-3" />
-              <span>{t("agentControl.hardDeleteBlockedPolicy")}</span>
-            </Badge>
-          )}
-          {canHardDelete && !isReadOnly && totalTrashedCount > 0 ? (
-            <Button
-              disabled={emptyPending || !hardDeleteReady}
-              loading={emptyPending}
-              onClick={onRequestEmptyTrash}
-              size="xs"
-              type="button"
-              variant="destructive-outline"
-            >
-              <TrashIcon className="size-3.5" />
-              <span>{t("trash.emptyTrash")}</span>
-            </Button>
-          ) : null}
-          <ViewDisplayPopover
-            compact
-            widthControl={{ kind: "canvas", value: canvasWidth, onChange: onChangeCanvasWidth }}
-          />
-        </div>
-      }
-      testId="trash-header"
-      title={
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
-            {t("trash.title")}
-          </h1>
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-            {totalTrashedCount}
-          </span>
-        </div>
-      }
-    />
-  );
 }
 
 export function TrashPage(): React.ReactElement {
@@ -527,27 +252,53 @@ export function TrashPage(): React.ReactElement {
     onError: (err) => inkadeNotifier.error(t("trash.restoreFailed"), err),
   });
   const bulkRestoreLocalFirst = useLocalFirstTrashRestoreDocument();
+  const bulkRestoreSucceededIdsRef = useRef<DocumentId[]>([]);
   const bulkRestoreMutation = useInkadeMutation<number, readonly DocumentId[]>(
     {
       mutationFn: async (_sdkClient, documentIds) => {
-        await Promise.all(
-          documentIds.map((documentId) =>
+        bulkRestoreSucceededIdsRef.current = [];
+        return restoreTrashDocumentsInBatches({
+          documentIds,
+          restoreOne: (documentId) =>
             bulkRestoreLocalFirst.mutateAsync({ documentId, action: "restore" }),
-          ),
-        );
-        return documentIds.length;
+          onRestored: (documentId) => {
+            bulkRestoreSucceededIdsRef.current.push(documentId);
+            removeFromCache(documentId);
+            removeFromSelectionByIds([documentId]);
+          },
+        });
       },
       onSuccessInvalidate: ({ queryClient: qc }) => inkadeInvalidations.documentChanged(qc),
     },
     {
       networkMode: "always",
-      onSuccess: (count, documentIds) => {
-        for (const documentId of documentIds) removeFromCache(documentId);
-        removeFromSelectionByIds(documentIds);
-        void pendingLifecycle.refresh();
+      onSuccess: (count) => {
         inkadeNotifier.success(t("trash.bulkRestoredToast", { count }));
       },
-      onError: (err) => inkadeNotifier.error(t("trash.restoreFailed"), err),
+      onError: (err) => {
+        if (err instanceof TrashBulkRestoreError) {
+          inkadeNotifier.error(
+            err.restoredCount > 0
+              ? t("trash.bulkRestorePartialFailed", {
+                  restored: err.restoredCount,
+                  failed: err.failedDocumentIds.length,
+                })
+              : t("trash.restoreFailed"),
+            err.firstError,
+          );
+          return;
+        }
+        inkadeNotifier.error(t("trash.restoreFailed"), err);
+      },
+      onSettled: () => {
+        const succeededIds = bulkRestoreSucceededIdsRef.current;
+        if (succeededIds.length === 0) return;
+        for (const documentId of succeededIds) {
+          removeFromCache(documentId);
+          removeFromSelectionByIds([documentId]);
+        }
+        void pendingLifecycle.refresh();
+      },
     },
   );
   const executeTargetDeletes = useCallback(

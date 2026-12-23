@@ -24,6 +24,7 @@ import { loadStoredClipperTemplates } from "../shared/storage/templates.ts";
 import type { ClipperSettings } from "../shared/storage/types.ts";
 import {
   formatErrorMessage,
+  formatRedactedDiagnostic,
   getWebExt,
   sendMessageEnsuringScript,
 } from "../shared/webext.ts";
@@ -101,11 +102,135 @@ export async function tryFlushOfflineQueue(): Promise<void> {
   }
 }
 
-export function trackBackgroundTask(promise: Promise<void>): void {
-  pendingBackgroundTasks.add(promise);
-  void promise.finally(() => {
-    pendingBackgroundTasks.delete(promise);
+export function trackBackgroundTask(promise: Promise<unknown>): void {
+  const tracked = promise.then(
+    () => undefined,
+    (err) => {
+      console.warn("[Inkade Clipper] Background task failed:", err);
+    },
+  );
+  pendingBackgroundTasks.add(tracked);
+  void tracked.finally(() => {
+    pendingBackgroundTasks.delete(tracked);
   });
+}
+
+/**
+ * Waits until every tracked background task (including tasks spawned while waiting) has settled.
+ * Message handlers keep their `sendResponse` channel open until this resolves so MV3 cannot
+ * terminate the worker in the middle of image mirroring / asset uploads.
+ */
+export async function awaitTrackedBackgroundTasks(): Promise<void> {
+  while (pendingBackgroundTasks.size > 0) {
+    await Promise.allSettled([...pendingBackgroundTasks]);
+  }
+}
+
+const TRANSIENT_BADGE_RESTORE_DELAY_MS = 3000;
+const BADGE_RESTORE_ALARM_PREFIX = "inkade-badge-restore:";
+
+interface PendingBadgeRestore {
+  readonly tabId: number | undefined;
+  readonly restoreLookup: Pick<ClipLookupResult, "found" | "comments"> | null | undefined;
+}
+
+const pendingBadgeRestores = new Map<string, PendingBadgeRestore>();
+
+function badgeRestoreAlarmName(tabId: number | undefined): string {
+  return `${BADGE_RESTORE_ALARM_PREFIX}${tabId === undefined ? "global" : String(tabId)}`;
+}
+
+function parseBadgeRestoreTabId(name: string): number | undefined {
+  if (!name.startsWith(BADGE_RESTORE_ALARM_PREFIX)) return undefined;
+  const suffix = name.slice(BADGE_RESTORE_ALARM_PREFIX.length);
+  if (suffix === "global") return undefined;
+  const parsed = Number.parseInt(suffix, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+async function restoreTransientBadge(
+  tabId: number | undefined,
+  restoreLookup: Pick<ClipLookupResult, "found" | "comments"> | null | undefined,
+): Promise<void> {
+  const ext = getWebExt();
+  try {
+    if (tabId !== undefined && restoreLookup) {
+      await updateTabClipBadge(tabId, restoreLookup);
+      return;
+    }
+    await ext?.action?.setBadgeText({
+      text: "",
+      ...(tabId !== undefined ? { tabId } : {}),
+    });
+  } catch (err) {
+    console.warn(
+      "[Inkade Clipper] failed to restore transient tab badge:",
+      tabId,
+      formatRedactedDiagnostic(err),
+    );
+  }
+}
+
+/** Completes a transient badge restore triggered by a `chrome.alarms` wake or timer fallback. */
+export async function handleBadgeRestoreAlarm(name: string): Promise<void> {
+  const pending = pendingBadgeRestores.get(name);
+  pendingBadgeRestores.delete(name);
+  const ext = getWebExt();
+  try {
+    await ext?.alarms?.clear?.(name);
+  } catch (err) {
+    console.warn(
+      "[Inkade Clipper] failed to clear badge restore alarm:",
+      name,
+      formatRedactedDiagnostic(err),
+    );
+  }
+  if (pending) {
+    await restoreTransientBadge(pending.tabId, pending.restoreLookup);
+    return;
+  }
+  const tabId = parseBadgeRestoreTabId(name);
+  if (tabId !== undefined) {
+    await updateTabClipBadge(tabId, null);
+  }
+}
+
+function scheduleFallbackBadgeRestore(name: string): void {
+  setTimeout(() => {
+    void handleBadgeRestoreAlarm(name);
+  }, TRANSIENT_BADGE_RESTORE_DELAY_MS);
+}
+
+function scheduleTransientBadgeRestore(
+  tabId: number | undefined,
+  restoreLookup: Pick<ClipLookupResult, "found" | "comments"> | null | undefined,
+): void {
+  const name = badgeRestoreAlarmName(tabId);
+  pendingBadgeRestores.set(name, { tabId, restoreLookup });
+  const ext = getWebExt();
+  if (ext?.alarms?.create) {
+    try {
+      const creation = ext.alarms.create(name, {
+        when: Date.now() + TRANSIENT_BADGE_RESTORE_DELAY_MS,
+      });
+      if (creation && typeof creation.then === "function") {
+        void creation.then(
+          () => undefined,
+          (err) => {
+            console.warn("[Inkade Clipper] alarms.create failed; using badge timer fallback:", err);
+            scheduleFallbackBadgeRestore(name);
+          },
+        );
+      }
+      return;
+    } catch (err) {
+      console.warn(
+        "[Inkade Clipper] alarms.create threw; using badge timer fallback:",
+        formatRedactedDiagnostic(err),
+      );
+    }
+  }
+  scheduleFallbackBadgeRestore(name);
 }
 
 export async function setTransientBadge(
@@ -122,13 +247,7 @@ export async function setTransientBadge(
       ...(tabId !== undefined ? { tabId } : {}),
     });
     await ext.action.setBadgeText({ text, ...(tabId !== undefined ? { tabId } : {}) });
-    setTimeout(() => {
-      if (tabId !== undefined && restoreLookup) {
-        void updateTabClipBadge(tabId, restoreLookup);
-      } else {
-        void ext.action?.setBadgeText({ text: "", ...(tabId !== undefined ? { tabId } : {}) });
-      }
-    }, 3000);
+    scheduleTransientBadgeRestore(tabId, restoreLookup);
   } catch (err) {
     console.warn("[Inkade Clipper] failed to set transient tab badge:", tabId, err);
   }

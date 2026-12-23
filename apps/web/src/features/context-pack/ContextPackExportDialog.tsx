@@ -3,6 +3,7 @@ import {
   DEFAULT_ADHOC_CONTEXT_MAX_TOKENS,
   type ContextPackAdhocPromptPreset,
   type DocumentRecord,
+  type RenderAdhocContextPackInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
@@ -41,27 +42,39 @@ import {
 
 function isPermissionOrNotFoundError(error: unknown): boolean {
   if (isInkadeApiError(error)) {
-    if (error.status >= 400 && error.status < 500) return true;
     return (
+      error.status === 401 ||
+      error.status === 403 ||
+      error.status === 404 ||
       error.code === "UNAUTHORIZED" ||
       error.code === "FORBIDDEN" ||
       error.code === "NOT_FOUND"
     );
   }
-  if (error instanceof Error) {
-    return /\b(401|403|404|UNAUTHORIZED|FORBIDDEN|NOT_FOUND)\b/i.test(error.message);
+  if (typeof error === "object" && error !== null) {
+    const status = "status" in error ? error.status : undefined;
+    const code = "code" in error ? error.code : undefined;
+    return (
+      status === 401 ||
+      status === 403 ||
+      status === 404 ||
+      code === "UNAUTHORIZED" ||
+      code === "FORBIDDEN" ||
+      code === "NOT_FOUND"
+    );
   }
   return false;
 }
 
 const TOKEN_BUDGET_OPTIONS = [8_000, DEFAULT_ADHOC_CONTEXT_MAX_TOKENS, 32_000, 64_000] as const;
 
-function buildLocalFallbackMarkdown(
+function buildLocalFallbackContextPack(
   queryClient: ReturnType<typeof useQueryClient>,
   documentIds: readonly string[] | undefined,
-): string {
-  if (!documentIds || documentIds.length === 0) return "";
+): { readonly markdown: string; readonly includedCount: number } {
+  if (!documentIds || documentIds.length === 0) return { markdown: "", includedCount: 0 };
   const sections: string[] = [];
+  let includedCount = 0;
   for (const rawId of documentIds) {
     const detail = queryClient.getQueryData<DocumentRecord>(
       inkadeQueryKeys.document(asDocumentId(rawId)),
@@ -77,8 +90,9 @@ function buildLocalFallbackMarkdown(
     }
     if (!body) continue;
     sections.push(`# ${detail.title}\n\n${body}`);
+    includedCount += 1;
   }
-  return sections.join("\n\n---\n\n");
+  return { markdown: sections.join("\n\n---\n\n"), includedCount };
 }
 
 function ExportTemplateSelect({
@@ -189,18 +203,23 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
     });
   }, [whoamiQuery.data?.effectiveSummary]);
 
-  const request = useMemo(
-    () => (draft ? { ...draft.input, maxTokens, promptPreset: preset } : null),
-    [draft, maxTokens, preset],
+  const request = useMemo<RenderAdhocContextPackInput | null>(
+    () => (draft ? { ...draft.input, maxTokens } : null),
+    [draft, maxTokens],
   );
 
   const renderQuery = useQuery({
     queryKey: request
       ? [...inkadeQueryKeys.contextPackAdhoc(request), scopeFingerprint]
       : [...inkadeQueryKeys.contextPackPrefix(), "adhoc", null, scopeFingerprint],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       if (!request) throw new Error("context-pack export request missing");
-      return client.contextPacks.renderAdhoc(request);
+      const renderAdhocWithSignal: (
+        input: RenderAdhocContextPackInput,
+        options: { readonly signal: AbortSignal },
+      ) => ReturnType<typeof client.contextPacks.renderAdhoc> =
+        client.contextPacks.renderAdhoc.bind(client.contextPacks);
+      return renderAdhocWithSignal(request, { signal });
     },
     enabled: request !== null && open,
     retry: false,
@@ -209,11 +228,16 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
 
   const isPermissionDenied = renderQuery.isError && isPermissionOrNotFoundError(renderQuery.error);
 
-  const offlineFallbackMarkdown = useMemo(() => {
-    if (!renderQuery.isError || !open || isPermissionDenied) return "";
-    if (!isLikelyNetworkError(renderQuery.error)) return "";
-    return buildLocalFallbackMarkdown(queryClient, draft?.input.documentIds);
+  const offlineFallback = useMemo(() => {
+    if (!renderQuery.isError || !open || isPermissionDenied) {
+      return { markdown: "", includedCount: 0 };
+    }
+    if (!isLikelyNetworkError(renderQuery.error)) {
+      return { markdown: "", includedCount: 0 };
+    }
+    return buildLocalFallbackContextPack(queryClient, draft?.input.documentIds);
   }, [draft?.input.documentIds, isPermissionDenied, open, queryClient, renderQuery.error, renderQuery.isError]);
+  const offlineFallbackMarkdown = offlineFallback.markdown;
 
   const markdown = useMemo(() => {
     let rawBody = "";
@@ -235,7 +259,7 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
   if (!renderQuery.isError && renderQuery.data) {
     includedCount = renderQuery.data.includedCount;
   } else if (offlineFallbackMarkdown) {
-    includedCount = 1;
+    includedCount = offlineFallback.includedCount;
   }
 
   const handleCopy = async (): Promise<void> => {

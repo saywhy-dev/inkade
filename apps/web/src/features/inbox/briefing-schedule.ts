@@ -1,14 +1,24 @@
 import { ignoreExpectedError } from "@inkade/core";
 
 export type BriefingScheduleFrequency = "daily" | "weekdays" | "weekly" | "custom";
+export type SimpleBriefingScheduleFrequency = Exclude<BriefingScheduleFrequency, "custom">;
 
 export interface SimpleBriefingSchedule {
-  readonly frequency: BriefingScheduleFrequency;
+  readonly frequency: SimpleBriefingScheduleFrequency;
   readonly hour: number;
   readonly minute: number;
   /** 0 = Sunday .. 6 = Saturday (used when frequency === "weekly"). */
   readonly weekday: number;
 }
+
+export interface CustomBriefingSchedule {
+  readonly frequency: "custom";
+  readonly hour: number | null;
+  readonly minute: number | null;
+  readonly weekday: number;
+}
+
+export type ParsedBriefingSchedule = SimpleBriefingSchedule | CustomBriefingSchedule;
 
 function parseStrictInt(raw: string, min: number, max: number): number | null {
   if (!/^\d+$/.test(raw)) return null;
@@ -22,10 +32,10 @@ function pad2(n: number): string {
 }
 
 /** Parses simple 5-field Cron expressions into structured plain-language controls. */
-export function parseCronToSimpleSchedule(cronExpr: string): SimpleBriefingSchedule {
+export function parseCronToSimpleSchedule(cronExpr: string): ParsedBriefingSchedule {
   const parts = cronExpr.trim().split(/\s+/);
   if (parts.length !== 5) {
-    return { frequency: "custom", hour: 7, minute: 30, weekday: 1 };
+    return { frequency: "custom", hour: null, minute: null, weekday: 1 };
   }
   const [minPart = "", hourPart = "", domPart = "", monthPart = "", dowPart = ""] = parts;
   const minute = parseStrictInt(minPart, 0, 59);
@@ -33,8 +43,8 @@ export function parseCronToSimpleSchedule(cronExpr: string): SimpleBriefingSched
   if (minute === null || hour === null || domPart !== "*" || monthPart !== "*") {
     return {
       frequency: "custom",
-      hour: hour === null ? 7 : hour,
-      minute: minute === null ? 30 : minute,
+      hour,
+      minute,
       weekday: 1,
     };
   }
@@ -130,7 +140,7 @@ export function computeNextBriefingOccurrence(
   now: Date = new Date(),
 ): string | null {
   const simple = parseCronToSimpleSchedule(cronExpr);
-  if (simple.frequency === "custom") return null;
+  if (simple.frequency === "custom" || simple.hour === null || simple.minute === null) return null;
 
   const trimmedTz = timezone.trim();
   const tz = trimmedTz.length > 0 ? trimmedTz : "UTC";

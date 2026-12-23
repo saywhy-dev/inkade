@@ -1,6 +1,6 @@
 import type { DocumentId } from "@inkade/core";
-import { ignoreExpectedError } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useState } from "react";
 import { InlineCallout } from "@inkade/ui/composites";
 import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
 import {
@@ -97,17 +97,24 @@ export function PopupNoticeCards({
   onOpenDoc,
 }: PopupNoticeCardsProps) {
   const { t } = useInkadeTranslation();
+  const [copyFailed, setCopyFailed] = useState(false);
   const canGrantHostPerm = missingHostPermission && isGrantableHttpUrl(activeTabUrl);
   const authExpired = connection.status === "error" && isAuthErrorText(connection.error);
 
   const handleCopyFallbackLink = () => {
     if (!activeTabUrl) return;
     const text = activeTabTitle ? `${activeTabTitle}\n${activeTabUrl}` : activeTabUrl;
+    setCopyFailed(false);
     void (async () => {
       try {
-        await navigator.clipboard?.writeText(text);
+        const clipboard = navigator.clipboard;
+        if (!clipboard || typeof clipboard.writeText !== "function") {
+          throw new Error("Clipboard API unavailable");
+        }
+        await clipboard.writeText(text);
       } catch (err) {
-        ignoreExpectedError(err, "unsupported_platform");
+        console.warn("[Inkade Clipper] Failed to copy fallback link:", err);
+        setCopyFailed(true);
       }
     })();
   };
@@ -219,6 +226,11 @@ export function PopupNoticeCards({
               <span>{t("common.retry")}</span>
             </Button>
           </div>
+          {copyFailed ? (
+            <span className="text-[11px] text-destructive-text" role="alert">
+              {t("clipper.clipboardCopyFailed")}
+            </span>
+          ) : null}
         </Card>
       ) : null}
 

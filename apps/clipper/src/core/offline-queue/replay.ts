@@ -250,27 +250,34 @@ async function prepareClipPageEntry(
       : { preparedImages: [] as readonly PreparedClipImage[], updatedMarkdown: baseMarkdown };
   const effectiveMarkdown = preparedImagesResult.updatedMarkdown;
 
-  if (cleanPayload.existingDocumentId) {
-    return prepareClipPageUpdateEntry(
-      client,
-      itemWithMeta,
-      syncMeta,
-      cleanPayload,
-      cleanPayload.existingDocumentId,
-      effectiveMarkdown,
-      preparedImagesResult.preparedImages,
-      state,
-    );
-  }
-  return prepareClipPageCreateEntry(
-    client,
-    itemWithMeta,
-    syncMeta,
-    cleanPayload,
-    effectiveMarkdown,
-    preparedImagesResult.preparedImages,
-    state,
+  const personalNote = cleanPayload.personalNote?.trim() || undefined;
+  const noteAlreadyPersisted = Boolean(
+    personalNote &&
+      syncMeta.notePersisted === true &&
+      syncMeta.noteFingerprint === sha256Hex(personalNote),
   );
+  const entry = cleanPayload.existingDocumentId
+    ? await prepareClipPageUpdateEntry(
+        client,
+        itemWithMeta,
+        syncMeta,
+        cleanPayload,
+        cleanPayload.existingDocumentId,
+        effectiveMarkdown,
+        preparedImagesResult.preparedImages,
+        state,
+      )
+    : await prepareClipPageCreateEntry(
+        client,
+        itemWithMeta,
+        syncMeta,
+        cleanPayload,
+        effectiveMarkdown,
+        preparedImagesResult.preparedImages,
+        state,
+      );
+  if (!personalNote) return entry;
+  return { ...entry, personalNote, noteAlreadyPersisted };
 }
 
 export async function prepareSyncReplayEntry(

@@ -91,6 +91,25 @@ export function resolveFaviconUrl(article: ExtractedArticle, faviconBroken: bool
   return faviconUrl;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[<>&"']/g, (ch) => {
+    switch (ch) {
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case "&":
+        return "&amp;";
+      case '"':
+        return "&quot;";
+      case "'":
+        return "&#39;";
+      default:
+        return ch;
+    }
+  });
+}
+
 export function printSanitizedReaderArticle(article: ExtractedArticle, safeHtml: string): void {
   if (typeof document === "undefined") return;
   const iframe = document.createElement("iframe");
@@ -102,11 +121,10 @@ export function printSanitizedReaderArticle(article: ExtractedArticle, safeHtml:
     iframe.remove();
     return;
   }
-  const safeTitle = article.title.replace(/[<>&"]/g, (ch) =>
-    ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[ch] ?? ch,
-  );
+  const safeTitle = escapeHtml(article.title);
   const metaLine = [article.meta.author, article.meta.site || article.meta.domain, article.url]
-    .filter(Boolean)
+    .filter((part): part is string => Boolean(part))
+    .map(escapeHtml)
     .join(" · ");
   doc.open();
   doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${safeTitle}</title><style>

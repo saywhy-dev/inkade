@@ -1,4 +1,5 @@
-import { type SpaceId } from "@inkade/core";
+import type { SpaceId } from "@inkade/core";
+import { CLIPPER_TEMPLATE_BEHAVIORS } from "@inkade/core/pure";
 import { isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { resolveTargetSpaceId } from "../connection.ts";
@@ -31,6 +32,16 @@ export function isSyncPushBatchEligible(item: ClipperOfflineQueueItem): boolean 
   if (item.kind === "clip-page") {
     if (item.payload.mode === "server-ingest") return false;
     if (item.payload.existingDocumentId && item.payload.updateMetadataOnly) return false;
+    if (item.payload.templateBehavior === CLIPPER_TEMPLATE_BEHAVIORS.byKey.DailyOnly) {
+      return false;
+    }
+    if (
+      item.payload.templateBehavior === CLIPPER_TEMPLATE_BEHAVIORS.byKey.AppendExisting &&
+      !item.payload.existingDocumentId
+    ) {
+      return false;
+    }
+    if (item.payload.dedupeByUrl && !item.payload.existingDocumentId) return false;
     return true;
   }
   return false;

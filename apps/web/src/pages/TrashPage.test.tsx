@@ -509,6 +509,73 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
     }
   });
 
+  it("bulk restore uses bounded batches, removes each success immediately, and reports partial failures", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const docs = Array.from({ length: 12 }, (_, index) =>
+      makeTrashedDoc(`doc_partial_${index + 1}`, `Partial-${index + 1}-end`),
+    );
+    const restoredIds: string[] = [];
+    const failedId = docs[10]!.id;
+    const { client } = createStatefulTrashClient({
+      initialDocs: docs,
+      pageSize: 20,
+      onRestore: (id) => {
+        restoredIds.push(id);
+        if (id === failedId) return Promise.reject(new Error("restore exploded"));
+        return Promise.resolve({
+          ...docs.find((doc) => doc.id === id)!,
+          trashedAt: null,
+          contentMarkdown: "",
+          contentText: "",
+        });
+      },
+    });
+    const queryClient = makeTrashQueryClient();
+    const errorSpy = spyOn(inkadeNotifier, "error");
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("Partial-1-end"), {
+        label: "partial failure trash render",
+      });
+      const selectAll = container.querySelector<HTMLElement>('[aria-label="Select all trashed items"]');
+      act(() => {
+        selectAll!.click();
+      });
+      const restoreSelected = await waitForCondition(
+        () =>
+          [...container.querySelectorAll("button")].find((btn) =>
+            btn.textContent?.includes("Restore selected"),
+          ),
+        { label: "bulk restore action available" },
+      );
+      act(() => {
+        restoreSelected.click();
+      });
+      await waitForCondition(
+        () => !(container.textContent ?? "").includes("Partial-1-end") &&
+          errorSpy.mock.calls.length > 0,
+        { label: "partial restore settled" },
+      );
+      expect(restoredIds).toHaveLength(12);
+      expect(container.textContent).toContain("Partial-11-end");
+      expect(container.textContent).toContain("1 selected");
+      const errorTitle = String(errorSpy.mock.calls[0]?.[0] ?? "");
+      expect(errorTitle).toContain("Restored 11 documents; 1 failed to restore");
+      // Successful rows were cleared from cache; the failed row remains in trash.
+      expect(container.textContent).not.toContain("Partial-10-end");
+      expect(container.textContent).toContain("Partial-11-end");
+    } finally {
+      errorSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
   it("hides bulk and empty-trash hard delete when denyHardDelete is enforced", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc1 = makeTrashedDoc("doc_policy_1", "Policy One");

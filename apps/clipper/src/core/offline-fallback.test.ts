@@ -8,6 +8,7 @@ import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/moc
 import { syncClipPage } from "./clip-sync.ts";
 import { withOfflineFallback } from "./offline-fallback.ts";
 import { getOfflineQueueItemSyncMeta } from "./offline-queue.ts";
+import { isRetryableNetworkError } from "./offline-queue-policy.ts";
 
 const INGEST_PAYLOAD = {
   kind: "ingest-url" as const,
@@ -123,6 +124,29 @@ describe("apps/clipper withOfflineFallback", () => {
     );
     expect(queuedMeta.clientId).toBe(attemptedMut.clientId);
     expect(queuedMeta.partitionKey).toBe(attemptedMut.partitionKey);
+  });
+
+  test("programming TypeErrors are not treated as retryable network failures", async () => {
+    for (const message of [
+      "Cannot read properties of undefined (reading 'markdown')",
+      "x is not a function",
+    ]) {
+      const queued: string[] = [];
+      const bug = new TypeError(message);
+      const error = await withOfflineFallback(
+        () => Promise.reject(bug),
+        INGEST_PAYLOAD,
+        (msg) => {
+          queued.push(msg);
+        },
+        "queued",
+      ).catch((caught: unknown) => caught);
+      expect(error).toBe(bug);
+      expect(queued).toEqual([]);
+      expect(await loadOfflineQueueItems()).toHaveLength(0);
+    }
+    expect(isRetryableNetworkError(new TypeError("Load failed"))).toBe(true);
+    expect(isRetryableNetworkError(new TypeError("fetch failed"))).toBe(true);
   });
 
   test("a non-retryable error rethrows and enqueues nothing", async () => {

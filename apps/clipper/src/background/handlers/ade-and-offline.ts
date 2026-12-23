@@ -7,7 +7,11 @@ import {
   retryOfflineQueueItem,
 } from "../../core/offline-queue.ts";
 import type { EnqueueOfflineActionInput } from "../../core/offline-queue/types.ts";
-import { enqueueOfflineAction } from "../../core/offline-queue/storage.ts";
+import {
+  clearOfflineQueue,
+  enqueueOfflineAction,
+  removeOfflineQueueItem,
+} from "../../core/offline-queue/storage.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
 import type {
   CLIPPER_MESSAGES,
@@ -152,6 +156,43 @@ export function handleRetryOfflineQueueItemMessage(
       const snapshot = await readClipperQueueSnapshot();
       broadcastClipperStateChanged({ reason: "offline-flushed" });
       sendResponse({ ok: true, ...res, snapshot });
+    } catch (err) {
+      sendResponse({ ok: false, error: formatErrorMessage(err) });
+    }
+  })();
+  return true;
+}
+
+export function handleClearOfflineQueueMessage(sendResponse: SendRuntimeResponse): boolean {
+  void (async () => {
+    try {
+      // `clearOfflineQueue` runs inside `withOfflineQueueLock`, serializing with enqueue/flush.
+      await clearOfflineQueue();
+      const snapshot = await readClipperQueueSnapshot();
+      broadcastClipperStateChanged({ reason: "offline-queue-cleared" });
+      sendResponse({ ok: true, snapshot });
+    } catch (err) {
+      sendResponse({ ok: false, error: formatErrorMessage(err) });
+    }
+  })();
+  return true;
+}
+
+export function handleRemoveOfflineQueueItemMessage(
+  msg: Extract<
+    ClipperBackgroundMessage,
+    { readonly type: typeof CLIPPER_MESSAGES.removeOfflineQueueItem }
+  >,
+  sendResponse: SendRuntimeResponse,
+): boolean {
+  if (!msg.id) return false;
+  void (async () => {
+    try {
+      // `removeOfflineQueueItem` runs inside `withOfflineQueueLock`, serializing with enqueue/flush.
+      await removeOfflineQueueItem(msg.id);
+      const snapshot = await readClipperQueueSnapshot();
+      broadcastClipperStateChanged({ reason: "offline-queue-removed" });
+      sendResponse({ ok: true, snapshot });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }

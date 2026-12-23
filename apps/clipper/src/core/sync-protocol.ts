@@ -49,6 +49,8 @@ export interface ClipperQueuedSyncMeta {
   readonly dailyNodeMutationId?: string | undefined;
   readonly baseVersion?: number | undefined;
   readonly baseContentSha256?: string | undefined;
+  readonly notePersisted?: boolean | undefined;
+  readonly noteFingerprint?: string | undefined;
 }
 
 interface PersistedSyncClientState {

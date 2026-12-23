@@ -216,9 +216,9 @@ describe("Stage 5 Wave 5B settings contracts (S00-S03, S06, S07)", () => {
     }
   });
 
-  it("resets surfaceTheme to light and accentPreset to mono on AppearanceSettings reset", async () => {
+  it("resets surfaceTheme, preferred dark surface, and accentPreset on AppearanceSettings reset", async () => {
     const client = createTestInkadeClient();
-    usePreferencesStore.getState().setSurfaceTheme("light-dimmed");
+    usePreferencesStore.getState().setSurfaceTheme("dark-dimmed");
     usePreferencesStore.getState().setAccentPreset("indigo");
     mounted = await renderWithApp(<AppearanceSettings />, { container: harness!.container, client });
     const resetBtn = harness!.container.querySelector<HTMLButtonElement>('[data-testid="appearance-reset-defaults-btn"]');
@@ -227,7 +227,9 @@ describe("Stage 5 Wave 5B settings contracts (S00-S03, S06, S07)", () => {
       resetBtn?.click();
     });
     expect(usePreferencesStore.getState().surfaceTheme).toBe("light");
+    expect(usePreferencesStore.getState().themePreference).toBe("system");
     expect(usePreferencesStore.getState().preferredLightSurface).toBe("light");
+    expect(usePreferencesStore.getState().preferredDarkSurface).toBe("dark");
     expect(usePreferencesStore.getState().accentPreset).toBe("mono");
   });
 

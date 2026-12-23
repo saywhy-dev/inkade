@@ -1,7 +1,6 @@
 import {
   asDocumentId,
   ID_PREFIXES,
-  ignoreExpectedError,
   isPrefixedId,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -10,6 +9,7 @@ import {
 } from "@inkade/core/pure";
 import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
+import { formatRedactedDiagnostic } from "../../shared/webext.ts";
 import { clipperUtf8ByteLength } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { uploadPreparedClipImages } from "../image-mirror.ts";
@@ -27,8 +27,8 @@ async function uploadEntryAttachments(
   entry: PreparedSyncReplayEntry,
   primaryResult: SyncPushMutationResult | undefined,
   aliasMap: Map<string, string>,
-): Promise<void> {
-  if (!entry.docId) return;
+): Promise<DocumentId | undefined> {
+  if (!entry.docId) return undefined;
   const aliasedDocId = aliasMap.get(entry.docId);
   const resolvedDocId =
     (primaryResult?.canonicalEntityId &&
@@ -62,13 +62,41 @@ async function uploadEntryAttachments(
       });
     } catch (err) {
       // snapshot.html is best-effort metadata; the clip content is already persisted.
-      ignoreExpectedError(err, "optimistic_secondary");
+      console.warn(
+        "[Inkade Clipper] Offline replay HTML snapshot upload failed:",
+        resolvedDocId,
+        formatRedactedDiagnostic(err),
+      );
     }
   }
 
   if (entry.preparedImages.length > 0 && typeof client.attachments?.upload === "function") {
-    await uploadPreparedClipImages(client, resolvedDocId, entry.preparedImages);
+    const uploadRes = await uploadPreparedClipImages(client, resolvedDocId, entry.preparedImages);
+    if (uploadRes.failedCount > 0) {
+      console.warn(
+        "[Inkade Clipper] Offline replay image upload failed for clip:",
+        resolvedDocId,
+        uploadRes.failedIds,
+      );
+    }
   }
+  return resolvedDocId;
+}
+
+async function persistEntryPersonalNote(
+  client: InkadeClient,
+  entry: PreparedSyncReplayEntry,
+  docId: DocumentId | undefined,
+): Promise<void> {
+  const note = entry.personalNote?.trim();
+  if (!note || entry.noteAlreadyPersisted || !docId) return;
+  if (typeof client.comments?.create !== "function") return;
+  await client.comments.create({
+    targetType: "document",
+    targetId: docId,
+    anchorKind: "entity",
+    bodyMarkdown: note,
+  });
 }
 
 async function handlePushBatchError(
@@ -151,12 +179,40 @@ async function processPushBatchResults(
     if (!entry) continue;
     const failure = findEntryFailureResult(entry, resultByMutationId);
     if (!failure) {
-      await uploadEntryAttachments(
+      const resolvedDocId = await uploadEntryAttachments(
         client,
         entry,
         resultByMutationId.get(entry.primaryMutationId),
         aliasMap,
       );
+      try {
+        await persistEntryPersonalNote(client, entry, resolvedDocId);
+      } catch (noteErr) {
+        const updatedNote = buildFailedQueueItemPatch(entry.item, noteErr, nowMs);
+        lastError = updatedNote.lastError?.message;
+        remaining.push(updatedNote);
+        if (updatedNote.status !== "dead_letter") {
+          stoppedOnRetryWait = true;
+          for (let j = i + 1; j < batch.length; j += 1) {
+            const later = batch[j];
+            if (!later) continue;
+            const laterFailure = findEntryFailureResult(later, resultByMutationId);
+            if (!laterFailure) {
+              await uploadEntryAttachments(
+                client,
+                later,
+                resultByMutationId.get(later.primaryMutationId),
+                aliasMap,
+              );
+              synced += 1;
+            } else {
+              remaining.push(later.item);
+            }
+          }
+          break;
+        }
+        continue;
+      }
       synced += 1;
       continue;
     }

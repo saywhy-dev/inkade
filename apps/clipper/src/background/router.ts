@@ -5,8 +5,10 @@ import {
   type SendRuntimeResponse,
 } from "../shared/runtime-protocol.ts";
 import {
+  handleClearOfflineQueueMessage,
   handleEnqueueOfflineActionMessage,
   handleFlushOfflineQueueMessage,
+  handleRemoveOfflineQueueItemMessage,
   handleRetryOfflineQueueItemMessage,
   handleUiDispatchAdeMessage,
 } from "./handlers/ade-and-offline.ts";
@@ -92,6 +94,10 @@ export const BACKGROUND_MESSAGE_ROUTES: {
     handleRetryOfflineQueueItemMessage(msg, sendResponse),
   [CLIPPER_MESSAGES.enqueueOfflineAction]: (msg, _sender, sendResponse) =>
     handleEnqueueOfflineActionMessage(msg, sendResponse),
+  [CLIPPER_MESSAGES.clearOfflineQueue]: (_msg, _sender, sendResponse) =>
+    handleClearOfflineQueueMessage(sendResponse),
+  [CLIPPER_MESSAGES.removeOfflineQueueItem]: (msg, _sender, sendResponse) =>
+    handleRemoveOfflineQueueItemMessage(msg, sendResponse),
   [CLIPPER_MESSAGES.offlineQueueSnapshot]: (_msg, _sender, sendResponse) =>
     handleOfflineQueueSnapshotMessage(sendResponse),
   [CLIPPER_MESSAGES.connectionChange]: (msg, _sender, sendResponse) =>

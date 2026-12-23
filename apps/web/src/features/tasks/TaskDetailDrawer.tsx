@@ -422,6 +422,7 @@ function TaskDelegateDialog({
   const { t } = useInkadeTranslation();
   const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
   const [prompt, setPrompt] = useState("");
+  const [adeKindTouched, setAdeKindTouched] = useState(false);
   const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: open });
   const onlineHostSet = useMemo(
     () =>
@@ -439,6 +440,26 @@ function TaskDelegateDialog({
     onError: (err) => inkadeNotifier.error(t("tasks.delegateActionFailed"), err),
   });
 
+  useEffect(() => {
+    setPrompt("");
+    setAdeKind(DEFAULT_HOST_KIND);
+    setAdeKindTouched(false);
+  }, [open, task.id]);
+
+  useEffect(() => {
+    if (!open || adeKindTouched) return;
+    const firstOnlineHost = bridgeSessionsQuery.data?.[0]?.adeKind;
+    if (firstOnlineHost && firstOnlineHost !== adeKind) {
+      setAdeKind(firstOnlineHost);
+    }
+  }, [adeKind, adeKindTouched, bridgeSessionsQuery.data, open]);
+
+  let offlineHint: string | null = null;
+  if (!bridgeSessionsQuery.isPending && !bridgeSessionsQuery.isError) {
+    if (onlineHostSet.size === 0) offlineHint = t("tasks.delegateNoOnlineHostHint");
+    else if (!onlineHostSet.has(adeKind)) offlineHint = t("tasks.delegateHostOfflineHint");
+  }
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-sm">
@@ -447,7 +468,14 @@ function TaskDelegateDialog({
           <DialogDescription>{task.title}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-2.5">
-          <Select onValueChange={(v) => v && setAdeKind(v)} value={adeKind}>
+          <Select
+            onValueChange={(v) => {
+              if (!v) return;
+              setAdeKindTouched(true);
+              setAdeKind(v);
+            }}
+            value={adeKind}
+          >
             <SelectTrigger data-testid="task-delegate-host-select" size="sm">
               <SelectValue>
                 <span className="inline-flex items-center gap-1.5">
@@ -471,6 +499,14 @@ function TaskDelegateDialog({
               ))}
             </SelectPopup>
           </Select>
+          {offlineHint ? (
+            <p
+              className="text-[11px] text-muted-foreground"
+              data-testid="task-delegate-host-offline-hint"
+            >
+              {offlineHint}
+            </p>
+          ) : null}
           <Input
             data-testid="task-delegate-prompt-input"
             onChange={(e) => setPrompt(e.target.value)}
@@ -527,11 +563,26 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
   const [delegateOpen, setDelegateOpen] = useState(false);
   const [returnChain, setReturnChain] = useState<readonly TaskRecord[]>([]);
   const closingRef = useRef(false);
+  const chainNavigationTargetRef = useRef<TaskId | null>(null);
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
 
+  const currentTaskId = task?.id ?? null;
   useEffect(() => {
-    if (!open) setReturnChain([]);
-  }, [open]);
+    if (!open) {
+      chainNavigationTargetRef.current = null;
+      setReturnChain([]);
+      return;
+    }
+    if (
+      chainNavigationTargetRef.current !== null &&
+      chainNavigationTargetRef.current === currentTaskId
+    ) {
+      chainNavigationTargetRef.current = null;
+      return;
+    }
+    chainNavigationTargetRef.current = null;
+    setReturnChain([]);
+  }, [currentTaskId, open]);
   const parentTaskId = task?.parentTaskId ?? null;
   const parentTaskQuery = useInkadeTask(
     parentTaskId && !parentTaskProp ? parentTaskId : undefined,
@@ -665,6 +716,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
 
   const handleSelectSubtaskWithChain = onSelectSubtask
     ? (subtask: TaskRecord): void => {
+        chainNavigationTargetRef.current = subtask.id;
         setReturnChain((prev) => [...prev, task]);
         onSelectSubtask(subtask);
       }
@@ -676,6 +728,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           const previous = returnChain[returnChain.length - 1];
           setReturnChain((prev) => prev.slice(0, -1));
           if (!previous) return;
+          chainNavigationTargetRef.current = previous.id;
           if (onSelectParentTask) onSelectParentTask(previous.id);
           else onSelectSubtask?.(previous);
         }

@@ -35,7 +35,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { AutonomyDial } from "../../../features/agents/AutonomyDial.tsx";
 import { ScopeTreePicker } from "../../../features/agents/ScopeTreePicker.tsx";
-import { DEFAULT_TOKEN_SCOPE } from "./token-scope-utils.ts";
+import { DEFAULT_TOKEN_SCOPE, getScopeConfirmationTransition } from "./token-scope-utils.ts";
 
 export interface CreateTokenDialogProps {
   readonly open: boolean;
@@ -90,6 +90,14 @@ export function CreateTokenDialog({
   const submitBlocked =
     isSpaceSelectionEmpty || (requiresAllWorkspaceConfirm && !allWorkspaceConfirmed);
 
+  const applyScopeUpdate = (next: TokenScope): void => {
+    const transition = getScopeConfirmationTransition(next, false);
+    if (!transition.requiresConfirmation) {
+      setAllWorkspaceConfirmed(false);
+    }
+    setTokenScope(next);
+  };
+
   const handleSubmit = form.handleSubmit((values) => {
     if (submitBlocked) return;
     onCreate({ name: values.tokenName.trim(), scope: tokenScope });
@@ -120,7 +128,7 @@ export function CreateTokenDialog({
               />
               <AutonomyDial
                 onChange={(mode: ExecutionMode) =>
-                  setTokenScope((prev) => ({ ...prev, ...quietModeToScopePatch(mode) }))
+                  applyScopeUpdate({ ...tokenScope, ...quietModeToScopePatch(mode) })
                 }
                 summary={summary}
                 value={summary.mode}
@@ -129,12 +137,7 @@ export function CreateTokenDialog({
               <Separator />
               <ScopeTreePicker
                 availableTags={availableTags}
-                onChange={(next) => {
-                  if (next.spaceIds !== "*" || next.permission === TOKEN_PERMISSIONS.byKey.Read) {
-                    setAllWorkspaceConfirmed(false);
-                  }
-                  setTokenScope(next);
-                }}
+                onChange={applyScopeUpdate}
                 spaces={spaces}
                 value={tokenScope}
                 variant="embedded"

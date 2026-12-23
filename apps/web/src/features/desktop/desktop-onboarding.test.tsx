@@ -308,7 +308,21 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     document.body.appendChild(container);
     mounted = await renderWithApp(
       <LocalToRemoteMigrationWizard
-        createRemoteClient={() => makeFakeMigrationClient()}
+        createRemoteClient={() => ({
+          ...makeFakeMigrationClient(),
+          migration: {
+            preflight: () =>
+              Promise.resolve({
+                workspaceId: asWorkspaceId("ws_remote"),
+                state: "truly_empty" as const,
+                pristineSeedDocuments: [],
+                userDocumentCount: 0,
+                userTaskCount: 0,
+                userProjectCount: 0,
+              }),
+            purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+          },
+        })}
         localClient={makeFakeMigrationClient()}
         runMigration={(input) => {
           attempt += 1;
@@ -406,6 +420,11 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     const startBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="migration-start-btn"]',
     );
+    expect(startBtn?.disabled).toBe(true);
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')).not.toBeNull();
+    expect(startBtn?.disabled).toBe(false);
     await clickButton(startBtn!);
     await flushUi();
 
@@ -567,6 +586,155 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
     await flushUi();
     expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("empty and ready");
+  });
+
+  it("aborts stale preflight responses when input changes and requires matching preflight before submit", async () => {
+    const remoteA = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () =>
+          Promise.resolve({
+            workspaceId: asWorkspaceId("ws_a"),
+            state: "truly_empty" as const,
+            pristineSeedDocuments: [],
+            userDocumentCount: 0,
+            userTaskCount: 0,
+            userProjectCount: 0,
+          }),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+    const remoteB = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () =>
+          Promise.resolve({
+            workspaceId: asWorkspaceId("ws_b"),
+            state: "has_user_content" as const,
+            pristineSeedDocuments: [],
+            userDocumentCount: 9,
+            userTaskCount: 1,
+            userProjectCount: 0,
+          }),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+    let resolveSlowA!: () => void;
+    const slowA = new Promise<void>((resolve) => {
+      resolveSlowA = resolve;
+    });
+    let urlSeenForA = "";
+    const createRemoteClient = ({ serverUrl }: { readonly serverUrl: string; readonly token: string }) => {
+      if (serverUrl.includes("server-a")) {
+        urlSeenForA = serverUrl;
+        return {
+          ...makeFakeMigrationClient(),
+          migration: {
+            preflight: async () => {
+              await slowA;
+              return remoteA.migration.preflight();
+            },
+            purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+          },
+        };
+      }
+      return remoteB;
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={createRemoteClient}
+        localClient={makeFakeMigrationClient()}
+        runMigration={() => Promise.reject(new Error("capture-only stub"))}
+      />,
+      { container },
+    );
+    await flushUi();
+    const urlInput = container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!;
+    const tokenInput = container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!;
+    await act(async () => {
+      setInputValue(urlInput, "https://server-a.example.com");
+      setInputValue(tokenInput, "tok_a");
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    expect(urlSeenForA).toBe("https://server-a.example.com");
+    // Change target while A preflight is still pending.
+    await act(async () => {
+      setInputValue(urlInput, "https://server-b.example.com");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveSlowA();
+      await slowA;
+      await Promise.resolve();
+    });
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="migration-start-btn"]')?.disabled).toBe(true);
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("9 documents");
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="migration-start-btn"]')?.disabled).toBe(false);
+
+    // Editing input again invalidates the completed preflight and disables submit.
+    await act(async () => {
+      setInputValue(tokenInput, "tok_b_changed");
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="migration-start-btn"]')?.disabled).toBe(true);
+  });
+
+  it("surfaces non-network local source count failures instead of silently swallowing them", async () => {
+    const remote = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () =>
+          Promise.resolve({
+            workspaceId: asWorkspaceId("ws_default"),
+            state: "truly_empty" as const,
+            pristineSeedDocuments: [],
+            userDocumentCount: 0,
+            userTaskCount: 0,
+            userProjectCount: 0,
+          }),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+    const localClient: MigrationClientLike = {
+      ...makeFakeMigrationClient(),
+      sync: {
+        ...makeFakeMigrationClient().sync,
+        pull: () => Promise.reject(new Error("local pull unauthorized 401")),
+      },
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={() => remote}
+        localClient={localClient}
+        runMigration={() => Promise.reject(new Error("capture-only stub"))}
+      />,
+      { container },
+    );
+    await flushUi();
+    await act(async () => {
+      setInputValue(container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!, "https://inkade.example.com");
+      setInputValue(container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!, "tok_secret_12345");
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    const diagnostic = container.querySelector<HTMLElement>('[data-testid="migration-local-source-diagnostic"]');
+    expect(diagnostic).not.toBeNull();
+    expect(diagnostic?.getAttribute("role")).toBe("alert");
+    expect(diagnostic?.textContent).toContain("Failed to read local source counts");
   });
 
   it("renders desktop MarkdownMirrorPanel controls and reports the runtime result without owning a scheduler", async () => {

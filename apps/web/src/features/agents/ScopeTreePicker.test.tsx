@@ -32,6 +32,37 @@ describe("ScopeTreePicker allowedEntityTypes V2 contract", () => {
     harness = null;
   });
 
+  it("keeps an explicit empty trust tier allowlist (fail-closed) and only clears the field on All", async () => {
+    const snapshots: TokenScope[] = [];
+    const baseScope: TokenScope = {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: true,
+      allowedTrustTiers: ["owner_authored"],
+    };
+    const mountPicker = async (value: TokenScope): Promise<void> => {
+      if (mounted) await mounted.unmount();
+      mounted = await renderWithApp(
+        <ScopeTreePicker
+          onChange={(next) => snapshots.push(next)}
+          spaces={[makeTestSpace()]}
+          value={value}
+        />,
+        { container: harness!.container },
+      );
+    };
+    await mountPicker(baseScope);
+    click(harness!.container.querySelector('[data-testid="scope-trust-owner_authored"]'));
+    expect(snapshots.at(-1)?.allowedTrustTiers).toEqual([]);
+    expect("allowedTrustTiers" in snapshots.at(-1)!).toBe(true);
+
+    await mountPicker(snapshots.at(-1)!);
+    click(harness!.container.querySelector('[data-testid="scope-trust-all-btn"]'));
+    expect(snapshots.at(-1)?.allowedTrustTiers).toBeUndefined();
+    expect("allowedTrustTiers" in snapshots.at(-1)!).toBe(false);
+  });
+
   it("supports unrestricted, wildcard custom:*, multi-select entity types, and explicit empty deny-all", async () => {
     const snapshots: TokenScope[] = [];
     const baseScope: TokenScope = {

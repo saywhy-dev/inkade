@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { JSDOM } from "jsdom";
+import { makeSampleArticle } from "../test-helpers/fixtures.ts";
+import { printSanitizedReaderArticle } from "./ReaderOverlayUtils.ts";
+
+describe("ReaderOverlayUtils printSanitizedReaderArticle metadata escaping", () => {
+  let dom: JSDOM;
+  let prevDocument: PropertyDescriptor | undefined;
+  let prevWindow: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    dom = new JSDOM("<!doctype html><html><body></body></html>", {
+      url: "https://example.com/",
+    });
+    // Avoid firing the print timer in jsdom while still capturing doc.write output.
+    dom.window.setTimeout = () => 0;
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      writable: true,
+      value: dom.window.document,
+    });
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      writable: true,
+      value: dom.window,
+    });
+  });
+
+  afterEach(() => {
+    if (prevDocument) Object.defineProperty(globalThis, "document", prevDocument);
+    else delete (globalThis as { document?: unknown }).document;
+    if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
+    else delete (globalThis as { window?: unknown }).window;
+    dom.window.close();
+  });
+
+  test("escapes author, site/domain, and URL before doc.write", () => {
+    const article = makeSampleArticle({
+      title: `Title </title><script>alert("title")</script>`,
+      url: `https://example.com/"><img src=x onerror=alert(1)>`,
+      meta: {
+        domain: "</div><script>alert(1)</script>",
+        author: "<img src=x onerror=alert(2)>",
+        site: "</div><script>alert(3)</script>",
+      },
+    });
+    printSanitizedReaderArticle(article, "<p>safe body</p>");
+    const iframe = dom.window.document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    const doc = iframe?.contentDocument;
+    expect(doc).not.toBeNull();
+    expect(doc?.querySelector("script")).toBeNull();
+    expect(doc?.querySelector("img")).toBeNull();
+    expect(doc?.body.innerHTML).not.toContain("<script>");
+    expect(doc?.body.innerHTML).not.toContain("<img src=x");
+    expect(doc?.body.innerHTML).toContain("&lt;img src=x onerror=alert(2)&gt;");
+    expect(doc?.body.innerHTML).toContain("&lt;/div&gt;&lt;script&gt;alert(3)&lt;/script&gt;");
+    expect(doc?.querySelector("h1")?.textContent).toContain("<script>");
+  });
+});

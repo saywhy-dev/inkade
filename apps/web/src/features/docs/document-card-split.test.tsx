@@ -1,5 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { asDocumentId, asLinkId, asSpaceId, type DocumentRecord } from "@inkade/core";
 import { act } from "react";
 import {
@@ -16,6 +16,7 @@ import {
   extractCardCandidatesFromMarkdown,
 } from "./document-card-split.ts";
 import { DocumentCardSplitDialog } from "./DocumentCardSplitDialog.tsx";
+import { inkadeNotifier } from "../shell/notifier.ts";
 
 function jsonRes(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -426,5 +427,334 @@ describe("document-card-split (R8)", () => {
     expect(createdBodies[0]?.idempotencyKey).not.toBe(createdBodies[1]?.idempotencyKey);
     expect(createdBodies[0]?.spaceId).toBe(writableSpace.id);
     expect(createdBodies[0]?.contentMarkdown).toContain("[[Bracket \\[Title\\]\\] End]]");
+  });
+
+  it("does not split on headings inside fenced code blocks, YAML frontmatter, or blockquotes", () => {
+    const markdown = [
+      "---",
+      "title: Notes",
+      "# frontmatter comment must not become a heading",
+      "---",
+      "# Top title ignored before first section?",
+      "## Alpha",
+      "Alpha intro.",
+      "",
+      "```bash",
+      "# shell comment inside backtick fence",
+      "echo hi",
+      "```",
+      "",
+      "~~~md",
+      "## fake heading inside tilde fence",
+      "~~~",
+      "",
+      "> # quoted heading is not a split point",
+      "",
+      "## Beta",
+      "Beta body.",
+    ].join("\n");
+    const candidates = extractCardCandidatesFromMarkdown({
+      sourceDocId: asDocumentId("doc_fences"),
+      sourceDocTitle: "Fences",
+      markdown,
+    });
+    expect(candidates.map((candidate) => candidate.title)).toEqual(["Alpha", "Beta"]);
+    expect(candidates[0]?.bodyMarkdown).toContain("# shell comment inside backtick fence");
+    expect(candidates[0]?.bodyMarkdown).toContain("## fake heading inside tilde fence");
+    expect(candidates[0]?.bodyMarkdown).not.toContain("## Beta");
+  });
+
+  it("classifies search errors: 401/403/500 surface, offline/404 degrade to no hints", async () => {
+    const sourceDoc = makeTestDoc({
+      id: asDocumentId("doc_err_src"),
+      title: "Errors",
+      contentMarkdown: "## Alpha\nAlpha body with enough characters for a candidate.",
+    });
+    const candidate = extractCardCandidatesFromMarkdown({
+      sourceDocId: sourceDoc.id,
+      sourceDocTitle: sourceDoc.title,
+      markdown: "## Alpha\nAlpha body with enough characters for a candidate.",
+    })[0]!;
+    const makeErrorClient = (failure: Error) => {
+      const client = createTestInkadeClient((input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/search")) return Promise.reject(failure);
+        return Promise.resolve(jsonRes({ ok: true }));
+      });
+      return client;
+    };
+    for (const status of [401, 403, 500]) {
+      const client = makeErrorClient(new Error(`HTTP ${status}`));
+      let rejected = false;
+      try {
+        await checkCardDuplicatesAndRelated({ client, candidate, sourceDocId: sourceDoc.id });
+      } catch {
+        rejected = true;
+      }
+      expect(rejected).toBe(true);
+    }
+    const offlineClient = makeErrorClient(new TypeError("Failed to fetch"));
+    const offlineHints = await checkCardDuplicatesAndRelated({
+      client: offlineClient,
+      candidate,
+      sourceDocId: sourceDoc.id,
+    });
+    expect(offlineHints).toEqual([]);
+  });
+
+  it("bounds duplicate search concurrency to <= 4 for up to 20 candidates", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const headings = Array.from({ length: 12 }, (_, index) => `## Section ${index + 1}\nBody ${index + 1}.`);
+    const sourceDoc = makeTestDoc({
+      id: asDocumentId("doc_many_candidates"),
+      title: "Many",
+      contentMarkdown: headings.join("\n\n"),
+    });
+    let active = 0;
+    let maxActive = 0;
+    let searchCalls = 0;
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(jsonRes({
+          principalKind: "api_token",
+          tokenId: "tok_1",
+          workspaceId: sourceDoc.workspaceId,
+          scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+        }));
+      }
+      if (url.includes("/api/v1/search/semantic")) {
+        return Promise.resolve(jsonRes({ hits: [], mode: "hybrid", provider: "local", model: "test", fallbackUsed: false, trustTier: "owner_authored" }));
+      }
+      if (url.includes("/api/v1/search")) {
+        searchCalls += 1;
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        return new Promise<Response>((resolve) => {
+          setTimeout(() => {
+            active -= 1;
+            resolve(jsonRes({ hits: [], nextCursor: null, hasMore: false, trustTier: "owner_authored" }));
+          }, 5);
+        });
+      }
+      return Promise.resolve(jsonRes({ ok: true }));
+    });
+    mounted = await renderWithApp(
+      <DocumentCardSplitDialog
+        onOpenChange={() => {}}
+        open
+        sourceDoc={sourceDoc}
+        spaces={[makeTestSpace()]}
+      />,
+      { container: harness.container, client },
+    );
+    await waitForCondition(() => searchCalls === 12, { label: "all candidate searches completed", timeoutMs: 4000 });
+    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(maxActive).toBeGreaterThan(0);
+  });
+
+  it("fails closed when scope is unknown and preserves skip decisions across background body updates", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const sourceDoc = makeTestDoc({
+      id: asDocumentId("doc_scope_unknown"),
+      title: "Scope",
+      contentMarkdown: "## Alpha\nAlpha body.\n\n## Beta\nBeta body.",
+    });
+    const pendingClient = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) return new Promise<Response>(() => undefined);
+      return Promise.resolve(jsonRes({ ok: true }));
+    });
+    const handle = await renderWithApp(
+      <DocumentCardSplitDialog
+        onOpenChange={() => {}}
+        open
+        sourceDoc={sourceDoc}
+        spaces={[makeTestSpace()]}
+      />,
+      { container: harness.container, client: pendingClient },
+    );
+    try {
+      await waitForCondition(
+        () => Boolean(harness!.document.querySelector('[data-testid="card-split-dialog"]')),
+        { label: "dialog rendered with pending scope" },
+      );
+      expect(harness.document.querySelector('[data-testid="card-split-space-select"]')).toBeNull();
+      expect(
+        harness.document.querySelector<HTMLButtonElement>('[data-testid="card-split-execute-btn"]')?.disabled,
+      ).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+
+    let createdCount = 0;
+    const createPayloads: Array<{ title?: string }> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(jsonRes({
+          principalKind: "api_token",
+          tokenId: "tok_1",
+          workspaceId: sourceDoc.workspaceId,
+          scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+        }));
+      }
+      if (url.includes("/api/v1/search")) {
+        return Promise.resolve(jsonRes({ hits: [], nextCursor: null, hasMore: false, trustTier: "owner_authored" }));
+      }
+      if (url.includes("/api/v1/documents") && method === "POST") {
+        createdCount += 1;
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { title?: string };
+        createPayloads.push(body);
+        return Promise.resolve(jsonRes({
+          document: makeTestDoc({ id: asDocumentId(`doc_created_${createdCount}`), title: body.title ?? "Card" }),
+        }, 201));
+      }
+      if (url.includes("/api/v1/entity-links")) return Promise.resolve(jsonRes({ links: [] }));
+      return Promise.resolve(jsonRes({ ok: true }));
+    });
+    const handle2 = await renderWithApp(
+      <DocumentCardSplitDialog
+        onOpenChange={() => {}}
+        open
+        sourceDoc={sourceDoc}
+        spaces={[makeTestSpace()]}
+      />,
+      { container: harness.container, client },
+    );
+    try {
+      await waitForCondition(
+        () => Boolean(harness!.document.querySelector('[data-testid="card-split-item-cand_1_"]')) ||
+          harness!.document.querySelectorAll('[data-testid^="card-split-item-"]').length === 2,
+        { label: "candidate items rendered" },
+      );
+      const firstCandidateId = harness.document
+        .querySelector<HTMLElement>('[data-testid^="card-split-item-"]')!
+        .getAttribute("data-testid")!
+        .replace("card-split-item-", "");
+      const skipBtn = harness.document.querySelector<HTMLButtonElement>(
+        `[data-testid="card-split-action-${firstCandidateId}-skip"]`,
+      )!;
+      act(() => skipBtn.click());
+      await handle2.rerender(
+        <DocumentCardSplitDialog
+          onOpenChange={() => {}}
+          open
+          sourceDoc={{ ...sourceDoc, title: "Scope Updated Title" }}
+          spaces={[makeTestSpace()]}
+        />,
+      );
+      await waitForCondition(
+        () => !harness!.document.querySelector<HTMLButtonElement>('[data-testid="card-split-execute-btn"]')?.disabled,
+        { label: "execute enabled after rerender" },
+      );
+      act(() => {
+        harness!.document.querySelector<HTMLButtonElement>('[data-testid="card-split-execute-btn"]')?.click();
+      });
+      await waitForCondition(() => createdCount > 0, { label: "split executed" });
+      expect(createdCount).toBe(1);
+      expect(createPayloads[0]?.title).toBe("Beta");
+    } finally {
+      await handle2.unmount();
+    }
+  });
+
+  it("localizes skipped/failed outcomes, source labels, and surfaces execute failures", async () => {
+    harness = installWebDomHarness({ locale: "zh-CN" });
+    const errorSpy = spyOn(inkadeNotifier, "error");
+    const sourceDoc = makeTestDoc({
+      id: asDocumentId("doc_fail_src"),
+      title: "",
+      spaceId: asSpaceId("spc_1"),
+      contentMarkdown: "## Alpha\nAlpha body with enough characters for a candidate.",
+    });
+    let createAttempts = 0;
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(jsonRes({
+          principalKind: "api_token",
+          tokenId: "tok_1",
+          workspaceId: sourceDoc.workspaceId,
+          scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+        }));
+      }
+      if (url.includes("/api/v1/search")) {
+        return Promise.resolve(jsonRes({ hits: [], nextCursor: null, hasMore: false, trustTier: "owner_authored" }));
+      }
+      if (url.includes("/api/v1/documents") && method === "POST") {
+        createAttempts += 1;
+        return Promise.reject(new Error("create exploded"));
+      }
+      return Promise.resolve(jsonRes({ ok: true }));
+    });
+    try {
+      const handle = await renderWithApp(
+        <DocumentCardSplitDialog
+          onOpenChange={() => {}}
+          open
+          sourceDoc={sourceDoc}
+          spaces={[makeTestSpace()]}
+        />,
+        { container: harness.container, client },
+      );
+      try {
+        const execBtn = await waitForCondition(
+          () => {
+            const btn = harness!.document.querySelector<HTMLButtonElement>('[data-testid="card-split-execute-btn"]');
+            return btn && !btn.disabled ? btn : null;
+          },
+          { label: "execute ready" },
+        );
+        act(() => execBtn.click());
+        await waitForCondition(
+          () => Boolean(harness!.document.querySelector('[data-testid="card-split-result-summary"]')),
+          { label: "failed result summary" },
+        );
+        const summaryText = harness.document.querySelector('[data-testid="card-split-result-summary"]')!.textContent ?? "";
+        expect(summaryText).toContain("已失败");
+        expect(summaryText).not.toContain("failed");
+        expect(harness.document.querySelector('[data-testid="card-split-execute-error"]')?.textContent).toContain("create exploded");
+        expect(errorSpy).toHaveBeenCalled();
+      } finally {
+        await handle.unmount();
+      }
+      expect(createAttempts).toBeGreaterThan(0);
+
+      // Localized backlink labels are passed through to created markdown.
+      const createdPayloads: string[] = [];
+      const labelClient = createTestInkadeClient((input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.includes("/api/v1/documents") && method === "POST") {
+          const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { contentMarkdown?: string };
+          createdPayloads.push(body.contentMarkdown ?? "");
+          return Promise.resolve(jsonRes({
+            document: makeTestDoc({ id: asDocumentId("doc_created_label"), title: "Alpha" }),
+          }, 201));
+        }
+        if (url.includes("/api/v1/entity-links")) return Promise.resolve(jsonRes({ links: [] }));
+        return Promise.resolve(jsonRes({ ok: true }));
+      });
+      const candidates = extractCardCandidatesFromMarkdown({
+        sourceDocId: sourceDoc.id,
+        sourceDocTitle: "",
+        markdown: sourceDoc.contentMarkdown,
+      });
+      await executeCardSplitDecisions({
+        client: labelClient,
+        sourceDoc,
+        targetSpaceId: sourceDoc.spaceId,
+        candidates,
+        decisions: { [candidates[0]!.id]: { action: "create" } },
+        sourceLabel: "来源",
+        untitledLabel: "未命名",
+      });
+      expect(createdPayloads[0]).toContain("来源: [[未命名]]");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

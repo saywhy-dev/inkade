@@ -160,6 +160,36 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(dataset["surface"]).toBe("dark-dimmed");
   });
 
+  test("resetAppearancePreferences atomically restores dark/light preferred surfaces and appearance defaults", () => {
+    const { dataset } = installMemoryDom(true);
+    resetPreferencesStoreForTests();
+    const store = usePreferencesStore.getState();
+    store.setSurfaceTheme("dark-dimmed", { freezeTransitions: false });
+    store.setAccentPreset("terracotta");
+    store.setShellStyle("inset");
+    store.setTypesetPreset("relaxed");
+    store.setMotionProfile("reduced-pulse");
+    store.setUiSkinId("linear");
+    store.setIconPackPreference("phosphor");
+    store.setHoverPeek(false);
+
+    usePreferencesStore.getState().resetAppearancePreferences();
+    const after = usePreferencesStore.getState();
+    expect(after.preferredDarkSurface).toBe(DEFAULT_APPEARANCE_PREFERENCES.preferredDarkSurface);
+    expect(after.preferredLightSurface).toBe(DEFAULT_APPEARANCE_PREFERENCES.preferredLightSurface);
+    expect(after.surfaceTheme).toBe(DEFAULT_APPEARANCE_PREFERENCES.surfaceTheme);
+    expect(after.themePreference).toBe(DEFAULT_APPEARANCE_PREFERENCES.themePreference);
+    expect(after.accentPreset).toBe(DEFAULT_APPEARANCE_PREFERENCES.accentPreset);
+    expect(after.shellStyle).toBe(DEFAULT_APPEARANCE_PREFERENCES.shellStyle);
+    expect(after.typesetPreset).toBe(DEFAULT_APPEARANCE_PREFERENCES.typesetPreset);
+    expect(after.motionProfile).toBe(DEFAULT_APPEARANCE_PREFERENCES.motionProfile);
+    expect(after.hoverPeek).toBe(DEFAULT_APPEARANCE_PREFERENCES.hoverPeek);
+    expect(after.uiSkinId).toBe("inkade");
+    expect(after.iconPackPreference).toBe("auto");
+    // Under system dark, reset now resolves to the crisp default dark instead of dark-dimmed.
+    expect(dataset["surface"]).toBe("dark");
+  });
+
   test("rehydrates fault-tolerantly from inkade:preferences:v1 on corrupted partial payloads", async () => {
     const { store, dataset } = installMemoryDom(true);
     store.set(

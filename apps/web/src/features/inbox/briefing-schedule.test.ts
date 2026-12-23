@@ -36,9 +36,20 @@ describe("X04 briefing natural-language schedule helpers", () => {
     // Sunday index 7 normalizes cleanly to 0
     expect(parseCronToSimpleSchedule("0 10 * * 7").weekday).toBe(0);
 
-    // Complex cron falls back to custom without crashing
-    expect(parseCronToSimpleSchedule("*/15 * * * *").frequency).toBe("custom");
-    expect(parseCronToSimpleSchedule("0 9 1 * *").frequency).toBe("custom");
+    // Complex cron falls back to custom without fabricating a 07:30 time
+    expect(parseCronToSimpleSchedule("*/15 * * * *")).toEqual({
+      frequency: "custom",
+      hour: null,
+      minute: null,
+      weekday: 1,
+    });
+    // Valid hour/minute are preserved for display while the full expression stays custom.
+    expect(parseCronToSimpleSchedule("0 9 1 * *")).toEqual({
+      frequency: "custom",
+      hour: 9,
+      minute: 0,
+      weekday: 1,
+    });
   });
 
   test("formats and parses HH:MM time inputs strictly", () => {

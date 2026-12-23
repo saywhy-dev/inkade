@@ -81,6 +81,7 @@ export function IntegrationsSettings({
         issuedSecret={s.issuedSecret}
         manualToken={s.manualToken}
         onConfigCopied={() => s.setConfigCopied(true)}
+        onConfigCopiedChange={s.setConfigCopied}
         onIssuedSecretChange={(secret) => {
           s.setIssuedSecret(secret);
           s.setConfigCopied(false);

@@ -28,6 +28,8 @@ export const CLIPPER_MESSAGES = {
   flushOfflineQueue: "INKADE_FLUSH_OFFLINE_QUEUE",
   retryOfflineQueueItem: "INKADE_RETRY_OFFLINE_QUEUE_ITEM",
   enqueueOfflineAction: "INKADE_ENQUEUE_OFFLINE_ACTION",
+  clearOfflineQueue: "INKADE_CLEAR_OFFLINE_QUEUE",
+  removeOfflineQueueItem: "INKADE_REMOVE_OFFLINE_QUEUE_ITEM",
   offlineQueueSnapshot: "INKADE_OFFLINE_QUEUE_SNAPSHOT",
   connectionChange: "INKADE_CHANGE_CONNECTION",
   quarantineList: "INKADE_QUARANTINE_LIST",
@@ -170,6 +172,8 @@ export type ClipperBackgroundMessage =
       readonly confirmOutbound?: OutboundConfirmationMeta | undefined;
     }
   | ({ readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction } & OfflineEnqueueRequest)
+  | { readonly type: typeof CLIPPER_MESSAGES.clearOfflineQueue }
+  | { readonly type: typeof CLIPPER_MESSAGES.removeOfflineQueueItem; readonly id: string }
   | { readonly type: typeof CLIPPER_MESSAGES.offlineQueueSnapshot }
   | {
       readonly type: typeof CLIPPER_MESSAGES.connectionChange;

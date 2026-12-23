@@ -31,11 +31,13 @@ import {
 } from "../../shared/webext.ts";
 import { SEMANTIC_BADGE_ERROR } from "../types.ts";
 import {
+  awaitTrackedBackgroundTasks,
   broadcastClipperStateChanged,
   ensureScriptInjected,
   loadSettingsWithI18n,
   notifyTabToast,
   setTransientBadge,
+  trackBackgroundTask,
   tryFlushOfflineQueue,
   updateTabClipBadge,
 } from "../utils.ts";
@@ -64,7 +66,7 @@ export async function dispatchUiTriggerToTab(
 
 export async function handlePageReady(tabId: number | undefined, pageUrl: string): Promise<void> {
   if (!tabId || isRestrictedTabUrl(pageUrl)) return;
-  void tryFlushOfflineQueue();
+  trackBackgroundTask(tryFlushOfflineQueue());
   const settings = await loadClipperSettings();
   if (!settings.serverUrl || !settings.token) return;
 
@@ -119,9 +121,16 @@ export function handlePageReadyMessage(
   sendResponse: SendRuntimeResponse,
 ): boolean {
   if (!msg.url) return false;
-  void handlePageReady(senderTabId, msg.url)
-    .then(() => sendResponse({ ok: true }))
-    .catch(() => sendResponse({ ok: false }));
+  void (async () => {
+    let ok = true;
+    try {
+      await handlePageReady(senderTabId, msg.url);
+    } catch {
+      ok = false;
+    }
+    await awaitTrackedBackgroundTasks();
+    sendResponse({ ok });
+  })();
   return true;
 }
 

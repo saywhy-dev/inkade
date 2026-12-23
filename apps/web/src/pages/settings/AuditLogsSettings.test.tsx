@@ -228,7 +228,12 @@ describe("AuditLogsSettings V2 batchId filtering & batch rollback", () => {
     expect(document.body.querySelector('[data-testid="audit-preview-redacted-notice"]')?.textContent).toContain("1");
     expect(document.body.querySelector('[data-testid="audit-preview-reversible"]')?.textContent).toContain("Agent Created Draft");
     expect(document.body.querySelector('[data-testid="audit-preview-needs-comparison"]')?.textContent).toContain("Roadmap");
-    expect(document.body.querySelector('[data-testid="audit-preview-irreversible"]')?.textContent).toContain("PERMISSION_NARROWED");
+    expect(document.body.querySelector('[data-testid="audit-preview-irreversible"]')?.textContent).toContain(
+      "Permission narrowed or out of scope (redacted)",
+    );
+    expect(document.body.querySelector('[data-testid="audit-preview-irreversible"]')?.textContent).not.toContain(
+      "PERMISSION_NARROWED",
+    );
 
     const confirmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="audit-preview-confirm-rollback"]');
     expect(confirmBtn).not.toBeNull();

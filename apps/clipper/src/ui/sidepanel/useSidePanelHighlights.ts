@@ -24,7 +24,7 @@ function readContextKey(ref?: MutableRefObject<string>): string {
 export function useSidePanelHighlights(options: {
   readonly isConfigured: boolean;
   readonly dirtyNoteIdsRef: MutableRefObject<Set<string>>;
-  readonly flushPendingNotesRef?: MutableRefObject<(() => void) | null>;
+  readonly flushPendingNotesRef?: MutableRefObject<((contextKey?: string) => void) | null>;
   readonly activeContextKeyRef?: MutableRefObject<string>;
   readonly commitBeforeSwitchRef?: MutableRefObject<(() => void) | null>;
   readonly onBackgroundNoteSaveFailed?: (
@@ -323,7 +323,7 @@ export function useSidePanelHighlights(options: {
     ],
   );
 
-  const flushAllPendingNotes = useCallback(() => {
+  const flushAllPendingNotes = useCallback((explicitContextKey?: string) => {
     for (const timer of noteSaveTimersRef.current.values()) {
       clearTimeout(timer);
     }
@@ -332,12 +332,12 @@ export function useSidePanelHighlights(options: {
     const cfg = useClipperSettingsStore.getState().settings;
     if (!cfg.serverUrl || !cfg.token) return;
     const currentScopeKey = resolveSidePanelScopeKey(cfg.serverUrl, cfg.token);
-    const currentContextKey = readContextKey(activeContextKeyRef);
+    const targetContextKey = explicitContextKey ?? readContextKey(activeContextKeyRef);
     const entries = [...pendingNotesRef.current.entries()];
     for (const [highlightId, entry] of entries) {
       if (
         entry.scopeKey !== currentScopeKey ||
-        (activeContextKeyRef && entry.contextKey !== currentContextKey)
+        (activeContextKeyRef && entry.contextKey !== targetContextKey)
       ) {
         pendingNotesRef.current.delete(highlightId);
         continue;

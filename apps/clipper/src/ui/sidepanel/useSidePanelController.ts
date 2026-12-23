@@ -29,7 +29,7 @@ export function useSidePanelController() {
   }, [patch]);
 
   const dirtyNoteIdsRef = useRef<Set<string>>(new Set());
-  const flushPendingNotesRef = useRef<(() => void) | null>(null);
+  const flushPendingNotesRef = useRef<((contextKey?: string) => void) | null>(null);
   const activeContextKeyRef = useRef<string>("");
   const activeScopeKeyRef = useRef<string>("");
   const commitBeforeSwitchRef = useRef<(() => void) | null>(null);

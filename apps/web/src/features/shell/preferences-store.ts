@@ -1,4 +1,5 @@
 import {
+  cloneDefaultAppearancePreferences,
   resolveEffectiveSurfaceTheme,
   type AccentPreset,
   type MotionProfile,
@@ -14,7 +15,12 @@ import {
   type UserPreferencesPatch,
   type UserPreferencesRecord,
 } from "@inkade/core";
-import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
+import {
+  DEFAULT_INKADE_ICON_PACK_PREFERENCE,
+  DEFAULT_INKADE_SKIN_ID,
+  type InkadeIconPackPreference,
+  type InkadeSkinId,
+} from "@inkade/ui";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createSafeWebStorage } from "../../lib/storage.ts";
@@ -87,6 +93,21 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 
         resetPreferences: () => {
           get().updatePreferences(createInitialPersistedPreferencesState().preferences);
+        },
+
+        resetAppearancePreferences: () => {
+          set((state) => {
+            const nextState: InkadePreferencesStoreState = {
+              ...state,
+              ...cloneDefaultAppearancePreferences(),
+              uiSkinId: DEFAULT_INKADE_SKIN_ID,
+              iconPackPreference: DEFAULT_INKADE_ICON_PACK_PREFERENCE,
+              previewUiSkinId: null,
+              previewIconPackPreference: null,
+            };
+            syncAppearanceSnapshotToDocument(nextState);
+            return nextState;
+          });
         },
 
         setSidebarCollapsed: (next) => {

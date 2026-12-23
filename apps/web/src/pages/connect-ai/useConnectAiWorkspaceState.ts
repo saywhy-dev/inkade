@@ -17,6 +17,10 @@ import {
 import { useMemo, useState } from "react";
 import { useActiveWorkspaceDocuments } from "../../components/shell/workspace-documents.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";
+import {
+  AUDIT_BATCH_VERIFICATION_LIMIT,
+  DEFAULT_CONNECT_SERVER_ALIAS,
+} from "./connect-ai-constants.ts";
 
 export function useConnectAiWorkspaceState() {
   const { t } = useInkadeTranslation();
@@ -27,7 +31,7 @@ export function useConnectAiWorkspaceState() {
   const statusQuery = useInkadeConnectStatus();
   const bridgeSessionsQuery = useInkadeBridgeSessions({ includeOffline: true });
   const tokensQuery = useInkadeTokens();
-  const auditBatchesQuery = useInkadeAuditBatches(20);
+  const auditBatchesQuery = useInkadeAuditBatches(AUDIT_BATCH_VERIFICATION_LIMIT);
   const { activeDocs: docs } = useActiveWorkspaceDocuments();
 
   const spaces = useMemo(
@@ -57,10 +61,7 @@ export function useConnectAiWorkspaceState() {
     () => (tokensQuery.data ? tokensQuery.data.filter((tok) => tok.revokedAt === null) : []),
     [tokensQuery.data],
   );
-  const hasHandshakeOnline = useMemo(
-    () => onlineBridgeCount > 0 || activeTokens.some((tok) => tok.lastUsedAt !== null),
-    [activeTokens, onlineBridgeCount],
-  );
+  const hasHandshakeOnline = onlineBridgeCount > 0;
   const verifiedWriteTokenIds = useMemo(() => {
     const activeSet = new Set(activeTokens.map((tok) => tok.id));
     const verified = new Set<string>();
@@ -79,7 +80,7 @@ export function useConnectAiWorkspaceState() {
   const [configCopied, setConfigCopied] = useState(false);
   const [manualToken, setManualToken] = useState("");
   const [selectedHost, setSelectedHost] = useState<ConnectHostKind>("claude_code");
-  const [serverAlias, setServerAlias] = useState("inkade");
+  const [serverAlias, setServerAlias] = useState(DEFAULT_CONNECT_SERVER_ALIAS);
 
   const hostLabelMap: Readonly<Record<ConnectHostKind, string>> = useMemo(
     () => ({

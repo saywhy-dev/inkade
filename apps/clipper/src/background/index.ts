@@ -10,7 +10,11 @@ import {
 } from "./context-menus.ts";
 import { handlePageReady } from "./handlers/page-and-pairing.ts";
 import { dispatchBackgroundMessage } from "./router.ts";
-import { tryFlushOfflineQueue } from "./utils.ts";
+import {
+  handleBadgeRestoreAlarm,
+  trackBackgroundTask,
+  tryFlushOfflineQueue,
+} from "./utils.ts";
 
 const spaRouteTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
@@ -41,15 +45,15 @@ function bootstrapBackground(): void {
   if (!ext) return;
 
   ext.runtime?.onInstalled?.addListener(() => {
-    void registerContextMenus();
-    void installImageRefererRules();
-    void runBackgroundMaintenance();
+    trackBackgroundTask(registerContextMenus());
+    trackBackgroundTask(installImageRefererRules());
+    trackBackgroundTask(runBackgroundMaintenance());
   });
 
   ext.runtime?.onStartup?.addListener(() => {
-    void registerContextMenus();
-    void installImageRefererRules();
-    void runBackgroundMaintenance();
+    trackBackgroundTask(registerContextMenus());
+    trackBackgroundTask(installImageRefererRules());
+    trackBackgroundTask(runBackgroundMaintenance());
   });
 
   ext.storage?.onChanged?.addListener((changes, areaName) => {
@@ -65,13 +69,17 @@ function bootstrapBackground(): void {
     clearSpaRouteTimer(tabId);
     const timer = setTimeout(() => {
       spaRouteTimers.delete(tabId);
-      void handlePageReady(tabId, targetUrl);
+      trackBackgroundTask(handlePageReady(tabId, targetUrl));
     }, 350);
     spaRouteTimers.set(tabId, timer);
   });
 
   ext.tabs?.onRemoved?.addListener((tabId) => {
     clearSpaRouteTimer(tabId);
+  });
+
+  ext.alarms?.onAlarm?.addListener((alarm) => {
+    trackBackgroundTask(handleBadgeRestoreAlarm(alarm.name));
   });
 
   registerContextMenuClickListener();
@@ -91,7 +99,7 @@ function bootstrapBackground(): void {
 
   // Every worker wake re-checks the scope boundary so a reload can never surface (or deliver)
   // another identity's sealed queue.
-  void runBackgroundMaintenance();
+  trackBackgroundTask(runBackgroundMaintenance());
 }
 
 bootstrapBackground();

@@ -210,6 +210,14 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
     const createdComments: Array<Record<string, unknown>> = [];
     const client = {
       documents: {
+        get: (id: string) =>
+          Promise.resolve({
+            id,
+            title: "Existing Doc",
+            tags: [],
+            contentMarkdown: "Original body",
+            version: 2,
+          }),
         update: (id: string, input: Record<string, unknown>) =>
           Promise.resolve({
             id,
@@ -309,7 +317,7 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
         create: () => {
           commentAttempts += 1;
           if (commentAttempts === 2) {
-            return Promise.reject(new TypeError("network down during note"));
+            return Promise.reject(new TypeError("Failed to fetch"));
           }
           return Promise.resolve({ id: `cmt_${commentAttempts}` });
         },

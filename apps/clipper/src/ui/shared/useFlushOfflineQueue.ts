@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { flushOfflineQueueViaBackground } from "../../core/offline-queue.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
@@ -44,6 +45,16 @@ export function useFlushOfflineQueue(
       });
       patch({
         status: res.remaining > 0 && res.lastError ? statusError(text) : statusSuccess(text),
+      });
+    } catch (err) {
+      patch({
+        status: statusError(
+          formatLocalizedClipperError(err, {
+            fallback: t("common.unknownError"),
+            isWriteOperation: true,
+            t,
+          }),
+        ),
       });
     } finally {
       patch({ flushingOffline: false });

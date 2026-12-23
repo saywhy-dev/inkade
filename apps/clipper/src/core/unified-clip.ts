@@ -8,7 +8,6 @@ import {
 } from "@inkade/clipper-core/utils";
 import {
   CLIPPER_TEMPLATE_BEHAVIORS,
-  ignoreExpectedError,
   sha256Hex,
   type ClipperTemplate,
   type ClipperTemplateBehavior,
@@ -20,6 +19,7 @@ import type {
   DocumentRecord,
   EntityCommentRecord,
   OutlineNode,
+  OutlineNodeId,
   SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
@@ -91,6 +91,66 @@ export async function resolveTemplatePlanForArticle(input: {
   return { template, autoMatched, plan };
 }
 
+export interface ResolvedClipPlanPayload {
+  readonly title: string;
+  readonly markdownOverride?: string | undefined;
+  readonly tags: readonly string[];
+  readonly properties?: Record<string, unknown> | null | undefined;
+  readonly dailyLineOverride?: string | undefined;
+  readonly appendToDaily: boolean;
+  readonly mirrorImages: boolean;
+  readonly saveHtmlSnapshot: boolean;
+  readonly spaceId?: SpaceId | undefined;
+  readonly templateBehavior: ClipperTemplateBehavior;
+}
+
+/**
+ * Materializes the resolved template plan + caller defaults into concrete clip options that are
+ * persisted into offline payloads and reused verbatim for the online path so replay is equivalent.
+ */
+export function buildResolvedClipPlanPayload(input: {
+  readonly extractedTitle: string;
+  readonly base: {
+    readonly spaceId?: SpaceId | undefined;
+    readonly title?: string | undefined;
+    readonly markdownOverride?: string | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly properties?: Record<string, unknown> | null | undefined;
+    readonly dailyLineOverride?: string | undefined;
+    readonly appendToDaily?: boolean | undefined;
+    readonly mirrorImages?: boolean | undefined;
+    readonly saveHtmlSnapshot?: boolean | undefined;
+    readonly templateBehavior?: ClipperTemplateBehavior | undefined;
+  };
+  readonly template: ClipperTemplate | null;
+  readonly plan: RenderedClipPlan | null;
+  readonly preferTemplateDefaults: boolean;
+}): ResolvedClipPlanPayload {
+  const { base, plan, template } = input;
+  const preferPlan = input.preferTemplateDefaults;
+  const pickPref = <T>(primary: T | undefined, secondary: T | undefined): T | undefined =>
+    preferPlan ? (secondary ?? primary) : (primary ?? secondary);
+  const planSpaceId = plan?.targetSpaceId || undefined;
+  const templateBehavior: ClipperTemplateBehavior =
+    base.templateBehavior ?? template?.behavior ?? "create";
+  const baseTags = base.tags ? [...base.tags] : [];
+  const planTags = plan?.tags ? [...plan.tags] : [];
+  return {
+    title: base.title?.trim() || plan?.title || input.extractedTitle,
+    markdownOverride: base.markdownOverride ?? plan?.contentMarkdown,
+    tags: [...new Set([...baseTags, ...planTags])],
+    properties: base.properties ?? plan?.properties,
+    dailyLineOverride: base.dailyLineOverride ?? plan?.dailyLine,
+    appendToDaily: preferPlan
+      ? Boolean(base.appendToDaily) || Boolean(plan?.appendToDaily)
+      : (base.appendToDaily ?? plan?.appendToDaily ?? false),
+    mirrorImages: pickPref(base.mirrorImages, plan?.mirrorImages) ?? true,
+    saveHtmlSnapshot: pickPref(base.saveHtmlSnapshot, plan?.saveHtmlSnapshot) ?? true,
+    spaceId: pickPref(base.spaceId, planSpaceId),
+    templateBehavior,
+  };
+}
+
 export interface ExecuteUnifiedClipInput {
   readonly extracted: ExtractedArticle;
   readonly spaceId?: SpaceId | undefined;
@@ -100,6 +160,17 @@ export interface ExecuteUnifiedClipInput {
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: DocumentId | undefined;
+  readonly baseVersion?: number | undefined;
+  readonly baseContentSha256?: string | undefined;
+  readonly entityId?: DocumentId | undefined;
+  readonly mutationId?: string | undefined;
+  readonly clientId?: string | undefined;
+  readonly clientSeq?: number | undefined;
+  readonly snapshotAttachmentId?: AttachmentId | undefined;
+  readonly dailyNodeId?: OutlineNodeId | undefined;
+  readonly dailyMutationId?: string | undefined;
+  readonly notePersisted?: boolean | undefined;
+  readonly noteFingerprint?: string | undefined;
   readonly ingestedDocumentId?: DocumentId | undefined;
   readonly updateMetadataOnly?: boolean | undefined;
   readonly dedupeByUrl?: boolean | undefined;
@@ -158,27 +229,27 @@ async function resolveExistingClipState(
   let existingTags: readonly string[] = [];
 
   if (!existingDocId && (input.dedupeByUrl ?? false)) {
-    try {
-      existingLookup = await lookupClipState(client, input.extracted.url);
-      if (existingLookup.found && existingLookup.document) {
-        existingDocId = existingLookup.document.id;
-        existingDocVersion = existingLookup.document.version;
-        existingDocContentSha256 = sha256Hex(existingLookup.document.contentMarkdown);
-        existingTags = existingLookup.document.tags;
-      }
-    } catch (err) {
-      // Transient lookup failure proceeds as a new clip; deterministic id collapses duplicates on replay.
-      ignoreExpectedError(err, "network_offline");
+    existingLookup = await lookupClipState(client, input.extracted.url);
+    if (existingLookup.found && existingLookup.document) {
+      existingDocId = existingLookup.document.id;
+      existingDocVersion = existingLookup.document.version;
+      existingDocContentSha256 =
+        typeof existingLookup.document.contentMarkdown === "string"
+          ? sha256Hex(existingLookup.document.contentMarkdown)
+          : undefined;
+      existingTags = existingLookup.document.tags;
     }
-  } else if (existingDocId && input.preserveExistingTags) {
-    try {
+  } else if (existingDocId) {
+    // Always read the existing document's version/hash (not only when preserving tags) so
+    // updates carry optimistic concurrency and cannot overwrite concurrent multi-device edits.
+    if (typeof client.documents?.get === "function") {
       const existingDoc = await client.documents.get(existingDocId);
       existingDocVersion = existingDoc.version;
-      existingDocContentSha256 = sha256Hex(existingDoc.contentMarkdown);
+      existingDocContentSha256 =
+        typeof existingDoc.contentMarkdown === "string"
+          ? sha256Hex(existingDoc.contentMarkdown)
+          : undefined;
       existingTags = existingDoc.tags;
-    } catch (err) {
-      // Retain caller-provided tags when the existing document cannot be read.
-      ignoreExpectedError(err, "not_found");
     }
   }
 
@@ -389,6 +460,12 @@ export async function executeUnifiedClip(
     input.onBackgroundTasks?.(promise);
   };
 
+  const baseVersion = options.shouldUseExisting
+    ? (existing.existingDocVersion ?? input.baseVersion)
+    : undefined;
+  const baseContentSha256 = options.shouldUseExisting
+    ? (existing.existingDocContentSha256 ?? input.baseContentSha256)
+    : undefined;
   const result = await syncClipPage(client, {
     extracted: input.extracted,
     spaceId: options.targetSpaceId,
@@ -399,12 +476,17 @@ export async function executeUnifiedClip(
     properties: options.effectiveProperties,
     existingDocumentId: options.shouldUseExisting ? existing.existingDocId : undefined,
     ...(input.ingestedDocumentId ? { ingestedDocumentId: input.ingestedDocumentId } : {}),
-    ...(options.shouldUseExisting && existing.existingDocVersion !== undefined
-      ? { baseVersion: existing.existingDocVersion }
-      : {}),
-    ...(options.shouldUseExisting && existing.existingDocContentSha256 !== undefined
-      ? { baseContentSha256: existing.existingDocContentSha256 }
-      : {}),
+    ...(baseVersion !== undefined ? { baseVersion } : {}),
+    ...(baseContentSha256 !== undefined ? { baseContentSha256 } : {}),
+    ...(input.entityId ? { entityId: input.entityId } : {}),
+    ...(input.mutationId ? { mutationId: input.mutationId } : {}),
+    ...(input.clientId ? { clientId: input.clientId } : {}),
+    ...(input.clientSeq !== undefined ? { clientSeq: input.clientSeq } : {}),
+    ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
+    ...(input.dailyNodeId ? { dailyNodeId: input.dailyNodeId } : {}),
+    ...(input.dailyMutationId ? { dailyMutationId: input.dailyMutationId } : {}),
+    ...(input.notePersisted !== undefined ? { notePersisted: input.notePersisted } : {}),
+    ...(input.noteFingerprint !== undefined ? { noteFingerprint: input.noteFingerprint } : {}),
     updateMetadataOnly: input.updateMetadataOnly,
     mode: input.mode,
     mirrorImages: options.effectiveMirrorImages,

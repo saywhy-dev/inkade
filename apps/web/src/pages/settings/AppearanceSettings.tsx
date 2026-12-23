@@ -1,7 +1,6 @@
 import {
   ACCENT_PRESETS,
   type AccentPreset,
-  DEFAULT_APPEARANCE_PREFERENCES,
   DEFAULT_USER_PREFERENCES,
   type ReaderFontFamilyPref,
   type ReaderFontSizePref,
@@ -35,7 +34,6 @@ import { getAccentLabels } from "../../components/shell/domain-labels.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   useAccentPreset,
-  useIconPackPreference,
   usePaperMode,
   useReaderFont,
   useReaderMeasure,
@@ -43,7 +41,7 @@ import {
   useSurfaceTheme,
   useThemePreference,
   useTypesetPreset,
-  useUiSkinId,
+  usePreferencesStore,
   useUserPreferences,
 } from "../../features/shell/preferences-store.ts";
 import { IconPackSelectRow } from "./appearance/IconPackSelectRow.tsx";
@@ -309,29 +307,17 @@ export function AppearanceSettings(): React.ReactElement {
   useSettingsDisclosureAutoExpand(CUSTOMIZE_SETTING_IDS, handleAutoExpand);
 
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
-  const { setPreference } = useThemePreference();
-  const { setSurfaceTheme } = useSurfaceTheme();
+  const resetAppearancePreferences = usePreferencesStore((s) => s.resetAppearancePreferences);
   const { setPaperMode } = usePaperMode();
   const { setReaderFont } = useReaderFont();
   const { setReaderMeasure } = useReaderMeasure();
-  const { setAccent } = useAccentPreset();
-  const { setShellStyle } = useShellStyle();
-  const { setTypesetPreset } = useTypesetPreset();
-  const { setUiSkinId } = useUiSkinId();
-  const { setIconPackPreference } = useIconPackPreference();
   const { updatePreferences } = useUserPreferences();
 
   const handleResetDefaults = (): void => {
-    setSurfaceTheme(DEFAULT_APPEARANCE_PREFERENCES.surfaceTheme);
-    setPreference(DEFAULT_APPEARANCE_PREFERENCES.themePreference);
+    resetAppearancePreferences();
     setPaperMode(DEFAULT_USER_PREFERENCES.reader.paper);
     setReaderFont(DEFAULT_USER_PREFERENCES.reader.fontFamily);
     setReaderMeasure(DEFAULT_USER_PREFERENCES.reader.measure);
-    setAccent(DEFAULT_APPEARANCE_PREFERENCES.accentPreset);
-    setShellStyle(DEFAULT_APPEARANCE_PREFERENCES.shellStyle);
-    setTypesetPreset(DEFAULT_APPEARANCE_PREFERENCES.typesetPreset);
-    setUiSkinId("inkade");
-    setIconPackPreference("auto");
     updatePreferences({
       reader: { fontSize: DEFAULT_USER_PREFERENCES.reader.fontSize },
       layout: { workspaceCanvasWidth: DEFAULT_USER_PREFERENCES.layout.workspaceCanvasWidth },

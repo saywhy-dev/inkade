@@ -48,6 +48,7 @@ export const zhCNClipper = {
     noActiveTabEmpty: "当前没有可读取的活动标签页，请先打开一篇网页后再试。",
     restrictedTabHint: "当前是浏览器受限页面（如设置页或扩展页），扩展无法读取正文。请切回普通网页后再试。",
     extractFailedCopyHint: "复制标题与链接",
+    clipboardCopyFailed: "复制失败，请手动选择标题与链接复制",
     wordCountMeta: "{{count}} 字",
     imageCountMeta: "{{count}} 张图片",
     extractorBadge: "解析引擎：{{name}}",

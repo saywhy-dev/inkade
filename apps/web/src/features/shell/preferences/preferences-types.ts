@@ -61,6 +61,7 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly pendingServerPatch: UserPreferencesPatch | null;
   readonly updatePreferences: (patch: UserPreferencesPatch) => void;
   readonly resetPreferences: () => void;
+  readonly resetAppearancePreferences: () => void;
   readonly setSidebarCollapsed: (next: boolean | ((prev: boolean) => boolean)) => void;
   readonly setPaneWidth: (pane: PersistedPaneId, width: number) => void;
   readonly setThemePreference: (

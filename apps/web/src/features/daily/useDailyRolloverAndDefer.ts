@@ -1,4 +1,10 @@
-import { ignoreExpectedError, type DocumentId, type DocumentRecord, type OutlineNode, type OutlineNodeId } from "@inkade/core";
+import type {
+  DocumentId,
+  DocumentRecord,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
+} from "@inkade/core";
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys, OutlineBatchChunkError } from "@inkade/sdk";
@@ -45,6 +51,56 @@ function collectSourceNodesForRollover(
   return [...mergedById.values()];
 }
 
+interface OutlineBatchExecutionResult {
+  readonly tempIdMap: Readonly<Record<string, OutlineNodeId>>;
+  readonly nodes: readonly OutlineNode[];
+  readonly created?: readonly OutlineNode[] | undefined;
+}
+
+type ExecuteOutlineBatch = (
+  documentId: DocumentId,
+  operations: readonly OutlineBatchOperation[],
+) => Promise<OutlineBatchExecutionResult>;
+
+async function compensateClonedTargetNodes(params: {
+  readonly executeBatch: ExecuteOutlineBatch;
+  readonly targetDocId: DocumentId;
+  readonly createOps: readonly OutlineBatchOperation[];
+  readonly targetResult: OutlineBatchExecutionResult;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}): Promise<void> {
+  const createdIds: OutlineNodeId[] = [];
+  const seen = new Set<OutlineNodeId>();
+  for (const op of params.createOps) {
+    if (op.op !== "create") continue;
+    const mapped = op.tempId ? params.targetResult.tempIdMap[op.tempId] : undefined;
+    if (mapped && !seen.has(mapped)) {
+      seen.add(mapped);
+      createdIds.push(mapped);
+    }
+  }
+  if (createdIds.length === 0 && params.targetResult.created) {
+    for (const node of params.targetResult.created) {
+      if (!seen.has(node.id)) {
+        seen.add(node.id);
+        createdIds.push(node.id);
+      }
+    }
+  }
+  if (createdIds.length === 0) return;
+  try {
+    await params.executeBatch(
+      params.targetDocId,
+      createdIds.map((nodeId) => ({ op: "delete" as const, nodeId })),
+    );
+  } catch (err) {
+    inkadeNotifier.warning(
+      params.t("daily.clonedNodeCompensationFailed"),
+      err instanceof Error ? err.message : undefined,
+    );
+  }
+}
+
 function useDailyRolloverMutations(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly bound: RolloverBoundState;
@@ -78,8 +134,8 @@ function useDailyRolloverMutations(params: {
             } else {
               await client.outlineNodes.batch({ documentId: currentBound.dailyDocId, operations: backlinkOps });
             }
-          } catch (err) {
-            ignoreExpectedError(err, "optimistic_secondary");
+          } catch {
+            inkadeNotifier.warning(t("daily.rolloverBacklinkWarning"));
           }
         }
       }
@@ -120,17 +176,28 @@ function useDailyRolloverMutations(params: {
       });
       if (operations.length === 0) return;
 
-      const execBatch = (docId: DocumentId, ops: typeof operations) =>
+      const execBatch: ExecuteOutlineBatch = async (docId, ops) =>
         syncCtx?.engine
-          ? localOutlineBatch.mutateAsync({ documentId: docId, operations: ops })
+          ? localOutlineBatch.mutateAsync({ documentId: docId, operations: [...ops] })
           : client.outlineNodes.batch({ documentId: docId, operations: [...ops] });
 
-      await execBatch(targetDocId, operations);
+      const targetResult = await execBatch(targetDocId, operations);
       if (sourceDocId && clonedSourceNodeIds.length > 0) {
-        await execBatch(
-          sourceDocId,
-          clonedSourceNodeIds.map((nodeId) => ({ op: "update" as const, nodeId, rolledOverToDocId: targetDocId })),
-        );
+        try {
+          await execBatch(
+            sourceDocId,
+            clonedSourceNodeIds.map((nodeId) => ({ op: "update" as const, nodeId, rolledOverToDocId: targetDocId })),
+          );
+        } catch (markErr) {
+          await compensateClonedTargetNodes({
+            executeBatch: execBatch,
+            targetDocId,
+            createOps: operations,
+            targetResult,
+            t,
+          });
+          throw markErr;
+        }
       }
     },
     successTitle: (_data, nodeIds) => t("daily.carriedOverCount", { count: new Set(nodeIds).size }),
@@ -193,8 +260,23 @@ function useDailyDeferNodeHandler(
         inkadeNotifier.error(t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }), err);
       };
 
+      const executeOutlineBatch = async (
+        documentId: DocumentId,
+        operations: readonly OutlineBatchOperation[],
+        dailyDate?: string,
+      ): Promise<OutlineBatchExecutionResult> =>
+        syncCtx?.engine
+          ? localOutlineBatch.mutateAsync({
+              documentId,
+              ...(dailyDate ? { dailyDate } : {}),
+              operations: [...operations],
+            })
+          : client.outlineNodes.batch({ documentId, operations: [...operations] });
+
       let targetDocId: DocumentId;
-      let clonedSourceNodeIds: readonly OutlineNodeId[];
+      let clonedSourceNodeIds: readonly OutlineNodeId[] = [];
+      let clonedOperations: readonly OutlineBatchOperation[] = [];
+      let targetResult: OutlineBatchExecutionResult | null = null;
       try {
         const latestSourceNodes =
           queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate))?.nodes ?? sourceNodes;
@@ -202,12 +284,9 @@ function useDailyDeferNodeHandler(
         targetDocId = targetDaily.document.id;
         const cloned = buildClonedSubtreesBatchOps(latestSourceNodes, [node], { tempIdPrefix: "defer" });
         clonedSourceNodeIds = cloned.clonedSourceNodeIds;
+        clonedOperations = cloned.operations;
         if (cloned.operations.length > 0) {
-          if (syncCtx?.engine) {
-            await localOutlineBatch.mutateAsync({ documentId: targetDocId, dailyDate: targetDate, operations: cloned.operations });
-          } else {
-            await client.outlineNodes.batch({ documentId: targetDocId, operations: [...cloned.operations] });
-          }
+          targetResult = await executeOutlineBatch(targetDocId, cloned.operations, targetDate);
         }
       } catch (err) {
         if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
@@ -222,9 +301,7 @@ function useDailyDeferNodeHandler(
       const idsToMark = clonedSourceNodeIds.length > 0 ? clonedSourceNodeIds : [node.id];
       const markOps = idsToMark.map((nodeId) => ({ op: "update" as const, nodeId, rolledOverToDocId: targetDocId }));
       try {
-        const sourceResult = syncCtx?.engine
-          ? await localOutlineBatch.mutateAsync({ documentId: sourceDocumentId, dailyDate: sourceDate, operations: markOps })
-          : await client.outlineNodes.batch({ documentId: sourceDocumentId, operations: markOps });
+        const sourceResult = await executeOutlineBatch(sourceDocumentId, markOps, sourceDate);
         setExtraRolloverDatesById((prev) => new Map(prev).set(targetDocId, targetDate));
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate), (prev) =>
           prev ? { ...prev, nodes: sourceResult.nodes } : prev,
@@ -237,6 +314,16 @@ function useDailyDeferNodeHandler(
         inkadeNotifier.success(t("outline.deferredSuccessToast", { date: targetDate }));
         return { targetDocId, targetDate };
       } catch (err) {
+        if (targetResult) {
+          await compensateClonedTargetNodes({
+            executeBatch: (documentId, operations) =>
+              executeOutlineBatch(documentId, operations, targetDate),
+            targetDocId,
+            createOps: clonedOperations,
+            targetResult,
+            t,
+          });
+        }
         setExtraRolloverDatesById((prev) => new Map(prev).set(targetDocId, targetDate));
         invalidateTargetAndWorkspace();
         if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {

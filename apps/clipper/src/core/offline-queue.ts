@@ -25,7 +25,11 @@ import { getWebExt } from "../shared/webext.ts";
 import type { InkadeClient } from "@inkade/sdk";
 import { buildInitialQueueError } from "./offline-queue-policy.ts";
 import { consumeAttemptedSyncMeta } from "./sync-protocol.ts";
-import { enqueueOfflineAction } from "./offline-queue/storage.ts";
+import {
+  clearOfflineQueue,
+  enqueueOfflineAction,
+  removeOfflineQueueItem,
+} from "./offline-queue/storage.ts";
 import {
   flushOfflineQueue,
   retryOfflineQueueItem,
@@ -147,20 +151,60 @@ export async function flushOfflineQueueViaBackground(
   const ack = await sendBackgroundMessage<BackgroundFlushAck>({
     type: CLIPPER_MESSAGES.flushOfflineQueue,
   });
-  if (ack?.ok) {
-    return {
-      synced: ack.synced ?? 0,
-      remaining: ack.remaining ?? 0,
-      ...(ack.deadLetterCount === undefined ? {} : { deadLetterCount: ack.deadLetterCount }),
-      ...(ack.skippedUnconfirmedCount === undefined
-        ? {}
-        : { skippedUnconfirmedCount: ack.skippedUnconfirmedCount }),
-      ...(ack.lastError === undefined ? {} : { lastError: ack.lastError }),
-      snapshot: parseClipperQueueSnapshot(ack.snapshot),
-    };
+  if (ack === null) {
+    // Only when no background worker is reachable at all may the UI realm replay the queue.
+    const result = await flushOfflineQueue(client);
+    return { ...result, snapshot: await readClipperQueueSnapshot() };
   }
-  const result = await flushOfflineQueue(client);
-  return { ...result, snapshot: await readClipperQueueSnapshot() };
+  if (ack.ok !== true) {
+    // A concrete worker failure may have performed partial side effects; never replay in UI.
+    throw new Error(ack.error || "Failed to flush offline queue");
+  }
+  return {
+    synced: ack.synced ?? 0,
+    remaining: ack.remaining ?? 0,
+    ...(ack.deadLetterCount === undefined ? {} : { deadLetterCount: ack.deadLetterCount }),
+    ...(ack.skippedUnconfirmedCount === undefined
+      ? {}
+      : { skippedUnconfirmedCount: ack.skippedUnconfirmedCount }),
+    ...(ack.lastError === undefined ? {} : { lastError: ack.lastError }),
+    snapshot: parseClipperQueueSnapshot(ack.snapshot),
+  };
+}
+
+/**
+ * Clears the offline queue through the background single writer, falling back to the local
+ * lock-guarded writer only when the worker runtime is unreachable (`ack === null`).
+ */
+export async function clearOfflineQueueViaBackground(): Promise<ClipperQueueSnapshot | null> {
+  const ack = await sendBackgroundMessage<BackgroundQueueAck>({
+    type: CLIPPER_MESSAGES.clearOfflineQueue,
+  });
+  if (ack !== null) {
+    if (ack.ok !== true) throw new Error(ack.error || "Failed to clear offline queue");
+    return parseClipperQueueSnapshot(ack.snapshot);
+  }
+  await clearOfflineQueue();
+  return readClipperQueueSnapshot();
+}
+
+/**
+ * Removes a single offline queue item through the background single writer, falling back to the
+ * local lock-guarded writer only when the worker runtime is unreachable (`ack === null`).
+ */
+export async function removeOfflineQueueItemViaBackground(
+  id: string,
+): Promise<ClipperQueueSnapshot | null> {
+  const ack = await sendBackgroundMessage<BackgroundQueueAck>({
+    type: CLIPPER_MESSAGES.removeOfflineQueueItem,
+    id,
+  });
+  if (ack !== null) {
+    if (ack.ok !== true) throw new Error(ack.error || "Failed to remove offline queue item");
+    return parseClipperQueueSnapshot(ack.snapshot);
+  }
+  await removeOfflineQueueItem(id);
+  return readClipperQueueSnapshot();
 }
 
 /**

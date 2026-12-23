@@ -1,12 +1,15 @@
 import {
-  BATCH_ROLLBACK_COMPENSATION_MODES,
   BATCH_ROLLBACK_IRREVERSIBLE_REASONS,
   type AuditBatchId,
   type BatchRollbackCompensationMode,
   type BatchRollbackConflict,
   type BatchRollbackIrreversibleReason,
+  type BatchRollbackOperationType,
   type BatchRollbackPreviewItem,
   type BatchRollbackPreviewResult,
+  type EntityType,
+  type OpenEntityType,
+  type TokenPermission,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -47,46 +50,145 @@ export interface AuditBatchRollbackPreviewDialogProps {
   readonly onConfirmRollback: (batchId: AuditBatchId, options: { readonly force: boolean }) => void;
 }
 
-function getCompensationLabel(
-  mode: BatchRollbackCompensationMode | null,
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): string | null {
-  switch (mode) {
-    case BATCH_ROLLBACK_COMPENSATION_MODES.byKey.RestoreRevision:
-      return t("settings.auditPreviewCompRestore");
-    case BATCH_ROLLBACK_COMPENSATION_MODES.byKey.MoveToTrash:
-      return t("settings.auditPreviewCompTrash");
-    case BATCH_ROLLBACK_COMPENSATION_MODES.byKey.PurgeCreated:
-      return t("settings.auditPreviewCompPurge");
-    case BATCH_ROLLBACK_COMPENSATION_MODES.byKey.UndoEntity:
-      return t("settings.auditPreviewCompUndoEntity");
-    case BATCH_ROLLBACK_COMPENSATION_MODES.byKey.DeleteEmptySpace:
-      return t("settings.auditPreviewCompDeleteSpace");
-    default:
-      return null;
-  }
+type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
+
+const ENTITY_TYPE_LABEL_KEYS: Readonly<Record<EntityType, `entities.${EntityType}`>> = {
+  workspace: "entities.workspace",
+  object_type: "entities.object_type",
+  space: "entities.space",
+  workflow_state: "entities.workflow_state",
+  project: "entities.project",
+  project_milestone: "entities.project_milestone",
+  document: "entities.document",
+  outline_node: "entities.outline_node",
+  task: "entities.task",
+  entity_tag: "entities.entity_tag",
+  entity_comment: "entities.entity_comment",
+  entity_link: "entities.entity_link",
+  object_blob: "entities.object_blob",
+  entity_property_schema: "entities.entity_property_schema",
+  document_template: "entities.document_template",
+  saved_view: "entities.saved_view",
+  workspace_tag: "entities.workspace_tag",
+  user_preferences: "entities.user_preferences",
+  attachment_meta: "entities.attachment_meta",
+  document_asset: "entities.document_asset",
+  document_artifact: "entities.document_artifact",
+  thread_binding: "entities.thread_binding",
+  calendar_event: "entities.calendar_event",
+  context_pack: "entities.context_pack",
+  task_reminder: "entities.task_reminder",
+  focus_session: "entities.focus_session",
+  entity_property_index: "entities.entity_property_index",
+};
+
+const OPERATION_TYPE_LABEL_KEYS: Readonly<
+  Record<
+    BatchRollbackOperationType,
+    | "settings.auditPreviewOperationCreate"
+    | "settings.auditPreviewOperationUpdate"
+    | "settings.auditPreviewOperationMove"
+    | "settings.auditPreviewOperationSoftDelete"
+    | "settings.auditPreviewOperationOther"
+  >
+> = {
+  create: "settings.auditPreviewOperationCreate",
+  update: "settings.auditPreviewOperationUpdate",
+  move: "settings.auditPreviewOperationMove",
+  soft_delete: "settings.auditPreviewOperationSoftDelete",
+  other: "settings.auditPreviewOperationOther",
+};
+
+const CALLER_PERMISSION_LABEL_KEYS: Readonly<
+  Record<
+    TokenPermission,
+    | "common.permissionRead"
+    | "common.permissionAppend"
+    | "common.permissionWrite"
+    | "common.permissionAdmin"
+  >
+> = {
+  read: "common.permissionRead",
+  append: "common.permissionAppend",
+  write: "common.permissionWrite",
+  admin: "common.permissionAdmin",
+};
+
+const COMPENSATION_LABEL_KEYS: Readonly<
+  Record<
+    BatchRollbackCompensationMode,
+    | "settings.auditPreviewCompRestore"
+    | "settings.auditPreviewCompTrash"
+    | "settings.auditPreviewCompPurge"
+    | "settings.auditPreviewCompUndoEntity"
+    | "settings.auditPreviewCompDeleteSpace"
+  >
+> = {
+  restore_revision: "settings.auditPreviewCompRestore",
+  move_to_trash: "settings.auditPreviewCompTrash",
+  purge_created: "settings.auditPreviewCompPurge",
+  undo_entity: "settings.auditPreviewCompUndoEntity",
+  delete_empty_space: "settings.auditPreviewCompDeleteSpace",
+};
+
+const IRREVERSIBLE_REASON_LABEL_KEYS: Readonly<
+  Record<
+    BatchRollbackIrreversibleReason,
+    | "settings.auditPreviewReasonPermission"
+    | "settings.auditPreviewReasonRevisionMissing"
+    | "settings.auditPreviewReasonAlreadyReversed"
+    | "settings.auditPreviewReasonTrashed"
+    | "settings.auditPreviewReasonNotFound"
+    | "settings.auditPreviewReasonNonEmptySpace"
+    | "settings.auditPreviewReasonUnsupported"
+  >
+> = {
+  PERMISSION_NARROWED: "settings.auditPreviewReasonPermission",
+  REVISION_MISSING: "settings.auditPreviewReasonRevisionMissing",
+  ALREADY_REVERSED: "settings.auditPreviewReasonAlreadyReversed",
+  ENTITY_TRASHED: "settings.auditPreviewReasonTrashed",
+  ENTITY_NOT_FOUND: "settings.auditPreviewReasonNotFound",
+  NON_EMPTY_SPACE: "settings.auditPreviewReasonNonEmptySpace",
+  UNSUPPORTED_ACTION: "settings.auditPreviewReasonUnsupported",
+};
+
+function isCoreEntityType(value: string): value is EntityType {
+  return Object.hasOwn(ENTITY_TYPE_LABEL_KEYS, value);
 }
 
-function getIrreversibleReasonLabel(
-  code: BatchRollbackIrreversibleReason | null,
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): string {
-  switch (code) {
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.PermissionNarrowed:
-      return t("settings.auditPreviewReasonPermission");
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.RevisionMissing:
-      return t("settings.auditPreviewReasonRevisionMissing");
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.AlreadyReversed:
-      return t("settings.auditPreviewReasonAlreadyReversed");
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityTrashed:
-      return t("settings.auditPreviewReasonTrashed");
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityNotFound:
-      return t("settings.auditPreviewReasonNotFound");
-    case BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.NonEmptySpace:
-      return t("settings.auditPreviewReasonNonEmptySpace");
-    default:
-      return t("settings.auditPreviewReasonUnsupported");
+function getObjectTypeLabel(objectType: OpenEntityType | null, t: TranslateFn): string | null {
+  if (!objectType) return null;
+  if (!isCoreEntityType(objectType)) return t("settings.auditPreviewUnknownObjectType");
+  return t(ENTITY_TYPE_LABEL_KEYS[objectType]);
+}
+
+function getOperationTypeLabel(operationType: BatchRollbackOperationType, t: TranslateFn): string {
+  if (!Object.hasOwn(OPERATION_TYPE_LABEL_KEYS, operationType)) {
+    return t("settings.auditPreviewUnknownOperation");
   }
+  return t(OPERATION_TYPE_LABEL_KEYS[operationType]);
+}
+
+function getCallerPermissionLabel(permission: TokenPermission, t: TranslateFn): string {
+  if (!Object.hasOwn(CALLER_PERMISSION_LABEL_KEYS, permission)) {
+    return t("common.unspecified");
+  }
+  return t(CALLER_PERMISSION_LABEL_KEYS[permission]);
+}
+
+function getCompensationLabel(
+  mode: BatchRollbackCompensationMode | null,
+  t: TranslateFn,
+): string | null {
+  if (!mode || !Object.hasOwn(COMPENSATION_LABEL_KEYS, mode)) return null;
+  return t(COMPENSATION_LABEL_KEYS[mode]);
+}
+
+function getIrreversibleReasonLabel(code: BatchRollbackIrreversibleReason | null, t: TranslateFn): string {
+  if (!code || !Object.hasOwn(IRREVERSIBLE_REASON_LABEL_KEYS, code)) {
+    return t("settings.auditPreviewReasonUnsupported");
+  }
+  return t(IRREVERSIBLE_REASON_LABEL_KEYS[code]);
 }
 
 function buildRedactedDiagnostics(preview: BatchRollbackPreviewResult): string {
@@ -134,6 +236,7 @@ function PreviewItemRow({
   readonly badge: React.ReactNode;
   readonly detail?: React.ReactNode | undefined;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const isRedacted = item.reasonCode === BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.PermissionNarrowed;
   const displayTitle = isRedacted
     ? item.action
@@ -146,7 +249,7 @@ function PreviewItemRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Badge size="sm" variant="outline">
-            {item.objectType ?? item.operationType}
+            {getObjectTypeLabel(item.objectType, t) ?? getOperationTypeLabel(item.operationType, t)}
           </Badge>
           <span className="truncate font-medium text-foreground">{displayTitle}</span>
         </div>
@@ -231,7 +334,7 @@ export function AuditBatchRollbackPreviewDialog({
                       preview.actorNames.length > 0
                         ? preview.actorNames.join(", ")
                         : preview.actorKinds.join(", "),
-                    permission: preview.callerPermission,
+                    permission: getCallerPermissionLabel(preview.callerPermission, t),
                   })}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -289,7 +392,7 @@ export function AuditBatchRollbackPreviewDialog({
                     <PreviewItemRow
                       badge={
                         <Badge size="sm" variant="success">
-                          {getCompensationLabel(item.compensation, t) ?? item.operationType}
+                          {getCompensationLabel(item.compensation, t) ?? getOperationTypeLabel(item.operationType, t)}
                         </Badge>
                       }
                       item={item}
@@ -324,7 +427,7 @@ export function AuditBatchRollbackPreviewDialog({
                     <PreviewItemRow
                       badge={
                         <Badge size="sm" variant="warning">
-                          {getCompensationLabel(item.compensation, t) ?? item.operationType}
+                          {getCompensationLabel(item.compensation, t) ?? getOperationTypeLabel(item.operationType, t)}
                         </Badge>
                       }
                       detail={
@@ -366,7 +469,7 @@ export function AuditBatchRollbackPreviewDialog({
                     <PreviewItemRow
                       badge={
                         <Badge size="sm" variant="secondary">
-                          {item.reasonCode ?? t("settings.auditPreviewReasonUnsupported")}
+                          {getIrreversibleReasonLabel(item.reasonCode, t)}
                         </Badge>
                       }
                       detail={getIrreversibleReasonLabel(item.reasonCode, t)}

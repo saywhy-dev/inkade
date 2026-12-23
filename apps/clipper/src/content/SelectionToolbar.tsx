@@ -2,7 +2,8 @@ import {
   formatMarkdownBlockquote,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import { ignoreExpectedError, type CommentColor } from "@inkade/core/clipper-lite";
+import type { CommentColor } from "@inkade/core/clipper-lite";
+import { formatRedactedDiagnostic } from "../shared/webext.ts";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "./page-ui-icons.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -117,8 +118,9 @@ export function SelectionToolbar({
       setState(null);
       setActivePopover("none");
       setNoteText("");
-    } catch {
-      // Caller surfaces error feedback.
+    } catch (err) {
+      // Caller surfaces error feedback; keep a diagnostic here instead of re-swallowing.
+      console.warn("[Inkade Clipper] Highlight creation action failed:", formatRedactedDiagnostic(err));
     } finally {
       setBusy(false);
     }
@@ -133,8 +135,9 @@ export function SelectionToolbar({
       setState(null);
       setActivePopover("none");
       setAdePrompt("");
-    } catch {
-      // Caller surfaces error feedback.
+    } catch (err) {
+      // Caller surfaces error feedback; keep a diagnostic here instead of re-swallowing.
+      console.warn("[Inkade Clipper] Dispatch-to-ADE action failed:", formatRedactedDiagnostic(err));
     } finally {
       setBusy(false);
     }
@@ -171,8 +174,8 @@ export function SelectionToolbar({
       clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
     } catch (err) {
-      // Caller surfaces error feedback; keep selection and toolbar for retry.
-      ignoreExpectedError(err, "optimistic_secondary");
+      // Caller surfaces error feedback; keep selection and toolbar for retry and record the cause.
+      console.warn("[Inkade Clipper] Clip selection action failed:", formatRedactedDiagnostic(err));
     } finally {
       setBusy(false);
     }

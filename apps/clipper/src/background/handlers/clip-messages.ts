@@ -1,7 +1,11 @@
 import { asDocumentId, asSpaceId } from "@inkade/core/clipper-lite";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
-import { executeUnifiedClip } from "../../core/unified-clip.ts";
+import {
+  buildResolvedClipPlanPayload,
+  executeUnifiedClip,
+  resolveTemplatePlanForArticle,
+} from "../../core/unified-clip.ts";
 import type {
   CLIPPER_MESSAGES,
   ClipperBackgroundMessage,
@@ -10,6 +14,7 @@ import type {
 import { resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import type { ClipPageOfflinePayload } from "../../shared/storage/types.ts";
 import {
+  awaitTrackedBackgroundTasks,
   broadcastClipperStateChanged,
   formatClipSuccessMessage,
   loadActiveTemplates,
@@ -35,7 +40,7 @@ export function handleBgClipPageMessage(
       return;
     }
     const templates = msg.markdownOverride === undefined ? await loadActiveTemplates() : undefined;
-    const offlinePayload: ClipPageOfflinePayload = {
+    let offlinePayload: ClipPageOfflinePayload = {
       extracted: article,
       spaceId:
         (msg.spaceId ? asSpaceId(msg.spaceId) : undefined) ?? (settings.defaultSpaceId || undefined),
@@ -52,28 +57,59 @@ export function handleBgClipPageMessage(
       saveHtmlSnapshot: msg.saveHtmlSnapshot ?? settings.saveHtmlSnapshot,
       appendToDaily: msg.appendToDaily ?? settings.defaultAppendToDaily,
       dailyLineOverride: msg.dailyLineOverride,
+      templateBehavior: msg.templateBehavior,
+      dedupeByUrl: msg.dedupeByUrl ?? false,
+      preserveExistingTags: msg.preserveExistingTags ?? false,
+    };
+    const offlineAction = {
+      kind: "clip-page" as const,
+      label: msg.title || article.title,
+      get payload(): ClipPageOfflinePayload {
+        return offlinePayload;
+      },
     };
 
     await runBackgroundSyncAction({
       delivery: { mode: "reply", sendResponse },
-      offlineAction: {
-        kind: "clip-page",
-        label: msg.title || article.title,
-        payload: offlinePayload,
-      },
+      offlineAction,
       run: async () => {
         const client = createClipperSdkClient(settings);
+        if (templates) {
+          const resolvedPlan = await resolveTemplatePlanForArticle({
+            article,
+            templates,
+            aiProvider: settings.aiProvider,
+            client,
+            templateIdOverride: msg.templateIdOverride,
+          });
+          const planned = buildResolvedClipPlanPayload({
+            extractedTitle: article.title,
+            base: offlinePayload,
+            template: resolvedPlan.template,
+            plan: resolvedPlan.plan,
+            preferTemplateDefaults: msg.markdownOverride === undefined,
+          });
+          offlinePayload = {
+            ...offlinePayload,
+            title: planned.title,
+            markdownOverride: planned.markdownOverride,
+            tags: planned.tags,
+            properties: planned.properties,
+            dailyLineOverride: planned.dailyLineOverride,
+            appendToDaily: planned.appendToDaily,
+            mirrorImages: planned.mirrorImages,
+            saveHtmlSnapshot: planned.saveHtmlSnapshot,
+            spaceId: planned.spaceId,
+            templateBehavior: planned.templateBehavior,
+          };
+        } else if (msg.templateBehavior) {
+          offlinePayload = { ...offlinePayload, templateBehavior: msg.templateBehavior };
+        }
         const res = await executeUnifiedClip(client, {
           ...offlinePayload,
           ...(msg.ingestedDocumentId
             ? { ingestedDocumentId: asDocumentId(msg.ingestedDocumentId) }
             : {}),
-          dedupeByUrl: msg.dedupeByUrl ?? false,
-          preserveExistingTags: msg.preserveExistingTags ?? false,
-          templates,
-          templateIdOverride: msg.templateIdOverride,
-          templateBehavior: msg.templateBehavior,
-          preferTemplateDefaults: msg.markdownOverride === undefined,
           aiProvider: settings.aiProvider,
           asyncMirror: settings.autoMirrorImagesAsync,
           fastAsyncRaceMs: 1500,
@@ -90,6 +126,7 @@ export function handleBgClipPageMessage(
           documentId: docId,
           reason: "clip",
         });
+        await awaitTrackedBackgroundTasks();
         sendResponse({
           ok: true,
           document: res.document,
@@ -122,7 +159,7 @@ export function handleUiClipArticleMessage(
       return;
     }
     const templates = await loadActiveTemplates();
-    const clipPayload: ClipPageOfflinePayload = {
+    let clipPayload: ClipPageOfflinePayload = {
       extracted: article,
       spaceId:
         (msg.spaceId ? asSpaceId(msg.spaceId) : undefined) ?? (settings.defaultSpaceId || undefined),
@@ -133,21 +170,52 @@ export function handleUiClipArticleMessage(
       compressWebp: settings.compressImagesToWebp,
       saveHtmlSnapshot: settings.saveHtmlSnapshot,
       appendToDaily: settings.defaultAppendToDaily,
+      // Reader "Save" collapses onto the existing clip; region clips opt out so a picked
+      // fragment can never replace a previously captured full-article body.
+      dedupeByUrl: msg.dedupeByUrl ?? true,
+      preserveExistingTags: true,
+    };
+    const offlineAction = {
+      kind: "clip-page" as const,
+      label: article.title,
+      get payload(): ClipPageOfflinePayload {
+        return clipPayload;
+      },
     };
 
     await runBackgroundSyncAction({
       delivery: { mode: "reply", sendResponse },
-      offlineAction: { kind: "clip-page", label: article.title, payload: clipPayload },
+      offlineAction,
       run: async () => {
         const client = createClipperSdkClient(settings);
+        const resolvedPlan = await resolveTemplatePlanForArticle({
+          article,
+          templates,
+          aiProvider: settings.aiProvider,
+          client,
+        });
+        const planned = buildResolvedClipPlanPayload({
+          extractedTitle: article.title,
+          base: clipPayload,
+          template: resolvedPlan.template,
+          plan: resolvedPlan.plan,
+          preferTemplateDefaults: true,
+        });
+        clipPayload = {
+          ...clipPayload,
+          title: planned.title,
+          markdownOverride: planned.markdownOverride,
+          tags: planned.tags,
+          properties: planned.properties,
+          dailyLineOverride: planned.dailyLineOverride,
+          appendToDaily: planned.appendToDaily,
+          mirrorImages: planned.mirrorImages,
+          saveHtmlSnapshot: planned.saveHtmlSnapshot,
+          spaceId: planned.spaceId,
+          templateBehavior: planned.templateBehavior,
+        };
         const res = await executeUnifiedClip(client, {
           ...clipPayload,
-          // Reader "Save" collapses onto the existing clip; region clips opt out so a picked
-          // fragment can never replace a previously captured full-article body.
-          dedupeByUrl: msg.dedupeByUrl ?? true,
-          preserveExistingTags: true,
-          templates,
-          preferTemplateDefaults: true,
           aiProvider: settings.aiProvider,
           fastAsyncRaceMs: 1500,
           onBackgroundTasks: trackBackgroundTask,
@@ -163,6 +231,7 @@ export function handleUiClipArticleMessage(
           documentId: docId,
           reason: "clip",
         });
+        await awaitTrackedBackgroundTasks();
         sendResponse({
           ok: true,
           message: formatClipSuccessMessage(res, docTitle),

@@ -1,12 +1,16 @@
 import {
   CORE_ENTITY_TYPES,
-  ignoreExpectedError,
   sha256Hex,
   type DocumentId,
   type DocumentRecord,
   type SpaceId,
 } from "@inkade/core";
-import type { InkadeClient } from "@inkade/sdk";
+import {
+  isAbortError,
+  isInkadeApiError,
+  isLikelyNetworkError,
+  type InkadeClient,
+} from "@inkade/sdk";
 
 export type CardSplitDecisionKind = "skip" | "create" | "merge";
 
@@ -58,10 +62,16 @@ function escapeWikilinkTitle(title: string): string {
   return title.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
 }
 
-function buildSourceBacklinkLine(sourceDocTitle: string): string {
+function buildSourceBacklinkLine(
+  sourceDocTitle: string,
+  labels?: { readonly sourceLabel?: string | undefined; readonly untitledLabel?: string | undefined },
+): string {
   const trimmedTitle = sourceDocTitle.trim();
-  const safeTitle = trimmedTitle.length > 0 ? escapeWikilinkTitle(trimmedTitle) : "Untitled";
-  return `---\n\nSource: [[${safeTitle}]]`;
+  const sourceLabel = labels?.sourceLabel?.trim() || "Source";
+  const untitledLabel = labels?.untitledLabel?.trim() || "Untitled";
+  const safeTitle =
+    trimmedTitle.length > 0 ? escapeWikilinkTitle(trimmedTitle) : escapeWikilinkTitle(untitledLabel);
+  return `---\n\n${sourceLabel}: [[${safeTitle}]]`;
 }
 
 function normalizeTitleForDuplicateCheck(value: string): string {
@@ -97,8 +107,47 @@ function splitByHeadings(
   const lines = markdown.split(/\r?\n/);
   const sections: Array<{ title: string; lines: string[] }> = [];
   let current: { title: string; lines: string[] } | null = null;
+  let inFrontmatter = lines[0]?.replace(/^\uFEFF/, "").trim() === "---";
+  let fence: { readonly char: "`" | "~"; readonly length: number } | null = null;
 
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) continue;
+    if (inFrontmatter) {
+      if (index > 0 && (line.trim() === "---" || line.trim() === "...")) {
+        inFrontmatter = false;
+      }
+      continue;
+    }
+
+    const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (fenceMatch) {
+        const marker = fenceMatch[1];
+        const markerChar = marker?.charAt(0);
+        const remainder = line.slice(fenceMatch[0].length).trim();
+        if (
+          marker &&
+          markerChar === fence.char &&
+          marker.length >= fence.length &&
+          remainder.length === 0
+        ) {
+          fence = null;
+        }
+      }
+      if (current) current.lines.push(line);
+      continue;
+    }
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const markerChar = marker?.charAt(0);
+      if (marker && (markerChar === "`" || markerChar === "~")) {
+        fence = { char: markerChar, length: marker.length };
+        if (current) current.lines.push(line);
+        continue;
+      }
+    }
+
     const headingMatch = HEADING_LINE_RE.exec(line);
     if (headingMatch?.[2]) {
       if (current) sections.push(current);
@@ -181,6 +230,20 @@ export function extractCardCandidatesFromMarkdown(params: {
   return splitByParagraphs(trimmed, params.sourceDocId, params.sourceDocTitle, splitSessionKey);
 }
 
+function readSearchHitSnippet(hit: { readonly snippet?: string | undefined }): string {
+  return hit.snippet === undefined ? "" : hit.snippet;
+}
+
+function isIgnorableSearchError(err: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted || isAbortError(err)) return true;
+  if (isLikelyNetworkError(err)) return true;
+  if (isInkadeApiError(err)) {
+    if (err.status === 404 || err.status === 501) return true;
+    return false;
+  }
+  return false;
+}
+
 /**
  * FTS5-first duplicate and related-note lookup for one card candidate. Optional semantic hits
  * are merged when available, strictly bounded by server-side fail-closed SQL Scope.
@@ -216,13 +279,13 @@ export async function checkCardDuplicatesAndRelated(params: {
       hintsById.set(docId, {
         documentId: docId,
         title: hit.title,
-        snippet: typeof hit.snippet === "string" ? hit.snippet : "",
+        snippet: readSearchHitSnippet(hit),
         source: "fts",
         isDuplicate,
       });
     }
   } catch (err) {
-    ignoreExpectedError(err, "network_offline");
+    if (!isIgnorableSearchError(err, params.signal)) throw err;
   }
 
   try {
@@ -238,13 +301,13 @@ export async function checkCardDuplicatesAndRelated(params: {
       hintsById.set(docId, {
         documentId: docId,
         title: hit.title,
-        snippet: typeof hit.snippet === "string" ? hit.snippet : "",
+        snippet: readSearchHitSnippet(hit),
         source: "semantic",
         isDuplicate: hitTitleNorm === normalizedTitle,
       });
     }
   } catch (err) {
-    ignoreExpectedError(err, "unsupported_platform");
+    if (!isIgnorableSearchError(err, params.signal)) throw err;
   }
 
   return [...hintsById.values()];
@@ -264,7 +327,8 @@ async function ensureIdempotentDerivedLink(params: {
       "derived_from",
     );
   } catch (err) {
-    ignoreExpectedError(err, "not_found");
+    const ignorable = isInkadeApiError(err) && (err.status === 404 || err.code === "NOT_FOUND");
+    if (!ignorable) throw err;
   }
   if (
     existing.some(
@@ -287,10 +351,19 @@ async function ensureIdempotentDerivedLink(params: {
 }
 
 function isVersionConflictError(err: unknown): boolean {
-  if (typeof err === "object" && err !== null && "status" in err) {
-    return Reflect.get(err, "status") === 409;
+  if (isInkadeApiError(err)) {
+    return err.status === 409 || err.code === "CONFLICT" || err.code === "VERSION_CONFLICT";
   }
-  return err instanceof Error && /409|conflict|version/i.test(err.message);
+  if (typeof err === "object" && err !== null) {
+    const status = "status" in err ? err.status : undefined;
+    const code = "code" in err ? err.code : undefined;
+    return (
+      status === 409 ||
+      code === "CONFLICT" ||
+      code === "VERSION_CONFLICT"
+    );
+  }
+  return false;
 }
 
 /**
@@ -303,6 +376,8 @@ export async function executeCardSplitDecisions(params: {
   readonly targetSpaceId: SpaceId;
   readonly candidates: readonly CardSplitCandidate[];
   readonly decisions: Readonly<Record<string, CardSplitDecision>>;
+  readonly sourceLabel?: string | undefined;
+  readonly untitledLabel?: string | undefined;
 }): Promise<CardSplitExecutionSummary> {
   const outcomes: CardSplitItemOutcome[] = [];
   let createdCount = 0;
@@ -310,7 +385,10 @@ export async function executeCardSplitDecisions(params: {
   let skippedCount = 0;
   let failedCount = 0;
 
-  const backlinkLine = buildSourceBacklinkLine(params.sourceDoc.title);
+  const backlinkLine = buildSourceBacklinkLine(params.sourceDoc.title, {
+    sourceLabel: params.sourceLabel,
+    untitledLabel: params.untitledLabel,
+  });
 
   for (const candidate of params.candidates) {
     const decision = params.decisions[candidate.id] ?? { action: "skip" };
