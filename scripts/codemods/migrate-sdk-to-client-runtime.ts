@@ -233,7 +233,6 @@ function migrateClientRuntimeInternalImports(
 ): void {
   const relFile = toPosix(relative(REPO_ROOT, fileAbs));
   const runtimeSrc = resolve(REPO_ROOT, "packages/client-runtime/src");
-  const sdkSrc = resolve(REPO_ROOT, "packages/sdk/src");
 
   const rewriteSpec = (spec: string, items: readonly ImportedItem[] | null): Map<string, ImportedItem[]> | string | null => {
     if (!spec.startsWith(".")) return null;
@@ -321,7 +320,6 @@ function migrateClientRuntimeInternalImports(
       edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), replacement });
     }
   }
-  void sdkSrc;
 }
 
 function migrateUiPackageRequirePaths(

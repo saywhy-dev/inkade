@@ -42,7 +42,7 @@ export function syncToPromise<T>(fn: () => T): Promise<T> {
   try {
     return Promise.resolve(fn());
   } catch (err) {
-    // intentional-fallback: surface synchronous SQLite errors as rejected promises for async port contracts
+    // Surface synchronous SQLite errors as rejected promises for async port contracts.
     return Promise.reject(err instanceof Error ? err : new Error(String(err)));
   }
 }

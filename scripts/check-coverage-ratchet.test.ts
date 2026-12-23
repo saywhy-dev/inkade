@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  auditCoverageRatchet,
   checkLcovFreshness,
   formatStaleLcovError,
   parseCoverageRatchetCliArgs,
@@ -136,5 +137,34 @@ describe("parseCoverageRatchetCliArgs", () => {
       lcovPath: resolve("/repo", "coverage/lcov.info"),
       allowStale: false,
     });
+  });
+});
+
+describe("auditCoverageRatchet pure type-only modules", () => {
+  test("excludes uninstrumented pure type-only files from denominator while still failing on uncovered runtime files", () => {
+    const dir = makeTempDir();
+    mkdirSync(join(dir, "packages/core/src"), { recursive: true });
+    writeFileSync(join(dir, "packages/core/src/runtime.ts"), "export function ok(x: number) { return x + 1; }\n");
+    writeFileSync(
+      join(dir, "packages/core/src/types-only.ts"),
+      "export interface SpaceCollabGroup { readonly id: string; }\nexport type Id = string;\n",
+    );
+    const lcov = "SF:packages/core/src/runtime.ts\nLF:1\nLH:1\nend_of_record\n";
+    const thresholds = [
+      { prefix: "packages/core/src/", minLinePct: 100, minTrueSourceLinePct: 100, minInstrumentedFilePct: 100 },
+    ] as const;
+
+    const clean = auditCoverageRatchet(lcov, dir, thresholds);
+    expect(clean.passed).toBe(true);
+    expect(clean.results[0]?.instrumentedFiles).toBe(1);
+    expect(clean.results[0]?.totalSourceFiles).toBe(1);
+    expect(clean.summary.totalSourceFiles).toBe(1);
+
+    writeFileSync(join(dir, "packages/core/src/uncovered.ts"), "export const answer = 42;\n");
+    const dirty = auditCoverageRatchet(lcov, dir, thresholds);
+    expect(dirty.passed).toBe(false);
+    expect(dirty.results[0]?.instrumentedFiles).toBe(1);
+    expect(dirty.results[0]?.totalSourceFiles).toBe(2);
+    expect(dirty.summary.totalSourceFiles).toBe(2);
   });
 });

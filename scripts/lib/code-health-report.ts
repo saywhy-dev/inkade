@@ -151,12 +151,26 @@ function isInertExpectedErrorAssignment(
   );
 }
 
+function isPromiseRejectReturn(stmt: ts.ReturnStatement): boolean {
+  if (!stmt.expression) return false;
+  const expr = unwrapTsExprNode(stmt.expression);
+  if (!ts.isCallExpression(expr) || expr.arguments.length === 0) return false;
+  const callee = unwrapTsExprNode(expr.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === "reject" &&
+    ts.isIdentifier(unwrapTsExprNode(callee.expression)) &&
+    (unwrapTsExprNode(callee.expression) as ts.Identifier).text === "Promise"
+  );
+}
+
 function isInertCatchStatement(
   stmt: ts.Statement,
   calledLocals: ReadonlySet<string>,
   auditContext: ExpectedErrorAuditContext,
 ): boolean {
-  if (ts.isReturnStatement(stmt) || stmt.kind === ts.SyntaxKind.EmptyStatement) return true;
+  if (ts.isReturnStatement(stmt)) return !isPromiseRejectReturn(stmt);
+  if (stmt.kind === ts.SyntaxKind.EmptyStatement) return true;
   if (ts.isExpressionStatement(stmt)) {
     const expr = unwrapTsExprNode(stmt.expression);
     return (

@@ -334,7 +334,7 @@ export class SyncRuntimeCoordinator {
     try {
       this.assertWriteAllowed();
     } catch (error) {
-      // intentional-fallback: Convert sync generation fence failure into rejected Promise cleanly.
+      // Convert sync generation fence failure into a rejected Promise.
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     return exec();

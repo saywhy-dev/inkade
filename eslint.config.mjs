@@ -292,7 +292,7 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/sync-engine", "@inkade/sync-engine/*"],
+                    source: ["@inkade/core"],
                   },
                 },
               },
@@ -551,6 +551,7 @@ export default [
                     source: [
                       "@inkade/core",
                       "@inkade/i18n",
+                      "@inkade/migration-core",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",
@@ -569,6 +570,7 @@ export default [
                     source: [
                       "@inkade/core",
                       "@inkade/i18n",
+                      "@inkade/migration-core",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",

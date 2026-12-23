@@ -40,9 +40,6 @@
     }
   },
   "apps/clipper/src/core/offline-queue/storage-migration.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -125,11 +122,6 @@
       "count": 1
     }
   },
-  "apps/clipper/src/ui/sidepanel/useSidePanelRelatedSearch.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "apps/clipper/src/ui/templates/TemplateDryRunTester.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -151,16 +143,6 @@
     }
   },
   "apps/desktop/src/migration/push.ts": {
-    "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 1
-    }
-  },
-  "apps/desktop/src/migration/storage-migration.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    }
-  },
-  "apps/mobile/app/trash.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -280,11 +262,6 @@
       "count": 1
     }
   },
-  "apps/mobile/src/features/projects/ProjectFormSheet.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "apps/mobile/src/features/projects/ProjectOverviewTab.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
@@ -320,17 +297,7 @@
       "count": 1
     }
   },
-  "apps/mobile/src/features/tasks/TaskDetailMetaSection.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "apps/mobile/src/features/tasks/agenda/MobileAgendaSurface.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/features/tasks/useTasksWidgetIntegration.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
     }

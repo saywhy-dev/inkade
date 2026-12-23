@@ -32,13 +32,19 @@ import {
 import {
   analyzeDomainLiteralWrite,
   analyzeDomainTypeUnion,
+  createDomainLiteralCheckerCaches,
   scanCoreRawEnumArrays,
+  type DomainLiteralCheckerCaches,
 } from "./lib/domain-literal-extended.ts";
 import {
   findOpenStringRegistryEntry,
   OPEN_STRING_REGISTRY,
   type OpenStringRegistryEntry,
 } from "./lib/domain-literal-open-strings.ts";
+import {
+  createSharedTsProgramCache,
+  type SharedTsProgramCache,
+} from "./lib/shared-ts-program-cache.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -360,6 +366,13 @@ function recordSubsetArray(
   });
 }
 
+function getDirectStringLiteral(expr: ts.Expression): string | null {
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text;
+  }
+  return null;
+}
+
 function visitBinaryNode(
   state: ScanMutableState,
   pkg: string,
@@ -379,8 +392,14 @@ function visitBinaryNode(
   }
   const left = unwrapTsExpr(node.left);
   const right = unwrapTsExpr(node.right);
-  const leftLit = resolveConstStringBinding(left, checker);
-  const rightLit = resolveConstStringBinding(right, checker);
+  const directLeft = getDirectStringLiteral(left);
+  const directRight = getDirectStringLiteral(right);
+  // Both direct literals, or the only literal side is outside the catalog -> recordPeerComparison is a no-op.
+  if (directLeft !== null && directRight !== null) return;
+  if (directRight !== null && !state.catalog.valueToEntries.has(directRight)) return;
+  if (directLeft !== null && !state.catalog.valueToEntries.has(directLeft)) return;
+  const leftLit = directLeft ?? resolveConstStringBinding(left, checker);
+  const rightLit = directRight ?? resolveConstStringBinding(right, checker);
   if (rightLit !== null && leftLit === null) {
     recordPeerComparison(state, pkg, relPath, sf, checker, "binary", rightLit, left, node);
   } else if (leftLit !== null && rightLit === null) {
@@ -493,18 +512,18 @@ function visitCallNode(
       recordSubsetArray(state, pkg, relPath, sf, "inline_includes", receiver, receiver.elements);
       return;
     }
+    const lit = resolveConstStringBinding(arg0, checker);
+    if (lit === null || !state.catalog.valueToEntries.has(lit)) return;
     const recvType = checker.getTypeAtLocation(receiver);
     if (isStringLikeType(recvType, checker)) return;
-    const lit = resolveConstStringBinding(arg0, checker);
-    if (lit === null) return;
     recordMembershipMatch(state, pkg, relPath, sf, node, "includes", extractArrayElementStringLiteralType(recvType, checker), lit);
     return;
   }
   if (method === "has") {
+    const lit = resolveConstStringBinding(arg0, checker);
+    if (lit === null || !state.catalog.valueToEntries.has(lit)) return;
     const recvType = checker.getTypeAtLocation(receiver);
     if (isMapLikeType(recvType, checker)) return;
-    const lit = resolveConstStringBinding(arg0, checker);
-    if (lit === null) return;
     recordMembershipMatch(state, pkg, relPath, sf, node, "set_has", extractSetElementStringLiteralType(recvType, checker), lit);
   }
 }
@@ -515,6 +534,7 @@ function scanSourceFile(
   relPath: string,
   sf: ts.SourceFile,
   checker: ts.TypeChecker,
+  checkerCaches: DomainLiteralCheckerCaches,
 ): void {
   if (pkg === "packages/core") {
     for (const hit of scanCoreRawEnumArrays(sf, relPath)) {
@@ -554,7 +574,7 @@ function scanSourceFile(
         });
       }
     } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      const hit = analyzeDomainLiteralWrite(node, checker, state.catalog, relPath);
+      const hit = analyzeDomainLiteralWrite(node, checker, state.catalog, relPath, checkerCaches);
       if (hit) {
         state.writeSiteTotal += 1;
         bumpCounter(state.writeSiteByPkg, pkg);
@@ -595,9 +615,51 @@ function scanSourceFile(
   visit(sf);
 }
 
+function resolveProgramGroupKey(
+  pkg: string,
+  tsconfigPath: string,
+  parsed: ts.ParsedCommandLine,
+): string {
+  const rawExtends =
+    typeof parsed.raw === "object" && parsed.raw !== null && "extends" in parsed.raw
+      ? (parsed.raw as { readonly extends?: unknown }).extends
+      : undefined;
+  if (rawExtends !== "../../tsconfig.base.json" || parsed.options.paths || parsed.options.baseUrl) {
+    return `isolated:${tsconfigPath}`;
+  }
+  if (parsed.options.jsx === ts.JsxEmit.ReactJSX || pkg === "packages/sync-engine") {
+    return "base-react";
+  }
+  return "base-node";
+}
+
+function mergeGroupCompilerOptions(
+  target: ts.CompilerOptions,
+  next: ts.CompilerOptions,
+): ts.CompilerOptions {
+  const libs = new Set([...(target.lib ?? []), ...(next.lib ?? [])]);
+  const types = new Set([...(target.types ?? []), ...(next.types ?? [])]);
+  return {
+    ...target,
+    ...(libs.size > 0 ? { lib: [...libs] } : {}),
+    ...(types.size > 0 ? { types: [...types] } : {}),
+    ...(target.jsx !== undefined || next.jsx !== undefined
+      ? { jsx: next.jsx ?? target.jsx }
+      : {}),
+  };
+}
+
+interface ProgramGroupPlan {
+  readonly fileNames: Set<string>;
+  options: ts.CompilerOptions;
+  readonly pkgOrder: string[];
+  readonly pkgs: Set<string>;
+}
+
 export function auditDomainLiterals(
   repoRoot: string = REPO_ROOT,
   packageFilter: readonly string[] | null = null,
+  sharedCache: SharedTsProgramCache = createSharedTsProgramCache(repoRoot),
 ): DomainLiteralAuditReport {
   const catalog = getDomainLiteralCatalog(repoRoot);
   const selectedPackages = packageFilter
@@ -638,7 +700,18 @@ export function auditDomainLiterals(
   };
 
   const scannedRelPaths = new Set<string>();
+  const isEligibleRelPath = (pkg: string, relPath: string): boolean => {
+    if (!relPath.startsWith(`${pkg}/`)) return false;
+    if (isExcludedDomainLiteralFile(relPath) || isSqlSchemaExemptFile(relPath)) return false;
+    if (pkg === "packages/editor-host" && !relPath.startsWith("packages/editor-host/src/")) {
+      return false;
+    }
+    return true;
+  };
 
+  // Coalesce compatible workspace tsconfigs into shared ts.Programs (`base-node`, `base-react`)
+  // while keeping Expo (`apps/mobile`) and any custom/fixture tsconfigs isolated.
+  const groups = new Map<string, ProgramGroupPlan>();
   for (const pkg of selectedPackages) {
     const tsconfigCandidates = [
       resolve(repoRoot, pkg, "tsconfig.json"),
@@ -647,19 +720,48 @@ export function auditDomainLiterals(
     for (const tsconfigPath of tsconfigCandidates) {
       if (!existsSync(tsconfigPath)) continue;
       const parsed = loadTsConfig(tsconfigPath);
-      const program = ts.createProgram(parsed.fileNames, parsed.options);
-      const checker = program.getTypeChecker();
+      const hasEligiblePackageFile = parsed.fileNames.some((absFile) =>
+        isEligibleRelPath(pkg, normalizeCatalogRelPath(repoRoot, absFile)),
+      );
+      if (!hasEligiblePackageFile) continue;
 
-      for (const sf of program.getSourceFiles()) {
-        const relPath = normalizeCatalogRelPath(repoRoot, sf.fileName);
-        if (!relPath.startsWith(`${pkg}/`)) continue;
-        if (scannedRelPaths.has(relPath)) continue;
-        if (isExcludedDomainLiteralFile(relPath) || isSqlSchemaExemptFile(relPath)) continue;
-        if (pkg === "packages/editor-host" && !relPath.startsWith("packages/editor-host/src/")) continue;
-        scannedRelPaths.add(relPath);
-        state.scannedFiles += 1;
-        scanSourceFile(state, pkg, relPath, sf, checker);
+      const groupKey = resolveProgramGroupKey(pkg, tsconfigPath, parsed);
+      const existing = groups.get(groupKey);
+      if (existing) {
+        for (const f of parsed.fileNames) existing.fileNames.add(f);
+        existing.options = mergeGroupCompilerOptions(existing.options, parsed.options);
+        if (!existing.pkgs.has(pkg)) {
+          existing.pkgs.add(pkg);
+          existing.pkgOrder.push(pkg);
+        }
+      } else {
+        groups.set(groupKey, {
+          fileNames: new Set(parsed.fileNames),
+          options: { ...parsed.options },
+          pkgOrder: [pkg],
+          pkgs: new Set([pkg]),
+        });
       }
+    }
+  }
+
+  for (const group of groups.values()) {
+    const program = ts.createProgram(
+      [...group.fileNames],
+      group.options,
+      sharedCache.createHost(group.options),
+    );
+    const checker = program.getTypeChecker();
+    const checkerCaches = createDomainLiteralCheckerCaches();
+
+    for (const sf of program.getSourceFiles()) {
+      const relPath = normalizeCatalogRelPath(repoRoot, sf.fileName);
+      if (scannedRelPaths.has(relPath)) continue;
+      const ownerPkg = group.pkgOrder.find((pkg) => isEligibleRelPath(pkg, relPath));
+      if (!ownerPkg) continue;
+      scannedRelPaths.add(relPath);
+      state.scannedFiles += 1;
+      scanSourceFile(state, ownerPkg, relPath, sf, checker, checkerCaches);
     }
   }
 

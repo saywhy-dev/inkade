@@ -17,10 +17,6 @@ function main(): void {
     scannedFiles: report.scannedFiles,
     ratchetCandidates: {
       jsonParseAs: report.jsonParseAs.length,
-      nestedTernaries: report.nestedTernaries.length,
-      domainFallbackHits: report.domainFallbackHits.length,
-      displayFallbackHits: report.displayFallbackHits.length,
-      residualFallbackHits: report.residualFallbackHits.length,
       loggedOnlyCatches: report.loggedOnlyCatches.length,
       eslintDisableDirectives: report.eslintDisableDirectives,
       allowlistEntries: report.allowlistEntries,
@@ -30,7 +26,13 @@ function main(): void {
     eslintDisableByPackage: report.eslintDisableByPackage,
     jsonParseAsUnknown: report.jsonParseAsUnknown,
     allowlistViolations: report.allowlistViolations,
-    reportOnly: report.reportOnly,
+    reportOnly: {
+      ...report.reportOnly,
+      nestedTernaries: report.nestedTernaries.length,
+      domainFallbackHits: report.domainFallbackHits.length,
+      displayFallbackHits: report.displayFallbackHits.length,
+      residualFallbackHits: report.residualFallbackHits.length,
+    },
   };
   if (json) {
     console.log(JSON.stringify(summary, null, 2));

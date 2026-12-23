@@ -26,6 +26,27 @@ const LOGGER_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const INERT_DOT_CATCH_HANDLER_RE = /^(?:noop|ignore|swallow|empty)/i;
+/** Explicit rethrow wrappers verified to always throw (`never` return type). */
+const RETHROW_HELPER_NAMES: ReadonlySet<string> = new Set([
+  "rethrowAsResourceNotFound",
+]);
+/** Explicit diagnostic recorders that surface errors into persistent sync diagnostics. */
+const DIAGNOSTIC_RECORDER_METHODS: ReadonlySet<string> = new Set([
+  "recordDiagnostic",
+  "appendDiagnostic",
+]);
+
+function isRethrowHelperCall(call: ts.CallExpression): boolean {
+  const callee = unwrapTsExprNode(call.expression);
+  if (ts.isIdentifier(callee)) return RETHROW_HELPER_NAMES.has(callee.text);
+  const member = getStaticPropertyAccess(callee);
+  return member !== null && RETHROW_HELPER_NAMES.has(member.name);
+}
+
+function isDiagnosticRecorderCall(call: ts.CallExpression): boolean {
+  const member = getStaticPropertyAccess(call.expression);
+  return member !== null && DIAGNOSTIC_RECORDER_METHODS.has(member.name);
+}
 
 export function unwrapTsExprNode(expr: ts.Expression): ts.Expression {
   let curr = expr;
@@ -138,6 +159,11 @@ export function isUnresolvedDotCatchCall(
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
   if (!ts.isBlock(handler.body) || handler.body.statements.length === 0) return false;
   const hasThrow = blockHasNonNestedNodeMatch(handler.body, (n) => ts.isThrowStatement(n));
+  const hasRethrowHelper = blockHasNonNestedCallMatch(handler.body, isRethrowHelperCall);
+  const hasDiagnosticRecorder = blockHasNonNestedCallMatch(
+    handler.body,
+    isDiagnosticRecorderCall,
+  );
   const hasLog = blockHasNonNestedCallMatch(handler.body, isLoggingCallExpression);
   const hasExpectedError =
     auditContext.trustedNames.size > 0 &&
@@ -148,7 +174,14 @@ export function isUnresolvedDotCatchCall(
     handler.body,
     (n) => ts.isReturnStatement(n) && n.expression !== undefined,
   );
-  return !hasThrow && !hasLog && !hasExpectedError && !hasReturnValue;
+  return (
+    !hasThrow &&
+    !hasRethrowHelper &&
+    !hasDiagnosticRecorder &&
+    !hasLog &&
+    !hasExpectedError &&
+    !hasReturnValue
+  );
 }
 
 export function isUnhandledCatchClause(
@@ -159,6 +192,8 @@ export function isUnhandledCatchClause(
   if (block.statements.length === 0 || hasOuterIntentionalFallback) return false;
   const hasThrow = blockHasNonNestedNodeMatch(block, (n) => ts.isThrowStatement(n));
   if (hasThrow) return false;
+  if (blockHasNonNestedCallMatch(block, isRethrowHelperCall)) return false;
+  if (blockHasNonNestedCallMatch(block, isDiagnosticRecorderCall)) return false;
   const hasReturnValue = blockHasNonNestedNodeMatch(
     block,
     (n) => ts.isReturnStatement(n) && n.expression !== undefined,

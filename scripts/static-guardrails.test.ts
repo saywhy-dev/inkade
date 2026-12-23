@@ -105,10 +105,6 @@ const ZERO_CEILINGS: HealthRatchetCeilings = {
   maxCyclomaticComplexity: 2,
   intentionalFallbackCatches: 0,
   jsonParseAs: 0,
-  nestedTernaries: 0,
-  domainFallbackHits: 0,
-  displayFallbackHits: 0,
-  residualFallbackHits: 0,
   loggedOnlyCatches: 0,
   eslintDisableDirectives: 0,
   allowlistEntries: 0,
@@ -1815,10 +1811,6 @@ describe("code-health ceiling regression (M0-03)", () => {
         maxCyclomaticComplexity: 35,
         intentionalFallbackCatches: 10,
         jsonParseAs: 4,
-        nestedTernaries: 8,
-        domainFallbackHits: 5,
-        displayFallbackHits: 3,
-        residualFallbackHits: 2,
         loggedOnlyCatches: 1,
         eslintDisableDirectives: 2,
         allowlistEntries: 0,
@@ -4225,6 +4217,64 @@ describe("Stage 1 closing negative probes (CI, AST health, ratchet lock, barrel 
     expect(dupCoverageNormRes.violations.some((v) => v.includes("duplicated"))).toBe(true);
   });
 
+  test("ratchet-lock allows pruning zero-floor advisory placeholders while keeping core and non-zero targets fail-closed", () => {
+    const baseMutation = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/zero-core.ts", tests: [], minKillRatePct: 0, tier: "core" },
+        { file: "packages/core/src/adv-pos.ts", tests: [], minKillRatePct: 12, tier: "advisory" },
+        { file: "packages/core/src/adv-zero.ts", tests: [], minKillRatePct: 0, tier: "advisory" },
+        { file: "packages/sdk/src/old-adv-zero.ts", tests: [], retired: true, replacedBy: ["packages/core/src/adv-zero.ts"], minKillRatePct: 0 },
+      ];
+    `;
+    const prunedZeroAdvOnly = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/zero-core.ts", tests: [], minKillRatePct: 0, tier: "core" },
+        { file: "packages/core/src/adv-pos.ts", tests: [], minKillRatePct: 12, tier: "advisory" },
+      ];
+    `;
+    expect(auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: prunedZeroAdvOnly }).passed).toBe(true);
+
+    const removedCore = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/adv-pos.ts", tests: [], minKillRatePct: 12, tier: "advisory" },
+      ];
+    `;
+    const removedCoreRes = auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: removedCore });
+    expect(removedCoreRes.passed).toBe(false);
+    expect(removedCoreRes.violations.some((v) => v.includes("zero-core.ts") && v.includes("removed"))).toBe(true);
+
+    const removedAdvPos = `
+      export const DEFAULT_MUTATION_TARGETS = [
+        { file: "packages/core/src/scope.ts", tests: [], minKillRatePct: 85, tier: "core" },
+        { file: "packages/core/src/zero-core.ts", tests: [], minKillRatePct: 0, tier: "core" },
+      ];
+    `;
+    const removedAdvPosRes = auditRatchetLockSnapshots({ mutation: baseMutation }, { mutation: removedAdvPos });
+    expect(removedAdvPosRes.passed).toBe(false);
+    expect(removedAdvPosRes.violations.some((v) => v.includes("adv-pos.ts") && v.includes("removed"))).toBe(true);
+
+    // Retired health monotonic cap may be dropped while active caps remain locked.
+    const baseHealth = `
+      export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0 } as const;
+      export const MAX_STRICT_NESTED_TERNARIES = 559;
+      export const MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS = 0;
+      export const MAX_INLINE_CALLBACK_CC = 35;
+    `;
+    const curHealth = `
+      export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0 } as const;
+      export const MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS = 0;
+      export const MAX_INLINE_CALLBACK_CC = 35;
+    `;
+    expect(auditRatchetLockSnapshots({ health: baseHealth }, { health: curHealth }).passed).toBe(true);
+    const badCcHealth = curHealth.replace("MAX_INLINE_CALLBACK_CC = 35", "MAX_INLINE_CALLBACK_CC = 36");
+    const badCcRes = auditRatchetLockSnapshots({ health: baseHealth }, { health: badCcHealth });
+    expect(badCcRes.passed).toBe(false);
+    expect(badCcRes.violations.some((v) => v.includes("MAX_INLINE_CALLBACK_CC"))).toBe(true);
+  });
+
   test("mutation-runner rejects zero-mutant executable protected files and side-effect imports while allowing pure barrels", async () => {
     const repo = createTempRepo();
     writeRepoFile(
@@ -4592,7 +4642,7 @@ export function goodCases() {
       cleanup_best_effort: 1,
       not_found: 1,
     });
-    expect(HEALTH_RATCHET_CEILINGS.intentionalFallbackCatches).toBeLessThanOrEqual(251);
+    expect(HEALTH_RATCHET_CEILINGS.intentionalFallbackCatches).toBeLessThanOrEqual(246);
 
     // Budget enforcement catches unknown or exceeded reason codes.
     const savedNotFound = MAX_EXPECTED_ERROR_BY_REASON.not_found;

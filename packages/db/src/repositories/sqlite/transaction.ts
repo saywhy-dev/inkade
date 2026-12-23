@@ -362,7 +362,7 @@ export class SqliteTransactionRunner {
       try {
         return Promise.resolve(this.runSavepointSync(currentDepth, fn, "runAtomic"));
       } catch (err) {
-        // intentional-fallback: best-effort operation failed; use safe fallback value
+        // Re-surface synchronous savepoint failure as a rejected Promise for the async runAtomic contract.
         return Promise.reject(err instanceof Error ? err : new Error(String(err)));
       }
     }

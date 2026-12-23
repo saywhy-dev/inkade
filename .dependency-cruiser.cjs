@@ -355,6 +355,7 @@ module.exports = {
         path: [
           "^apps/",
           "^packages/(ui|editor|db|i18n|cli|ade-kit|clipper-core)/",
+          "^packages/client-runtime/src/index\\.ts$",
           "^packages/client-runtime/src/(?:sync|replica|queries|mutations|sync-provider|realtime|session-capabilities|preferences-sync)",
           "^packages/sdk/src/(?:react|offline)",
           "^packages/sync-engine/src/browser",

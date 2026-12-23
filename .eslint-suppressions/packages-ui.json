@@ -336,11 +336,6 @@
       "count": 1
     }
   },
-  "packages/editor/src/template/LiquidTemplateEditor.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "packages/editor/src/template/TemplatePropertiesBuilder.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2

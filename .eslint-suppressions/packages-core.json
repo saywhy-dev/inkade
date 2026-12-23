@@ -267,11 +267,6 @@
       "count": 2
     }
   },
-  "packages/db/src/repositories/sqlite/stores/object/thread-binding.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "packages/db/src/repositories/sqlite/stores/prose-tree/outline-ops.ts": {
     "no-nested-ternary": {
       "count": 1

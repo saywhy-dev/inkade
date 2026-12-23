@@ -28,6 +28,10 @@ import { isFunctionBoundary, unwrapTsExprNode } from "./lib/catch-logging-audit.
 import { measureFunctionSpan } from "./lib/code-health-report.ts";
 import { OPEN_STRING_REGISTRY } from "./lib/domain-literal-open-strings.ts";
 import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
+import {
+  createSharedTsProgramCache,
+  type SharedTsProgramCache,
+} from "./lib/shared-ts-program-cache.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SCAN_DIRS = [...WORKSPACE_ROOTS, "scripts"] as const;
@@ -171,7 +175,10 @@ function isProductionWorkspaceFile(relPath: string): boolean {
   return WORKSPACE_ROOTS.some((root) => relPath.startsWith(`${root}/`));
 }
 
-function scanSourceHotspots(repoRoot: string): {
+function scanSourceHotspots(
+  repoRoot: string,
+  sharedCache?: SharedTsProgramCache,
+): {
   readonly scannedFiles: number;
   readonly productionFiles: number;
   readonly largeFiles: readonly FileHotspot[];
@@ -198,18 +205,21 @@ function scanSourceHotspots(repoRoot: string): {
     const relPath = normalizePosixPath(relative(repoRoot, absPath));
     const isProd = isProductionWorkspaceFile(relPath);
     if (isProd) productionFiles += 1;
-    const text = readFileSync(absPath, "utf8");
+    const cachedSf = sharedCache?.getCachedSourceFileByPath(absPath);
+    const text = cachedSf ? cachedSf.text : readFileSync(absPath, "utf8");
     const lineCount = text.length === 0 ? 0 : text.split("\n").length;
     if (lineCount > FILE_LINE_THRESHOLD && !DECLARATIVE_DATA_FILE_RE.test(relPath)) {
       largeFiles.push({ file: relPath, lines: lineCount });
     }
-    const sourceFile = ts.createSourceFile(
-      relPath,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKindForPath(relPath),
-    );
+    const sourceFile =
+      cachedSf ??
+      ts.createSourceFile(
+        relPath,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        scriptKindForPath(relPath),
+      );
     const visit = (node: ts.Node): void => {
       if (isFunctionBoundary(node)) {
         const { startLine, endLine, span } = measureFunctionSpan(node, sourceFile);
@@ -327,8 +337,10 @@ function summarizeOpenStringRegistry(): EntropyGcReport["openStringRegistry"] {
 }
 
 function buildEntropyGcReport(repoRoot: string = REPO_ROOT): EntropyGcReport {
-  const sourceStats = scanSourceHotspots(repoRoot);
-  const domainReport = auditDomainLiterals(repoRoot);
+  const sharedCache = createSharedTsProgramCache(repoRoot);
+  // Run domain-literal audit first so scanSourceHotspots reuses parsed SourceFiles from cache.
+  const domainReport = auditDomainLiterals(repoRoot, null, sharedCache);
+  const sourceStats = scanSourceHotspots(repoRoot, sharedCache);
   return {
     scannedFiles: sourceStats.scannedFiles,
     productionFiles: sourceStats.productionFiles,

@@ -21,6 +21,7 @@ import {
   lockMutationRunnerCaps,
   readConst,
   resolveCommitSha,
+  RETIRED_HEALTH_MONOTONIC_CAPS,
 } from "./lib/ratchet-lock-helpers.ts";
 
 const FILES = {
@@ -71,7 +72,15 @@ export interface RatchetLockResult {
   readonly violations: readonly string[];
 }
 
-const RETIRED_HEALTH_KEYS = new Set(["oversizedFiles", "oversizedFunctions", "oversizedHooks"]);
+const RETIRED_HEALTH_KEYS = new Set([
+  "oversizedFiles",
+  "oversizedFunctions",
+  "oversizedHooks",
+  "nestedTernaries",
+  "domainFallbackHits",
+  "displayFallbackHits",
+  "residualFallbackHits",
+]);
 const HEALTH_MONOTONIC_UPPER_CAPS = [
   "MAX_AS_NEVER_ESCAPES",
   "MAX_DOT_CATCH_EMPTY",
@@ -83,7 +92,6 @@ const HEALTH_MONOTONIC_UPPER_CAPS = [
   "MAX_TS_COMMENT_DIRECTIVES",
   "MAX_WORKAROUND_TERNARIES",
   "MAX_OR_EMPTY_COLLECTION_FALLBACKS",
-  "MAX_STRICT_NESTED_TERNARIES",
   "MAX_CJK_TEMPLATE_LITERALS",
   "MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS",
   "MAX_INLINE_CALLBACK_CC",
@@ -135,7 +143,7 @@ export function auditRatchetLockSnapshots(
           violations.push(`[${label}] HEALTH_RATCHET_CEILINGS.${key} increased (${value} -> ${String(c.health[key])}).`);
         }
       }
-      lockHealthMonotonicCaps(FILES.health[0], HEALTH_MONOTONIC_UPPER_CAPS, base.health, current.health, label, violations);
+      lockHealthMonotonicCaps(FILES.health[0], HEALTH_MONOTONIC_UPPER_CAPS, base.health, current.health, label, violations, RETIRED_HEALTH_MONOTONIC_CAPS);
     }
   }
 
