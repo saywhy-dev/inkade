@@ -7,7 +7,6 @@ import {
   type MobileTasksViewMode,
   type ProjectId,
   type TaskId,
-  type TaskRecord,
   TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -37,8 +36,6 @@ import { MobileAgendaView } from "./agenda/MobileAgendaView.tsx";
 import { MobileTasksViewSwitch } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
 import { useTasksWidgetIntegration } from "./useTasksWidgetIntegration.ts";
-
-const EMPTY_TASKS: readonly TaskRecord[] = [];
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -97,16 +94,19 @@ export function MobileTasksTabScreen(): React.ReactElement {
   const unscheduledQuery = useWorkspaceAdapterValue(
     adapter,
     isQueryEnabled,
-    (activeAdapter) =>
-      activeAdapter.tasks.list({
+    async (activeAdapter) => {
+      const page = await activeAdapter.tasks.listPage({
         scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
         includeCompleted: false,
+        limit: 1,
         ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
-      }),
-    EMPTY_TASKS,
+      });
+      return page.total;
+    },
+    0,
     `unscheduled:${selectedProjectId ? selectedProjectId : "all"}`,
   );
-  const unscheduledCount = unscheduledQuery.data.length;
+  const unscheduledCount = unscheduledQuery.data;
 
   useEffect(() => {
     if (paramWidgetAction || paramWidgetError) {

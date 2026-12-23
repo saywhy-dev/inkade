@@ -322,12 +322,22 @@ export async function renderMobileScreen(
       return result;
     };
 
-    const workspaceDataAdapter = createMobileConnectedAdapter({
-      client: options.connected === false ? null : mockClient,
-      engine,
-      replicaStore,
-      workspaceId: seedState.whoami.workspaceId,
-    });
+    const workspaceDataAdapter =
+      options.connected === false
+        ? null
+        : createMobileConnectedAdapter({
+            client: mockClient,
+            engine,
+            replicaStore,
+            workspaceId: seedState.whoami.workspaceId,
+          });
+
+    const contentWithToast = (
+      <>
+        {element}
+        <ToastHost />
+      </>
+    );
 
     const root = createRoot(domSession.container);
     act(() => {
@@ -342,10 +352,13 @@ export async function renderMobileScreen(
                   replicaStore={replicaStore}
                   queryClient={queryClient}
                 >
-                  <MobileWorkspaceDataAdapterContext.Provider value={workspaceDataAdapter}>
-                    {element}
-                    <ToastHost />
-                  </MobileWorkspaceDataAdapterContext.Provider>
+                  {workspaceDataAdapter ? (
+                    <MobileWorkspaceDataAdapterContext.Provider value={workspaceDataAdapter}>
+                      {contentWithToast}
+                    </MobileWorkspaceDataAdapterContext.Provider>
+                  ) : (
+                    contentWithToast
+                  )}
                 </SyncEngineProvider>
               </InkadeSdkProvider>
             </QueryClientProvider>

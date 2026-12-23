@@ -526,7 +526,7 @@ function useDocumentSaveMutations(args: {
             document?.dailyDate ? { dailyDate: document.dailyDate } : undefined,
           );
           if (adapter.mode === "connected") {
-            void Promise.all(inkadeInvalidations.outlineChanged(queryClient, targetDocId));
+            void Promise.allSettled(inkadeInvalidations.outlineChanged(queryClient, targetDocId));
           }
           return res;
         } catch (error) {

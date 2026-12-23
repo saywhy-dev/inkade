@@ -222,6 +222,7 @@ export function useMobileWidgetSnapshotSync(): {
       activeAdapter.tasks.list({
         scheduledDate: todayIso,
         includeCompleted: true,
+        limit: 200,
       }),
     EMPTY_TASKS,
     `widget-today:${todayIso}`,
@@ -428,6 +429,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
       activeAdapter.tasks.list({
         scheduledDate: todayIso,
         includeCompleted: true,
+        limit: 200,
       }),
     EMPTY_TASKS,
     `widget-today:${todayIso}`,

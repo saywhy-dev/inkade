@@ -4,6 +4,7 @@ import {
   asAttachmentId,
   asDocumentId,
   asSpaceId,
+  asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_LOCAL_INBOX_SPACE_ID,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -154,6 +155,20 @@ function makeSource(entities: readonly MigrationEntityRecord[], attachments: rea
           payload: {
             name: record.slug ?? record.id,
             slug: ctx.slugOverride ?? record.slug ?? record.id,
+          },
+        };
+      }
+      if (record.entityType === "task") {
+        const rawSpace = typeof ctx.remappedData?.["spaceId"] === "string"
+          ? ctx.remappedData["spaceId"]
+          : "spc_inbox";
+        return {
+          op: "object.upsert",
+          entityType: "task",
+          entityId: asTaskId(ctx.mappedEntityId),
+          payload: {
+            spaceId: asSpaceId(rawSpace),
+            title: typeof ctx.remappedData?.["title"] === "string" ? ctx.remappedData["title"] : record.id,
           },
         };
       }
@@ -490,5 +505,68 @@ describe("migration-core orchestrator", () => {
       "Forward link to [[doc_canonical_z]] and inkade://doc/doc_canonical_z",
     );
     expect(pushedDocsByEntityId.get("doc_g1")).toBe("Group link to [[doc_canonical_z]]");
+  });
+
+  test("Review #11 P1-1: resumes interrupted redirect_rewrite idempotently and handles cross-tier doc->task redirects", async () => {
+    const store = new InMemoryMigrationCheckpointStore();
+    const pushedDocsByEntityId = new Map<string, string>();
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([
+        ["doc_z", "doc_canonical_z"],
+        ["tsk_1", "tsk_canonical_1"],
+      ]),
+      // Batch 1 = space, Batch 2 = doc_a + doc_z (redirects doc_z), Batch 3 = tsk_1 (redirects tsk_1),
+      // Batch 4 = redirect_rewrite of doc_a -> fail on Batch 4 to simulate crash right before rewrite!
+      failOnBatch: 4,
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            pushedDocsByEntityId.set(env.op.entityId, env.op.payload.contentMarkdown ?? "");
+          }
+        }
+      },
+    });
+
+    const source = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      {
+        entityType: "document",
+        id: "doc_a",
+        data: { spaceId: "spc_inbox" },
+        markdown: "See [[doc_z]] and task [[tsk_1]]",
+      },
+      { entityType: "document", id: "doc_z", data: { spaceId: "spc_inbox" }, markdown: "Target Z" },
+      { entityType: "task", id: "tsk_1", data: { spaceId: "spc_inbox", title: "Task 1" } },
+    ]);
+
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_resume_redirect_rewrite",
+        source,
+        target: target.adapter,
+        checkpointStore: store,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+      expect.unreachable("Expected interruption right before redirect_rewrite batch");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+    }
+
+    // Before resume, doc_a still had stale IDs.
+    expect(pushedDocsByEntityId.get("doc_a")).toBe("See [[doc_z]] and task [[tsk_1]]");
+
+    // Resume must pick up persisted redirects from checkpoint and execute redirect_rewrite for both doc_z & tsk_1!
+    const resumed = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_resume_redirect_rewrite",
+      source,
+      target: target.adapter,
+      checkpointStore: store,
+      nowIso: () => "2026-12-24T00:00:01.000Z",
+    });
+    expect(resumed.reconciliation.verified).toBe(true);
+    expect(pushedDocsByEntityId.get("doc_a")).toBe("See [[doc_canonical_z]] and task [[tsk_canonical_1]]");
   });
 });

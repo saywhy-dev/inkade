@@ -347,7 +347,7 @@ function createOutcomeObserver(
       if (primary) {
         const dedupKey =
           env.op.op === SYNC_OP_NAMES.byKey.OutlineBatch
-            ? env.mutationId
+            ? `outline_batch:${env.op.entityId}`
             : `${primary.type}:${canonicalId}`;
         if (!seenPrimaryOps.has(dedupKey)) {
           seenPrimaryOps.add(dedupKey);
@@ -474,7 +474,7 @@ export function createDesktopSourcePlan(
           const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
           const dedupKey =
             op.op === SYNC_OP_NAMES.byKey.OutlineBatch
-              ? mutId
+              ? `outline_batch:${op.entityId}`
               : `${primary.type}:${sentId}`;
           if (ctx.state.completedMutationIds.has(mutId) && !seenPrimaryOps.has(dedupKey)) {
             seenPrimaryOps.add(dedupKey);

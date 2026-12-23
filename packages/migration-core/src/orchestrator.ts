@@ -359,28 +359,38 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
     const t = getEntityDependencyTier(entity.entityType);
     const list = byTier.get(t); if (list) list.push(entity); else byTier.set(t, [entity]);
   }
-  for (const tier of [...byTier.keys()].sort((a, b) => a - b)) {
+  const sortedTiers = [...byTier.keys()].sort((a, b) => a - b);
+  // Seed knownRedirects from persisted checkpoint so an interruption between redirect commit and
+  // `redirect_rewrite` still converges deterministically on resume, across both same-tier and cross-tier refs.
+  const knownRedirects = new Map<string, string>(rt.checkpoint.redirectedEntries);
+  const redirectRevisionByOldId = new Map<string, number>();
+  let redirectRevision = 0;
+  const pushedUnits: Array<PushedTierUnitRecord & { readonly tier: number }> = [];
+  const pushedUnitKeys = new Set<string>();
+  const unitKeyOf = (unit: readonly MigrationEntityRecord[]): string =>
+    unit.map((r) => `${r.entityType}:${r.id}`).join("|");
+
+  const recordFlushedRedirects = (redirects: ReadonlyMap<string, string>): number => {
+    let added = 0;
+    for (const [oldId, newId] of redirects) {
+      if (oldId !== newId && knownRedirects.get(oldId) !== newId) {
+        redirectRevision += 1;
+        knownRedirects.set(oldId, newId);
+        redirectRevisionByOldId.set(oldId, redirectRevision);
+        added += 1;
+      }
+    }
+    return added;
+  };
+
+  for (const tier of sortedTiers) {
     const tierEntities = byTier.get(tier); if (!tierEntities) continue;
     // Push strictly sequentially in topological order and materialize each batch lazily against the
-    // live `plan.idMap`; after the tier drains, rewrite any earlier unit (including forward refs,
-    // oversize docs, and intra-group refs) whose referenced entity was redirected later in the tier.
+    // live `plan.idMap`; after all tiers drain, run a resumable convergent rewrite pass for any
+    // unit (forward refs, cross-tier refs, oversize docs, intra-group refs) affected by redirects.
     const pendingEnvelopes: SyncMutationEnvelope[] = [];
     const pendingMeta = new Map<string, TargetMeta>();
     const pendingSourceIds = new Set<string>();
-    const pushedUnits: PushedTierUnitRecord[] = [];
-    const tierRedirects = new Map<string, string>();
-    const redirectRevisionByOldId = new Map<string, number>();
-    let redirectRevision = 0;
-
-    const recordFlushedRedirects = (redirects: ReadonlyMap<string, string>): void => {
-      for (const [oldId, newId] of redirects) {
-        if (oldId !== newId) {
-          redirectRevision += 1;
-          tierRedirects.set(oldId, newId);
-          redirectRevisionByOldId.set(oldId, redirectRevision);
-        }
-      }
-    };
 
     for (const unit of groupTierEntityUnits(tierEntities)) {
       const seqBeforeUnit = rt.nextClientSeq;
@@ -410,7 +420,8 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
           serializedOps = JSON.stringify(built.envelopes.map((e) => e.op));
         }
       }
-      pushedUnits.push({ unit, serializedOps, builtAtRevision: redirectRevision });
+      pushedUnits.push({ tier, unit, serializedOps, builtAtRevision: redirectRevision });
+      pushedUnitKeys.add(unitKeyOf(unit));
       pendingEnvelopes.push(...built.envelopes);
       for (const [k, v] of built.meta) pendingMeta.set(k, v);
       for (const rec of unit) {
@@ -432,25 +443,42 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
     }
     recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
     pendingSourceIds.clear();
+  }
 
-    if (tierRedirects.size > 0) {
-      for (const pushed of pushedUnits) {
+  if (knownRedirects.size === 0) return;
+  const pushedByKey = new Map(pushedUnits.map((entry) => [unitKeyOf(entry.unit), entry]));
+  for (let pass = 0; pass < 2; pass += 1) {
+    let newlyObservedRedirects = 0;
+    for (const tier of sortedTiers) {
+      const tierEntities = byTier.get(tier); if (!tierEntities) continue;
+      const rewriteEnvelopes: SyncMutationEnvelope[] = [];
+      const rewriteMeta = new Map<string, TargetMeta>();
+      for (const unit of groupTierEntityUnits(tierEntities)) {
+        const key = unitKeyOf(unit);
+        const pushed = pushedByKey.get(key);
+        const serializedOps = pushed ? pushed.serializedOps : "";
         let needsRewrite = false;
-        for (const [oldId] of tierRedirects) {
-          const rev = redirectRevisionByOldId.get(oldId) ?? 0;
-          if (rev > pushed.builtAtRevision && unitReferencesId(pushed.unit, pushed.serializedOps, oldId)) {
-            needsRewrite = true;
-            break;
-          }
+        for (const [oldId] of knownRedirects) {
+          if (!unitReferencesId(unit, serializedOps, oldId)) continue;
+          const rev = redirectRevisionByOldId.get(oldId);
+          // If pushed in this run after the redirect was already applied, skip redundant rewrite.
+          if (pushed && (rev === undefined || rev <= pushed.builtAtRevision)) continue;
+          needsRewrite = true;
+          break;
         }
         if (!needsRewrite) continue;
-        const rewritten = buildUnitEnvelopes(rt, pushed.unit, plan, attMap, workspaceId, "redirect_rewrite");
+        const rewritten = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId, "redirect_rewrite");
         if (rewritten.envelopes.length === 0) continue;
-        pendingEnvelopes.push(...rewritten.envelopes);
-        for (const [k, v] of rewritten.meta) pendingMeta.set(k, v);
+        rewriteEnvelopes.push(...rewritten.envelopes);
+        for (const [k, v] of rewritten.meta) rewriteMeta.set(k, v);
       }
-      await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+      if (rewriteEnvelopes.length > 0) {
+        newlyObservedRedirects += recordFlushedRedirects(
+          await flushTierPending(rt, tier, rewriteEnvelopes, rewriteMeta, plan),
+        );
+      }
     }
+    if (newlyObservedRedirects === 0) break;
   }
 }
 
