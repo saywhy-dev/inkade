@@ -7,13 +7,13 @@ import {
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { TagChipsInputHandle } from "@inkade/ui";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeDocuments,
   useInkadeProjects,
   useInkadeTemplates,
   useLocalFirstCreateDocument,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

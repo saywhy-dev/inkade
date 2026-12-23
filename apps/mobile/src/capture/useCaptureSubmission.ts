@@ -13,7 +13,7 @@ import {
   useLocalFirstDailyAppend,
   useLocalFirstOutlineBatch,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Platform } from "react-native";

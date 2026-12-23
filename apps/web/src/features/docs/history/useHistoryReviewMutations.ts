@@ -1,7 +1,7 @@
 import type { AuditBatchId, DocumentId, DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { DOCUMENT_KINDS } from "@inkade/core";
 

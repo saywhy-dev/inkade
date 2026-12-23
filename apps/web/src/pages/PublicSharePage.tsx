@@ -5,7 +5,7 @@ import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
-import { useInkadePublicShare } from "@inkade/sdk/react";
+import { useInkadePublicShare } from "@inkade/client-runtime";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

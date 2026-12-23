@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES, type DocumentTemplate, type Space, type SpaceId, CORE_ENTITY_TYPES } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

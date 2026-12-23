@@ -8,7 +8,7 @@ import {
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
 import { DraftSafetyController } from "@inkade/sdk";
-import { createActiveEditorRebaseRegistry } from "@inkade/sdk/react";
+import { createActiveEditorRebaseRegistry } from "@inkade/client-runtime";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,

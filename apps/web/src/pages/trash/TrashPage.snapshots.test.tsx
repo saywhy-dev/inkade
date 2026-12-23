@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { readPendingDocumentLifecycleIds, SyncEngineProvider } from "@inkade/sdk/react";
+import { readPendingDocumentLifecycleIds, SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

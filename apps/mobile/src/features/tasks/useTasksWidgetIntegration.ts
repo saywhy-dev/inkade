@@ -9,7 +9,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
-import { useLocalFirstTaskMutations, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";

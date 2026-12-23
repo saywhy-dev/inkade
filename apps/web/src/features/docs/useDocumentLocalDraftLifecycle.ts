@@ -18,7 +18,7 @@ import {
   isOfflineOrNetworkFailure,
   useLocalFirstCreateDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";

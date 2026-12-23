@@ -8,7 +8,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useRegisterActiveEditorRebase } from "@inkade/sdk/react";
+import { useRegisterActiveEditorRebase } from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";

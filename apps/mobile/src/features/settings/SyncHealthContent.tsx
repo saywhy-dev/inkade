@@ -6,7 +6,7 @@ import {
   useSyncDeadLetters,
   useSyncEngineState,
   useSyncProtocolMismatch,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/download-minimalistic";

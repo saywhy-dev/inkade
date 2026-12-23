@@ -6,14 +6,14 @@ import {
   type InkadeLocale,
 } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadePreferences,
   useInkadeStorageBuckets,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";

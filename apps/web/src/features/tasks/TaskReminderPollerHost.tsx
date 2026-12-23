@@ -1,4 +1,4 @@
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
 import { useSessionConnectivity } from "../../lib/session-connectivity-store.ts";
 import { useTaskReminderPoller } from "./useTaskReminderPoller.ts";
 import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";

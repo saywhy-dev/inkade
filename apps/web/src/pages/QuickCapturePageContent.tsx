@@ -11,7 +11,7 @@ import {
   useLocalFirstOutlineBatch,
   useOptionalSyncEngine,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

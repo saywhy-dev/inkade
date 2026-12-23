@@ -16,7 +16,7 @@ import {
   useLocalFirstSaveDocumentContent,
   useOptionalSyncEngine,
   type DocumentAutosaveStatus,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent, SyncEngineState } from "@inkade/sync-engine";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

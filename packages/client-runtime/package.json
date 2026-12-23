@@ -1,0 +1,37 @@
+{
+  "name": "@inkade/client-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./controllers": "./src/controllers/index.ts"
+  },
+  "dependencies": {
+    "@inkade/core": "workspace:*",
+    "@inkade/sdk": "workspace:*",
+    "@inkade/sync-engine": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.75.0",
+    "react": "^19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.75.0",
+    "@types/react": "^19.3.0",
+    "react": "^19.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.react-headless.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.react-headless.json --noEmit"
+  }
+}

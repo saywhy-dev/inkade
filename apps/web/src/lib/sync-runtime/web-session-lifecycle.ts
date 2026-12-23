@@ -1,5 +1,5 @@
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
-  inkadeQueryKeys,
   SessionLifecycleController,
   SessionExitBlockedError,
   SessionExitExportError,
@@ -16,7 +16,7 @@ import {
   type SessionExitRiskReport,
   type SessionIdentity,
   type VoluntaryExitAuthorization,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import {
   checkAccountSwitchGuard,
   type OutboxEscapeBundle,

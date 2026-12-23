@@ -1,4 +1,4 @@
-import type { ObjectReplicaController, ObjectReplicaSnapshot } from "@inkade/sdk";
+import type { ObjectReplicaController, ObjectReplicaSnapshot } from "@inkade/client-runtime/controllers";
 import { createContext, useContext } from "react";
 import type { InkadeAttachmentResolver } from "../../lib/attachment-resolver.ts";
 import type { PwaUpdateSnapshot } from "../../lib/pwa-update.ts";

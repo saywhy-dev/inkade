@@ -3,7 +3,7 @@ import { SHELL_STYLES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import {
   cn,
   Drawer,

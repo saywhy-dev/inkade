@@ -1,4 +1,4 @@
-import type { ArchiveCodec } from "@inkade/sdk";
+import type { ArchiveCodec } from "@inkade/client-runtime/controllers";
 import { Unzip, UnzipInflate, UnzipPassThrough, zipSync, type FlateError, type UnzipFile } from "fflate";
 
 const textEncoder = new TextEncoder();

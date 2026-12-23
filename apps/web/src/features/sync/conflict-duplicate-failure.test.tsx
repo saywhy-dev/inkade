@@ -8,7 +8,7 @@ import {
   type OutlineNode,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
-import { ObjectReplicaController } from "@inkade/sdk";
+import { ObjectReplicaController } from "@inkade/client-runtime/controllers";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";

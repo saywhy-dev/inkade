@@ -15,7 +15,7 @@ import {
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";

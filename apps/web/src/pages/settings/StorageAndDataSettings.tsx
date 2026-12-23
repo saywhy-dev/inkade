@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeSpaces, useSessionCapabilities } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeSpaces, useSessionCapabilities } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

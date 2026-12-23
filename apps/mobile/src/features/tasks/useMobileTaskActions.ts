@@ -12,7 +12,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useLocalFirstTaskMutations, type UseLocalFirstTaskMutationsResult } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations, type UseLocalFirstTaskMutationsResult } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 import type { LocalVaultSession } from "../../api/local-vault-session.ts";

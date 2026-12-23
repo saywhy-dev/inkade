@@ -8,7 +8,7 @@ import type {
   IsolatedOwnerDraft,
   RevocationDraftCandidate,
   SessionIdentity,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import {
   listAllPendingNewDocOfflineQueueItems,
   OFFLINE_CREATE_QUEUE_PREFIX,
@@ -83,7 +83,7 @@ export interface WebIsolatedOwnerDraftsInspection {
 
 export interface WebOwnerEscapeBundleInspection {
   readonly status: "missing" | "ok" | "partial_corrupt" | "corrupt";
-  readonly bundle: import("@inkade/sdk").IsolatedOwnerEscapeBundle | null;
+  readonly bundle: import("@inkade/client-runtime/controllers").IsolatedOwnerEscapeBundle | null;
   readonly diagnostics: readonly WebCorruptStorageDiagnostic[];
 }
 

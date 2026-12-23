@@ -9,7 +9,7 @@ import {
   type DocumentRecord,
   type MobileCanvasToHostMessage,
 } from "@inkade/core";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,

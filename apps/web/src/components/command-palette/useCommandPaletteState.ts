@@ -1,6 +1,6 @@
 import { ADE_THREAD_STATUSES, asDocumentId, asSpaceId, CORE_ENTITY_TYPES, isPlainRecord, type DocumentId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces } from "@inkade/client-runtime";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";

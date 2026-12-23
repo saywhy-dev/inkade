@@ -6,7 +6,7 @@ import {
   useLocalFirstSaveDocumentContent,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback } from "react";
 import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";

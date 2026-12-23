@@ -1,7 +1,7 @@
 import type { TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
 /**

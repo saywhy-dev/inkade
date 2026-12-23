@@ -7,10 +7,7 @@ import {
   isPlainRecord,
   LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
-import {
-  SharedFenceWriteBlockedError,
-  StaleSessionGenerationError,
-} from "@inkade/sdk";
+import { SharedFenceWriteBlockedError, StaleSessionGenerationError } from "@inkade/client-runtime/controllers";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

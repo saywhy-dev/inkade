@@ -1,6 +1,6 @@
 import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, SPACE_HUB_TABS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/client-runtime";
 import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";

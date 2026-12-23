@@ -54,6 +54,13 @@ const THIRD_PARTY_MODULES = [
 
 const MOBILE_RESTRICTED_IMPORTS = [
   {
+    name: "@inkade/client-runtime/controllers",
+    importNames: ["ObjectReplicaController"],
+    allowTypeImports: true,
+    message:
+      "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+  },
+  {
     name: "@inkade/sdk",
     importNames: ["ObjectReplicaController"],
     allowTypeImports: true,
@@ -719,6 +726,13 @@ export default [
                 "Do not import runtime values from the @inkade/editor barrel; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/template, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
             },
             {
+              name: "@inkade/client-runtime/controllers",
+              importNames: ["ObjectReplicaController"],
+              allowTypeImports: true,
+              message:
+                "Web production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+            },
+            {
               name: "@inkade/sdk",
               importNames: ["ObjectReplicaController"],
               allowTypeImports: true,
@@ -1062,7 +1076,7 @@ export default [
     files: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}"],
     ignores: [
       "packages/ui/src/control-ui/skin.test.tsx",
-      "packages/sdk/src/react/invalidation-symmetry.test.ts",
+      "packages/client-runtime/src/invalidation-symmetry.test.ts",
       "packages/db/src/repositories/sqlite/audit-hardening-migration.test.ts",
       "packages/db/src/repositories/sqlite/document-outline-cascade.test.ts",
       "apps/web/src/lib/session-isolation.test.ts",

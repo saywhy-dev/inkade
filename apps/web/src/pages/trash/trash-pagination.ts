@@ -5,7 +5,7 @@ import {
   type PaginatedDocumentListResponse,
 } from "@inkade/core";
 import { inkadeQueryKeys, isInkadeApiError, type ListDocumentsParams } from "@inkade/sdk";
-import { fetchServerDocumentPageBridgingReplicaCursor } from "@inkade/sdk/react";
+import { fetchServerDocumentPageBridgingReplicaCursor } from "@inkade/client-runtime";
 import type { InfiniteData } from "@tanstack/react-query";
 
 const TRASH_PAGE_SIZE = 50;

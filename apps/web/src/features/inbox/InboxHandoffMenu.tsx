@@ -10,7 +10,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocuments, useInkadeProjects } from "@inkade/sdk/react";
+import { useInkadeDocuments, useInkadeProjects } from "@inkade/client-runtime";
 import {
   Button,
   Popover,

@@ -15,7 +15,7 @@ import {
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";

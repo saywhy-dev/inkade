@@ -13,7 +13,7 @@ import {
   useInkadeSpaces,
   useInkadeUnlinkedMentions,
   usePendingCreateEntity,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useWorkspaceThreadBindings } from "../../../lib/useWorkspaceThreadBindings.ts";
 import type { InspectorPrimaryTab } from "../../shell/route-meta.ts";
 import {

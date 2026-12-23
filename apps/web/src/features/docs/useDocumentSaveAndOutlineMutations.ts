@@ -9,15 +9,15 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstSaveDocumentContent,
   useLocalFirstTrashRestoreDocument,
   useDocumentMutationAckTracker,
   useOptionalSyncEngine,
   type DocumentMutationAckTracker,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";

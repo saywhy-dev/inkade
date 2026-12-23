@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import type React from "react";

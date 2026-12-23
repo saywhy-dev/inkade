@@ -11,7 +11,7 @@ import {
   useRemoveWorkspaceMemberMutation,
   useSessionCapabilities,
   useUpdateWorkspaceMemberRoleMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

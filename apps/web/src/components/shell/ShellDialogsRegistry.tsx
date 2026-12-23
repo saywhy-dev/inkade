@@ -1,7 +1,7 @@
 import { isDocumentSavedView, QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/client-runtime";
 import {
   AlertDialog,
   AlertDialogDescription,

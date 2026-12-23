@@ -8,7 +8,8 @@ import {
   type TocEntry,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeOutlineNodes, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeOutlineNodes } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, TabsPanel, cn } from "@inkade/ui";
 import { ListIcon } from "@inkade/ui/icons";
 import type React from "react";

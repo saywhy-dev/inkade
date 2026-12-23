@@ -5,7 +5,7 @@ import {
   FOCUS_SESSION_MODES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useStartFocusSessionMutation } from "@inkade/sdk/react";
+import { useStartFocusSessionMutation } from "@inkade/client-runtime";
 import { Button, Checkbox, Input, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { ArrowUpRightIcon, ClockIcon, CopyIcon, PlayIcon } from "@inkade/ui/icons";
 import type React from "react";

@@ -1,4 +1,4 @@
-import type { SessionExitAuditCounts } from "@inkade/sdk";
+import type { SessionExitAuditCounts } from "@inkade/client-runtime/controllers";
 import { readStorageJson, writeStorageJson } from "../storage.ts";
 
 /** Durable, content-free audit trail for every local session-data purge decision. */

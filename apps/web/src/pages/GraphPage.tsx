@@ -13,12 +13,12 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useCreateEntityLinkMutation,
-  useInkadeClient,
   useInkadeDocument,
   useInkadeSpaces,
   useInkadeWorkspaceGraph,
   useLinkDocumentTargetMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";

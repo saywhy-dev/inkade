@@ -1,7 +1,12 @@
 import type { DocumentId, EntityCommentId, EffectiveTheme } from "@inkade/core";
 import type { ArticleEditorHandle, ProseMirrorOutlineEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient, useInkadeWhoami, type DocumentMutationAckTracker, type DocumentSyncStatusSnapshot } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  useInkadeWhoami,
+  type DocumentMutationAckTracker,
+  type DocumentSyncStatusSnapshot,
+} from "@inkade/client-runtime";
 import { INKADE_MEDIA_QUERIES, useSaveFlushHandler } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";

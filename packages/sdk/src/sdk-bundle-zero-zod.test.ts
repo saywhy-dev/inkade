@@ -148,7 +148,6 @@ describe("@inkade/sdk zero-zod bundle guard", () => {
       "react",
       "react-dom",
       "@tanstack/react-query",
-      "@inkade/sync-engine",
     ]);
 
     const markerLeaked = FORBIDDEN_REACT_MARKERS.filter((m) => reactBundle.code.includes(m));

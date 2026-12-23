@@ -272,7 +272,7 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       }
 
       // 2) ConflictResolutionContent ConfirmActionSheet transition + failure retention.
-      const { useOptionalSyncEngine } = await import("@inkade/sdk/react");
+      const { useOptionalSyncEngine } = await import("@inkade/client-runtime");
       const conflictRecord: OutboxMutationRecord = {
         mutationId: "mut_conflict_serial",
         clientId: "cli_mobile_test",
@@ -416,7 +416,7 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
   });
 
   test("#5: useMobileTaskActions uses server/optimistic version for Undo, scopes prevPatch to changed fields, and locks rapid priority repeats per taskId", async () => {
-    const { useOptionalSyncEngine } = await import("@inkade/sdk/react");
+    const { useOptionalSyncEngine } = await import("@inkade/client-runtime");
     const seed = createMobileSeedState();
     const replicaTask: TaskRecord = { ...seed.tasks[0]!, version: 6 };
     const staleTaskProp: TaskRecord = { ...seed.tasks[0]!, version: 1 };

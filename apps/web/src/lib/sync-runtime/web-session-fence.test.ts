@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SharedFenceWriteBlockedError, StaleSessionGenerationError } from "@inkade/sdk";
+import { SharedFenceWriteBlockedError, StaleSessionGenerationError } from "@inkade/client-runtime/controllers";
 import type { KeyValueStorageLike } from "@inkade/sync-engine/browser";
 import {
   inspectWebRevocationDraftCandidates,

@@ -14,7 +14,7 @@ import { InkadeClient } from "./client.ts";
 import type { FetchLike } from "./http-transport.ts";
 import { MAX_OUTLINE_BATCH_OPS, OutlineBatchChunkError } from "./resources/outline.ts";
 import { subscribeInkadeEvents } from "./sse.ts";
-import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, makeTestEventBase } from "./test-helpers.ts";
+import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, makeTestEventBase } from "./test-helpers/index.ts";
 
 const PBT_SSE = { seed: 42, numRuns: 100 } as const;
 const PBT_BATCH = { seed: 42, numRuns: 80 } as const;

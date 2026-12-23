@@ -17,7 +17,7 @@ import {
   useSyncDeadLetters,
   useSyncDiagnostics,
   type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { ProtocolMismatchBlockedReason } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";

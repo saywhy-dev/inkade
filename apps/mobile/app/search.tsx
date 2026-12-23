@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { asSpaceId, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
-import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeDocuments, useInkadeSpaces } from "@inkade/client-runtime";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

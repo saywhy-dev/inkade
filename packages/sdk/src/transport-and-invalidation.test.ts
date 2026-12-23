@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
-import { asDocumentAssetId, asDocumentId, asEventId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId } from "@inkade/core";
 import {
   buildMultipartBody,
   computeExponentialBackoffMs,
@@ -12,7 +11,6 @@ import {
   parseSseDataPayloads,
   type FetchLike,
 } from "./index.ts";
-import { applyInkadeEventToQueryCache } from "./react/realtime.ts";
 
 describe("sdk transport encoding, SSE framing & entity invalidation contracts", () => {
   test("contextPacks.update and delete encode packId path segment with encodeURIComponent", async () => {
@@ -94,49 +92,13 @@ describe("sdk transport encoding, SSE framing & entity invalidation contracts", 
     expect(payloads).toEqual(['{"a":1}', "line1\nline2"]);
   });
 
-  test("ENTITY_INVALIDATION_DISPATCH covers entity.changed dispatch and prefix query keys stay stable", () => {
+  test("ENTITY_INVALIDATION_DISPATCH exposes document_asset, object_blob, object_type handlers and stable prefixes", () => {
     const docId = asDocumentId("doc_dispatch");
-    const assetId = asDocumentAssetId("ast_1");
-    const invalidated: unknown[] = [];
-    const queryClient = {
-      invalidateQueries: (opts: { queryKey: readonly unknown[] }) => {
-        invalidated.push(opts.queryKey);
-        return Promise.resolve();
-      },
-    } as Pick<QueryClient, "invalidateQueries">;
-
     expect(inkadeQueryKeys.searchPrefix()).toEqual(["inkade", "search"]);
     expect(inkadeQueryKeys.entityCommentsPrefix()).toEqual(["inkade", "entity-comments"]);
+    expect(inkadeQueryKeys.pdfAssetByDocument(docId)).toEqual(["inkade", "pdf-asset-doc", docId]);
     expect(typeof ENTITY_INVALIDATION_DISPATCH.document_asset).toBe("function");
     expect(typeof ENTITY_INVALIDATION_DISPATCH.object_blob).toBe("function");
     expect(typeof ENTITY_INVALIDATION_DISPATCH.object_type).toBe("function");
-
-    applyInkadeEventToQueryCache(queryClient, {
-      seq: 2,
-      eventId: asEventId("evt_dispatch_custom"),
-      workspaceId: asWorkspaceId("ws_1"),
-      spaceId: asSpaceId("spc_1"),
-      documentId: undefined,
-      actorType: "human",
-      timestamp: "2026-12-06T00:00:00.000Z",
-      type: "entity.changed",
-      payload: { entity: "custom:book", action: "created", entityId: "obj_1", entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
-    });
-    expect(invalidated).toContainEqual(inkadeQueryKeys.entitiesQueryPrefix());
-
-    applyInkadeEventToQueryCache(queryClient, {
-      seq: 1,
-      eventId: asEventId("evt_dispatch"),
-      workspaceId: asWorkspaceId("ws_1"),
-      spaceId: asSpaceId("spc_1"),
-      documentId: docId,
-      actorType: "agent",
-      timestamp: "2026-12-06T00:00:00.000Z",
-      type: "entity.changed",
-      payload: { entity: "document_asset", action: "updated", entityId: assetId, entitySubtype: null, target: null, relatedDocumentId: null, commentId: null, taskId: null, projectId: null, targetTokenId: null, targetUserId: null, meta: null },
-    });
-
-    expect(invalidated).toContainEqual(inkadeQueryKeys.pdfAsset(assetId));
-    expect(invalidated).toContainEqual(inkadeQueryKeys.pdfAssetByDocument(docId));
   });
 });

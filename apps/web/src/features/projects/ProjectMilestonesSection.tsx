@@ -1,6 +1,6 @@
 import { SAVED_VIEW_TASK_STATUS_FILTERS, type ProjectId, type ProjectMilestoneRecord, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjectMilestones, useLocalFirstProjectMutations } from "@inkade/sdk/react";
+import { useInkadeProjectMilestones, useLocalFirstProjectMutations } from "@inkade/client-runtime";
 import { Badge, Button, Checkbox, cn, ConfirmActionDialog, DatePicker, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@inkade/ui";
 import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";

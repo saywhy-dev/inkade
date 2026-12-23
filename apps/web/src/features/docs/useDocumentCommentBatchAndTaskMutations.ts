@@ -13,7 +13,7 @@ import {
 import type { BatchSendCommentsMode } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useInkadeMutation, useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import type React from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
 

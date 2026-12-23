@@ -1,5 +1,5 @@
 import type { DocumentSummary } from "@inkade/core";
-import { useSyncEngineState } from "@inkade/sdk/react";
+import { useSyncEngineState } from "@inkade/client-runtime";
 import { useEffect, useMemo, useState } from "react";
 import {
   mergeWorkspaceDocumentPool,

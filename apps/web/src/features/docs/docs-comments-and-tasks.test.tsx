@@ -22,7 +22,7 @@ import {
 import { MarginaliaOverlay, type MarginaliaStatusFilter } from "@inkade/editor/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

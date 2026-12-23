@@ -15,7 +15,6 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAuditBatches,
   useInkadeBriefingRuns,
-  useInkadeClient,
   useInkadeDocument,
   useInkadeDocuments,
   useInkadeOutlineNodes,
@@ -24,7 +23,8 @@ import {
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";

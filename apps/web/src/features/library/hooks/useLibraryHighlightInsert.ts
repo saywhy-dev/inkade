@@ -11,7 +11,8 @@ import {
 import { formatCommentsSourcedMarkdown } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeDocuments } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeDocuments } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createSubmissionDedupe } from "../../../lib/submission-dedupe.ts";

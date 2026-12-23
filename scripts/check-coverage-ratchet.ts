@@ -103,6 +103,7 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/mobile/src/", minLinePct: 74, minTrueSourceLinePct: 69, minInstrumentedFilePct: 96 },
   { prefix: "packages/sync-engine/src/core/", minLinePct: 79, minTrueSourceLinePct: 78, minInstrumentedFilePct: 96 },
   { prefix: "packages/sdk/src/", minLinePct: 80, minTrueSourceLinePct: 83, minInstrumentedFilePct: 98 },
+  { prefix: "packages/client-runtime/src/", minLinePct: 80, minTrueSourceLinePct: 83, minInstrumentedFilePct: 98 },
   { prefix: "apps/web/src/lib/", minLinePct: 70, minTrueSourceLinePct: 66, minInstrumentedFilePct: 94 },
   {
     prefix: "apps/web/src/features/mobile-editor/",

@@ -14,7 +14,7 @@ import {
   mergePreferencesPatches,
   type PreferencesLocalSnapshot,
   type PreferencesStorageAdapter,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import type { MutableThemePrefPatch } from "./preferences-sync-logic.ts";

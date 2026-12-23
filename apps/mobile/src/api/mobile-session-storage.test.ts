@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asWorkspaceId } from "@inkade/core";
-import { SharedFenceWriteBlockedError } from "@inkade/sdk";
+import { SharedFenceWriteBlockedError } from "@inkade/client-runtime/controllers";
 import { useAppStore } from "../store/app-store.ts";
 import {
   getMobileSessionLifecycleController,

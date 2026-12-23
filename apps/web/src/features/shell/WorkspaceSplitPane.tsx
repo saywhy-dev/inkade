@@ -3,15 +3,15 @@ import {
   inkadeQueryKeys,
   type DailyOutlineResponse,
 } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeDailyOutline,
   useInkadeDocument,
   useInkadeDocuments,
   useInkadeOutlineNodes,
   useInkadeSpaces,
   useLocalFirstOutlineBatch,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type {
   BatchOutlineNodesResult,
   DocumentId,

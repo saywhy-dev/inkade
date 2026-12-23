@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";

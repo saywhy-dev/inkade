@@ -18,7 +18,8 @@ import {
 import { DocumentHoverPreviewPopup, InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useOptionalInkadeSdkContext, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import {
   Badge,
   cn,

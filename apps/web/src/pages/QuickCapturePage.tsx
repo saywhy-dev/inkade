@@ -1,5 +1,6 @@
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { InkadeSdkProvider, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import type React from "react";
 import { useContext, useLayoutEffect, useState } from "react";

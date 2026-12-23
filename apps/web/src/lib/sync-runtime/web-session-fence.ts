@@ -14,7 +14,7 @@ import {
   type IsolatedOwnerEscapeBundle,
   type PersistedGenerationFence,
   type SessionIdentity,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import type { InkadeClient } from "@inkade/sdk";
 import {
   destroyBrowserNamespaceStorage,

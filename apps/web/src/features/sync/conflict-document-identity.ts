@@ -10,7 +10,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { readReplicaDocument } from "@inkade/sdk/react";
+import { readReplicaDocument } from "@inkade/client-runtime";
 import type { LocalReplicaStore, OutboxMutationRecord, SyncConflictDetail } from "@inkade/sync-engine";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";

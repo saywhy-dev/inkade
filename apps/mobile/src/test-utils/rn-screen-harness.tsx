@@ -1,7 +1,8 @@
 import { asSpaceId, type DocumentId, type SpaceId, type TaskRecord, type WorkspaceId } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n, type InkadeLocale } from "@inkade/i18n";
 import { InkadeClient } from "@inkade/sdk";
-import { InkadeSdkProvider, SyncEngineProvider } from "@inkade/sdk/react";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

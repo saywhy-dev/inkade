@@ -1,10 +1,8 @@
 import type { DocumentId, DocumentRecord, OutlineNode, OutlineNodeId, TemplateId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useLocalFirstPatchDocumentMeta,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstPatchDocumentMeta } from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";

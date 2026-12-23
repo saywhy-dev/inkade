@@ -14,7 +14,7 @@ import {
   useInkadeThreadBindings,
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";

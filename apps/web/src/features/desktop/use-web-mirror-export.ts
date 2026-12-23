@@ -1,4 +1,5 @@
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import { useCallback, useState } from "react";
 import { useWebSyncActions } from "../sync/index.ts";
 import {

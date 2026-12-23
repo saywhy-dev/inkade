@@ -7,7 +7,7 @@ import {
   useInkadeMutation,
   useInkadeStorageBuckets,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { ConfirmActionDialog, CopyButton, SettingsDisclosure, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";

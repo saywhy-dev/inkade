@@ -29,7 +29,6 @@ import {
   readReplicaTaskPage,
   readReplicaTasks,
   resolveReplicaFirstStaleTime,
-  useInkadeClient,
   useInkadeDocuments,
   useInkadeProjects,
   useInkadeWhoami,
@@ -38,7 +37,8 @@ import {
   useOptionalSyncEngine,
   useRealtimeReplicaFresh,
   useSyncEngineSelector,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceThreadBindings } from "../../../lib/useWorkspaceThreadBindings.ts";
 import { useMemo } from "react";

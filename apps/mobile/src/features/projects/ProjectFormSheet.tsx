@@ -17,7 +17,7 @@ import {
   useDeleteProjectMutation,
   useLocalFirstProjectMutations,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React, { useEffect, useRef, useState } from "react";

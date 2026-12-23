@@ -16,7 +16,7 @@ import {
   usePendingCreateEntity,
   useRegisterActiveEditorRebase,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";

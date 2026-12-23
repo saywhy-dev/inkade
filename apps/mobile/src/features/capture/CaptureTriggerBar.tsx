@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocuments, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
+import { useInkadeDocuments, useInkadeWorkspaceSummary } from "@inkade/client-runtime";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
 import { LayersIcon } from "@solar-icons/react-native/linear/layers";

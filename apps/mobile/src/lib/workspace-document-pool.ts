@@ -1,5 +1,5 @@
 import type { DocumentSummary } from "@inkade/core";
-import { readReplicaDocuments } from "@inkade/sdk/react";
+import { readReplicaDocuments } from "@inkade/client-runtime";
 
 /**
  * Merges already-loaded `useInfiniteInkadeDocuments` pages with the local sync replica's

@@ -16,7 +16,11 @@ import type {
   MarginaliaOverlayProps,
   MarginaliaSharedUiProps,
 } from "@inkade/editor/core";
-import { useInkadeEntityLinks, useInkadeTasks, useInkadeWorkflowStates } from "@inkade/sdk/react";
+import {
+  useInkadeEntityLinks,
+  useInkadeTasks,
+  useInkadeWorkflowStates,
+} from "@inkade/client-runtime";
 import type React from "react";
 import { useMemo } from "react";
 import type { DocumentAnnotationUiState } from "../shared/document-annotation-ui-context.tsx";

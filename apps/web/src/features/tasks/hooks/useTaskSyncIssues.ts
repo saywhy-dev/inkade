@@ -3,7 +3,7 @@ import {
   useSyncBlockedMutations,
   useSyncConflicts,
   useSyncDeadLetters,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type {
   BlockedMutationDetail,
   DeadLetterRecord,

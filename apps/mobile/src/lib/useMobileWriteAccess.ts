@@ -4,7 +4,7 @@ import {
   type ScopeEffectiveSummary,
   TOKEN_PERMISSIONS,
 } from "@inkade/core";
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import type { MobileSessionMode } from "../api/local-vault-session.ts";
 import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";

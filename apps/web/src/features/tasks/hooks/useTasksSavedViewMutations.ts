@@ -1,5 +1,5 @@
 import { isTaskSavedView, type SavedView, type SavedViewId, CORE_ENTITY_TYPES, SAVED_VIEW_TARGETS } from "@inkade/core";
-import { useInkadeMutation, useInkadeSavedViews } from "@inkade/sdk/react";
+import { useInkadeMutation, useInkadeSavedViews } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
 import { useLocalFirstSavedViewMutations } from "../../shared/local-first-saved-view.ts";

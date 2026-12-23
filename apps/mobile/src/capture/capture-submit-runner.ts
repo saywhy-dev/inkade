@@ -25,7 +25,7 @@ import type {
   LocalFirstDailyAppendInput,
   LocalFirstOutlineBatchInput,
   LocalFirstOutlineBatchResult,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { IngestClipUrlInput } from "@inkade/core";
 
 export interface CaptureSubmitOutcome {

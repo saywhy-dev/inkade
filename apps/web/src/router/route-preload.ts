@@ -29,7 +29,7 @@ import {
   readReplicaProjectWithTaskStats,
   readReplicaSpaces,
   readReplicaTaskPage,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { usePreferencesStore } from "../features/shell/preferences-store.ts";

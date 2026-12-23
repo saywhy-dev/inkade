@@ -3,12 +3,12 @@ import type { TaskEmbedSummary } from "@inkade/editor/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
-  useInkadeClient,
   useInkadeTasks,
   useInkadeWorkflowStates,
   useLocalFirstTaskMutations,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueries, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {

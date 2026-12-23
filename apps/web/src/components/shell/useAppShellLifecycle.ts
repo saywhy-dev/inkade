@@ -5,7 +5,7 @@ import {
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
   type RealtimeConnectionState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

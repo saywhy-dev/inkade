@@ -13,7 +13,11 @@ import {
   type ProjectWithTaskStats,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { buildReplicaEntityRecord, SyncEngineProvider, type SyncEngineContextValue } from "@inkade/sdk/react";
+import {
+  buildReplicaEntityRecord,
+  SyncEngineProvider,
+  type SyncEngineContextValue,
+} from "@inkade/client-runtime";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { toastManager } from "@inkade/ui";
 import {

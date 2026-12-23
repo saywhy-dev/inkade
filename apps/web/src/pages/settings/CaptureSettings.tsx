@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useSessionCapabilities } from "@inkade/sdk/react";
+import { useInkadeSpaces, useSessionCapabilities } from "@inkade/client-runtime";
 import {
   Button,
   InlineCallout,

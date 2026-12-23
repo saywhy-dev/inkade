@@ -1,10 +1,10 @@
 import type { DocumentId } from "@inkade/core";
-import type { DocumentAutosaveStatus, DocumentMutationAckTracker } from "@inkade/sdk/react";
+import type { DocumentAutosaveStatus, DocumentMutationAckTracker } from "@inkade/client-runtime";
 import {
   useDocumentMutationAckTracker,
   useDocumentSyncStatus,
   type DocumentSyncStatusSnapshot,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useEffect, useMemo, useRef } from "react";
 import { useWebSyncActions } from "../sync/index.ts";
 

@@ -1,6 +1,6 @@
 import { AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, type EntityType } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeBootstrap, useInkadeWhoami, useInkadeWorkspaces } from "@inkade/sdk/react";
+import { useInkadeBootstrap, useInkadeWhoami, useInkadeWorkspaces } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

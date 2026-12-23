@@ -15,9 +15,9 @@ import {
   useInkadeTasks,
   useInkadeWorkflowStates,
   useLocalFirstTaskMutations,
-  useOptionalInkadeSdkContext,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { Badge, Button, Checkbox, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { ArrowUpRightIcon, CheckSquareIcon } from "@inkade/ui/icons";

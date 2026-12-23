@@ -11,7 +11,7 @@ import {
   useInkadeEntityLinks,
   useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Button,
   DocumentKindIcon,

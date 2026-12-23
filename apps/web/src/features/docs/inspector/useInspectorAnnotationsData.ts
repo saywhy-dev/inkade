@@ -6,7 +6,11 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeBridgeSessions, useInkadeEntityComments, usePendingCreateEntity } from "@inkade/sdk/react";
+import {
+  useInkadeBridgeSessions,
+  useInkadeEntityComments,
+  usePendingCreateEntity,
+} from "@inkade/client-runtime";
 import { useCallback, useMemo } from "react";
 import {
   useFallbackDocumentAnnotationUiState,

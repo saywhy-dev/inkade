@@ -11,7 +11,7 @@ import {
 import { AdeThreadChip, readBindingQuote } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCancelThreadBindingMutation, useReleaseThreadBindingMutation } from "@inkade/sdk/react";
+import { useCancelThreadBindingMutation, useReleaseThreadBindingMutation } from "@inkade/client-runtime";
 import { Badge, Button, CopyButton } from "@inkade/ui";
 import {
   ArrowUpRightIcon,

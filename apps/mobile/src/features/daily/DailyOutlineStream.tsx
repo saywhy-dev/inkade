@@ -6,7 +6,7 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useLocalFirstOutlineBatch } from "@inkade/sdk/react";
+import { useLocalFirstOutlineBatch } from "@inkade/client-runtime";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";

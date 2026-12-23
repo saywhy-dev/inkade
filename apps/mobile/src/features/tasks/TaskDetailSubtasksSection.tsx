@@ -1,7 +1,7 @@
 import type { TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeTaskSubtasks, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useInkadeTaskSubtasks, useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";

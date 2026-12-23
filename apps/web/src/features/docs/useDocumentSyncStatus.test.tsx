@@ -1,7 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, type DocumentId } from "@inkade/core";
-import { SyncEngineProvider, useDocumentSyncStatus } from "@inkade/sdk/react";
+import { SyncEngineProvider, useDocumentSyncStatus } from "@inkade/client-runtime";
 import type { DeadLetterRecord, OutboxMutationRecord, SyncConflictDetail, SyncEngine, SyncEngineState } from "@inkade/sync-engine";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";

@@ -5,7 +5,7 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import { useCallback, useMemo } from "react";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";

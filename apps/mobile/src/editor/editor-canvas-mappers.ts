@@ -16,7 +16,7 @@ import {
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
-import type { DocumentSyncStatus } from "@inkade/sdk/react";
+import type { DocumentSyncStatus } from "@inkade/client-runtime";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
 import type { MobileHeaderSyncStatus } from "../components/native/MobileHeader.tsx";

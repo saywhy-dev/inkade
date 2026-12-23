@@ -19,7 +19,7 @@ import {
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
-import { createActiveEditorRebaseRegistry, SyncEngineProvider } from "@inkade/sdk/react";
+import { createActiveEditorRebaseRegistry, SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

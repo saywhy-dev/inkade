@@ -4,7 +4,7 @@ import {
   type ActiveAgentToolCall,
   type RecentAgentToolFailure,
   useInkadeSpaces,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Button,
   cn,

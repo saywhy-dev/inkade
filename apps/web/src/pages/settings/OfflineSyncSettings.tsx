@@ -1,6 +1,6 @@
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/sdk/react";
+import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/client-runtime";
 import type {
   BlockedMutationDetail,
   DeadLetterRecord,

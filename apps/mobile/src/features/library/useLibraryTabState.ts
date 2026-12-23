@@ -15,7 +15,7 @@ import {
   useInkadeSavedViews,
   useInkadeSpaces,
   useInkadeThreadBindings,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileSegmentedOption } from "../../components/native/index.ts";

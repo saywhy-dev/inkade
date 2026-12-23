@@ -8,11 +8,8 @@ import type {
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys, OutlineBatchChunkError } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useLocalFirstOutlineBatch,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstOutlineBatch, useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";

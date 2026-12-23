@@ -5,7 +5,7 @@ import {
   useInkadeDocuments,
   useInkadeSpaces,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useMemo } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { useInboxLocalState } from "./inbox-local-state.ts";

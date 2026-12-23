@@ -19,13 +19,13 @@ import {
   buildReplicaEntityRecord,
   readReplicaTask,
   syncTaskCachesFromReplica,
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AppNavigationAdapter } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";

@@ -1,6 +1,13 @@
 import type { DocumentId, DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient, useInkadeMutation, useLocalFirstCreateDocument, useLocalFirstPatchDocumentMeta, useLocalFirstTrashRestoreDocument, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  useInkadeMutation,
+  useLocalFirstCreateDocument,
+  useLocalFirstPatchDocumentMeta,
+  useLocalFirstTrashRestoreDocument,
+  useOptionalSyncEngine,
+} from "@inkade/client-runtime";
 import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import type React from "react";
 import { createElement, useCallback } from "react";

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateCalendarSubscriptionMutation } from "@inkade/sdk/react";
+import { useCreateCalendarSubscriptionMutation } from "@inkade/client-runtime";
 import { Button, InlineCallout, Input, presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";

@@ -14,7 +14,7 @@ import {
   useInkadeRelatedDocuments,
   useInkadeUnlinkedMentions,
   usePendingCreateEntity,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Button,
   cn,

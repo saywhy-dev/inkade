@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
 import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstCreateDocument, useSyncEngineSelector, useSyncEngineState } from "@inkade/sdk/react";
+import {
+  useLocalFirstCreateDocument,
+  useSyncEngineSelector,
+  useSyncEngineState,
+} from "@inkade/client-runtime";
 import { GlobalStatusBannerHost } from "../shell/GlobalStatusBannerHost.tsx";
 import { resolveBannerContent } from "../shell/banner-content-resolver.tsx";
 import { enUS } from "@inkade/i18n";

@@ -5,7 +5,7 @@ import type {
   MobileCanvasToHostMessage,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRouter, usePreventRemove } from "expo-router";

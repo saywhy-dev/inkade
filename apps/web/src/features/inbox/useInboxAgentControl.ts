@@ -9,7 +9,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useState } from "react";

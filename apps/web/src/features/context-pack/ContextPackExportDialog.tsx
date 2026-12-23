@@ -8,7 +8,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
-import { useInkadeClient, useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

@@ -2,12 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
-import {
-  createActiveEditorRebaseRegistry,
-  DEFAULT_QUERY_GC_TIME_MS,
-  installBoundedDocumentDetailCache,
-  type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
+import { createActiveEditorRebaseRegistry, type ActiveEditorRebaseRegistry } from "@inkade/client-runtime";
+import { DEFAULT_QUERY_GC_TIME_MS, installBoundedDocumentDetailCache } from "@inkade/sdk/react";
 import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
 import {
   loadCredentials,

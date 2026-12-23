@@ -1,5 +1,5 @@
 import type { CommentAnchorKind, CommentColor, SpaceId } from "@inkade/core";
-import { useInkadeEntityComments } from "@inkade/sdk/react";
+import { useInkadeEntityComments } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import { useAppStore } from "../../store/app-store.ts";
 import { filterLibraryComments } from "./library-helpers.ts";

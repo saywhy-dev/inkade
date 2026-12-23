@@ -21,7 +21,7 @@ import {
   SyncEngineProvider,
   useOptionalSyncEngine,
   type SyncEngineContextValue,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { SyncEngine, SyncEngineState } from "@inkade/sync-engine";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";

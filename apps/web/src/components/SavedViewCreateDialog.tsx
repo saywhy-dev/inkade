@@ -9,7 +9,7 @@ import {
   PROPERTY_OPTION_COLORS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { useLocalFirstSavedViewMutations } from "../features/shared/local-first-saved-view.ts";
 import {
   Button,

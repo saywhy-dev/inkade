@@ -12,7 +12,11 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeDocuments, useInkadeEntityComments, useSessionCapabilities } from "@inkade/sdk/react";
+import {
+  useInkadeDocuments,
+  useInkadeEntityComments,
+  useSessionCapabilities,
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,

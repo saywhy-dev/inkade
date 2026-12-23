@@ -10,7 +10,6 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAttachments,
   useInkadeBridgeSessions,
-  useInkadeClient,
   useInkadeDocument,
   useInkadeDocuments,
   useInkadeEntityComments,
@@ -21,7 +20,8 @@ import {
   useInkadeSpaces,
   useInkadeTemplates,
   usePendingCreateEntity,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";

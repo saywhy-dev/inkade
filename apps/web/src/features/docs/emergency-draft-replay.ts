@@ -5,7 +5,7 @@ import {
   type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
+import { isOfflineOrNetworkFailure } from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";

@@ -13,7 +13,7 @@ import {
   readReplicaOutlineNodes,
   readReplicaTask,
   type SyncReplicaQueryContext,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 
 /**

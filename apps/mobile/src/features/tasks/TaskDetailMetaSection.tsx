@@ -18,7 +18,7 @@ import {
   useInkadeProjectMilestones,
   useInkadeProjects,
   useInkadeSpaces,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";

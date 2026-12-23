@@ -9,7 +9,7 @@ import {
 import { InkadeClient } from "../client.ts";
 import type { FetchLike } from "../http-transport.ts";
 import { MAX_OUTLINE_BATCH_OPS, OutlineBatchChunkError } from "../index.ts";
-import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse } from "../test-helpers.ts";
+import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse } from "../test-helpers/index.ts";
 
 const DOC_ID = asDocumentId("doc_tree");
 const NOW = FIXED_TEST_ISO;

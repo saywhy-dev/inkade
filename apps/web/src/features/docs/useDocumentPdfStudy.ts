@@ -8,7 +8,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { nullableIdQuery, useInkadeClient, usePendingCreateEntity } from "@inkade/sdk/react";
+import { nullableIdQuery, usePendingCreateEntity } from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";

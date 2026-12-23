@@ -2,13 +2,13 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asSpaceId, asWorkspaceId, type WorkspaceSummary } from "@inkade/core";
 import { inkadeQueryKeys, type SessionBootResponse } from "@inkade/sdk";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
 import {
-  InkadeSdkProvider,
   useInkadeBootstrap,
   useInkadeSpaces,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { QueryClient } from "@tanstack/react-query";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";

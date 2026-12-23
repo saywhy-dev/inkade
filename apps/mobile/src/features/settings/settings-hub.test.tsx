@@ -797,7 +797,7 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
 
   test("SyncHealthContent handles protocol recheck errors and refuses clear cache while protocol-blocked (MA2-10/12)", async () => {
     const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
-    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { SyncEngineProvider } = await import("@inkade/client-runtime");
     const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
       await import("@inkade/sync-engine");
     const { InkadeClient } = await import("@inkade/sdk");
@@ -884,7 +884,7 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
 
   test("F4: SyncHealthContent distinguishes workspace_schema_regression from protocol_version_mismatch", async () => {
     const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
-    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { SyncEngineProvider } = await import("@inkade/client-runtime");
     const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
       await import("@inkade/sync-engine");
     const { InkadeClient } = await import("@inkade/sdk");
@@ -946,7 +946,7 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
 
   test("SyncHealthContent enforces mutual exclusion across protocol actions and retains discard error until closed", async () => {
     const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
-    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { SyncEngineProvider } = await import("@inkade/client-runtime");
     const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
       await import("@inkade/sync-engine");
     const { InkadeClient } = await import("@inkade/sdk");

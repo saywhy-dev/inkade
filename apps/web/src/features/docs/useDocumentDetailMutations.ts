@@ -16,14 +16,14 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
   type DocumentMutationAckTracker,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useAppNavigation } from "../shell/navigation.ts";

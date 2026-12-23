@@ -16,10 +16,7 @@ import {
   type MarginaliaAnchorPosition,
 } from "@inkade/editor/core";
 import { isInkadeApiError } from "@inkade/sdk";
-import {
-  useOptionalSyncEngine,
-  useSyncMergeReviews,
-} from "@inkade/sdk/react";
+import { useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/client-runtime";
 import { cn, resolveUserFacingError, ScrollArea } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";

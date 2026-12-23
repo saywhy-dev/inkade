@@ -1,11 +1,11 @@
 import type { DocumentId, DocumentRecord } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";

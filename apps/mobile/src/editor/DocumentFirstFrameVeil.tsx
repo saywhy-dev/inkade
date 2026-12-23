@@ -8,7 +8,7 @@ import {
   type OutlineNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { compareOrderKeyAndId } from "@inkade/sdk/react";
+import { compareOrderKeyAndId } from "@inkade/client-runtime";
 import React, { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { splitMarkdownBlocks } from "../components/native/markdown-blocks.ts";

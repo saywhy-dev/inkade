@@ -1,12 +1,12 @@
 import { type DocumentId, type DocumentSummary, type Space } from "@inkade/core";
 import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
   type SyncReplicaQueryContext,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { saveBlob } from "@inkade/ui";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";

@@ -1,4 +1,4 @@
-import { createSyncRuntimeCoordinator } from "@inkade/sdk";
+import { createSyncRuntimeCoordinator } from "@inkade/client-runtime/controllers";
 import {
   SingleTabLeaderElector,
   type SyncEngine,

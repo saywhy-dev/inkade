@@ -10,7 +10,7 @@ import {
   type RemoteRevocationResult,
   type SessionExitRiskReport,
   type SessionIdentity,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
 import { purgeStagedShareIntentsOnSessionChange } from "../lib/staged-share-intent.ts";
 import { clearAllWidgetSnapshots } from "../shell/widget-snapshot.ts";

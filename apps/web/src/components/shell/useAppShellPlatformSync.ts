@@ -5,7 +5,8 @@ import {
   syncTrayWaitingInputCount,
 } from "@inkade/desktop/bridge";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect } from "react";

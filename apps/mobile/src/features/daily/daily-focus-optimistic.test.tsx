@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { todayLocalDateString, type PaginatedTaskListResponse } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { hydrateQueryClientFromReplica } from "@inkade/sdk/react";
+import { hydrateQueryClientFromReplica } from "@inkade/client-runtime";
 import { act } from "react";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
 import {

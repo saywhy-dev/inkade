@@ -17,7 +17,7 @@ import {
   createWorkspaceResource,
 } from "./admin.ts";
 import { InkadeHttpTransport, type FetchLike } from "../http-transport.ts";
-import { FIXED_TEST_ISO, jsonResponse } from "../test-helpers.ts";
+import { FIXED_TEST_ISO, jsonResponse } from "../test-helpers/index.ts";
 
 interface RecordedRequest {
   readonly url: string;

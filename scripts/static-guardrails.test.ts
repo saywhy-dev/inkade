@@ -870,7 +870,7 @@ export function ack(err: unknown): void {
 
   test("check-code-health ratchet ceilings, hard caps, and asNeverEscapes are locked cleanly", () => {
     const live = buildHealthReport();
-    expect(live.workspaces).toHaveLength(16);
+    expect(live.workspaces).toHaveLength(17);
     expect(HARD_CAP_LOGIC_FILE_LINES).toBeGreaterThanOrEqual(hardMaxLogicFileLines);
     expect(HARD_CAP_CC).toBeGreaterThanOrEqual(MAX_FUNCTION_CYCLOMATIC_COMPLEXITY);
     expect(Number.isInteger(MAX_AS_NEVER_ESCAPES) && MAX_AS_NEVER_ESCAPES >= 0).toBe(true);
@@ -3184,8 +3184,8 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     expect(await runArtifactChecks(repo, stubRunner, false, required)).toBe(false);
   });
 
-  test("coverage summary deduplicates overlapping parent/child buckets by longest prefix without changing 23 thresholds", () => {
-    expect(DEFAULT_COVERAGE_THRESHOLDS).toHaveLength(23);
+  test("coverage summary deduplicates overlapping parent/child buckets by longest prefix without changing 24 thresholds", () => {
+    expect(DEFAULT_COVERAGE_THRESHOLDS).toHaveLength(24);
     const repo = createTempRepo();
     writeRepoFile(repo, "apps/mobile/src/storage/credentials.ts", "export const c = 1;\n");
     writeRepoFile(repo, "apps/mobile/src/shared.ts", "export const s = 2;\n");

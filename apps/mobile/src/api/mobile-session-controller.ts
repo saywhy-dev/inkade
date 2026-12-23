@@ -2,7 +2,7 @@ import {
   SessionLifecycleController,
   type FenceReconciliationResult,
   type SessionIdentity,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import { getMobileDraftSafetyController } from "../storage/draft-safety-store.ts";
 import { MOBILE_KV_KEYS, MOBILE_KV_PREFIXES } from "../storage/keys.ts";
 import { listKvKeys, readKvString, removeKvKey } from "../storage/kv.ts";

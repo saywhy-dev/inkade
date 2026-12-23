@@ -1,15 +1,16 @@
-import type { FetchLike, InkadeClient, ObjectReplicaController } from "@inkade/sdk";
+import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import type { ObjectReplicaController } from "@inkade/client-runtime/controllers";
 import {
   applyInkadeEventToQueryCache,
   asSyncGapSignal,
   hydrateQueryClientFromReplica,
-  InkadeSdkProvider,
   isReplicaFirstSyncedEntity,
   SyncEngineProvider,
   useOptionalSyncEngine,
   useSyncEngineState,
   type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import React, {

@@ -13,7 +13,7 @@ import {
   useInkadeTasks,
   useInkadeTokens,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useMemo, useState } from "react";
 import { useActiveWorkspaceDocuments } from "../../components/shell/workspace-documents.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";

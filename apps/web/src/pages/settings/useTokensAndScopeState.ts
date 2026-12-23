@@ -18,7 +18,7 @@ import {
   useInkadeTokens,
   useRevokeTokenMutation,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useMemo, useReducer } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import type { RuleFormSubmitPayload } from "./scope-rules/ScopeRuleFormDialog.tsx";

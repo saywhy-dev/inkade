@@ -10,7 +10,7 @@ import {
   useSessionCapabilities,
   useSyncConflicts,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   MobileHeaderSyncStatus,

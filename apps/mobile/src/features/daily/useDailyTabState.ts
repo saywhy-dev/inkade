@@ -18,9 +18,9 @@ import {
   useInkadeTemplates,
   useLocalFirstDailyAppend,
   useLocalFirstTaskMutations,
-  useOptionalInkadeSdkContext,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";

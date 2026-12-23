@@ -1,7 +1,8 @@
 import type { DocumentId, DocumentRecord, DocumentAutosaveStatus } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type { DraftSafetyController, InkadeClient, PlatformSuspendReason } from "@inkade/sdk";
-import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";

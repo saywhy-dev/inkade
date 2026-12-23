@@ -1,7 +1,7 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstSpaceMutations } from "@inkade/sdk/react";
+import { useLocalFirstSpaceMutations } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAppNavigation } from "../navigation.ts";

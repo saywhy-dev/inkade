@@ -33,9 +33,9 @@ import {
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
-  useOptionalInkadeSdkContext,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";

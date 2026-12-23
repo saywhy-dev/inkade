@@ -21,7 +21,7 @@ import {
   useInkadeMutation,
   useLocalFirstEntityCommentMutations,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";

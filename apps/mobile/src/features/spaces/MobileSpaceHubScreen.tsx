@@ -20,7 +20,7 @@ import {
   useInkadeSpaceSummary,
   useInkadeThreadBindings,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { useRouter } from "expo-router";

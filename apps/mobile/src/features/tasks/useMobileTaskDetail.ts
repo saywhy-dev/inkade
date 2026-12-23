@@ -1,6 +1,6 @@
 import { asTaskId, type TaskId, type TaskRecord } from "@inkade/core";
 import { isInkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
-import { useInkadeTask } from "@inkade/sdk/react";
+import { useInkadeTask } from "@inkade/client-runtime";
 
 export type MobileTaskDetailStatus =
   | "idle"

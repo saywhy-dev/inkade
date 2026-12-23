@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { asAttachmentId } from "@inkade/core";
 import { createInkadeClient } from "../client.ts";
-import { jsonResponse } from "../test-helpers.ts";
+import { jsonResponse } from "../test-helpers/index.ts";
 
 interface CapturedRequest {
   readonly url: string;

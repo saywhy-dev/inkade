@@ -10,7 +10,7 @@ import {
   type TaskPriority,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjectMilestones } from "@inkade/sdk/react";
+import { useInkadeProjectMilestones } from "@inkade/client-runtime";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ScrollView,

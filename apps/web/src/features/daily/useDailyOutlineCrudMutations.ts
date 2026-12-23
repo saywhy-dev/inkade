@@ -14,10 +14,10 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
-  useInkadeClient,
   useLocalFirstOutlineBatch,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";

@@ -7,7 +7,6 @@ import {
   SYNC_WIRE_PROTOCOL_VERSION,
   type AttachmentRecord,
 } from "@inkade/core";
-import { createSdkSyncTransport } from "@inkade/sync-engine";
 import { createInkadeClient } from "./client.ts";
 import { InkadeApiError, isAbortError, isInkadeApiError, isTimeoutError, isUnknownWriteOutcome } from "./errors.ts";
 import {
@@ -17,7 +16,7 @@ import {
   InkadeHttpTransport,
   type FetchLike,
 } from "./http-transport.ts";
-import { apiErrorResponse, jsonResponse } from "./test-helpers.ts";
+import { apiErrorResponse, jsonResponse } from "./test-helpers/index.ts";
 
 describe("packages/sdk http-transport", () => {
   test("buildQuery preserves false and 0 while omitting undefined entries", () => {
@@ -285,7 +284,7 @@ describe("packages/sdk http-transport", () => {
     expect(encodeUint8ArrayToBase64(sample)).toBe(Buffer.from(sample).toString("base64"));
   });
 
-  test("preferJsonAttachmentUpload sends Hermes-safe JSON contentBase64 with id & sha256 and works with createSdkSyncTransport", async () => {
+  test("preferJsonAttachmentUpload sends Hermes-safe JSON contentBase64 with id & sha256", async () => {
     const requests: Array<{
       readonly url: string;
       readonly method: string;
@@ -356,26 +355,6 @@ describe("packages/sdk http-transport", () => {
       contentBase64: "iVBORw==",
     });
 
-    const syncTransport = createSdkSyncTransport(jsonClient);
-    const syncRes = await syncTransport.uploadAttachment({
-      id: asAttachmentId("att_hermes_1"),
-      sha256: "sha256_deadbeef",
-      documentId: asDocumentId("doc_1"),
-      filename: "diagram.png",
-      mimeType: "image/png",
-      bytes: new Uint8Array([1, 2, 3]),
-    });
-    expect(syncRes.attachment.id).toBe(asAttachmentId("att_hermes_1"));
-    expect(requests[1]?.contentType).toBe("application/json");
-    expect(JSON.parse(requests[1]?.body as string)).toEqual({
-      id: "att_hermes_1",
-      sha256: "sha256_deadbeef",
-      documentId: "doc_1",
-      filename: "diagram.png",
-      mimeType: "image/png",
-      contentBase64: "AQID",
-    });
-
     // Default client (preferJsonAttachmentUpload unset) continues using multipart FormData.
     const multipartClient = createInkadeClient({
       baseUrl: "https://notes.example.com",
@@ -386,7 +365,7 @@ describe("packages/sdk http-transport", () => {
       mimeType: "image/png",
       data: bytes,
     });
-    expect(requests[2]?.body).toBeInstanceOf(FormData);
+    expect(requests[1]?.body).toBeInstanceOf(FormData);
   });
 
   test("enforces requestTimeoutMs across hanging headers and hanging response.json() body, distinguishing caller AbortError", async () => {

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useSyncEngineState } from "@inkade/sdk/react";
+import { useSyncEngineState } from "@inkade/client-runtime";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { useRouter, useLocalSearchParams } from "expo-router";

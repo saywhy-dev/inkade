@@ -18,7 +18,7 @@ import {
   useInkadeSavedViews,
   useInkadeSpaces,
   useUpdatePublicSiteMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

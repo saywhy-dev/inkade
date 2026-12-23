@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { WorkspaceMembershipSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
+import { useCreateWorkspaceMutation } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

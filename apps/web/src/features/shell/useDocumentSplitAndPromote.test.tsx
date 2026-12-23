@@ -12,7 +12,7 @@ import {
   SyncEngineProvider,
   useOptionalSyncEngine,
   type SyncEngineContextValue,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { MemoryOutboxStore, MemoryReplicaStore, type SyncEngine } from "@inkade/sync-engine";
 import { act, createElement, useCallback, useState } from "react";
 import {

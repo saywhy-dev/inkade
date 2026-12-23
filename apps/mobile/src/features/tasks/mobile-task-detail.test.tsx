@@ -18,7 +18,7 @@ import {
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { hydrateQueryClientFromReplica } from "@inkade/sdk/react";
+import { hydrateQueryClientFromReplica } from "@inkade/client-runtime";
 import React, { act } from "react";
 import { computeNextWeekIsoDate } from "./task-helpers.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";

@@ -10,7 +10,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeClient, useInkadeMutation, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeMutation, useInkadeSpaces } from "@inkade/client-runtime";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@inkade/ui";
 import { ArrowLeftIcon, PlugIcon, ScissorsIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";

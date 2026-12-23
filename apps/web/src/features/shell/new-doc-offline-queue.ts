@@ -15,7 +15,7 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
-import { buildReplicaEntityRecord } from "@inkade/sdk/react";
+import { buildReplicaEntityRecord } from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import {
   readBrowserCookieValue,

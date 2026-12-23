@@ -1,7 +1,7 @@
 import { normalizeBaseUrl, READER_PAPER_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
-import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
+import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/client-runtime";
 import { Button, cn, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { AlertTriangleIcon, GlobeIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";

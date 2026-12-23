@@ -17,11 +17,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useInkadeMutation,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeMutation, useOptionalSyncEngine } from "@inkade/client-runtime";
 import type { LocalOutboxStore, StoredSyncEntity, SyncEngine } from "@inkade/sync-engine";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";

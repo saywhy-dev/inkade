@@ -5,9 +5,9 @@ import {
   isInkadeApiError,
   type BootstrapResponse,
   type InkadeClient,
-  type SessionIdentity,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
+import type { SessionIdentity } from "@inkade/client-runtime/controllers";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { setActiveWorkspaceId } from "../../lib/api.ts";

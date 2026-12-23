@@ -20,7 +20,7 @@ import {
   useInkadeThreadBindings,
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";

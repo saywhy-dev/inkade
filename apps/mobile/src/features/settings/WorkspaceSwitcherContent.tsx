@@ -5,7 +5,7 @@ import {
   type WorkspaceMembershipSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWorkspaces, useSyncEngineState } from "@inkade/sdk/react";
+import { useInkadeWorkspaces, useSyncEngineState } from "@inkade/client-runtime";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { useRouter } from "expo-router";

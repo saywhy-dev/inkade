@@ -17,14 +17,14 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   inkadeQueries,
   useInkadeAiSettings,
-  useInkadeClient,
   useInkadeStorageBuckets,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
   useReindexSearchMutation,
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";

@@ -4,7 +4,7 @@ import type {
   Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useLocalFirstProjectMutations } from "@inkade/sdk/react";
+import { useLocalFirstProjectMutations } from "@inkade/client-runtime";
 import {
   Button,
   cn,

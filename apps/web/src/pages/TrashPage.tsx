@@ -6,7 +6,6 @@ import {
   readPendingDocumentLifecycleIds,
   readReplicaDocuments,
   useDeleteDocumentMutation,
-  useInkadeClient,
   useInkadeMutation,
   useInkadeSpaces,
   useInkadeWhoami,
@@ -14,7 +13,8 @@ import {
   useOptionalSyncEngine,
   usePendingDocumentLifecycle,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { Button, cn, ConfirmActionDialog, InlineCallout, ScrollArea } from "@inkade/ui";
 import { AlertTriangleIcon } from "@inkade/ui/icons";
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";

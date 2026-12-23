@@ -1,6 +1,6 @@
 import { asSpaceId, type DocumentKind, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useSyncConflicts } from "@inkade/sdk/react";
+import { useInkadeSpaces, useSyncConflicts } from "@inkade/client-runtime";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";

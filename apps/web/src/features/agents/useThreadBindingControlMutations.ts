@@ -10,7 +10,7 @@ import {
   patchBindingInCaches,
   useInkadeMutation,
   useUndoThreadApprovalMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";

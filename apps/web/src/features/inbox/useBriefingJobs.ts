@@ -26,7 +26,7 @@ import {
   useRollbackAuditBatchMutation,
   useRunBriefingJobNowMutation,
   useUpdateBriefingJobMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useMemo, useState } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";

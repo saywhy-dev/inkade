@@ -8,7 +8,8 @@ import {
 } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeTags } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge, Button, cn, FormControl, FormField, FormItem, FormMessage, Input,
   isImeReactKeyEvent, SpaceIcon, Spinner, TagChipsInput, TagPill, type TagSuggestionItem,

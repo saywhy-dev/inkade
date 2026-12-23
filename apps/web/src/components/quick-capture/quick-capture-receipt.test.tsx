@@ -18,7 +18,7 @@ import {
 } from "@tanstack/react-router";
 import type React from "react";
 import { act } from "react";
-import { resetPendingCreateForTests, SyncEngineProvider } from "@inkade/sdk/react";
+import { resetPendingCreateForTests, SyncEngineProvider } from "@inkade/client-runtime";
 import {
   installWebDomHarness,
   waitForCondition,

@@ -6,7 +6,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation, useLocalFirstPatchDocumentMeta } from "@inkade/sdk/react";
+import { useInkadeMutation, useLocalFirstPatchDocumentMeta } from "@inkade/client-runtime";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDocumentMetaMutations } from "../useDocumentMetaMutations.ts";

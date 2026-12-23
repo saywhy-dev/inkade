@@ -1,10 +1,7 @@
 import type { DocumentId, DocumentRecord, ProjectRecord } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeDocument,
-  useLocalFirstSaveDocumentContent,
-} from "@inkade/sdk/react";
+import { useInkadeDocument, useLocalFirstSaveDocumentContent } from "@inkade/client-runtime";
 import { Button, Skeleton, cn, useSaveFlushHandler } from "@inkade/ui";
 import { ArrowUpRightIcon, FileTextIcon, PanelRightOpenIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";

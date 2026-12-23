@@ -6,7 +6,7 @@ import type {
 } from "@inkade/core";
 import { formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { useInkadeStorageBuckets } from "@inkade/sdk/react";
+import type { useInkadeStorageBuckets } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

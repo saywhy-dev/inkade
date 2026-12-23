@@ -12,7 +12,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError, type InvalidationSink } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { Badge, ConfirmActionDialog, InlineCallout } from "@inkade/ui";
 import { FolderMoveIcon } from "@inkade/ui/icons";
 import type React from "react";

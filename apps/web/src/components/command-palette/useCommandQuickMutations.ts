@@ -5,7 +5,7 @@ import {
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";

@@ -1,9 +1,6 @@
 import type { ProjectRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeProjects,
-  useInkadeSpaces,
-} from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces } from "@inkade/client-runtime";
 import { LegendList } from "@legendapp/list/react-native";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";

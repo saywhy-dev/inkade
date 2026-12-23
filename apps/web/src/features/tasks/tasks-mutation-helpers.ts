@@ -19,7 +19,7 @@ import {
 } from "@inkade/core";
 import { buildClearTaskSchedulePatch, TASKS_QUICK_ADD_PRESETS } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
-import type { SyncReplicaQueryContext } from "@inkade/sdk/react";
+import type { SyncReplicaQueryContext } from "@inkade/client-runtime";
 import { readTaskReplicaFirst } from "../../lib/replica-read-helpers.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { AppNavigationAdapter } from "../shell/navigation.ts";

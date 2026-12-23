@@ -9,7 +9,7 @@ import {
   useInkadeWorkflowStates,
   useSessionCapabilities,
   useUpdateWorkflowStateMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

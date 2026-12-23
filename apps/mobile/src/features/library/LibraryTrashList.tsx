@@ -19,7 +19,7 @@ import {
   useOptionalSyncEngine,
   usePendingDocumentLifecycle,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { LegendList } from "@legendapp/list/react-native";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";

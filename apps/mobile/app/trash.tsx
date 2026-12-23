@@ -1,7 +1,7 @@
 import type { Space, SpaceId } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import React, { useCallback, useMemo } from "react";
 import { MobileHeader, MobileScreen } from "../src/components/native/index.ts";
 import { LibraryTrashList } from "../src/features/library/LibraryTrashList.tsx";

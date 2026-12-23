@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
+import { useCreateWorkspaceMutation } from "@inkade/client-runtime";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";

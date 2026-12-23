@@ -13,11 +13,8 @@ import {
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeClient,
-  useLocalFirstTaskMutations,
-  type useLocalFirstCreateDocument,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations, type useLocalFirstCreateDocument } from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useRef } from "react";

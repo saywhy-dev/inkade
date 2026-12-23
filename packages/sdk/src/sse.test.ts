@@ -12,7 +12,7 @@ import {
   jsonResponse,
   makeTestEventBase,
   waitForCondition,
-} from "./test-helpers.ts";
+} from "./test-helpers/index.ts";
 
 const BASE_URL = "http://127.0.0.1:3456";
 

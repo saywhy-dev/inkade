@@ -8,7 +8,8 @@ import {
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWhoami, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge,
   Button,

@@ -19,7 +19,7 @@ import {
   useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
   useLocalFirstProjectMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";

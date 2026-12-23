@@ -6,7 +6,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useSessionCapabilities } from "@inkade/sdk/react";
+import { useSessionCapabilities } from "@inkade/client-runtime";
 import { Button, InlineCallout, Skeleton, TabsPanel } from "@inkade/ui";
 import { BotIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
