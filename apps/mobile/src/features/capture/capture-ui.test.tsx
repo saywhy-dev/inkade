@@ -111,6 +111,7 @@ function ComposerHarness({
   readonly mediaBusyAction?: CaptureMediaAction | null;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [expanded, setExpanded] = useState(optionsExpanded);
   const [form, setForm] = useState<CaptureFormState>({
     mode: initialMode,
     target: initialTarget,
@@ -131,7 +132,7 @@ function ComposerHarness({
       form={form}
       isOnline={true}
       isPreview={false}
-      optionsExpanded={optionsExpanded}
+      optionsExpanded={expanded}
       clipboardUrl={null}
       visibleSpaces={[]}
       selectedSpace={null}
@@ -144,7 +145,7 @@ function ComposerHarness({
       hasQueuedVoice={hasQueuedVoice}
       contentInputRef={contentInputRef}
       onSetField={setField}
-      onToggleOptions={() => undefined}
+      onToggleOptions={() => setExpanded((prev) => !prev)}
       onSelectSpace={() => undefined}
       onApplyClipboardUrl={() => undefined}
       onChangeContent={(next) => setField("content", next)}
@@ -313,6 +314,38 @@ describe("Capture composer card templates and mobile inputs", () => {
     expect(screen.getAllByTestId("capture-url-input")).toHaveLength(1);
     expect(screen.getAllByTestId("capture-tags-input")).toHaveLength(1);
     expect(screen.getAllByTestId("capture-title-input")).toHaveLength(1);
+  });
+
+  test("Note + Daily exposes an options toggle that expands CaptureOptionsCard and edits tags", async () => {
+    const screen = await renderMobileScreen(
+      <ComposerHarness initialMode="note" initialTarget="daily" />,
+    );
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("capture-options-card")).toBeNull();
+    const toggle = screen.getByTestId("capture-options-toggle");
+    expect(toggle.getAttribute("aria-selected")).toBe("false");
+
+    await screen.press(toggle);
+    const tagsInput = (await screen.waitFor(() =>
+      screen.queryByTestId("capture-tags-input"),
+    )) as HTMLInputElement;
+    expect(screen.getByTestId("capture-options-card")).toBeTruthy();
+    expect(screen.getByTestId("capture-options-toggle").getAttribute("aria-selected")).toBe("true");
+
+    await screen.changeText(tagsInput, "daily, focus");
+    expect((screen.getByTestId("capture-tags-input") as HTMLInputElement).value).toBe(
+      "daily, focus",
+    );
+
+    await screen.press(screen.getByTestId("capture-options-toggle"));
+    await screen.waitFor(() => screen.queryByTestId("capture-options-card") === null);
+
+    await screen.press(screen.getByTestId("capture-options-toggle"));
+    await screen.waitFor(() => screen.queryByTestId("capture-tags-input"));
+    expect((screen.getByTestId("capture-tags-input") as HTMLInputElement).value).toBe(
+      "daily, focus",
+    );
   });
 
   test("voice recording and media busy states surface localized status text", async () => {

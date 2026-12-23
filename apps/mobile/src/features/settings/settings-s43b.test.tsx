@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { asDocumentId, asUserId, asWorkspaceId } from "@inkade/core";
-import { enUS } from "@inkade/i18n";
+import { enUS, zhCN } from "@inkade/i18n";
 import { SyncEngine, type OutboxMutationRecord } from "@inkade/sync-engine";
 import React, { act } from "react";
 import { createLocalVaultId } from "../../storage/local-vault-id.ts";
@@ -315,9 +315,70 @@ describe("S4.3b Settings, Sync Health, Conflicts, Workspace Switcher & Create Wo
       useAppStore.getState().setPendingMutationCount(2);
     });
     await screen.press(screen.getByTestId("settings-workspace-row-ws_team"));
-    expect(
-      await screen.waitFor(() => screen.queryByTestId("settings-workspace-unsynced-confirm")),
-    ).toBeTruthy();
+    const unsyncedSheet = await screen.waitFor(() =>
+      screen.queryByTestId("settings-workspace-unsynced-confirm"),
+    );
+    expect(unsyncedSheet.textContent).toContain(enUS.mobile.settings.workspaceUnsyncedSwitchTitle);
+    expect(unsyncedSheet.textContent).toContain("pending 2");
+    expect(unsyncedSheet.textContent).not.toContain(
+      enUS.mobile.settings.workspaceStorageUnavailableSwitchTitle,
+    );
+  });
+
+  test("W0-08: Workspace Switcher shows storage_unavailable warning without contradictory zero counts", async () => {
+    const sessionController = await import("../../api/mobile-session-controller.ts");
+    const unsyncedSpy = spyOn(sessionController, "hasMobileUnsyncedLocalWork").mockRejectedValue(
+      new Error("storage unavailable"),
+    );
+    try {
+      const enScreen = await renderMobileScreen(<SettingsWorkspaceRoute />, { locale: "en-US" });
+      activeScreen = enScreen;
+      await enScreen.waitFor(() => enScreen.queryByTestId("settings-workspace-row-ws_team"));
+      act(() => {
+        useAppStore.getState().setPendingMutationCount(0);
+        useAppStore.getState().setDeadLetterMutationCount(0);
+      });
+      await enScreen.press(enScreen.getByTestId("settings-workspace-row-ws_team"));
+      const sheet = await enScreen.waitFor(() =>
+        enScreen.queryByTestId("settings-workspace-storage-unavailable-confirm"),
+      );
+      expect(enScreen.queryByTestId("settings-workspace-unsynced-confirm")).toBeNull();
+      expect(sheet.textContent).toContain(
+        enUS.mobile.settings.workspaceStorageUnavailableSwitchTitle,
+      );
+      expect(sheet.textContent).toContain(
+        enUS.mobile.settings.workspaceStorageUnavailableSwitchDesc,
+      );
+      expect(sheet.textContent).not.toContain("pending 0");
+      expect(sheet.textContent).not.toContain("conflicts 0");
+      expect(sheet.textContent).not.toContain("dead letters 0");
+      await enScreen.press(enScreen.getByAriaLabel(enUS.mobile.common.cancel));
+      await enScreen.waitFor(
+        () => enScreen.queryByTestId("settings-workspace-storage-unavailable-confirm") === null,
+      );
+      expect(useAppStore.getState().activeWorkspaceId).not.toBe("ws_team");
+      await enScreen.unmount();
+      activeScreen = null;
+
+      const zhScreen = await renderMobileScreen(<SettingsWorkspaceRoute />, { locale: "zh-CN" });
+      activeScreen = zhScreen;
+      await zhScreen.waitFor(() => zhScreen.queryByTestId("settings-workspace-row-ws_team"));
+      await zhScreen.press(zhScreen.getByTestId("settings-workspace-row-ws_team"));
+      const zhSheet = await zhScreen.waitFor(() =>
+        zhScreen.queryByTestId("settings-workspace-storage-unavailable-confirm"),
+      );
+      expect(zhSheet.textContent).toContain(
+        zhCN.mobile.settings.workspaceStorageUnavailableSwitchTitle,
+      );
+      expect(zhSheet.textContent).toContain(
+        zhCN.mobile.settings.workspaceStorageUnavailableSwitchDesc,
+      );
+      expect(zhSheet.textContent).not.toContain("待传 0");
+      expect(zhSheet.textContent).not.toContain("冲突 0");
+      expect(zhSheet.textContent).not.toContain("死信 0");
+    } finally {
+      unsyncedSpy.mockRestore();
+    }
   });
 
   test("M28: Create Workspace explains spaces vs workspaces, blocks local_only creation, and keeps typed input on error", async () => {

@@ -9,16 +9,22 @@ import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
  */
 export function useClipperToastBridge(options: {
   readonly status: ClipperUiStatus | null;
-  readonly onClear: () => void;
+  readonly onClear?: (() => void) | undefined;
   readonly onOpenDoc?: ((docId: string) => void) | undefined;
 }): { readonly toastActive: boolean } {
   const { status, onClear, onOpenDoc } = options;
   const { t } = useInkadeTranslation();
   const lastToastIdRef = useRef<string | null>(null);
+  const lastHandledStatusRef = useRef<ClipperUiStatus | null>(null);
   const [toastActive, setToastActive] = useState(false);
 
   useEffect(() => {
-    if (!status) return;
+    if (!status) {
+      lastHandledStatusRef.current = null;
+      return;
+    }
+    if (lastHandledStatusRef.current === status) return;
+    lastHandledStatusRef.current = status;
     if (lastToastIdRef.current) {
       toastManager.close(lastToastIdRef.current);
       lastToastIdRef.current = null;
@@ -50,7 +56,7 @@ export function useClipperToastBridge(options: {
         : {}),
     });
     lastToastIdRef.current = createdId;
-    onClear();
+    onClear?.();
   }, [onClear, onOpenDoc, status, t]);
 
   return { toastActive };

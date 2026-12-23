@@ -29,6 +29,7 @@ export const PAGE_UI_READER_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  outline: none;
   background: #ffffff;
   color: #171717;
   --reader-bg: #ffffff;
@@ -112,7 +113,8 @@ export const PAGE_UI_READER_CSS = `
   pointer-events: none;
 }
 
-.ink-reader-backdrop.zen.zen-hover .ink-reader-bar {
+.ink-reader-backdrop.zen.zen-hover .ink-reader-bar,
+.ink-reader-backdrop.zen .ink-reader-bar:focus-within {
   transform: translateY(0);
   opacity: 1;
   pointer-events: auto;
@@ -919,9 +921,8 @@ export const PAGE_UI_READER_CSS = `
   padding-top: 4px;
 }
 
-.ink-reader-lightbox-close {
-  position: fixed;
-  top: 18px;
-  right: 18px;
-}
+.ink-reader-lightbox-close{position:fixed;top:18px;right:18px;z-index:1;}
+.ink-reader-lightbox-close .ink-icon-btn{color:#f4f4f5;background:rgba(24,24,27,.78);border-color:rgba(255,255,255,.24);}
+.ink-reader-lightbox-close .ink-icon-btn:hover:not(:disabled){color:#fff;background:rgba(39,39,42,.9);border-color:rgba(255,255,255,.36);}
+.ink-reader-lightbox-close .ink-icon-btn:focus-visible{outline:2px solid #fff;outline-offset:2px;}
 `;

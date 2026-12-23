@@ -92,6 +92,7 @@ export function ReaderOverlay(props: ReaderOverlayProps) {
   });
   useReaderOverlayHotkeys({
     open,
+    dialogRef: readerDocument.dialogRef,
     backdropRef: readerDocument.backdropRef,
     documentId,
     onOpenInInkade,

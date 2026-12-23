@@ -134,6 +134,23 @@ export class EntityPropertySchemaService {
     return project.spaceId;
   }
 
+  private assertExplicitSpaceIdAuthorized(
+    principal: Principal,
+    spaceId: SpaceId,
+    entityType: OpenEntityType,
+    allSpaces: readonly Space[],
+  ): SpaceId {
+    const targetSpace = allSpaces.find((s) => s.id === spaceId);
+    if (!targetSpace) {
+      throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
+    }
+    if (targetSpace.archivedAt !== null) {
+      throw new InkadeError("CONFLICT", `Space "${spaceId}" is archived`);
+    }
+    assertScope(principal.scope, "write", { entityType, spaceId: targetSpace.id }, allSpaces);
+    return targetSpace.id;
+  }
+
   async listSchemas(
     principal: Principal,
     filter?: ListPropertySchemasFilter,
@@ -245,13 +262,21 @@ export class EntityPropertySchemaService {
       parsed.entityType,
       allSpaces,
     );
+    const validatedExplicitSpaceId = parsed.spaceId
+      ? this.assertExplicitSpaceIdAuthorized(
+          principal,
+          parsed.spaceId,
+          parsed.entityType,
+          allSpaces,
+        )
+      : null;
 
     const saved = await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.upsertPropertySchema(principal.workspaceId, {
         entityType: parsed.entityType,
         scopeType: parsed.scopeType,
         scopeId: parsed.scopeId ?? null,
-        spaceId: parsed.spaceId ?? resolvedSpaceId,
+        spaceId: validatedExplicitSpaceId ?? resolvedSpaceId,
         fields: parsed.fields,
       }),
     );

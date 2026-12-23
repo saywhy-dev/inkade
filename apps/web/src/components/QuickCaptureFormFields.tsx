@@ -19,6 +19,7 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseCaptureTags } from "../features/capture/quick-capture-core.ts";
+import { hasQuickCaptureDraftText } from "../features/capture/quick-capture-storage.ts";
 import { resolveTagSemanticHue } from "../features/docs/DocumentTagComboPicker.tsx";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
@@ -408,6 +409,9 @@ export function QuickCaptureFormFields({
   const isDailyNote =
     draft.intent === QUICK_CAPTURE_INTENTS.byKey.Note &&
     draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily;
+  const isStructuredDraft =
+    draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task ||
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
   const voiceTargetSpaceId =
     (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task || draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space) && draft.spaceId
       ? asSpaceId(draft.spaceId)
@@ -463,11 +467,18 @@ export function QuickCaptureFormFields({
         <VoiceCaptureBar
           onClose={() => setVoiceOpen(false)}
           onTranscribed={(res) => {
-            if (res.document && !isDailyNote) onNavigateDoc(res.document.id);
-            else if (res.text) {
-              const prev = draft.form.getValues("text");
-              draft.form.setValue("text", prev ? `${prev}\n\n${res.text}` : res.text, { shouldDirty: true });
+            const liveHasDraft =
+              draft.hasDraftContent || hasQuickCaptureDraftText(draft.form.getValues());
+            if (isDailyNote || isStructuredDraft || liveHasDraft) {
+              if (res.text) {
+                const prev = draft.form.getValues("text");
+                draft.form.setValue("text", prev ? `${prev}\n\n${res.text}` : res.text, {
+                  shouldDirty: true,
+                });
+              }
+              return;
             }
+            if (res.document) onNavigateDoc(res.document.id);
           }}
           spaceId={voiceTargetSpaceId}
           target={isDailyNote ? "daily" : "clip"}

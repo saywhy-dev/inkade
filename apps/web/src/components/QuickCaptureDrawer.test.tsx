@@ -2137,4 +2137,152 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await app.unmount();
     }
   });
+
+  it("appends voice transcription into dirty Task/Space drafts without closing or navigating away, while empty Inbox clips still navigate", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const openChanges: boolean[] = [];
+    const clipDoc = makeTestDoc({
+      id: asDocumentId("doc_voice_clip_1"),
+      spaceId: asSpaceId("spc_work"),
+      title: "Voice Clip",
+    });
+    let transcribeText = "Transcribed task note";
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.ingestAudio.transcribe = () =>
+      Promise.resolve({
+        text: transcribeText,
+        language: "en",
+        durationSec: 4,
+        attachmentId: asAttachmentId("att_voice_1"),
+        assetId: asDocumentAssetId("ast_voice_1"),
+        document: clipDoc,
+      });
+
+    const uploadVoiceFile = async (dialog: HTMLElement): Promise<void> => {
+      const voiceToggle = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-voice-toggle"]');
+      click(voiceToggle);
+      const bar = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-testid="voice-capture-bar"]'),
+        { label: "voice capture bar mounted" },
+      );
+      const fileInput = bar.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(fileInput).not.toBeNull();
+      const audioFile = new harness!.window.File(["audio"], "memo.webm", { type: "audio/webm" });
+      Object.defineProperty(fileInput!, "files", { configurable: true, value: [audioFile] });
+      act(() => {
+        fileInput!.dispatchEvent(new harness!.window.Event("change", { bubbles: true }));
+      });
+    };
+
+    // 1. Task mode with dirty title and body: keeps drawer open, preserves title, appends transcript.
+    const taskRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={(next) => openChanges.push(next)}
+        open
+        prefill={{ intent: "task", destination: "space", text: "Step 1" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const taskApp = await renderWithApp(<RouterProvider router={taskRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "task quick capture dialog" },
+      );
+      const taskTitleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(taskTitleInput).not.toBeNull();
+      typeInto(taskTitleInput!, "Ship release");
+      await uploadVoiceFile(dialog);
+      await waitForCondition(
+        () => (dialog.textContent?.includes("Transcribed task note") ? true : null),
+        { label: "voice transcript appended to task body" },
+      );
+      expect(openChanges).not.toContain(false);
+      expect(taskRouter.state.location.pathname).toBe("/");
+      expect(dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]')?.value).toBe("Ship release");
+      expect(dialog.textContent).toContain("Step 1");
+    } finally {
+      await taskApp.unmount();
+    }
+
+    // 2. Space note mode with dirty draft: also keeps drawer open and appends transcript.
+    transcribeText = "Transcribed space note";
+    openChanges.length = 0;
+    const spaceRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={(next) => openChanges.push(next)}
+        open
+        prefill={{ intent: "note", destination: "space", text: "Intro" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const spaceApp = await renderWithApp(<RouterProvider router={spaceRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "space quick capture dialog" },
+      );
+      const spaceTitleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(spaceTitleInput).not.toBeNull();
+      typeInto(spaceTitleInput!, "Design Spec");
+      await uploadVoiceFile(dialog);
+      await waitForCondition(
+        () => (dialog.textContent?.includes("Transcribed space note") ? true : null),
+        { label: "voice transcript appended to space body" },
+      );
+      expect(openChanges).not.toContain(false);
+      expect(spaceRouter.state.location.pathname).toBe("/");
+      expect(dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]')?.value).toBe("Design Spec");
+      expect(dialog.textContent).toContain("Intro");
+    } finally {
+      await spaceApp.unmount();
+    }
+
+    // 3. Empty Inbox clip: still navigates to the standalone voice clip document.
+    transcribeText = "Standalone clip transcript";
+    openChanges.length = 0;
+    const inboxRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={(next) => openChanges.push(next)}
+        open
+        prefill={{ intent: "note", destination: "inbox" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const inboxApp = await renderWithApp(<RouterProvider router={inboxRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "empty inbox quick capture dialog" },
+      );
+      await uploadVoiceFile(dialog);
+      await waitForCondition(
+        () => (inboxRouter.state.location.pathname === `/docs/${clipDoc.id}` ? true : null),
+        { label: "empty inbox voice clip navigated to created document" },
+      );
+      expect(openChanges).toContain(false);
+    } finally {
+      await inboxApp.unmount();
+    }
+  });
 });

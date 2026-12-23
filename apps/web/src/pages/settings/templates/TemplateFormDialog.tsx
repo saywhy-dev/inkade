@@ -1,5 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES, type DocumentTemplate, type Space, type SpaceId, CORE_ENTITY_TYPES } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  type DocumentTemplate,
+  type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
+  CORE_ENTITY_TYPES,
+} from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
@@ -146,9 +154,11 @@ function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.Re
 }
 
 interface TemplateSchemaSectionProps {
-  readonly anchorSpaceId: SpaceId;
+  readonly anchorSpaceId: SpaceId | null;
   readonly editingTemplate: DocumentTemplate;
 }
+
+const EMPTY_TEMPLATE_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
 
 function TemplateSchemaSection({
   anchorSpaceId,
@@ -163,7 +173,7 @@ function TemplateSchemaSection({
   const fields =
     (templateSchemaQuery.data ?? []).find(
       (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template && s.scopeId === editingTemplate.id,
-    )?.fields ?? [];
+    )?.fields ?? EMPTY_TEMPLATE_SCHEMA_FIELDS;
   const upsertTemplateSchemaMutation = useUpsertPropertySchemaMutation({
     onSuccess: () => inkadeNotifier.success(t("schema.savedToast")),
     onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
@@ -200,7 +210,6 @@ export function TemplateFormDialog({
   onSubmit,
 }: TemplateFormDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const anchorSpaceId = spaces[0]?.id;
 
   const schema = useMemo(() => createTemplateFormSchema(t), [t]);
   const form = useForm<TemplateFormValues>({
@@ -290,8 +299,8 @@ export function TemplateFormDialog({
                 )}
               />
 
-              {editingTemplate && anchorSpaceId ? (
-                <TemplateSchemaSection anchorSpaceId={anchorSpaceId} editingTemplate={editingTemplate} />
+              {editingTemplate ? (
+                <TemplateSchemaSection anchorSpaceId={null} editingTemplate={editingTemplate} />
               ) : null}
             </DialogPanel>
             <DialogFooter>

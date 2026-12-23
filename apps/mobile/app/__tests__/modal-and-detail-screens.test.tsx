@@ -671,6 +671,22 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(docRoute).toBeTruthy();
   });
 
+  test("7d. CaptureModalScreen wires daily note options toggle to reveal and edit tags without showing space pill", async () => {
+    const screen = await renderMobileScreen(<CaptureModalScreen />);
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("capture-dock-space-pill")).toBeNull();
+    expect(screen.queryByTestId("capture-options-card")).toBeNull();
+    await screen.press(screen.getByTestId("capture-options-toggle"));
+    const tagsInput = (await screen.waitFor(() =>
+      screen.queryByTestId("capture-tags-input"),
+    )) as HTMLInputElement;
+    await screen.changeText(tagsInput, "research, daily");
+    expect((screen.getByTestId("capture-tags-input") as HTMLInputElement).value).toBe(
+      "research, daily",
+    );
+  });
+
   test("8. MobileTasksScreen renders seeded tasks grouped by bucket and triggers completion toggle", async () => {
     const screen = await renderMobileScreen(<MobileTasksScreen />);
     activeScreen = screen;

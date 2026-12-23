@@ -135,6 +135,7 @@ interface ReaderOverlayDocumentParams {
 }
 
 export interface ReaderOverlayDocument {
+  readonly dialogRef: RefObject<HTMLDivElement | null>;
   readonly backdropRef: RefObject<HTMLDivElement | null>;
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
@@ -162,6 +163,7 @@ export function useReaderOverlayDocument({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [faviconBroken, setFaviconBroken] = useState(false);
   const [lightbox, setLightbox] = useState<ReaderLightboxState | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const articleElRef = useRef<HTMLElement | null>(null);
   const scrollRafRef = useRef(0);
@@ -246,6 +248,7 @@ export function useReaderOverlayDocument({
   };
 
   return {
+    dialogRef,
     backdropRef,
     tocItems,
     activeHeadingId,

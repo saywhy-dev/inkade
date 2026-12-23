@@ -1,5 +1,5 @@
 import "../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { asUserId, asWorkspaceId } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -17,7 +17,7 @@ import {
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
-import { renderWithApp } from "../test-utils/render-with-app.tsx";
+import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
 import { InviteAcceptPage } from "./InviteAcceptPage.tsx";
 
 function jsonRes(body: unknown, status = 200): Response {
@@ -128,10 +128,21 @@ describe("InviteAcceptPage public invitation flow", () => {
       return Promise.resolve(jsonRes({ error: { code: "NOT_FOUND", message: "Not found" } }, 404));
     });
 
+    const queryClient = createTestQueryClient();
+    const staleKey = ["documents", "ws_old_workspace"] as const;
+    queryClient.setQueryData(staleKey, [{ id: "doc_stale_from_prev_ws" }]);
+    const workspaceIdsWhenCleared: Array<string | null> = [];
+    const originalClear = queryClient.clear.bind(queryClient);
+    const clearSpy = spyOn(queryClient, "clear").mockImplementation(() => {
+      workspaceIdsWhenCleared.push(getActiveWorkspaceId());
+      originalClear();
+    });
+
     const router = makeInviteRouter("tok_invite_ok");
     const handle = await renderWithApp(<RouterProvider router={router} />, {
       container: harness.container,
       client,
+      queryClient,
     });
 
     try {
@@ -152,7 +163,11 @@ describe("InviteAcceptPage public invitation flow", () => {
       );
       expect(acceptedCalls).toBe(1);
       expect(getActiveWorkspaceId()).toBe(joinedWsId);
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(workspaceIdsWhenCleared).toEqual([joinedWsId]);
+      expect(queryClient.getQueryData(staleKey)).toBeUndefined();
     } finally {
+      clearSpy.mockRestore();
       await handle.unmount();
     }
   });

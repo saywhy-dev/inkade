@@ -166,6 +166,8 @@ export function useAcceptWorkspaceInvitationMutation(
   return useInkadeMutation(
     {
       mutationFn: (client, token) => client.invitations.accept(token),
+      // Switch active workspace and clear cache before invalidating whoami/workspaces so refetches target the joined workspace.
+      invalidateOrder: "afterOnSuccess",
       onSuccessInvalidate: ({ data, variables: token, queryClient }) => [
         ...inkadeInvalidations.workspacesChanged(queryClient),
         ...inkadeInvalidations.workspaceInvitationsChanged(

@@ -14,6 +14,8 @@ import { useCreateTokenMutation } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
+  Checkbox,
+  ConfirmActionDialog,
   CopyButton,
   HostBrandIcon,
   InlineCallout,
@@ -215,12 +217,16 @@ function ConnectionProgressStrip({
 
 function TokenPresetSnippetOutput({
   issuedSecret,
+  secretSavedConfirmed,
+  onSecretSavedConfirmedChange,
   snippetText,
   selectedHost,
   hostLabel,
   onConfigCopied,
 }: {
   readonly issuedSecret: string;
+  readonly secretSavedConfirmed: boolean;
+  readonly onSecretSavedConfirmedChange: (confirmed: boolean) => void;
   readonly snippetText: string;
   readonly selectedHost: ConnectHostKind;
   readonly hostLabel: string;
@@ -231,19 +237,29 @@ function TokenPresetSnippetOutput({
   return (
     <div className="flex flex-col gap-3">
       {issuedSecret ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success-border bg-success-subtle px-3.5 py-2.5 text-xs">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-medium text-success-text">{t("connect.newTokenSecretHint")}</span>
-            <code className="truncate font-mono text-[11px] text-foreground">{issuedSecret}</code>
+        <div className="flex flex-col gap-2 rounded-xl border border-success-border bg-success-subtle px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium text-success-text">{t("connect.newTokenSecretHint")}</span>
+              <code className="truncate font-mono text-[11px] text-foreground">{issuedSecret}</code>
+            </div>
+            <CopyButton
+              copiedLabel={t("connect.copiedTokenToast")}
+              label={t("connect.copyTokenBtn")}
+              showLabel
+              size="xs"
+              value={issuedSecret}
+              variant="outline"
+            />
           </div>
-          <CopyButton
-            copiedLabel={t("connect.copiedTokenToast")}
-            label={t("connect.copyTokenBtn")}
-            showLabel
-            size="xs"
-            value={issuedSecret}
-            variant="outline"
-          />
+          <label className="flex cursor-pointer items-center gap-2 border-t border-success-border/60 pt-2 text-[11px] text-foreground">
+            <Checkbox
+              checked={secretSavedConfirmed}
+              data-testid="connect-secret-saved-confirm"
+              onCheckedChange={(checked) => onSecretSavedConfirmedChange(Boolean(checked))}
+            />
+            <span>{t("settings.tokenCopyConfirmCheckbox")}</span>
+          </label>
         </div>
       ) : null}
 
@@ -305,6 +321,195 @@ function TokenPresetActionControl({
   );
 }
 
+type PendingResetAction =
+  | { readonly kind: "preset"; readonly presetId: ConnectPresetId }
+  | { readonly kind: "host"; readonly host: ConnectHostKind }
+  | { readonly kind: "regenerate"; readonly preset: ConnectPresetTemplate }
+  | null;
+
+function useTokenPresetState({
+  spaces,
+  selectedHost,
+  onSelectHost,
+  issuedSecret,
+  onIssuedSecretChange,
+  onManualTokenChange,
+  onConfigCopiedChange,
+}: {
+  readonly spaces: readonly Space[];
+  readonly selectedHost: ConnectHostKind;
+  readonly onSelectHost: (host: ConnectHostKind) => void;
+  readonly issuedSecret: string;
+  readonly onIssuedSecretChange: (secret: string) => void;
+  readonly onManualTokenChange: (token: string) => void;
+  readonly onConfigCopiedChange?: ((copied: boolean) => void) | undefined;
+}) {
+  const { t } = useInkadeTranslation();
+  const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId | null>(null);
+  const [customSpaceSelection, setCustomSpaceSelection] = useState<{
+    readonly presetId: ConnectPresetId;
+    readonly spaceIds: readonly SpaceId[];
+  } | null>(null);
+  const [fullWorkspaceOptIn, setFullWorkspaceOptIn] = useState(false);
+  const [fullWorkspaceConfirmed, setFullWorkspaceConfirmed] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [confirmedSecret, setConfirmedSecret] = useState<string | null>(null);
+  const [pendingResetAction, setPendingResetAction] = useState<PendingResetAction>(null);
+
+  const secretSavedConfirmed = Boolean(issuedSecret) && confirmedSecret === issuedSecret;
+  const hasUnconfirmedSecret = Boolean(issuedSecret) && !secretSavedConfirmed;
+
+  const selectedPreset = useMemo(
+    () =>
+      selectedPresetId
+        ? CONNECT_PRESET_TEMPLATES.find((p) => p.id === selectedPresetId)
+        : undefined,
+    [selectedPresetId],
+  );
+
+  const presetSpaceIds = useMemo(() => {
+    if (!selectedPresetId) return [];
+    if (customSpaceSelection && customSpaceSelection.presetId === selectedPresetId) {
+      return customSpaceSelection.spaceIds;
+    }
+    return resolvePresetDefaultSpaceIds(selectedPreset, spaces);
+  }, [customSpaceSelection, selectedPreset, selectedPresetId, spaces]);
+
+  const resetIssuedMaterial = (): void => {
+    setConfirmedSecret(null);
+    onIssuedSecretChange("");
+    onManualTokenChange("");
+    onConfigCopiedChange?.(false);
+  };
+
+  const applySelectPreset = (presetId: ConnectPresetId): void => {
+    resetIssuedMaterial();
+    setSelectedPresetId(presetId);
+    setCustomSpaceSelection(null);
+    setFullWorkspaceOptIn(false);
+    setFullWorkspaceConfirmed(false);
+    const tmpl = CONNECT_PRESET_TEMPLATES.find((p) => p.id === presetId);
+    const materialized = resolvePresetDefaultSpaceIds(tmpl, spaces);
+    if (
+      tmpl?.requiresSpaceSelection ||
+      (tmpl && tmpl.defaultSpaceSlugs !== "*" && materialized.length === 0)
+    ) {
+      setCustomizeOpen(true);
+    }
+  };
+
+  const applySelectHost = (host: ConnectHostKind): void => {
+    resetIssuedMaterial();
+    onSelectHost(host);
+  };
+
+  const handleSelectPreset = (presetId: ConnectPresetId): void => {
+    if (presetId === selectedPresetId) return;
+    if (hasUnconfirmedSecret) {
+      setPendingResetAction({ kind: "preset", presetId });
+      return;
+    }
+    applySelectPreset(presetId);
+  };
+
+  const handleSelectHost = (host: ConnectHostKind): void => {
+    if (host === selectedHost) return;
+    if (hasUnconfirmedSecret) {
+      setPendingResetAction({ kind: "host", host });
+      return;
+    }
+    applySelectHost(host);
+  };
+
+  const allowAllSpaces =
+    selectedPreset?.defaultSpaceSlugs === "*" && !selectedPreset.requiresSpaceSelection;
+  const canOptInFullWorkspace = Boolean(selectedPreset && selectedPreset.requiresSpaceSelection);
+  const fullWorkspaceReady = fullWorkspaceOptIn && fullWorkspaceConfirmed;
+  const spaceSelectionMissing = Boolean(
+    selectedPreset &&
+      !allowAllSpaces &&
+      presetSpaceIds.length === 0 &&
+      !fullWorkspaceReady,
+  );
+
+  const generateTokenMutation = useCreateTokenMutation({
+    onSuccess: (created) => {
+      setConfirmedSecret(null);
+      onIssuedSecretChange(created.rawToken);
+      onManualTokenChange(created.rawToken);
+      inkadeNotifier.success(t("connect.tokenGeneratedToast", { name: created.token.name }));
+    },
+    onError: (err) => inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), err),
+  });
+
+  const runGenerateToken = (preset: ConnectPresetTemplate): void => {
+    try {
+      generateTokenMutation.mutate(
+        buildPresetTokenInput(preset, presetSpaceIds, {
+          allowFullWorkspace: fullWorkspaceReady,
+        }),
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === PRESET_TOKEN_SPACE_SELECTION_REQUIRED
+      ) {
+        inkadeNotifier.error(t("connect.spaceSelectionRequired"));
+        return;
+      }
+      inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), error);
+    }
+  };
+
+  const handleGenerate = (preset: ConnectPresetTemplate): void => {
+    if (hasUnconfirmedSecret) {
+      setPendingResetAction({ kind: "regenerate", preset });
+      return;
+    }
+    runGenerateToken(preset);
+  };
+
+  const handleConfirmPendingReset = (): void => {
+    const action = pendingResetAction;
+    setPendingResetAction(null);
+    if (!action) return;
+    if (action.kind === "preset") {
+      applySelectPreset(action.presetId);
+    } else if (action.kind === "host") {
+      applySelectHost(action.host);
+    } else {
+      resetIssuedMaterial();
+      runGenerateToken(action.preset);
+    }
+  };
+
+  return {
+    selectedPresetId,
+    selectedPreset,
+    presetSpaceIds,
+    customSpaceSelection,
+    setCustomSpaceSelection,
+    fullWorkspaceOptIn,
+    setFullWorkspaceOptIn,
+    fullWorkspaceConfirmed,
+    setFullWorkspaceConfirmed,
+    customizeOpen,
+    setCustomizeOpen,
+    secretSavedConfirmed,
+    setConfirmedSecret,
+    pendingResetAction,
+    setPendingResetAction,
+    allowAllSpaces,
+    canOptInFullWorkspace,
+    spaceSelectionMissing,
+    generateTokenMutation,
+    handleSelectPreset,
+    handleSelectHost,
+    handleGenerate,
+    handleConfirmPendingReset,
+  };
+}
+
 export function TokenPresetSection({
   hostKinds,
   hostLabelMap,
@@ -326,79 +531,40 @@ export function TokenPresetSection({
   onManualTokenChange,
 }: TokenPresetSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId | null>(null);
-  const [customSpaceSelection, setCustomSpaceSelection] = useState<{
-    readonly presetId: ConnectPresetId;
-    readonly spaceIds: readonly SpaceId[];
-  } | null>(null);
-  const [fullWorkspaceOptIn, setFullWorkspaceOptIn] = useState(false);
-  const [fullWorkspaceConfirmed, setFullWorkspaceConfirmed] = useState(false);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
-
-  const selectedPreset = useMemo(
-    () =>
-      selectedPresetId
-        ? CONNECT_PRESET_TEMPLATES.find((p) => p.id === selectedPresetId)
-        : undefined,
-    [selectedPresetId],
-  );
-
-  const presetSpaceIds = useMemo(() => {
-    if (!selectedPresetId) return [];
-    if (customSpaceSelection && customSpaceSelection.presetId === selectedPresetId) {
-      return customSpaceSelection.spaceIds;
-    }
-    return resolvePresetDefaultSpaceIds(selectedPreset, spaces);
-  }, [customSpaceSelection, selectedPreset, selectedPresetId, spaces]);
-
-  const resetIssuedMaterial = (): void => {
-    onIssuedSecretChange("");
-    onManualTokenChange("");
-    onConfigCopiedChange?.(false);
-  };
-
-  const handleSelectPreset = (presetId: ConnectPresetId): void => {
-    if (presetId === selectedPresetId) return;
-    resetIssuedMaterial();
-    setSelectedPresetId(presetId);
-    setCustomSpaceSelection(null);
-    setFullWorkspaceOptIn(false);
-    setFullWorkspaceConfirmed(false);
-    const tmpl = CONNECT_PRESET_TEMPLATES.find((p) => p.id === presetId);
-    const materialized = resolvePresetDefaultSpaceIds(tmpl, spaces);
-    if (
-      tmpl?.requiresSpaceSelection ||
-      (tmpl && tmpl.defaultSpaceSlugs !== "*" && materialized.length === 0)
-    ) {
-      setCustomizeOpen(true);
-    }
-  };
-
-  const handleSelectHost = (host: ConnectHostKind): void => {
-    if (host === selectedHost) return;
-    resetIssuedMaterial();
-    onSelectHost(host);
-  };
-
-  const allowAllSpaces =
-    selectedPreset?.defaultSpaceSlugs === "*" && !selectedPreset.requiresSpaceSelection;
-  const canOptInFullWorkspace = Boolean(selectedPreset && selectedPreset.requiresSpaceSelection);
-  const fullWorkspaceReady = fullWorkspaceOptIn && fullWorkspaceConfirmed;
-  const spaceSelectionMissing = Boolean(
-    selectedPreset &&
-      !allowAllSpaces &&
-      presetSpaceIds.length === 0 &&
-      !fullWorkspaceReady,
-  );
-
-  const generateTokenMutation = useCreateTokenMutation({
-    onSuccess: (created) => {
-      onIssuedSecretChange(created.rawToken);
-      onManualTokenChange(created.rawToken);
-      inkadeNotifier.success(t("connect.tokenGeneratedToast", { name: created.token.name }));
-    },
-    onError: (err) => inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), err),
+  const state = useTokenPresetState({
+    spaces,
+    selectedHost,
+    onSelectHost,
+    issuedSecret,
+    onIssuedSecretChange,
+    onManualTokenChange,
+    onConfigCopiedChange,
   });
+  const {
+    selectedPresetId,
+    selectedPreset,
+    presetSpaceIds,
+    customSpaceSelection,
+    setCustomSpaceSelection,
+    fullWorkspaceOptIn,
+    setFullWorkspaceOptIn,
+    fullWorkspaceConfirmed,
+    setFullWorkspaceConfirmed,
+    customizeOpen,
+    setCustomizeOpen,
+    secretSavedConfirmed,
+    setConfirmedSecret,
+    pendingResetAction,
+    setPendingResetAction,
+    allowAllSpaces,
+    canOptInFullWorkspace,
+    spaceSelectionMissing,
+    generateTokenMutation,
+    handleSelectPreset,
+    handleSelectHost,
+    handleGenerate,
+    handleConfirmPendingReset,
+  } = state;
 
   const hasCustomOverrides =
     customSpaceSelection !== null ||
@@ -413,24 +579,7 @@ export function TokenPresetSection({
           isAdmin={isAdmin}
           isPending={generateTokenMutation.isPending}
           issuedSecret={issuedSecret}
-          onGenerate={(preset) => {
-            try {
-              generateTokenMutation.mutate(
-                buildPresetTokenInput(preset, presetSpaceIds, {
-                  allowFullWorkspace: fullWorkspaceReady,
-                }),
-              );
-            } catch (error) {
-              if (
-                error instanceof Error &&
-                error.message === PRESET_TOKEN_SPACE_SELECTION_REQUIRED
-              ) {
-                inkadeNotifier.error(t("connect.spaceSelectionRequired"));
-                return;
-              }
-              inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), error);
-            }
-          }}
+          onGenerate={handleGenerate}
           selectedPreset={selectedPreset}
           spaceSelectionMissing={spaceSelectionMissing}
         />
@@ -522,10 +671,26 @@ export function TokenPresetSection({
           hostLabel={hostLabelMap[selectedHost]}
           issuedSecret={issuedSecret}
           onConfigCopied={issuedSecret ? onConfigCopied : undefined}
+          onSecretSavedConfirmedChange={(confirmed) =>
+            setConfirmedSecret(confirmed ? issuedSecret : null)
+          }
+          secretSavedConfirmed={secretSavedConfirmed}
           selectedHost={selectedHost}
           snippetText={snippetText}
         />
       </SettingRow>
+      <ConfirmActionDialog
+        confirmLabel={t("settings.discardUnconfirmedSecretConfirm")}
+        description={t("settings.discardUnconfirmedSecretDesc")}
+        destructive
+        onConfirm={handleConfirmPendingReset}
+        onOpenChange={(open) => {
+          if (!open) setPendingResetAction(null);
+        }}
+        open={pendingResetAction !== null}
+        testId="connect-discard-secret-dialog"
+        title={t("settings.discardUnconfirmedSecretTitle")}
+      />
     </SettingsGroup>
   );
 }

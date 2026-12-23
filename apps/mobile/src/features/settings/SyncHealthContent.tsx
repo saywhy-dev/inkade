@@ -572,7 +572,7 @@ export function SyncHealthContent(): React.ReactElement {
                 variant="destructive"
                 disabled={isBusy}
                 icon={<ShieldWarningIcon size={16} color={theme.colors.destructive} />}
-                label={t("settings.syncRebuildConfirmAction")}
+                label={t("settings.syncProtocolDiscardConfirmAction")}
                 onPress={handleConfirmDiscardAndReset}
               />
             </View>
@@ -633,9 +633,9 @@ export function SyncHealthContent(): React.ReactElement {
 
       <ConfirmActionSheet
         visible={confirmDiscardOpen}
-        title={t("settings.syncRebuildConfirmTitle")}
-        description={t("sync.quotaOutboxProtectedHint")}
-        confirmLabel={t("settings.syncRebuildConfirmAction")}
+        title={t("settings.syncProtocolDiscardConfirmTitle")}
+        description={t("settings.syncProtocolDiscardConfirmDesc")}
+        confirmLabel={t("settings.syncProtocolDiscardConfirmAction")}
         cancelLabel={t("common.cancel")}
         tone="destructive"
         loading={discardingProtocol}

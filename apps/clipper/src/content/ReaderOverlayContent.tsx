@@ -248,6 +248,7 @@ export function ReaderOverlayLightbox({
   const { t } = useInkadeTranslation();
   return (
     <div
+      aria-label={lightbox.caption || t("common.close")}
       aria-modal="true"
       className="ink-reader-lightbox"
       {...INKADE_UI_CHROME_PROPS}
@@ -256,9 +257,18 @@ export function ReaderOverlayLightbox({
         onClose();
       }}
       role="dialog"
+      tabIndex={-1}
     >
       <div className="ink-reader-lightbox-close">
-        <InkButton aria-label={t("common.close")} onClick={onClose} variant="icon">
+        <InkButton
+          aria-label={t("common.close")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          title={t("common.close")}
+          variant="icon"
+        >
           <CloseIcon size={15} />
         </InkButton>
       </div>

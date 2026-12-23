@@ -28,6 +28,11 @@ import { guardLocalOnlyCapability } from "../../shell/local-only-capability-ui.t
 import { clearRecentSearches } from "../search/recent-searches.ts";
 import { resolveServerHostLabel, resolveWorkspaceRoleLabelKey } from "./settings-helpers.ts";
 
+type WorkspaceSwitchConfirmState = {
+  readonly workspace: WorkspaceMembershipSummary;
+  readonly reason: "unsynced" | "storage_unavailable";
+};
+
 function useWorkspaceSwitcherController() {
   const { t } = useInkadeTranslation();
   const connection = useAppStore((s) => s.connection);
@@ -72,14 +77,14 @@ function useWorkspaceSwitcherController() {
   }, [workspaces]);
 
   const [switchingId, setSwitchingId] = useState<WorkspaceId | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<WorkspaceMembershipSummary | null>(null);
+  const [confirmState, setConfirmState] = useState<WorkspaceSwitchConfirmState | null>(null);
 
   const effectivePending = Math.max(syncState?.pendingCount ?? 0, pendingMutationCount);
   const effectiveConflicts = syncState?.conflictCount ?? 0;
   const effectiveDeadLetters = Math.max(deadLetterMutationCount, syncState?.deadLetterCount ?? 0);
 
   const performSwitch = async (workspace: WorkspaceMembershipSummary): Promise<void> => {
-    setConfirmTarget(null);
+    setConfirmState(null);
     setSwitchingId(workspace.workspaceId);
     try {
       const switched = await switchMobileWorkspace(workspace.workspaceId);
@@ -111,7 +116,7 @@ function useWorkspaceSwitcherController() {
     const hasQuickUnsynced =
       effectivePending > 0 || effectiveConflicts > 0 || effectiveDeadLetters > 0;
     if (hasQuickUnsynced) {
-      setConfirmTarget(workspace);
+      setConfirmState({ workspace, reason: "unsynced" });
       return;
     }
     let hasStoredUnsynced = false;
@@ -119,10 +124,11 @@ function useWorkspaceSwitcherController() {
       hasStoredUnsynced = await hasMobileUnsyncedLocalWork();
     } catch (err) {
       ignoreExpectedError(err, "storage_unavailable");
-      hasStoredUnsynced = true;
+      setConfirmState({ workspace, reason: "storage_unavailable" });
+      return;
     }
     if (hasStoredUnsynced) {
-      setConfirmTarget(workspace);
+      setConfirmState({ workspace, reason: "unsynced" });
       return;
     }
     await performSwitch(workspace);
@@ -139,11 +145,11 @@ function useWorkspaceSwitcherController() {
     isLoading: workspacesQuery.isLoading,
     isOnline,
     canCreate: whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
-    confirmTarget,
+    confirmState,
     effectivePending,
     effectiveConflicts,
     effectiveDeadLetters,
-    setConfirmTarget,
+    setConfirmState,
     performSwitch,
     handleSwitchWorkspace,
   };
@@ -167,14 +173,15 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
     isLoading,
     isOnline,
     canCreate,
-    confirmTarget,
+    confirmState,
     effectivePending,
     effectiveConflicts,
     effectiveDeadLetters,
-    setConfirmTarget,
+    setConfirmState,
     performSwitch,
     handleSwitchWorkspace,
   } = useWorkspaceSwitcherController();
+  const isStorageUnavailableConfirm = confirmState?.reason === "storage_unavailable";
 
   if (isLocalOnly) {
     return (
@@ -259,23 +266,35 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
       ) : null}
 
       <ConfirmActionSheet
-        visible={confirmTarget !== null}
-        title={t("mobile.settings.workspaceUnsyncedSwitchTitle")}
-        description={t("mobile.settings.workspaceUnsyncedSwitchDesc", {
-          pending: effectivePending,
-          conflicts: effectiveConflicts,
-          deadLetters: effectiveDeadLetters,
-        })}
+        visible={confirmState !== null}
+        title={
+          isStorageUnavailableConfirm
+            ? t("mobile.settings.workspaceStorageUnavailableSwitchTitle")
+            : t("mobile.settings.workspaceUnsyncedSwitchTitle")
+        }
+        description={
+          isStorageUnavailableConfirm
+            ? t("mobile.settings.workspaceStorageUnavailableSwitchDesc")
+            : t("mobile.settings.workspaceUnsyncedSwitchDesc", {
+                pending: effectivePending,
+                conflicts: effectiveConflicts,
+                deadLetters: effectiveDeadLetters,
+              })
+        }
         confirmLabel={t("mobile.settings.workspaceUnsyncedSwitchConfirm")}
         cancelLabel={t("mobile.common.cancel")}
         tone="destructive"
-        testID="settings-workspace-unsynced-confirm"
+        testID={
+          isStorageUnavailableConfirm
+            ? "settings-workspace-storage-unavailable-confirm"
+            : "settings-workspace-unsynced-confirm"
+        }
         onConfirm={() => {
-          if (confirmTarget) {
-            void performSwitch(confirmTarget);
+          if (confirmState) {
+            void performSwitch(confirmState.workspace);
           }
         }}
-        onClose={() => setConfirmTarget(null)}
+        onClose={() => setConfirmState(null)}
       />
     </View>
   );

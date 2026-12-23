@@ -3,16 +3,20 @@ mod ipc_allowlist;
 mod mirror_fs;
 mod sidecar;
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, RunEvent, Runtime, State,
+    AppHandle, Emitter, Manager, RunEvent, Runtime, State, WindowEvent,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
+const MAIN_WINDOW_LABEL: &str = "main";
 const DEFAULT_SHORTCUT: &str = "CommandOrControl+Shift+Space";
 const TRAY_ID: &str = "inkade-tray";
 const TRAY_MENU_SHOW: &str = "tray_show_main";
@@ -31,6 +35,8 @@ pub struct DesktopShellState {
     /// `Some(..)` while the WebView has not drained it yet; `None` once drained, so
     /// later links are delivered purely through the live event emitter.
     pub pending_deep_links: Mutex<Option<Vec<String>>>,
+    /// Set to `true` only during an explicit quit flow so closing `main` hides to tray otherwise.
+    pub is_quitting: AtomicBool,
 }
 
 impl Default for DesktopShellState {
@@ -40,8 +46,13 @@ impl Default for DesktopShellState {
             waiting_count: Mutex::new(0),
             waiting_item: Mutex::new(None),
             pending_deep_links: Mutex::new(Some(Vec::new())),
+            is_quitting: AtomicBool::new(false),
         }
     }
+}
+
+fn should_hide_main_on_close(window_label: &str, is_quitting: bool) -> bool {
+    window_label == MAIN_WINDOW_LABEL && !is_quitting
 }
 
 /// Queues a validated deep link for the cold-start drain. Returns `true` when the link
@@ -287,6 +298,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 toggle_quick_capture_inner(app, Some(true));
             }
             TRAY_MENU_QUIT => {
+                if let Some(state) = app.try_state::<DesktopShellState>() {
+                    state.is_quitting.store(true, Ordering::Release);
+                }
                 sidecar::shutdown_on_exit(app);
                 app.exit(0);
             }
@@ -329,6 +343,18 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let is_quitting = window
+                    .app_handle()
+                    .try_state::<DesktopShellState>()
+                    .is_some_and(|state| state.is_quitting.load(Ordering::Acquire));
+                if should_hide_main_on_close(window.label(), is_quitting) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -457,5 +483,34 @@ mod pending_deep_link_tests {
         // After the WebView consumed the queue, live emissions alone drive navigation.
         assert!(!push_pending_deep_link(&mut pending, "inkade://doc/doc_after_drain"));
         assert!(pending.is_none());
+    }
+}
+
+#[cfg(test)]
+mod window_close_tests {
+    use super::{should_hide_main_on_close, DesktopShellState};
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn main_window_hides_to_tray_until_explicit_quit() {
+        let state = DesktopShellState::default();
+        assert!(!state.is_quitting.load(Ordering::Acquire));
+        assert!(should_hide_main_on_close(
+            "main",
+            state.is_quitting.load(Ordering::Acquire)
+        ));
+
+        state.is_quitting.store(true, Ordering::Release);
+        assert!(!should_hide_main_on_close(
+            "main",
+            state.is_quitting.load(Ordering::Acquire)
+        ));
+    }
+
+    #[test]
+    fn non_main_windows_are_not_intercepted_by_tray_hide_rule() {
+        assert!(!should_hide_main_on_close("quick-capture", false));
+        assert!(!should_hide_main_on_close("quick-capture", true));
+        assert!(!should_hide_main_on_close("settings", false));
     }
 }

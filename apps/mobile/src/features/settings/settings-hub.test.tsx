@@ -1015,12 +1015,15 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
         10_000,
       );
 
-      // Open discard confirm, fail once -> confirm sheet stays open with error message
+      // Open discard confirm, assert destructive copy, fail once -> confirm sheet stays open with error message
       await screen.press(screen.getByTestId("mobile-protocol-discard-btn"));
       await screen.waitFor(() => screen.queryByTestId("settings-protocol-discard-confirm"), 10_000);
       const confirmSheet = screen.getByTestId("settings-protocol-discard-confirm");
+      expect(confirmSheet.textContent).toContain(enUS.settings.syncProtocolDiscardConfirmTitle);
+      expect(confirmSheet.textContent).toContain(enUS.settings.syncProtocolDiscardConfirmDesc);
+      expect(confirmSheet.textContent).not.toContain(enUS.sync.quotaOutboxProtectedHint);
       const confirmBtn = Array.from(confirmSheet.querySelectorAll<HTMLElement>("button")).find(
-        (btn) => btn.textContent?.includes(enUS.settings.syncRebuildConfirmAction),
+        (btn) => btn.textContent?.includes(enUS.settings.syncProtocolDiscardConfirmAction),
       );
       expect(confirmBtn).toBeTruthy();
       await screen.press(confirmBtn!);
@@ -1029,6 +1032,27 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       expect(screen.getByTestId("confirm-action-error").textContent).toContain(
         enUS.mobile.offline.errorStorageFull,
       );
+      await screen.unmount();
+      activeScreen = null;
+
+      // Verify zh-CN destructive copy matches protocol discard semantics (never quotaOutboxProtectedHint).
+      const zhScreen = await renderMobileScreen(
+        <SyncEngineProvider engine={engine} outboxStore={outbox} replicaStore={replica}>
+          <SyncHealthContent />
+        </SyncEngineProvider>,
+        { locale: "zh-CN" },
+      );
+      activeScreen = zhScreen;
+      await zhScreen.waitFor(() => zhScreen.queryByTestId("mobile-protocol-discard-btn"), 10_000);
+      expect(zhScreen.getByTestId("mobile-protocol-discard-btn").textContent).toContain(
+        zhCN.settings.syncProtocolDiscardConfirmAction,
+      );
+      await zhScreen.press(zhScreen.getByTestId("mobile-protocol-discard-btn"));
+      await zhScreen.waitFor(() => zhScreen.queryByTestId("settings-protocol-discard-confirm"), 10_000);
+      const zhConfirmSheet = zhScreen.getByTestId("settings-protocol-discard-confirm");
+      expect(zhConfirmSheet.textContent).toContain(zhCN.settings.syncProtocolDiscardConfirmTitle);
+      expect(zhConfirmSheet.textContent).toContain(zhCN.settings.syncProtocolDiscardConfirmDesc);
+      expect(zhConfirmSheet.textContent).not.toContain(zhCN.sync.quotaOutboxProtectedHint);
     } finally {
       recheckSpy.mockRestore();
       exportSpy.mockRestore();

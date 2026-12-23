@@ -25,6 +25,7 @@ import {
   MailIcon,
   UsersIcon,
 } from "@inkade/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useState } from "react";
@@ -241,6 +242,7 @@ function InvitePreviewCard(props: InvitePreviewCardProps): React.ReactElement {
 
 export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [switchingAccount, setSwitchingAccount] = useState(false);
 
@@ -250,7 +252,8 @@ export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactE
 
   const acceptMutation = useAcceptWorkspaceInvitationMutation({
     onSuccess: (res) => {
-      setActiveWorkspaceId(res.workspace.workspaceId);
+      setActiveWorkspaceId(res.workspace.workspaceId, { forceReset: true });
+      queryClient.clear();
       inkadeNotifier.success(t("invite.acceptedToast", { name: res.workspace.name }));
       void navigate({ to: "/daily" });
     },

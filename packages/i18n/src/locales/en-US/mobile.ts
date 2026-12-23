@@ -918,6 +918,9 @@ export const mobileEnUS = {
     workspaceUnsyncedSwitchTitle: "Unsynced changes before switching",
     workspaceUnsyncedSwitchDesc: "This workspace has unsynced items (pending {{pending}} · conflicts {{conflicts}} · dead letters {{deadLetters}}). Sync first or confirm switching.",
     workspaceUnsyncedSwitchConfirm: "Switch anyway",
+    workspaceStorageUnavailableSwitchTitle: "Could not verify local offline queue",
+    workspaceStorageUnavailableSwitchDesc:
+      "Local storage is temporarily unavailable, so we cannot check for unsynced local edits. Switching anyway may lose them — retry or check Sync Health first.",
     workspaceLocalOnlyTitle: "Server required to switch workspaces",
     workspaceLocalOnlyDesc: "You are in local-only mode. Connect a server to browse and switch remote workspaces.",
     workspaceCurrentBadge: "Current",

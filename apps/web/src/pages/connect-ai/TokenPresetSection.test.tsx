@@ -229,7 +229,7 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     }
   });
 
-  it("resets issued secret, manual token, and config progress when switching preset or host", async () => {
+  it("gates preset and host switches behind confirmation while issued secret is unconfirmed, and clears after confirm or saved check", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const daily = makeTestSpace({ id: asSpaceId("spc_daily"), name: "Daily", slug: "daily" });
     const client = createTestInkadeClient();
@@ -241,48 +241,99 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       const [configCopied, setConfigCopied] = useState(true);
       const [selectedHost, setSelectedHost] = useState<ConnectHostKind>("claude_code");
       return (
-        <TokenPresetSection
-          configCopied={configCopied}
-          hostKinds={["claude_code", "cursor"] as const}
-          hostLabelMap={{
-            claude_code: "Claude Code",
-            cursor: "Cursor",
-            codex: "Codex",
-            antigravity: "Antigravity",
-            copilot: "Copilot",
-            opencode: "OpenCode",
-            pi: "Pi",
-            bb_paseo: "BB",
-            http_url: "HTTP",
-          }}
-          isAdmin
-          issuedSecret={issuedSecret}
-          manualToken={manualToken}
-          onConfigCopied={() => setConfigCopied(true)}
-          onConfigCopiedChange={setConfigCopied}
-          onIssuedSecretChange={setIssuedSecret}
-          onManualTokenChange={setManualToken}
-          onSelectHost={setSelectedHost}
-          onServerAliasChange={() => undefined}
-          selectedHost={selectedHost}
-          serverAlias="inkade"
-          snippetText=""
-          spaces={[daily]}
-        />
+        <div>
+          <button
+            data-testid="test-reissue-secret"
+            onClick={() => {
+              setIssuedSecret("ink_second_secret");
+              setManualToken("ink_second_secret");
+              setConfigCopied(true);
+            }}
+            type="button"
+          >
+            Reissue
+          </button>
+          <TokenPresetSection
+            configCopied={configCopied}
+            hostKinds={["claude_code", "cursor"] as const}
+            hostLabelMap={{
+              claude_code: "Claude Code",
+              cursor: "Cursor",
+              codex: "Codex",
+              antigravity: "Antigravity",
+              copilot: "Copilot",
+              opencode: "OpenCode",
+              pi: "Pi",
+              bb_paseo: "BB",
+              http_url: "HTTP",
+            }}
+            isAdmin
+            issuedSecret={issuedSecret}
+            manualToken={manualToken}
+            onConfigCopied={() => setConfigCopied(true)}
+            onConfigCopiedChange={setConfigCopied}
+            onIssuedSecretChange={setIssuedSecret}
+            onManualTokenChange={setManualToken}
+            onSelectHost={setSelectedHost}
+            onServerAliasChange={() => undefined}
+            selectedHost={selectedHost}
+            serverAlias="inkade"
+            snippetText=""
+            spaces={[daily]}
+          />
+        </div>
       );
     }
 
     const view = await renderWithApp(<ControlledSection />, { client, queryClient });
     try {
+      const findDialogBtn = (label: string): HTMLButtonElement | undefined =>
+        Array.from(
+          harness!.document.body.querySelectorAll<HTMLButtonElement>(
+            '[data-testid="connect-discard-secret-dialog"] button',
+          ),
+        ).find((btn) => btn.textContent?.trim() === label);
+
       expect(view.container.textContent).toContain("ink_old_secret");
       expect(
         view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state"),
       ).toBe("done");
+
+      // Unconfirmed preset switch opens confirmation dialog and keeps the secret intact.
       const researchPresetButton = Array.from(view.container.querySelectorAll("button")).find((btn) =>
         btn.textContent?.includes("Research Assistant"),
       );
       await act(async () => {
         researchPresetButton?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="connect-discard-secret-dialog"]'),
+        { label: "discard secret confirm dialog on preset switch" },
+      );
+      expect(view.container.textContent).toContain("ink_old_secret");
+
+      // Canceling preserves the secret and copied state.
+      await act(async () => {
+        findDialogBtn("Cancel")?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.textContent).toContain("ink_old_secret");
+      expect(
+        view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state"),
+      ).toBe("done");
+
+      // Confirming discard clears the secret, manual token, and progress strip.
+      await act(async () => {
+        researchPresetButton?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => findDialogBtn("Discard and continue"),
+        { label: "discard confirm button on preset switch" },
+      );
+      await act(async () => {
+        findDialogBtn("Discard and continue")?.click();
         await Promise.resolve();
       });
       expect(view.container.textContent).not.toContain("ink_old_secret");
@@ -292,13 +343,19 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       expect(
         view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state"),
       ).toBe("pending");
-
       const manualInput = view.container.querySelector<HTMLInputElement>(
         'input[placeholder*="existing Bearer"]',
       );
       expect(manualInput?.value ?? "").toBe("");
 
-      // Host switch also clears any issued material for the previous host.
+      // Unconfirmed host switch also preserves the secret until confirmed.
+      const reissueBtn = view.container.querySelector<HTMLButtonElement>('[data-testid="test-reissue-secret"]');
+      await act(async () => {
+        reissueBtn?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.textContent).toContain("ink_second_secret");
+
       const cursorButton = Array.from(view.container.querySelectorAll("button")).find((btn) =>
         btn.textContent?.trim() === "Cursor",
       );
@@ -306,7 +363,31 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
         cursorButton?.click();
         await Promise.resolve();
       });
-      expect(view.container.textContent).not.toContain("ink_old_secret");
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="connect-discard-secret-dialog"]'),
+        { label: "discard secret confirm dialog on host switch" },
+      );
+      expect(view.container.textContent).toContain("ink_second_secret");
+
+      // Confirming saved via checkbox lets host switch clear immediately without nagging.
+      await act(async () => {
+        findDialogBtn("Cancel")?.click();
+        await Promise.resolve();
+      });
+      const savedCheckbox = view.container.querySelector<HTMLButtonElement>(
+        '[data-testid="connect-secret-saved-confirm"]',
+      );
+      expect(savedCheckbox).not.toBeNull();
+      await act(async () => {
+        savedCheckbox?.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        cursorButton?.click();
+        await Promise.resolve();
+      });
+      expect(harness.document.body.querySelector('[data-testid="connect-discard-secret-dialog"]')).toBeNull();
+      expect(view.container.textContent).not.toContain("ink_second_secret");
     } finally {
       await queryClient.cancelQueries();
       await view.unmount();

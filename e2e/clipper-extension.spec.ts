@@ -300,6 +300,12 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await expect(
         popupPage.locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]').first(),
       ).toBeVisible({ timeout: 15_000 });
+      await expect(popupPage.getByTestId("popup-receipt-saved")).toBeVisible({ timeout: 15_000 });
+      expect(
+        await popupPage
+          .locator(".popup-shell")
+          .evaluate((el) => getComputedStyle(el).marginTop),
+      ).toBe("0px");
       await popupPage.close();
 
       // 5. Verify exact URL lookup, rich Markdown (table + code), and async background image mirror
@@ -464,6 +470,35 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         )
         .toBe(true);
 
+      // Install a host-page keydown spy and assert Reader hotkeys never leak through.
+      await articlePage.evaluate(() => {
+        const w = window as unknown as {
+          __inkadeHostKeySpy?: string[];
+          __inkadeHostKeyListener?: (e: KeyboardEvent) => void;
+        };
+        w.__inkadeHostKeySpy = [];
+        w.__inkadeHostKeyListener = (e: KeyboardEvent) => {
+          w.__inkadeHostKeySpy?.push(e.key);
+        };
+        window.addEventListener("keydown", w.__inkadeHostKeyListener);
+      });
+      expect(
+        await articlePage.evaluate(() => {
+          const dialog = document
+            .querySelector("#inkade-clipper-root")
+            ?.shadowRoot?.querySelector(".ink-reader-backdrop");
+          return {
+            role: dialog?.getAttribute("role"),
+            ariaModal: dialog?.getAttribute("aria-modal"),
+            tabIndex: dialog?.getAttribute("tabindex"),
+          };
+        }),
+      ).toEqual({ role: "dialog", ariaModal: "true", tabIndex: "-1" });
+      await articlePage.keyboard.press("j");
+      await articlePage.keyboard.press("k");
+      await articlePage.keyboard.press("t");
+      await articlePage.keyboard.press("t");
+
       // Open Aa prefs popover via keyboard shortcut and close cleanly via layered Escape
       await articlePage.keyboard.press("a");
       await expect
@@ -506,6 +541,21 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
           ),
         )
         .toBe(false);
+      expect(
+        await articlePage.evaluate(() => {
+          const w = window as unknown as {
+            __inkadeHostKeySpy?: string[];
+            __inkadeHostKeyListener?: (e: KeyboardEvent) => void;
+          };
+          const leaked = [...(w.__inkadeHostKeySpy ?? [])];
+          if (w.__inkadeHostKeyListener) {
+            window.removeEventListener("keydown", w.__inkadeHostKeyListener);
+          }
+          delete w.__inkadeHostKeySpy;
+          delete w.__inkadeHostKeyListener;
+          return leaked;
+        }),
+      ).toEqual([]);
 
       // 8c. Verify RegionPicker stale-style extension-reload hygiene & single-row HUD height <= 64px
       await articlePage.setViewportSize({ width: 900, height: 700 });

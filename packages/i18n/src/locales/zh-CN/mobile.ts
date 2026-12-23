@@ -913,6 +913,9 @@ export const mobileZhCN = {
     workspaceUnsyncedSwitchTitle: "切换前仍有未上传变更",
     workspaceUnsyncedSwitchDesc: "当前工作区仍有未上传变更（待传 {{pending}} · 冲突 {{conflicts}} · 死信 {{deadLetters}}），建议先同步或确认继续切换。",
     workspaceUnsyncedSwitchConfirm: "仍然切换",
+    workspaceStorageUnavailableSwitchTitle: "无法校验本地离线队列",
+    workspaceStorageUnavailableSwitchDesc:
+      "本地存储暂时不可用，无法确认是否仍有未同步的本地修改。强制切换可能导致这些修改丢失，建议先重试或检查同步健康。",
     workspaceLocalOnlyTitle: "需联网切换远端工作区",
     workspaceLocalOnlyDesc: "你当前处于仅本机模式，连接服务器后即可查看并切换远端工作区。",
     workspaceCurrentBadge: "当前",

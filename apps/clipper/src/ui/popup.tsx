@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  cn,
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
@@ -70,8 +69,8 @@ function PopupView() {
   const { t } = useInkadeTranslation();
   const store = usePopupStore();
   const controller = usePopupController();
-  const { settings, settingsLoaded, offlineCount, deadLetterItems, deadLetterActions, toastActive } =
-    useClipperCaptureShell(store, controller.isConfigured);
+  const { settings, settingsLoaded, offlineCount, deadLetterItems, deadLetterActions } =
+    useClipperCaptureShell(store, controller.isConfigured, { preserveStatus: true });
 
   const activeSpaceName = store.spaces.find((s) => s.id === store.spaceId)?.name;
   const receipt = resolvePopupReceipt({
@@ -86,15 +85,8 @@ function PopupView() {
     <ClipperPageFrame
       iconPackPreference={settings.iconPackPreference}
       skinId={settings.uiSkinId}
-      toastClassName="top-1.5 bottom-auto start-3 end-3 w-auto"
-      toastRootStyle={{ top: 0, bottom: "auto" }}
     >
-        <div
-          className={cn(
-            "popup-shell transition-[margin-top] duration-[var(--duration-quick)]",
-            toastActive && "mt-[96px] max-h-[min(494px,calc(100dvh-96px))]",
-          )}
-        >
+        <div className="popup-shell">
         <ClipperShellHeader
           actions={
             <>

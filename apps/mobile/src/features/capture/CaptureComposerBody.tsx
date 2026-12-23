@@ -1,6 +1,7 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
+import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Microphone3Icon } from "@solar-icons/react-native/linear/microphone-3";
 import React from "react";
@@ -24,6 +25,7 @@ import {
   NativeRichText,
   SpacePickerChips,
 } from "../../components/native/index.ts";
+import { resolveChipColors } from "../../components/native/native-primitive-helpers.ts";
 import { isCaptureClipUrlMode, type CaptureTarget } from "../../lib/capture-intent.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureSelection } from "./capture-helpers.ts";
@@ -171,15 +173,24 @@ function CaptureQueuedVoiceBanner({
 function CaptureDestinationRow({
   mode,
   target,
+  optionsExpanded,
   onSelectTarget,
+  onToggleOptions,
 }: {
   readonly mode: CaptureFormState["mode"];
   readonly target: CaptureTarget;
+  readonly optionsExpanded: boolean;
   readonly onSelectTarget?: ((target: CaptureTarget) => void) | undefined;
+  readonly onToggleOptions: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  if (mode !== MOBILE_CAPTURE_MORPH_MODES.byKey.Note || !onSelectTarget) return null;
+  const isDailyNote =
+    mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Note &&
+    target === MOBILE_CAPTURE_TARGETS.byKey.Daily;
+  if (mode !== MOBILE_CAPTURE_MORPH_MODES.byKey.Note || (!onSelectTarget && !isDailyNote)) {
+    return null;
+  }
 
   const targets: readonly { readonly value: CaptureTarget; readonly label: string }[] = [
     { value: MOBILE_CAPTURE_TARGETS.byKey.Daily, label: t("mobile.capture.targetDailySegment") },
@@ -189,20 +200,39 @@ function CaptureDestinationRow({
 
   return (
     <View testID="capture-destination-row" style={styles.destinationRow}>
-      <Text style={[styles.destinationLabel, { color: theme.colors.mutedForeground }]}>
-        {t("mobile.capture.destinationLabel")}
-      </Text>
-      <View style={styles.destinationChips}>
-        {targets.map((item) => (
-          <MobileChip
-            key={item.value}
-            testID={`capture-target-${item.value}`}
-            label={item.label}
-            selected={target === item.value}
-            onPress={() => onSelectTarget(item.value)}
-          />
-        ))}
-      </View>
+      {onSelectTarget ? (
+        <>
+          <Text style={[styles.destinationLabel, { color: theme.colors.mutedForeground }]}>
+            {t("mobile.capture.destinationLabel")}
+          </Text>
+          <View style={styles.destinationChips}>
+            {targets.map((item) => (
+              <MobileChip
+                key={item.value}
+                testID={`capture-target-${item.value}`}
+                label={item.label}
+                selected={target === item.value}
+                onPress={() => onSelectTarget(item.value)}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+      {isDailyNote ? (
+        <MobileChip
+          testID="capture-options-toggle"
+          icon={
+            <HashtagIcon
+              size={13}
+              color={resolveChipColors(theme, optionsExpanded, "default").textColor}
+            />
+          }
+          label={t("mobile.doc.toolbarTag")}
+          accessibilityLabel={t("mobile.capture.tagsLabel")}
+          selected={optionsExpanded}
+          onPress={onToggleOptions}
+        />
+      ) : null}
     </View>
   );
 }
@@ -515,7 +545,9 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
           <CaptureDestinationRow
             mode={props.form.mode}
             target={props.form.target}
+            optionsExpanded={props.optionsExpanded}
             onSelectTarget={props.onSelectTarget}
+            onToggleOptions={props.onToggleOptions}
           />
           <CaptureNotices
             isOnline={props.isOnline}

@@ -1,5 +1,6 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
 import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import type { ClipperReaderFontFamily, ClipperReaderLineHeight, ClipperReaderTheme, ClipperReaderWidth } from "../shared/storage/types.ts";
 import { ReaderOverlayHeader } from "./ReaderOverlayHeader.tsx";
 import {
@@ -61,6 +62,7 @@ export function ReaderOverlayView({
   onOpenInInkade,
   onClose,
 }: ReaderOverlayViewProps) {
+  const { t } = useInkadeTranslation();
   const measureCss = WIDTH_MEASURE_CSS[width];
   const lineHeightCss = LINE_HEIGHT_CSS[lineHeight];
   const showDesktopRail = chrome.railOpen && chrome.isDesktopWide && !loading && Boolean(article);
@@ -79,11 +81,16 @@ export function ReaderOverlayView({
 
   return (
     <div
+      aria-label={article?.title || t("clipper.readerViewBtn")}
+      aria-modal="true"
       className={`ink-reader-backdrop ${theme} ${chrome.zenMode ? "zen" : ""} ${chrome.zenHovered ? "zen-hover" : ""}`}
       onClick={() => {
         if (chrome.prefsOpen) chrome.setPrefsOpen(false);
         if (showMobileDrawer) chrome.setRailOpen(false);
       }}
+      ref={doc.dialogRef}
+      role="dialog"
+      tabIndex={-1}
     >
       <div aria-hidden="true" className="ink-reader-progress" ref={chrome.progressBarRef} />
 

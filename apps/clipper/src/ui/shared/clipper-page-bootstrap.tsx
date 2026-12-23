@@ -41,6 +41,7 @@ export function useClipperCaptureShell(
     readonly patch: (partial: { status: ClipperUiStatus | null }) => void;
   },
   isConfigured: boolean,
+  options?: { readonly preserveStatus?: boolean | undefined },
 ) {
   const settings = useClipperSettingsStore((s) => s.settings);
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
@@ -54,6 +55,10 @@ export function useClipperCaptureShell(
   });
   const clearStatus = useCallback(() => store.patch({ status: null }), [store]);
   const openDoc = useCallback((docId: string) => openDocInInkadeTab(settings, docId), [settings]);
-  const { toastActive } = useClipperToastBridge({ status: store.status, onClear: clearStatus, onOpenDoc: openDoc });
+  const { toastActive } = useClipperToastBridge({
+    status: store.status,
+    onClear: options?.preserveStatus ? undefined : clearStatus,
+    onOpenDoc: openDoc,
+  });
   return { settings, settingsLoaded, offlineCount, deadLetterItems, deadLetterActions, toastActive };
 }
