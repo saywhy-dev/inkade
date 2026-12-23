@@ -102,7 +102,8 @@ function isValidRouteSnapshot(value: unknown): value is RouteContextSnapshot {
         (isFiniteNumber(candidate["itemIndex"]) && candidate["itemIndex"] >= 0))
     );
   }
-  if (candidate["kind"] === "doc") {
+  const snapshotKind = candidate["kind"];
+  if (snapshotKind === "doc") {
     return (
       isFiniteNumber(candidate["scrollTop"]) &&
       candidate["scrollTop"] >= 0 &&
@@ -112,7 +113,7 @@ function isValidRouteSnapshot(value: unknown): value is RouteContextSnapshot {
         typeof candidate["focusRootId"] === "string")
     );
   }
-  if (candidate["kind"] === "graph") {
+  if (snapshotKind === "graph") {
     return (
       (candidate["camera"] === undefined || isValidGraphCamera(candidate["camera"])) &&
       typeof candidate["scopeExpanded"] === "boolean" &&

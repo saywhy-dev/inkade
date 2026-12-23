@@ -1,6 +1,7 @@
 import {
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
+  TASKS_GROUP_FILTERS,
   type ProjectId,
   type ProjectRecord,
   type TaskId,
@@ -66,7 +67,7 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
     const { spaceFilter, projectFilter, priorityFilter, statusIdFilter } = filterRulesLayer.scalars;
     const activeProject = projectFilter ? projectById.get(projectFilter) : undefined;
     const prefillSpaceId = spaceFilter ?? activeProject?.spaceId;
-    const scheduledDate = filterState.groupFilter === "today" ? todayStr : undefined;
+    const scheduledDate = filterState.groupFilter === TASKS_GROUP_FILTERS.byKey.Today ? todayStr : undefined;
     useWorkspaceShellStore.getState().openQuickCapture({
       intent: QUICK_CAPTURE_INTENTS.byKey.Task,
       destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,

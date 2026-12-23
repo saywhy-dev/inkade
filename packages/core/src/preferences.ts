@@ -6,6 +6,7 @@ import {
   AGENDA_SLOT_DENSITIES,
   AGENDA_VIEW_MODES,
   cloneDefaultUserPreferences,
+  DAILY_VIEW_MODES,
   DEFAULT_HOME_VIEWS,
   EFFECTIVE_THEMES,
   INBOX_TABS,
@@ -26,15 +27,23 @@ import {
   SEND_MESSAGE_KEYS,
   SHELL_STYLES,
   SIDEBAR_BADGE_STYLES,
+  SIDEBAR_MODES,
   SIDEBAR_SECTION_IDS,
   SURFACE_THEMES,
+  TASKS_BOARD_GROUP_BYS,
+  TASKS_GROUP_FILTERS,
+  TASKS_QUICK_ADD_PRESETS,
+  TASKS_STATUS_FILTERS,
+  TASKS_VIEW_MODES,
   THEME_PREFERENCES,
+  THREADS_VIEW_MODES,
   TYPESET_PRESETS,
   UI_DENSITIES,
   UI_SKIN_IDS,
   WEEK_START_DAYS,
   WORKSPACE_CANVAS_WIDTHS,
   type AccentPreset,
+  type DailyViewMode,
   type EffectiveTheme,
   type MotionProfile,
   type PreferredDarkSurface,
@@ -45,6 +54,7 @@ import {
   type ReaderMeasurePref,
   type ReaderPaperModePref,
   type ShellStyle,
+  type SidebarMode,
   type SidebarSectionId,
   type SurfaceTheme,
   type ThemePreference,
@@ -179,23 +189,17 @@ export function resolveToggledSurfaceTheme(
     : (options?.preferredDark ?? SURFACE_THEMES.byKey.Dark);
 }
 
-export const tasksViewModeSchema = z.enum(["list", "board", "agenda"]);
-export type TasksViewMode = z.infer<typeof tasksViewModeSchema>;
+export const tasksViewModeSchema = z.enum(TASKS_VIEW_MODES.values);
 
-export const tasksBoardGroupBySchema = z.enum(["schedule", "priority"]);
-export type TasksBoardGroupBy = z.infer<typeof tasksBoardGroupBySchema>;
+export const tasksBoardGroupBySchema = z.enum(TASKS_BOARD_GROUP_BYS.values);
 
-export const tasksGroupFilterSchema = z.enum(["all", "today", "overdue", "anytime", "ade"]);
-export type TasksGroupFilter = z.infer<typeof tasksGroupFilterSchema>;
+export const tasksGroupFilterSchema = z.enum(TASKS_GROUP_FILTERS.values);
 
-export const tasksStatusFilterSchema = z.enum(["all", "open", "done"]);
-export type TasksStatusFilter = z.infer<typeof tasksStatusFilterSchema>;
+export const tasksStatusFilterSchema = z.enum(TASKS_STATUS_FILTERS.values);
 
-export const tasksQuickAddPresetSchema = z.enum(["today", "tonight", "tomorrow", "anytime"]);
-export type TasksQuickAddPreset = z.infer<typeof tasksQuickAddPresetSchema>;
+export const tasksQuickAddPresetSchema = z.enum(TASKS_QUICK_ADD_PRESETS.values);
 
-export const dailyViewModeSchema = z.enum(["outline", "document", "tasks"]);
-export type DailyViewMode = z.infer<typeof dailyViewModeSchema>;
+export const dailyViewModeSchema = z.enum(DAILY_VIEW_MODES.values);
 
 export const agendaViewModeSchema = z.enum(AGENDA_VIEW_MODES.values);
 
@@ -217,7 +221,7 @@ const timezonePreferenceSchema = z.string().trim().min(1).max(64);
  * coerced onto their closest surviving behaviour instead of being dropped on the floor.
  */
 const LEGACY_DAILY_VIEW_MODES: Readonly<Record<string, DailyViewMode>> = Object.freeze({
-  kanban: "outline",
+  kanban: DAILY_VIEW_MODES.byKey.Outline,
 });
 
 export function normalizeDailyViewMode(value: unknown): DailyViewMode | undefined {
@@ -231,13 +235,12 @@ export function normalizeDailyViewMode(value: unknown): DailyViewMode | undefine
 export const librarySortBySchema = z.enum([...LIBRARY_SORT_FIELDS.values, "space"]);
 export type LibrarySortByPref = z.infer<typeof librarySortBySchema>;
 
-export const threadsViewModeSchema = z.enum(["status", "conflicts"]);
-export type ThreadsViewMode = z.infer<typeof threadsViewModeSchema>;
+export const threadsViewModeSchema = z.enum(THREADS_VIEW_MODES.values);
 
 export const inboxTabSchema = z.enum(INBOX_TABS.values);
 
-export const sidebarModeSchema = z.enum(["tree", "doc"]);
-export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
+export const sidebarModeSchema = z.enum(SIDEBAR_MODES.values);
+export type SidebarModePref = SidebarMode;
 
 export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS.values);
 
@@ -281,11 +284,11 @@ const tasksBaseShape = {
   showCardDetails: z.boolean(),
 };
 export const tasksPreferencesSchema = z.object({
-  viewMode: tasksBaseShape.viewMode.default("list"),
-  boardGroupBy: tasksBaseShape.boardGroupBy.default("schedule"),
-  groupFilter: tasksBaseShape.groupFilter.default("all"),
-  statusFilter: tasksBaseShape.statusFilter.default("open"),
-  quickAddPreset: tasksBaseShape.quickAddPreset.default("today"),
+  viewMode: tasksBaseShape.viewMode.default(TASKS_VIEW_MODES.byKey.List),
+  boardGroupBy: tasksBaseShape.boardGroupBy.default(TASKS_BOARD_GROUP_BYS.byKey.Schedule),
+  groupFilter: tasksBaseShape.groupFilter.default(TASKS_GROUP_FILTERS.byKey.All),
+  statusFilter: tasksBaseShape.statusFilter.default(TASKS_STATUS_FILTERS.byKey.Open),
+  quickAddPreset: tasksBaseShape.quickAddPreset.default(TASKS_QUICK_ADD_PRESETS.byKey.Today),
   showCompletedInAll: tasksBaseShape.showCompletedInAll.default(false),
   showCardDetails: tasksBaseShape.showCardDetails.default(false),
 });
@@ -295,7 +298,7 @@ const dailyBaseShape = {
   focusRailOpen: z.boolean(),
 };
 export const dailyPreferencesSchema = z.object({
-  viewMode: dailyBaseShape.viewMode.default("outline"),
+  viewMode: dailyBaseShape.viewMode.default(DAILY_VIEW_MODES.byKey.Outline),
   focusRailOpen: dailyBaseShape.focusRailOpen.default(false),
 });
 
@@ -337,7 +340,7 @@ const threadsBaseShape = {
   hostFilter: z.string().trim().min(1).max(64),
 };
 export const threadsPreferencesSchema = z.object({
-  viewMode: threadsBaseShape.viewMode.default("status"),
+  viewMode: threadsBaseShape.viewMode.default(THREADS_VIEW_MODES.byKey.Status),
   hostFilter: threadsBaseShape.hostFilter.default("all"),
 });
 
@@ -358,7 +361,7 @@ const layoutBaseShape = {
 };
 export const layoutPreferencesSchema = z.object({
   workspaceCanvasWidth: layoutBaseShape.workspaceCanvasWidth.default("fluid"),
-  sidebarMode: layoutBaseShape.sidebarMode.default("tree"),
+  sidebarMode: layoutBaseShape.sidebarMode.default(SIDEBAR_MODES.byKey.Tree),
   showFormatBar: layoutBaseShape.showFormatBar.default(false),
   enableWorkspaceTabs: layoutBaseShape.enableWorkspaceTabs.default(false),
   defaultHomeView: layoutBaseShape.defaultHomeView.default("daily"),

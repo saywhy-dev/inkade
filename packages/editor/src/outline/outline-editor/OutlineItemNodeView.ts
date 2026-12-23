@@ -1,4 +1,4 @@
-import { HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core/pure";
+import { DAILY_VIEW_MODES, HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core/pure";
 import { inkadeI18n, t as translate } from "@inkade/i18n";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
@@ -293,7 +293,7 @@ export class OutlineItemNodeView implements NodeView {
         ? null
         : Math.min(Math.max(pos + 1, 1), this.view.state.doc.content.size);
     const isDocumentTopLevel =
-      viewMode === "document" && safePos !== null && this.view.state.doc.resolve(safePos).depth === 1;
+      viewMode === DAILY_VIEW_MODES.byKey.Document && safePos !== null && this.view.state.doc.resolve(safePos).depth === 1;
     this.dom.setAttribute("data-document-top-level", String(isDocumentTopLevel));
 
     this.gripBtn.style.display = isReadOnly || isMobileCanvas ? "none" : "inline-flex";

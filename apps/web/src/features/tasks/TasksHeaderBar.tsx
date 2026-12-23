@@ -1,4 +1,4 @@
-import type { SavedView, SavedViewId, WorkspaceCanvasWidth } from "@inkade/core";
+import { TASKS_GROUP_FILTERS, TASKS_VIEW_MODES, type SavedView, type SavedViewId, type WorkspaceCanvasWidth } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -125,7 +125,7 @@ function TasksHeaderActions({
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const displayToggles: ViewDisplayToggleItem[] = [
-    ...(viewMode === "list" && groupFilter === "all"
+    ...(viewMode === TASKS_VIEW_MODES.byKey.List && groupFilter === TASKS_GROUP_FILTERS.byKey.All
       ? [
           {
             key: "showCompletedInAll",
@@ -135,7 +135,7 @@ function TasksHeaderActions({
           },
         ]
       : []),
-    ...(viewMode === "list" && onShowCardDetailsChange
+    ...(viewMode === TASKS_VIEW_MODES.byKey.List && onShowCardDetailsChange
       ? [
           {
             key: "showCardDetails",
@@ -164,15 +164,15 @@ function TasksHeaderActions({
       />
 
       <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
-        <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange("list")} pressed={viewMode === "list"} title={t("tasks.viewList")}>
+        <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange(TASKS_VIEW_MODES.byKey.List)} pressed={viewMode === TASKS_VIEW_MODES.byKey.List} title={t("tasks.viewList")}>
           <ListIcon className="size-3.5" />
           <span className="hidden sm:inline">{t("tasks.viewList")}</span>
         </SegmentedControlItem>
-        <SegmentedControlItem aria-label={t("tasks.viewBoard")} onClick={() => onViewModeChange("board")} pressed={viewMode === "board"} title={t("tasks.viewBoard")}>
+        <SegmentedControlItem aria-label={t("tasks.viewBoard")} onClick={() => onViewModeChange(TASKS_VIEW_MODES.byKey.Board)} pressed={viewMode === TASKS_VIEW_MODES.byKey.Board} title={t("tasks.viewBoard")}>
           <Columns3Icon className="size-3.5" />
           <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
         </SegmentedControlItem>
-        <SegmentedControlItem aria-label={t("tasks.viewAgenda")} onClick={() => onViewModeChange("agenda")} pressed={viewMode === "agenda"} title={t("tasks.viewAgenda")}>
+        <SegmentedControlItem aria-label={t("tasks.viewAgenda")} onClick={() => onViewModeChange(TASKS_VIEW_MODES.byKey.Agenda)} pressed={viewMode === TASKS_VIEW_MODES.byKey.Agenda} title={t("tasks.viewAgenda")}>
           <CalendarMarkIcon className="size-3.5" />
           <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
         </SegmentedControlItem>
@@ -194,7 +194,7 @@ function TasksHeaderActions({
         }
         toggles={displayToggles}
         widthControl={
-          viewMode === "list"
+          viewMode === TASKS_VIEW_MODES.byKey.List
             ? { kind: "canvas", value: canvasWidth, onChange: onCanvasWidthChange }
             : { kind: "none" }
         }
@@ -230,7 +230,7 @@ export function TasksHeaderBar({
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.md);
-  const showKpiGroupTabs = actionProps.viewMode !== "agenda";
+  const showKpiGroupTabs = actionProps.viewMode !== TASKS_VIEW_MODES.byKey.Agenda;
   const kpiTabs = showKpiGroupTabs ? (
     <TasksHeaderKpiTabs groupFilter={groupFilter} kpiGroups={kpiGroups} onGroupFilterChange={onGroupFilterChange} />
   ) : null;

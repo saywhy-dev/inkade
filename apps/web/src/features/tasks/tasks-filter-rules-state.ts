@@ -1,10 +1,12 @@
-import type {
-  LegacyScalarFilterParams,
-  ProjectId,
-  SavedViewId,
-  SpaceId,
-  TaskPriority,
-  WorkflowStateId,
+import {
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_STATUS_FILTERS,
+  type LegacyScalarFilterParams,
+  type ProjectId,
+  type SavedViewId,
+  type SpaceId,
+  type TaskPriority,
+  type WorkflowStateId,
 } from "@inkade/core";
 import { useCallback, useMemo } from "react";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
@@ -32,13 +34,15 @@ import type { TaskStatusFilter, TasksViewUrlState } from "./types.ts";
 /** URL spelling is the persisted one (`done`), while the rule layer uses `completed`. */
 const URL_STATUS_MAP: Record<TaskStatusFilter, TasksViewUrlState["status"]> = {
   open: undefined,
-  completed: "done",
-  all: "all",
+  completed: TASKS_STATUS_FILTERS.byKey.Done,
+  all: TASKS_STATUS_FILTERS.byKey.All,
 };
 
 function fromUrlStatus(status: TasksViewUrlState["status"]): TaskStatusFilter {
-  if (status === "done") return "completed";
-  return status === "all" ? "all" : "open";
+  if (status === TASKS_STATUS_FILTERS.byKey.Done) return SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed;
+  return status === TASKS_STATUS_FILTERS.byKey.All
+    ? SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All
+    : SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open;
 }
 
 function buildTaskRulesUrlPatch(commit: ViewFilterControllerCommit): Partial<TasksViewUrlState> {
@@ -151,7 +155,7 @@ function computeExtraTaskSeedRules({
 >): readonly FilterRuleInput[] {
   const extras: FilterRuleInput[] = [];
   const status = isUrlControlled ? fromUrlStatus(urlState?.status) : filterState.status;
-  if (status !== "open") extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
+  if (status !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open) extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
   const statusId = isUrlControlled ? urlState?.statusId : filterState.statusId;
   if (statusId) extras.push({ dimId: TASK_RULE_WORKFLOW_STATE, operator: "is", values: [statusId] });
   const projectId = lockedProjectId ?? (isUrlControlled ? urlState?.project : filterState.projectId);

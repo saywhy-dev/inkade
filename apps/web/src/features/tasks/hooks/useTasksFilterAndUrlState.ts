@@ -1,12 +1,17 @@
-import type {
-  ProjectId,
-  SavedView,
-  SavedViewId,
-  SpaceId,
-  TaskPriority,
-  TasksStatusFilter,
-  UserPreferencesPatch,
-  WorkflowStateId,
+import {
+  SAVED_VIEW_BOARD_GROUPS,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_GROUP_FILTERS,
+  TASKS_STATUS_FILTERS,
+  TASKS_VIEW_MODES,
+  type ProjectId,
+  type SavedView,
+  type SavedViewId,
+  type SpaceId,
+  type TaskPriority,
+  type TasksStatusFilter,
+  type UserPreferencesPatch,
+  type WorkflowStateId,
 } from "@inkade/core";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -69,7 +74,10 @@ function useTasksDisplayModeState(params: {
   const boardGroupBy: ExtendedTasksBoardGroupMode = extendedBoardGroup ?? persistedBoardGroup;
   const groupFilter: TaskGroupFilter = urlState?.group ?? displayPrefs.groupFilter;
   const prefStatusFilter: TasksStatusFilter = urlState?.status ?? displayPrefs.statusFilter;
-  const statusFilter: TaskStatusFilter = prefStatusFilter === "done" ? "completed" : prefStatusFilter;
+  const statusFilter: TaskStatusFilter =
+    prefStatusFilter === TASKS_STATUS_FILTERS.byKey.Done
+      ? SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+      : prefStatusFilter;
 
   const setViewMode = useCallback(
     (next: TasksWorkspaceMode) => {
@@ -80,7 +88,7 @@ function useTasksDisplayModeState(params: {
   );
   const setBoardGroupBy = useCallback(
     (next: ExtendedTasksBoardGroupMode) => {
-      if (next === "schedule" || next === "priority") {
+      if (next === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule || next === SAVED_VIEW_BOARD_GROUPS.byKey.Priority) {
         setExtendedBoardGroup(null);
         updatePreferences({ tasks: { boardGroupBy: next } });
         onUrlStateChange?.({ boardGroup: next });
@@ -98,7 +106,10 @@ function useTasksDisplayModeState(params: {
     [onUrlStateChange],
   );
   const setStatusFilter = useCallback(
-    (next: TaskStatusFilter) => onUrlStateChange?.({ status: next === "completed" ? "done" : next }),
+    (next: TaskStatusFilter) =>
+      onUrlStateChange?.({
+        status: next === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed ? TASKS_STATUS_FILTERS.byKey.Done : next,
+      }),
     [onUrlStateChange],
   );
   const setQuickAddPreset = useCallback(
@@ -231,7 +242,7 @@ function useTasksFilterFieldSetters(params: {
 function isPersistedBoardGroup(
   mode: ExtendedTasksBoardGroupMode,
 ): mode is TasksBoardGroupMode {
-  return mode === "schedule" || mode === "priority";
+  return mode === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule || mode === SAVED_VIEW_BOARD_GROUPS.byKey.Priority;
 }
 
 function buildSavedViewNavigationPatch(
@@ -270,14 +281,19 @@ function useTaskSavedViewActions({
         setLocalFilters(DEFAULT_TASK_FILTER_STATE);
         display.setExtendedBoardGroup(null);
         display.updatePreferences({
-          tasks: { viewMode: "list", boardGroupBy: "schedule", groupFilter: "today", statusFilter: "open" },
+          tasks: {
+            viewMode: TASKS_VIEW_MODES.byKey.List,
+            boardGroupBy: SAVED_VIEW_BOARD_GROUPS.byKey.Schedule,
+            groupFilter: TASKS_GROUP_FILTERS.byKey.Today,
+            statusFilter: TASKS_STATUS_FILTERS.byKey.Open,
+          },
         });
         onUrlStateChange?.({
           viewId: undefined,
-          view: "list",
-          boardGroup: "schedule",
-          group: "today",
-          status: "open",
+          view: TASKS_VIEW_MODES.byKey.List,
+          boardGroup: SAVED_VIEW_BOARD_GROUPS.byKey.Schedule,
+          group: TASKS_GROUP_FILTERS.byKey.Today,
+          status: TASKS_STATUS_FILTERS.byKey.Open,
           filter: undefined,
           ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE),
         });
@@ -315,11 +331,13 @@ function useTaskSavedViewActions({
   const clearAllTaskFilters = useCallback(() => {
     setActiveSavedViewId(null);
     setLocalFilters(DEFAULT_TASK_FILTER_STATE);
-    display.updatePreferences({ tasks: { groupFilter: "all", statusFilter: "open" } });
+    display.updatePreferences({
+      tasks: { groupFilter: TASKS_GROUP_FILTERS.byKey.All, statusFilter: TASKS_STATUS_FILTERS.byKey.Open },
+    });
     onUrlStateChange?.({
       viewId: undefined,
-      group: "all",
-      status: "open",
+      group: TASKS_GROUP_FILTERS.byKey.All,
+      status: TASKS_STATUS_FILTERS.byKey.Open,
       filter: undefined,
       ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE),
     });

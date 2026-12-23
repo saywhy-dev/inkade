@@ -1,3 +1,4 @@
+import { DAILY_VIEW_MODES } from "@inkade/core/pure";
 import { keymap } from "@tiptap/pm/keymap";
 import { type Command, type Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type React from "react";
@@ -46,7 +47,7 @@ export function createOutlineKeymapPlugin({
   executeProtectedDelete,
   setDeleteGuard,
 }: CreateOutlineKeymapOptions): Plugin {
-  const isDocumentMode = (): boolean => latestRef.current.viewMode === "document";
+  const isDocumentMode = (): boolean => latestRef.current.viewMode === DAILY_VIEW_MODES.byKey.Document;
   const isTopLevel = (info: ReturnType<typeof findEnclosingOutlineItem>): boolean =>
     info !== null && info.itemDepth === 1;
 

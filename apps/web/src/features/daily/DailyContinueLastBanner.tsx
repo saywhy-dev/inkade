@@ -1,4 +1,4 @@
-import type { OutlineNodeId } from "@inkade/core";
+import { DAILY_VIEW_MODES, DOCUMENT_KINDS, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeClient,
@@ -19,7 +19,6 @@ import {
 import { resolveWebContinueLastIdentity } from "../../lib/continue-last-record.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
 
 function findLiveNode(
   nodes: readonly { readonly id: OutlineNodeId; readonly deletedAt: string | null }[],
@@ -90,7 +89,7 @@ export function DailyContinueLastBanner({
       return;
     }
     if (isCurrentDailyDoc) {
-      if (state.viewMode === "tasks") state.setViewMode("outline");
+      if (state.viewMode === DAILY_VIEW_MODES.byKey.Tasks) state.setViewMode(DAILY_VIEW_MODES.byKey.Outline);
       state.setHighlightedNodeId(candidate.nodeId);
       return;
     }

@@ -14,7 +14,7 @@ import {
   type UpdateTaskInput,
   type WorkflowStateId,
 } from "@inkade/core";
-import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
+import { buildClearTaskSchedulePatch, TASKS_QUICK_ADD_PRESETS } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
 import type { SyncReplicaQueryContext } from "@inkade/sdk/react";
 import { readTaskReplicaFirst } from "../../lib/replica-read-helpers.ts";
@@ -40,9 +40,9 @@ function resolveQuickAddPresetDefaults(
   todayStr: string,
   tomorrowStr: string,
 ): Partial<TaskCreateContextDefaults> {
-  if (preset === "anytime") return buildClearTaskSchedulePatch();
-  if (preset === "tomorrow") return { scheduledDate: tomorrowStr };
-  if (preset === "tonight") return { scheduledDate: todayStr, scheduledSlot: "evening" };
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Anytime) return buildClearTaskSchedulePatch();
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tomorrow) return { scheduledDate: tomorrowStr };
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayStr, scheduledSlot: "evening" };
   return { scheduledDate: todayStr };
 }
 

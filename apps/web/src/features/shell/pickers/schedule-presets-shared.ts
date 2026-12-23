@@ -1,8 +1,8 @@
-import type { TaskScheduleSlot } from "@inkade/core";
+import type { TaskScheduleSlot, TasksQuickAddPreset } from "@inkade/core";
 import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { shiftDailyDate } from "../dates.ts";
 
-export type SharedSchedulePresetId = "today" | "tonight" | "tomorrow" | "this_week" | "anytime";
+export type SharedSchedulePresetId = TasksQuickAddPreset | "this_week";
 
 export type SharedSchedulePresetLabelKey =
   | "tasks.whenToday"

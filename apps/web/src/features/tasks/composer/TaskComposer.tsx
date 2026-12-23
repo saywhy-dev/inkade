@@ -1,4 +1,4 @@
-import type { TaskCreateContextDefaults } from "@inkade/core";
+import { TASKS_QUICK_ADD_PRESETS, type TaskCreateContextDefaults } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -59,10 +59,10 @@ export interface TaskComposerProps {
 }
 
 const TASK_COMPOSER_PRESET_IDS: readonly SharedSchedulePresetId[] = [
-  "today",
-  "tonight",
-  "tomorrow",
-  "anytime",
+  TASKS_QUICK_ADD_PRESETS.byKey.Today,
+  TASKS_QUICK_ADD_PRESETS.byKey.Tonight,
+  TASKS_QUICK_ADD_PRESETS.byKey.Tomorrow,
+  TASKS_QUICK_ADD_PRESETS.byKey.Anytime,
 ];
 
 function TaskComposerSchedulePill({

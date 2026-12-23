@@ -1,5 +1,8 @@
 import {
+  SAVED_VIEW_BOARD_GROUPS,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
   TASK_RECURRENCE_RULES,
+  TASKS_STATUS_FILTERS,
   type ProjectId,
   type SavedViewTaskFilter,
   type SpaceId,
@@ -36,7 +39,7 @@ export interface TaskFilterState {
 }
 
 export const DEFAULT_TASK_FILTER_STATE: TaskFilterState = {
-  status: "open",
+  status: SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open,
   statusId: null,
   priority: null,
   projectId: null,
@@ -104,7 +107,11 @@ export function serializeTaskFilterToSavedView(
 function toExtendedBoardGroupMode(
   raw: SavedViewTaskFilter["boardGroup"],
 ): ExtendedTasksBoardGroupMode {
-  return raw === "priority" || raw === "status" || raw === "project" ? raw : "schedule";
+  return raw === SAVED_VIEW_BOARD_GROUPS.byKey.Priority ||
+    raw === SAVED_VIEW_BOARD_GROUPS.byKey.Status ||
+    raw === SAVED_VIEW_BOARD_GROUPS.byKey.Project
+    ? raw
+    : SAVED_VIEW_BOARD_GROUPS.byKey.Schedule;
 }
 
 export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
@@ -124,7 +131,9 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
       ? scalars.statusFilter
       : (tf.status ?? "open");
     const resolvedStatus: TasksStatusFilter =
-      rawStatus === "completed" ? "done" : rawStatus;
+      rawStatus === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+        ? TASKS_STATUS_FILTERS.byKey.Done
+        : rawStatus;
 
     return {
       viewMode: tf.viewMode ?? "list",
@@ -132,7 +141,10 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
       group: tf.group ?? "all",
       resolvedStatus,
       filterState: {
-        status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+        status:
+          resolvedStatus === TASKS_STATUS_FILTERS.byKey.Done
+            ? SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+            : resolvedStatus,
         statusId: scalars.statusIdFilter,
         priority: scalars.priorityFilter,
         projectId: scalars.projectFilter,
@@ -145,9 +157,14 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
   }
 
   const resolvedStatus: TasksStatusFilter =
-    tf.status === "completed" ? "done" : (tf.status ?? "all");
+    tf.status === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+      ? TASKS_STATUS_FILTERS.byKey.Done
+      : (tf.status ?? TASKS_STATUS_FILTERS.byKey.All);
   const filterState: TaskFilterState = {
-    status: resolvedStatus === "done" ? "completed" : resolvedStatus,
+    status:
+      resolvedStatus === TASKS_STATUS_FILTERS.byKey.Done
+        ? SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+        : resolvedStatus,
     statusId: tf.statusId ?? null,
     priority: tf.priority ?? null,
     projectId: tf.projectId ?? null,

@@ -5,6 +5,63 @@
 import type { LibrarySortField, LibraryViewMode, SortDirection } from "./domain-constants-pure.ts";
 import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
 
+export const SAVED_VIEW_BOARD_GROUPS = /*#__PURE__*/ defineLiteralSet([
+  "schedule",
+  "priority",
+  "status",
+  "project",
+]);
+export type SavedViewBoardGroup = (typeof SAVED_VIEW_BOARD_GROUPS.values)[number];
+
+export const TASKS_BOARD_GROUP_BYS = /*#__PURE__*/ defineLiteralSubset(SAVED_VIEW_BOARD_GROUPS, [
+  "schedule",
+  "priority",
+]);
+export type TasksBoardGroupBy = (typeof TASKS_BOARD_GROUP_BYS.values)[number];
+
+export const TASKS_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["list", "board", "agenda"]);
+export type TasksViewMode = (typeof TASKS_VIEW_MODES.values)[number];
+
+export const TASKS_GROUP_FILTERS = /*#__PURE__*/ defineLiteralSet([
+  "all",
+  "today",
+  "overdue",
+  "anytime",
+  "ade",
+]);
+export type TasksGroupFilter = (typeof TASKS_GROUP_FILTERS.values)[number];
+
+export const TASKS_STATUS_FILTERS = /*#__PURE__*/ defineLiteralSet(["all", "open", "done"]);
+export type TasksStatusFilter = (typeof TASKS_STATUS_FILTERS.values)[number];
+
+export const SAVED_VIEW_TASK_STATUS_FILTERS = /*#__PURE__*/ defineLiteralSet([
+  "all",
+  "open",
+  "completed",
+]);
+export type SavedViewTaskStatusFilter = (typeof SAVED_VIEW_TASK_STATUS_FILTERS.values)[number];
+
+export const TASKS_QUICK_ADD_PRESETS = /*#__PURE__*/ defineLiteralSet([
+  "today",
+  "tonight",
+  "tomorrow",
+  "anytime",
+]);
+export type TasksQuickAddPreset = (typeof TASKS_QUICK_ADD_PRESETS.values)[number];
+
+export const DAILY_VIEW_MODES = /*#__PURE__*/ defineLiteralSet([
+  "outline",
+  "document",
+  "tasks",
+]);
+export type DailyViewMode = (typeof DAILY_VIEW_MODES.values)[number];
+
+export const THREADS_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["status", "conflicts"]);
+export type ThreadsViewMode = (typeof THREADS_VIEW_MODES.values)[number];
+
+export const SIDEBAR_MODES = /*#__PURE__*/ defineLiteralSet(["tree", "doc"]);
+export type SidebarMode = (typeof SIDEBAR_MODES.values)[number];
+
 export const UI_SKIN_IDS = /*#__PURE__*/ defineLiteralSet([
   "inkade",
   "minimal",
@@ -271,16 +328,16 @@ export function normalizePersonalPromptTemplates(raw: unknown): PersonalPromptTe
 
 export interface PureUserPreferences {
   readonly tasks: {
-    readonly viewMode: "list" | "board" | "agenda";
-    readonly boardGroupBy: "schedule" | "priority";
-    readonly groupFilter: "all" | "today" | "overdue" | "anytime" | "ade";
-    readonly statusFilter: "all" | "open" | "done";
-    readonly quickAddPreset: "today" | "tonight" | "tomorrow" | "anytime";
+    readonly viewMode: TasksViewMode;
+    readonly boardGroupBy: TasksBoardGroupBy;
+    readonly groupFilter: TasksGroupFilter;
+    readonly statusFilter: TasksStatusFilter;
+    readonly quickAddPreset: TasksQuickAddPreset;
     readonly showCompletedInAll: boolean;
     readonly showCardDetails: boolean;
   };
   readonly daily: {
-    readonly viewMode: "outline" | "document" | "tasks";
+    readonly viewMode: DailyViewMode;
     readonly focusRailOpen: boolean;
   };
   readonly agenda: {
@@ -309,7 +366,7 @@ export interface PureUserPreferences {
     };
   };
   readonly threads: {
-    readonly viewMode: "status" | "conflicts";
+    readonly viewMode: ThreadsViewMode;
     readonly hostFilter: string;
   };
   readonly inbox: {
@@ -317,7 +374,7 @@ export interface PureUserPreferences {
   };
   readonly layout: {
     readonly workspaceCanvasWidth: WorkspaceCanvasWidth;
-    readonly sidebarMode: "tree" | "doc";
+    readonly sidebarMode: SidebarMode;
     readonly showFormatBar: boolean;
     readonly enableWorkspaceTabs: boolean;
     readonly defaultHomeView: DefaultHomeView;
@@ -380,16 +437,16 @@ export function normalizePrimaryNavOrder(
 export function cloneDefaultUserPreferences(): PureUserPreferences {
   return {
     tasks: {
-      viewMode: "list",
-      boardGroupBy: "schedule",
-      groupFilter: "all",
-      statusFilter: "open",
-      quickAddPreset: "today",
+      viewMode: TASKS_VIEW_MODES.byKey.List,
+      boardGroupBy: TASKS_BOARD_GROUP_BYS.byKey.Schedule,
+      groupFilter: TASKS_GROUP_FILTERS.byKey.All,
+      statusFilter: TASKS_STATUS_FILTERS.byKey.Open,
+      quickAddPreset: TASKS_QUICK_ADD_PRESETS.byKey.Today,
       showCompletedInAll: false,
       showCardDetails: false,
     },
     daily: {
-      viewMode: "outline",
+      viewMode: DAILY_VIEW_MODES.byKey.Outline,
       focusRailOpen: false,
     },
     agenda: {
@@ -418,7 +475,7 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       },
     },
     threads: {
-      viewMode: "status",
+      viewMode: THREADS_VIEW_MODES.byKey.Status,
       hostFilter: "all",
     },
     inbox: {
@@ -426,7 +483,7 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
     },
     layout: {
       workspaceCanvasWidth: WORKSPACE_CANVAS_WIDTHS.byKey.Fluid,
-      sidebarMode: "tree",
+      sidebarMode: SIDEBAR_MODES.byKey.Tree,
       showFormatBar: false,
       enableWorkspaceTabs: false,
       defaultHomeView: DEFAULT_HOME_VIEWS.byKey.Daily,

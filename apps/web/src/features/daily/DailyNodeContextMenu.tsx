@@ -1,6 +1,7 @@
 import {
   buildOutlineBlockDeepLink,
   collectSubtreeIds,
+  DAILY_VIEW_MODES,
   type DocumentId,
   type OutlineNode,
   type OutlineNodeId,
@@ -29,7 +30,7 @@ function buildDailyContextEntries(
   const documentTitle = state.dailyDoc?.title ?? state.activeDate;
   const spaceId = state.dailyDoc?.spaceId;
 
-  if (state.viewMode === "tasks") {
+  if (state.viewMode === DAILY_VIEW_MODES.byKey.Tasks) {
     return buildTaskContextMenuEntries(
       {
         completed: node.checked === true,

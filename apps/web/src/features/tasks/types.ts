@@ -1,7 +1,9 @@
 import type {
   EntityCommentId,
   ProjectId,
+  SavedViewBoardGroup,
   SavedViewId,
+  SavedViewTaskStatusFilter,
   SpaceId,
   TaskBucket,
   TaskId,
@@ -17,9 +19,9 @@ import type {
 } from "@inkade/core";
 
 export type TasksBoardGroupMode = TasksBoardGroupBy;
-export type ExtendedTasksBoardGroupMode = TasksBoardGroupMode | "status" | "project";
+export type ExtendedTasksBoardGroupMode = SavedViewBoardGroup;
 export type TasksWorkspaceMode = TasksViewMode;
-export type TaskStatusFilter = "all" | "open" | "completed";
+export type TaskStatusFilter = SavedViewTaskStatusFilter;
 export type TaskGroupFilter = TasksGroupFilter;
 export type QuickAddPreset = TasksQuickAddPreset;
 

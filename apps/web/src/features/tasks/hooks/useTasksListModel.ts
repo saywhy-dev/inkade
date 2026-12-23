@@ -5,6 +5,9 @@ import {
   encodeFilterRulesToParam,
   getTaskProjectionRowKey,
   normalizeFilterRules,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_GROUP_FILTERS,
+  TASKS_VIEW_MODES,
   type AdeThreadBinding,
   type ProjectId,
   type ProjectRecord,
@@ -99,17 +102,19 @@ interface TaskListFilterInput {
 
 function buildTaskListFilter(input: TaskListFilterInput): ListTasksParams {
   const rules = [...toCanonicalFilterRules(input.filterRules)];
-  if (input.statusFilter !== "all" && !rules.some((rule) => rule.dimId === "status")) {
+  if (input.statusFilter !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All && !rules.some((rule) => rule.dimId === "status")) {
     rules.push({ dimId: "status", operator: "is", values: [input.statusFilter] });
   }
   const dateBucket =
-    input.groupFilter === "today" || input.groupFilter === "overdue" || input.groupFilter === "anytime"
+    input.groupFilter === TASKS_GROUP_FILTERS.byKey.Today ||
+    input.groupFilter === TASKS_GROUP_FILTERS.byKey.Overdue ||
+    input.groupFilter === TASKS_GROUP_FILTERS.byKey.Anytime
       ? input.groupFilter
       : null;
   if (dateBucket && !rules.some((rule) => rule.dimId === "date")) {
     rules.push({ dimId: "date", operator: "is", values: [dateBucket] });
   }
-  if (input.groupFilter === "ade" && !rules.some((rule) => rule.dimId === "ade")) {
+  if (input.groupFilter === TASKS_GROUP_FILTERS.byKey.Ade && !rules.some((rule) => rule.dimId === "ade")) {
     rules.push({ dimId: "ade", operator: "is", values: ["true"] });
   }
   const encodedRules = encodeFilterRulesToParam(normalizeFilterRules(rules));
@@ -351,7 +356,7 @@ export function useTasksListModel(opts: UseTasksListModelOptions) {
     () =>
       buildTaskListFilter({
         todayStr,
-        groupFilter: "all",
+        groupFilter: TASKS_GROUP_FILTERS.byKey.All,
         statusFilter,
         statusIdFilter,
         priorityFilter,
@@ -376,7 +381,7 @@ export function useTasksListModel(opts: UseTasksListModelOptions) {
   const { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned } = useInfiniteTasksPages(taskFilter);
   const decoupledKpiTasks = useDecoupledKpiTasks(
     kpiTaskFilter,
-    groupFilter !== "all" && viewMode !== "agenda",
+    groupFilter !== TASKS_GROUP_FILTERS.byKey.All && viewMode !== TASKS_VIEW_MODES.byKey.Agenda,
   );
   const bindingsByTaskId = useMemo(() => buildBindingsByTaskIdMap(allTasks, entities.bindingsQuery.data), [allTasks, entities.bindingsQuery.data]);
   const subtasksByTaskId = useMemo(() => buildSubtasksByTaskIdMap(allTasks), [allTasks]);

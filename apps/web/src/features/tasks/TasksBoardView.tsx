@@ -1,4 +1,5 @@
 import {
+  SAVED_VIEW_BOARD_GROUPS,
   type AdeThreadBinding,
   type ProjectId,
   type ProjectRecord,
@@ -101,10 +102,10 @@ function TasksBoardGroupSwitcher({
     <div className="flex shrink-0 flex-wrap items-center justify-start gap-2">
       <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.boardGroupLabel")}</span>
       <SegmentedControl size="sm">
-        <SegmentedControlItem onClick={() => onChange("schedule")} pressed={groupBy === "schedule"}>{t("tasks.boardGroupSchedule")}</SegmentedControlItem>
-        <SegmentedControlItem onClick={() => onChange("status")} pressed={groupBy === "status"}>{t("tasks.boardGroupStatus")}</SegmentedControlItem>
-        <SegmentedControlItem onClick={() => onChange("priority")} pressed={groupBy === "priority"}>{t("tasks.boardGroupPriority")}</SegmentedControlItem>
-        <SegmentedControlItem onClick={() => onChange("project")} pressed={groupBy === "project"}>{t("tasks.boardGroupProject")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange(SAVED_VIEW_BOARD_GROUPS.byKey.Schedule)} pressed={groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule}>{t("tasks.boardGroupSchedule")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange(SAVED_VIEW_BOARD_GROUPS.byKey.Status)} pressed={groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status}>{t("tasks.boardGroupStatus")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange(SAVED_VIEW_BOARD_GROUPS.byKey.Priority)} pressed={groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Priority}>{t("tasks.boardGroupPriority")}</SegmentedControlItem>
+        <SegmentedControlItem onClick={() => onChange(SAVED_VIEW_BOARD_GROUPS.byKey.Project)} pressed={groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Project}>{t("tasks.boardGroupProject")}</SegmentedControlItem>
       </SegmentedControl>
     </div>
   );
@@ -163,7 +164,7 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
       edge,
       targetTaskId,
     });
-    if (groupBy === "schedule" && column.id === "schedule:upcoming" && patch?.scheduledDate !== undefined) {
+    if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule && column.id === "schedule:upcoming" && patch?.scheduledDate !== undefined) {
       setPendingUpcomingDrop({ task, orderKey });
       return;
     }

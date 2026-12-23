@@ -1,4 +1,4 @@
-import type { DocumentRecord, OutlineNode } from "@inkade/core";
+import { DAILY_VIEW_MODES, type DocumentRecord, type OutlineNode } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import {
   type ProseMirrorOutlineEditorHandle,
@@ -75,7 +75,7 @@ function DailyOutlineScrollCanvas({
             <ArrowRightIcon className="size-3.5 text-muted-foreground" />
           </button>
         </div>
-        {state.viewMode === "tasks" ? (
+        {state.viewMode === DAILY_VIEW_MODES.byKey.Tasks ? (
           <>
             <DocumentFindBar canReplace={false} containerRef={containerRef} onClose={() => setFindOpen(false)} open={findOpen} />
             <DailyFocusTasksList state={state} />
@@ -94,7 +94,7 @@ function DailyOutlineScrollCanvas({
               initialFocusRootId={state.focusRootId}
               nodes={displayNodes}
               ref={editorRef}
-              viewMode={state.viewMode === "document" ? "document" : "outline"}
+              viewMode={state.viewMode === DAILY_VIEW_MODES.byKey.Document ? "document" : "outline"}
               onBatchCollapseChange={(collapsed, ids) => void state.handleBatchCollapseChange(collapsed, ids)}
               onBatchMutate={state.handleBatchMutate}
               onClickTag={state.handleClickTag}

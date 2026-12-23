@@ -1,4 +1,10 @@
-import type { TaskBucket, TaskRecord } from "@inkade/core";
+import {
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASK_SCHEDULE_SLOTS,
+  TASKS_GROUP_FILTERS,
+  type TaskBucket,
+  type TaskRecord,
+} from "@inkade/core";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type {
   TaskGroupFilter,
@@ -7,7 +13,6 @@ import type {
   TasksBucketedGroups,
   TasksFlatVirtualRow,
 } from "./types.ts";
-import { TASK_SCHEDULE_SLOTS } from "@inkade/core";
 
 export interface BuildTasksVirtualRowsOptions {
   readonly filteredTasks: readonly TaskRecord[];
@@ -162,7 +167,7 @@ function buildBucketedAllRows(
     appendGroupAddRow(rows, sec.key);
   }
 
-  if (statusFilter === "all" && bucketedGroups.completed.length > 0) {
+  if (statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All && bucketedGroups.completed.length > 0) {
     rows.push({
       kind: "completed-toggle",
       key: "completed-toggle",
@@ -185,11 +190,11 @@ export function buildTasksVirtualRows({
   suppressDateDedupe = false,
   t,
 }: BuildTasksVirtualRowsOptions): readonly TasksFlatVirtualRow[] {
-  if (groupFilter === "today") {
+  if (groupFilter === TASKS_GROUP_FILTERS.byKey.Today) {
     const todayRows = buildTodaySlotRows(filteredTasks, !suppressDateDedupe, t);
     if (todayRows) return todayRows;
   }
-  if (groupFilter === "all" && statusFilter !== "completed") {
+  if (groupFilter === TASKS_GROUP_FILTERS.byKey.All && statusFilter !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed) {
     return buildBucketedAllRows(
       bucketedGroups,
       statusFilter,

@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectMilestoneRecord, TaskRecord } from "@inkade/core";
+import { SAVED_VIEW_TASK_STATUS_FILTERS, type ProjectId, type ProjectMilestoneRecord, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjectMilestones, useLocalFirstProjectMutations } from "@inkade/sdk/react";
 import { Badge, Button, Checkbox, cn, ConfirmActionDialog, DatePicker, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@inkade/ui";
@@ -122,7 +122,7 @@ export function ProjectMilestonesSection({
       a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.createdAt.localeCompare(b.createdAt),
     );
     if (filter === "active") return sorted.filter((milestone) => milestone.completedAt === null);
-    if (filter === "completed") return sorted.filter((milestone) => milestone.completedAt !== null);
+    if (filter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed) return sorted.filter((milestone) => milestone.completedAt !== null);
     return sorted;
   }, [filter, milestonesQuery.data]);
 

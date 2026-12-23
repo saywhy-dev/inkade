@@ -1,4 +1,4 @@
-import { classifyTaskBucket, TASK_BUCKETS, type TaskRecord } from "@inkade/core";
+import { classifyTaskBucket, TASK_BUCKETS, TASKS_GROUP_FILTERS, type TaskRecord } from "@inkade/core";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
@@ -28,9 +28,9 @@ export function shouldResetGroupForCreatedTask(
     todayStr,
   );
   return (
-    (groupFilter === "today" && scheduledDate !== todayStr) ||
-    (groupFilter === "overdue" && bucket !== TASK_BUCKETS.byKey.Overdue) ||
-    (groupFilter === "anytime" && scheduledDate !== null)
+    (groupFilter === TASKS_GROUP_FILTERS.byKey.Today && scheduledDate !== todayStr) ||
+    (groupFilter === TASKS_GROUP_FILTERS.byKey.Overdue && bucket !== TASK_BUCKETS.byKey.Overdue) ||
+    (groupFilter === TASKS_GROUP_FILTERS.byKey.Anytime && scheduledDate !== null)
   );
 }
 
@@ -72,7 +72,7 @@ export function useTasksWorkspaceVisibleTasks(
       filterWorkspaceTasks({
         allTasks: listModel.allTasks,
         todayStr,
-        groupFilter: "all",
+        groupFilter: TASKS_GROUP_FILTERS.byKey.All,
         statusFilter: hasStatusRule ? effectiveStatusFilter : "all",
         statusIdFilter: scalars.statusIdFilter,
         priorityFilter: scalars.priorityFilter,

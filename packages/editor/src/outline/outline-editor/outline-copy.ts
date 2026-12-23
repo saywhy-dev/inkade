@@ -1,3 +1,4 @@
+import { DAILY_VIEW_MODES } from "@inkade/core/pure";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -49,7 +50,7 @@ export function handleOutlineCopy(
   event: Event,
   latestRef: React.RefObject<OutlineLatestState>,
 ): boolean {
-  if (latestRef.current.viewMode !== "document" || view.state.selection.empty) return false;
+  if (latestRef.current.viewMode !== DAILY_VIEW_MODES.byKey.Document || view.state.selection.empty) return false;
   const clipboard = (event as ClipboardEvent).clipboardData;
   if (!clipboard) return false;
   const markdown = serializeDocumentModeOutlineSelection(view.state.doc, view.state.selection);

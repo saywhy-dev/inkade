@@ -4,6 +4,7 @@ import type {
   Space,
   SpaceId,
   TaskPriority,
+  TasksQuickAddPreset,
   WorkspaceGraphNode,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -196,7 +197,7 @@ export function buildDocumentContextMenuEntries(
   return entries;
 }
 
-export type TaskSchedulePresetId = "today" | "tonight" | "tomorrow" | "anytime";
+export type TaskSchedulePresetId = TasksQuickAddPreset;
 export type TaskSchedulePresetIdExtended = TaskSchedulePresetId | "this_week";
 
 export interface TaskContextMenuHandlers {

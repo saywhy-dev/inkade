@@ -4,6 +4,7 @@ import {
   createOrderKeyBetween,
   groupProjectionTasksByBucket,
   isTaskCompleted,
+  SAVED_VIEW_BOARD_GROUPS,
   TASK_BUCKETS,
   TASK_PRIORITIES,
   type ProjectId,
@@ -140,9 +141,9 @@ export function buildTasksBoardColumns({
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly projects?: readonly ProjectRecord[] | undefined;
 }): readonly BoardColumnDef[] {
-  if (groupBy === "status") return buildStatusBoardColumns(tasks, workflowStates);
-  if (groupBy === "project") return buildProjectBoardColumns(tasks, projects, t);
-  if (groupBy === "priority") {
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status) return buildStatusBoardColumns(tasks, workflowStates);
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Project) return buildProjectBoardColumns(tasks, projects, t);
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Priority) {
     const buckets: Record<TaskPriority, TaskRecord[]> = { p1: [], p2: [], p3: [], p4: [], none: [] };
     for (const task of tasks) buckets[task.priority].push(task);
     return TASK_PRIORITIES.values.map((priority) => ({
@@ -214,19 +215,19 @@ export function computeBoardDropSchedulePatch(
   groupBy: ExtendedTasksBoardGroupMode,
   todayDate: string,
 ): TaskSchedulePatch | null {
-  if (groupBy === "status" && column.targetStatusId) {
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status && column.targetStatusId) {
     if (task.statusId === column.targetStatusId) return null;
     return { statusId: column.targetStatusId };
   }
-  if (groupBy === "project" && column.targetProjectId !== undefined) {
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Project && column.targetProjectId !== undefined) {
     if (task.projectId === column.targetProjectId) return null;
     return { projectId: column.targetProjectId };
   }
-  if (groupBy === "priority" && column.targetPriority) {
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Priority && column.targetPriority) {
     if (task.priority === column.targetPriority) return null;
     return { priority: column.targetPriority };
   }
-  if (groupBy === "schedule" && column.targetScheduledDate !== undefined) {
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule && column.targetScheduledDate !== undefined) {
     const currentBucket = classifyTaskBucket(
       {
         completedAt: isTaskCompleted(task) ? (task.completedAt ?? task.updatedAt) : null,

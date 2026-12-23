@@ -6,6 +6,7 @@ import {
   FILTER_RULE_OPERATORS,
   isTaskCompleted,
   normalizeFilterRules,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
   type CanonicalFilterRule,
   type ProjectId,
   type SavedViewFilterRule,
@@ -45,7 +46,7 @@ export const TASK_PRIORITY_NONE_VALUE = "none";
 /** Seeds scalar filters as rules; `open` is the neutral default and adds no status chip. */
 export function buildTaskSeedRules(filterState: TaskFilterState): readonly ActiveFilterRule[] {
   const entries: ReadonlyArray<readonly [string, string | null]> = [
-    [TASK_RULE_STATUS, filterState.status === "open" ? null : filterState.status],
+    [TASK_RULE_STATUS, filterState.status === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open ? null : filterState.status],
     [TASK_RULE_WORKFLOW_STATE, filterState.statusId],
     [TASK_RULE_PRIORITY, filterState.priority],
     [TASK_RULE_PROJECT, filterState.projectId],
@@ -73,17 +74,17 @@ function deriveStatusFilter(rules: readonly FilterRuleInput[]): TaskStatusFilter
       ("dimId" in entry ? entry.dimId : entry.dimensionId) === TASK_RULE_STATUS &&
       entry.values.length > 0,
   );
-  if (!rule) return "open";
+  if (!rule) return SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open;
   if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot) {
     const excludesCompleted = rule.values.includes("completed");
     const excludesOpen = rule.values.includes("open");
     const excludesAll = rule.values.includes("all");
-    if (excludesCompleted && !excludesOpen && !excludesAll) return "open";
-    return "all";
+    if (excludesCompleted && !excludesOpen && !excludesAll) return SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open;
+    return SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All;
   }
   const value = resolveSingleInclusionValue([rule], TASK_RULE_STATUS);
-  if (!value) return "all";
-  return value === "open" || value === "completed" || value === "all" ? value : "all";
+  if (!value) return SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All;
+  return SAVED_VIEW_TASK_STATUS_FILTERS.is(value) ? value : SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All;
 }
 
 export function hasTopBarStatusFilter(rules: readonly FilterRuleInput[]): boolean {
@@ -98,7 +99,7 @@ export function resolveAgendaShowCompletedOverride(
   rules: readonly FilterRuleInput[],
 ): boolean | undefined {
   if (!hasTopBarStatusFilter(rules)) return undefined;
-  return deriveStatusFilter(rules) !== "open";
+  return deriveStatusFilter(rules) !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open;
 }
 
 export function normalizeCanonicalTaskRules(

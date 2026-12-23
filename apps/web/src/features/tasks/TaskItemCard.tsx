@@ -4,10 +4,11 @@ import {
   type Space,
   type TaskId,
   type TaskRecord,
+  type TasksQuickAddPreset,
   type WorkflowStateRecord,
   type WorkspaceMember,
 } from "@inkade/core";
-import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
+import { buildClearTaskSchedulePatch, TASKS_QUICK_ADD_PRESETS } from "@inkade/core/pure";
 import { cn } from "@inkade/ui";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
@@ -74,13 +75,13 @@ export interface TaskItemCardProps {
 }
 
 function buildTaskCardSchedulePatch(
-  preset: "today" | "tonight" | "tomorrow" | "anytime",
+  preset: TasksQuickAddPreset,
   todayDate: string,
 ): TaskSchedulePatch {
-  if (preset === "anytime") return buildClearTaskSchedulePatch();
-  if (preset === "tonight") return { scheduledDate: todayDate, scheduledSlot: "evening" };
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Anytime) return buildClearTaskSchedulePatch();
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayDate, scheduledSlot: "evening" };
   return {
-    scheduledDate: preset === "tomorrow" ? computeDeferTargetDate(todayDate, "tomorrow") : todayDate,
+    scheduledDate: preset === TASKS_QUICK_ADD_PRESETS.byKey.Tomorrow ? computeDeferTargetDate(todayDate, "tomorrow") : todayDate,
     scheduledSlot: null,
   };
 }

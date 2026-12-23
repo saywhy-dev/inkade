@@ -565,6 +565,41 @@ void PRIVATE_ARR;
     expect(mobileSurfaces?.isAliasOf).toBe("SURFACE_THEMES");
     expect(mobileSurfaces?.rootCanonicalName).toBe("SURFACE_THEMES");
   });
+
+  test("Wave L2F task, daily, and saved-view preference LiteralSets are registered with root and pure visibility", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const waveL2FRoots = [
+      "SAVED_VIEW_BOARD_GROUPS",
+      "TASKS_VIEW_MODES",
+      "TASKS_GROUP_FILTERS",
+      "TASKS_STATUS_FILTERS",
+      "SAVED_VIEW_TASK_STATUS_FILTERS",
+      "TASKS_QUICK_ADD_PRESETS",
+      "DAILY_VIEW_MODES",
+      "THREADS_VIEW_MODES",
+      "SIDEBAR_MODES",
+    ] as const;
+    for (const name of waveL2FRoots) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.exportedInPure).toBe(true);
+      expect(entry?.isDerivedSubset).toBe(false);
+    }
+    const boardGroupBys = catalog.byName.get("TASKS_BOARD_GROUP_BYS");
+    expect(boardGroupBys).toBeDefined();
+    expect(boardGroupBys?.exportedInRoot).toBe(true);
+    expect(boardGroupBys?.exportedInPure).toBe(true);
+    expect(boardGroupBys?.isDerivedSubset).toBe(true);
+    expect(boardGroupBys?.parentName).toBe("SAVED_VIEW_BOARD_GROUPS");
+    expect(boardGroupBys?.rootCanonicalName).toBe("SAVED_VIEW_BOARD_GROUPS");
+    expect(catalog.byName.get("SAVED_VIEW_TASK_STATUS_FILTERS")?.values).toEqual([
+      "all",
+      "open",
+      "completed",
+    ]);
+    expect(catalog.byName.get("TASKS_STATUS_FILTERS")?.values).toEqual(["all", "open", "done"]);
+  });
 });
 
 describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {

@@ -1,4 +1,4 @@
-import type { EntityCommentId, TaskBucket, TaskId, TaskRecord } from "@inkade/core";
+import { TASKS_VIEW_MODES, type EntityCommentId, type TaskBucket, type TaskId, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTask } from "@inkade/sdk/react";
 import { useRouter } from "@tanstack/react-router";
@@ -249,7 +249,7 @@ export function useTasksWorkspace({
 
   const batch = useTasksBatchAndKeyboard({
     isReadOnly,
-    keyboardEnabled: filterState.viewMode !== "agenda",
+    keyboardEnabled: filterState.viewMode !== TASKS_VIEW_MODES.byKey.Agenda,
     allTasks: listModel.allTasks,
     visibleOrderedTasks,
     dispatchTarget: selection.dispatchTarget,
@@ -272,7 +272,7 @@ export function useTasksWorkspace({
   });
 
   useTasksKeyboardExtras({
-    enabled: filterState.viewMode === "list" || filterState.viewMode === "board",
+    enabled: filterState.viewMode === TASKS_VIEW_MODES.byKey.List || filterState.viewMode === TASKS_VIEW_MODES.byKey.Board,
     isReadOnly,
     dispatchOpen: selection.dispatchTarget !== null,
     visibleOrderedTasks,

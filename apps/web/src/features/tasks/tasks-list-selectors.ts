@@ -3,8 +3,11 @@ import {
   extractInlineTags,
   groupProjectionTasksByBucket,
   isTaskCompleted,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
   tagMatchesHierarchyFilter,
   TASK_BUCKETS,
+  TASKS_GROUP_FILTERS,
+  TASKS_VIEW_MODES,
   WORKFLOW_STATE_CATEGORIES,
   type AdeThreadBinding,
   type ProjectId,
@@ -168,13 +171,13 @@ export function filterWorkspaceTasks(options: {
     const wf = workflowStateById.get(task.statusId);
     const done = isTaskDoneRecord(task, wf);
 
-    if (statusFilter === "open" && done && !recentlyCompletedIds.has(task.id)) return false;
-    if (statusFilter === "completed" && !done) return false;
+    if (statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open && done && !recentlyCompletedIds.has(task.id)) return false;
+    if (statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed && !done) return false;
 
-    if (groupFilter === "today" && task.scheduledDate !== todayStr) return false;
-    if (groupFilter === "overdue" && !isTaskOverdueRecord(task, todayStr, wf)) return false;
-    if (groupFilter === "anytime" && (done || task.scheduledDate !== null)) return false;
-    if (groupFilter === "ade" && !hasTaskAdeBinding(task, bindingsByTaskId)) return false;
+    if (groupFilter === TASKS_GROUP_FILTERS.byKey.Today && task.scheduledDate !== todayStr) return false;
+    if (groupFilter === TASKS_GROUP_FILTERS.byKey.Overdue && !isTaskOverdueRecord(task, todayStr, wf)) return false;
+    if (groupFilter === TASKS_GROUP_FILTERS.byKey.Anytime && (done || task.scheduledDate !== null)) return false;
+    if (groupFilter === TASKS_GROUP_FILTERS.byKey.Ade && !hasTaskAdeBinding(task, bindingsByTaskId)) return false;
 
     if (statusIdFilter !== null && task.statusId !== statusIdFilter) return false;
     if (priorityFilter !== null && task.priority !== priorityFilter) return false;
@@ -207,7 +210,7 @@ export function groupTasksIntoBuckets(options: {
 
   const projectedItems = filteredTasks.map((task) => {
     const wf = workflowStateById.get(task.statusId);
-    const forceOpen = statusFilter === "open" && recentlyCompletedIds.has(task.id);
+    const forceOpen = statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open && recentlyCompletedIds.has(task.id);
     return {
       ...task,
       ...(forceOpen ? { completedAt: null, canceledAt: null } : {}),
@@ -257,7 +260,7 @@ export function buildVisibleOrderedTasks(options: {
     filteredTasks,
     bucketedGroups,
   } = options;
-  if (viewMode === "board" && todayDate && t) {
+  if (viewMode === TASKS_VIEW_MODES.byKey.Board && todayDate && t) {
     return buildTasksBoardColumns({
       tasks: filteredTasks,
       groupBy: boardGroupBy ?? "schedule",
@@ -267,7 +270,11 @@ export function buildVisibleOrderedTasks(options: {
       projects,
     }).flatMap((column) => column.items);
   }
-  if (viewMode !== "list" || groupFilter !== "all" || statusFilter === "completed") {
+  if (
+    viewMode !== TASKS_VIEW_MODES.byKey.List ||
+    groupFilter !== TASKS_GROUP_FILTERS.byKey.All ||
+    statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+  ) {
     return filteredTasks;
   }
   const order: TaskRecord[] = [
@@ -278,7 +285,9 @@ export function buildVisibleOrderedTasks(options: {
     ...bucketedGroups.upcoming,
     ...bucketedGroups.anytime,
   ];
-  if (statusFilter === "all" && showCompletedInAll) order.push(...bucketedGroups.completed);
+  if (statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All && showCompletedInAll) {
+    order.push(...bucketedGroups.completed);
+  }
   return order;
 }
 
@@ -287,10 +296,10 @@ export function buildTaskKpiGroups(
   t: SharedI18nTranslateFn,
 ): readonly TaskKpiGroup[] {
   return [
-    { key: "all", label: t("tasks.groupAll"), count: stats.open },
-    { key: "today", label: t("tasks.groupToday"), count: stats.today },
-    { key: "overdue", label: t("tasks.groupOverdue"), count: stats.overdue, tone: "warning" },
-    { key: "anytime", label: t("tasks.groupAnytime"), count: stats.anytime },
-    { key: "ade", label: t("tasks.groupAde"), count: stats.ade, tone: "primary" },
+    { key: TASKS_GROUP_FILTERS.byKey.All, label: t("tasks.groupAll"), count: stats.open },
+    { key: TASKS_GROUP_FILTERS.byKey.Today, label: t("tasks.groupToday"), count: stats.today },
+    { key: TASKS_GROUP_FILTERS.byKey.Overdue, label: t("tasks.groupOverdue"), count: stats.overdue, tone: "warning" },
+    { key: TASKS_GROUP_FILTERS.byKey.Anytime, label: t("tasks.groupAnytime"), count: stats.anytime },
+    { key: TASKS_GROUP_FILTERS.byKey.Ade, label: t("tasks.groupAde"), count: stats.ade, tone: "primary" },
   ];
 }

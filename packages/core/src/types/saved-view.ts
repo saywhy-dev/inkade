@@ -21,8 +21,23 @@ import {
 import { taskPrioritySchema } from "./task.ts";
 import { SAVED_VIEW_TARGETS, type SavedViewTarget } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import {
+  SAVED_VIEW_BOARD_GROUPS,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_GROUP_FILTERS,
+  TASKS_VIEW_MODES,
+  type SavedViewBoardGroup,
+  type SavedViewTaskStatusFilter,
+} from "../preferences-pure.ts";
 
-export { SAVED_VIEW_TARGETS, type SavedViewTarget };
+export {
+  SAVED_VIEW_BOARD_GROUPS,
+  SAVED_VIEW_TARGETS,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  type SavedViewBoardGroup,
+  type SavedViewTarget,
+  type SavedViewTaskStatusFilter,
+};
 export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS.values);
 
 export const savedViewFilterRuleOperatorSchema = canonicalFilterRuleOperatorSchema;
@@ -31,10 +46,10 @@ export const savedViewFilterRuleSchema = canonicalFilterRuleSchema;
 export type SavedViewFilterRule = CanonicalFilterRule;
 
 export const savedViewTaskFilterSchema = z.object({
-  viewMode: z.enum(["list", "board", "agenda"]).optional(),
-  boardGroup: z.enum(["schedule", "priority", "status", "project"]).optional(),
-  group: z.enum(["all", "today", "overdue", "anytime", "ade"]).optional(),
-  status: z.enum(["all", "open", "completed"]).optional(),
+  viewMode: z.enum(TASKS_VIEW_MODES.values).optional(),
+  boardGroup: z.enum(SAVED_VIEW_BOARD_GROUPS.values).optional(),
+  group: z.enum(TASKS_GROUP_FILTERS.values).optional(),
+  status: z.enum(SAVED_VIEW_TASK_STATUS_FILTERS.values).optional(),
   statusId: workflowStateIdSchema.optional(),
   priority: taskPrioritySchema.optional(),
   projectId: projectIdSchema.optional(),

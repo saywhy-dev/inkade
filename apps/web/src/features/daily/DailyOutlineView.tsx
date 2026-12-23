@@ -1,3 +1,4 @@
+import { DAILY_VIEW_MODES } from "@inkade/core";
 import { DocumentCanvasFrame } from "@inkade/editor/core";
 import {
   Button,
@@ -110,7 +111,7 @@ function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactEl
       <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
         <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3 overflow-hidden">
           {dailyQuery.isPending ? (
-            viewMode === "tasks" ? (
+            viewMode === DAILY_VIEW_MODES.byKey.Tasks ? (
               <TasksListSkeleton
                 className={cn(
                   "w-full",

@@ -1,4 +1,4 @@
-import type { TaskId } from "@inkade/core";
+import { TASKS_VIEW_MODES, type TaskId } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
@@ -68,7 +68,7 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
         bindings={detailTask ? (state.bindingsByTaskId.get(detailTask.id) ?? []) : []}
         convertingNoteToDoc={state.convertNoteToDocMutation.isPending}
         deleting={state.deleteTaskMutation.isPending}
-        finalFocus={() => state.viewMode === "agenda"}
+        finalFocus={() => state.viewMode === TASKS_VIEW_MODES.byKey.Agenda}
         focusedCommentId={state.focusedCommentId}
         loading={state.detailTaskLoading}
         members={state.members}
@@ -141,12 +141,12 @@ function TasksViewMainBody({
   readonly widthScope?: WidthScope | undefined;
 }): React.ReactElement {
   const resolvedScope: WidthScope = widthScope ??
-    (state.viewMode === "list"
+    (state.viewMode === TASKS_VIEW_MODES.byKey.List
       ? { kind: "single-column", canvasWidth: state.canvasWidth }
       : { kind: "board-or-agenda" });
   return (
     <div
-      className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden pb-0 ${state.viewMode === "agenda" ? "gap-0 px-0 pt-0" : "gap-2.5 px-4 pt-3 lg:px-6"} ${resolveWidthContainerClass(resolvedScope)}`}
+      className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden pb-0 ${state.viewMode === TASKS_VIEW_MODES.byKey.Agenda ? "gap-0 px-0 pt-0" : "gap-2.5 px-4 pt-3 lg:px-6"} ${resolveWidthContainerClass(resolvedScope)}`}
       data-testid="tasks-body-container"
     >
       <TasksWorkspaceContent
@@ -201,14 +201,14 @@ function useTasksViewModel(props: TasksViewProps): TasksViewModel {
 
   const restoreKey = state.embeddedInSpaceHub ? "" : buildCurrentRouteRestoreKey();
   useRegisterRouteSnapshotCapturer(restoreKey, () => {
-    if (state.viewMode === "list") {
+    if (state.viewMode === TASKS_VIEW_MODES.byKey.List) {
       return {
         kind: "list",
         scrollTop: listScrollRef.current?.scrollTop ?? 0,
         anchorId: state.selectedTaskId,
       };
     }
-    if (state.viewMode === "board") {
+    if (state.viewMode === TASKS_VIEW_MODES.byKey.Board) {
       return {
         kind: "list",
         scrollTop: boardTrackRef.current?.scrollTop ?? 0,
@@ -222,9 +222,9 @@ function useTasksViewModel(props: TasksViewProps): TasksViewModel {
     restoreKey,
     isReady:
       !state.isTasksPending &&
-      (state.viewMode === "board" || (state.viewMode === "list" && state.filteredTasks.length > 0)),
+      (state.viewMode === TASKS_VIEW_MODES.byKey.Board || (state.viewMode === TASKS_VIEW_MODES.byKey.List && state.filteredTasks.length > 0)),
     getScrollContainer: () =>
-      state.viewMode === "board" ? boardTrackRef.current : listScrollRef.current,
+      state.viewMode === TASKS_VIEW_MODES.byKey.Board ? boardTrackRef.current : listScrollRef.current,
     getItemElement: (id) => state.rowRefs.current.get(id as TaskId) ?? null,
     onScrollToItem: (id) => scrollToTaskIdRef.current?.(id as TaskId),
   });
@@ -234,7 +234,7 @@ function useTasksViewModel(props: TasksViewProps): TasksViewModel {
   useEffect(() => {
     const prev = prevViewModeRef.current;
     prevViewModeRef.current = viewMode;
-    if (prev === "list" && viewMode !== "list") {
+    if (prev === TASKS_VIEW_MODES.byKey.List && viewMode !== TASKS_VIEW_MODES.byKey.List) {
       clearBatchSelection();
     }
   }, [clearBatchSelection, viewMode]);
@@ -354,7 +354,7 @@ function TasksViewInner(props: TasksViewProps = {}): React.ReactElement {
       onShowCompletedInAllChange={(next) => state.setShowCompletedInAll(next)}
       onOpenQuickAdd={state.openQuickAdd}
       onViewModeChange={(next) => {
-        if (state.viewMode === "list" && next !== "list" && state.selectedBatchIds.size > 0) {
+        if (state.viewMode === TASKS_VIEW_MODES.byKey.List && next !== TASKS_VIEW_MODES.byKey.List && state.selectedBatchIds.size > 0) {
           state.clearBatchSelection();
         }
         state.setViewMode(next);

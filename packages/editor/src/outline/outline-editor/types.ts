@@ -1,6 +1,7 @@
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
+  DailyViewMode,
   DocumentId,
   DocumentKind,
   DocumentRecord,
@@ -37,7 +38,7 @@ export type OutlineDeferTarget = "tomorrow" | "next_monday";
  * `document` keeps the exact same stable-nodeId outline document but applies article-like
  * paragraph editing behaviour on top-level items; nested items stay folding outline blocks.
  */
-export type OutlineViewMode = "outline" | "document";
+export type OutlineViewMode = Exclude<DailyViewMode, "tasks">;
 
 export interface ProseMirrorOutlineEditorHandle {
   readonly focusStart: () => void;

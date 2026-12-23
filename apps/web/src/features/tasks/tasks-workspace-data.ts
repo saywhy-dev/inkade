@@ -1,4 +1,9 @@
-import type { TaskId, TaskRecord } from "@inkade/core";
+import {
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_VIEW_MODES,
+  type TaskId,
+  type TaskRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
@@ -101,7 +106,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
 
   const handleCreatedTask = useCallback(
     (createdTask: TaskRecord): void => {
-      if (filterState.statusFilter === "completed") filterState.setStatusFilter("open");
+      if (filterState.statusFilter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed) filterState.setStatusFilter(SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open);
       if (shouldResetGroupForCreatedTask(filterState.groupFilter, createdTask, todayStr)) {
         filterState.setGroupFilter("all");
       }
@@ -126,7 +131,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
   // Agenda owns completion visibility through `preferences.agenda.showCompleted` and the
   // top-bar unified filters, so its backing fetch ignores the default open-only status and
   // list group until an explicit status rule is present.
-  const agendaOwnsTaskScope = filterState.viewMode === "agenda";
+  const agendaOwnsTaskScope = filterState.viewMode === TASKS_VIEW_MODES.byKey.Agenda;
   const listModel = useTasksListModel({
     t,
     todayStr,

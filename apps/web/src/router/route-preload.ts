@@ -8,7 +8,10 @@ import {
   isPrefixedId,
   isValidDailyDate,
   normalizeFilterRules,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
   TASK_FILTER_RULE_DIMENSIONS,
+  TASKS_GROUP_FILTERS,
+  TASKS_STATUS_FILTERS,
   type DocumentRecord,
   type PaginatedDocumentListResponse,
   type TaskFilterRuleDimension,
@@ -155,20 +158,25 @@ function buildLibraryPreloadFilter(
 function buildDefaultTaskFilter(search: TasksSearchParams): ListTasksParams {
   const taskPrefs = usePreferencesStore.getState().preferences.tasks;
   const prefStatus = search.status ?? taskPrefs.statusFilter;
-  const statusFilter = prefStatus === "done" ? "completed" : prefStatus;
+  const statusFilter =
+    prefStatus === TASKS_STATUS_FILTERS.byKey.Done
+      ? SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed
+      : prefStatus;
   const groupFilter = search.group ?? taskPrefs.groupFilter;
   const rules: Array<{ readonly dimId: TaskFilterRuleDimension; readonly operator: "is"; readonly values: readonly string[] }> = [];
-  if (statusFilter !== "all") {
+  if (statusFilter !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All) {
     rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Status, operator: "is", values: [statusFilter] });
   }
   const dateBucket =
-    groupFilter === "today" || groupFilter === "overdue" || groupFilter === "anytime"
+    groupFilter === TASKS_GROUP_FILTERS.byKey.Today ||
+    groupFilter === TASKS_GROUP_FILTERS.byKey.Overdue ||
+    groupFilter === TASKS_GROUP_FILTERS.byKey.Anytime
       ? groupFilter
       : null;
   if (dateBucket) {
     rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Date, operator: "is", values: [dateBucket] });
   }
-  if (groupFilter === "ade") {
+  if (groupFilter === TASKS_GROUP_FILTERS.byKey.Ade) {
     rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Ade, operator: "is", values: ["true"] });
   }
   const encodedRules = encodeFilterRulesToParam(normalizeFilterRules(rules));

@@ -1,4 +1,11 @@
-import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, type TaskId } from "@inkade/core";
+import {
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  SAVED_VIEW_TASK_STATUS_FILTERS,
+  TASKS_GROUP_FILTERS,
+  TASKS_VIEW_MODES,
+  type TaskId,
+} from "@inkade/core";
 import {
   Button,
   cn,
@@ -40,8 +47,8 @@ function TasksLoadingSkeleton({
 }: {
   readonly viewMode: TasksWorkspaceState["viewMode"];
 }): React.ReactElement {
-  if (viewMode === "board") return <TasksBoardSkeleton />;
-  if (viewMode === "agenda") return <TasksAgendaSkeleton />;
+  if (viewMode === TASKS_VIEW_MODES.byKey.Board) return <TasksBoardSkeleton />;
+  if (viewMode === TASKS_VIEW_MODES.byKey.Agenda) return <TasksAgendaSkeleton />;
   return <TasksListSkeleton />;
 }
 
@@ -71,8 +78,8 @@ function resolveTasksEmptyStateSignals(state: TasksWorkspaceState): {
     (!state.embeddedInSpaceHub && state.spaceFilter !== null);
   return {
     hasFilters:
-      state.groupFilter !== "all" ||
-      state.statusFilter !== "open" ||
+      state.groupFilter !== TASKS_GROUP_FILTERS.byKey.All ||
+      state.statusFilter !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open ||
       hasNonSpaceRule ||
       hasScalarFilter,
     hasQuery: state.searchQuery.trim().length > 0,
@@ -242,7 +249,7 @@ export function TasksWorkspaceContent({
     ? state.updateScheduleMutation.variables?.taskId
     : null;
 
-  if (state.viewMode === "board") {
+  if (state.viewMode === TASKS_VIEW_MODES.byKey.Board) {
     return (
       <TasksBoardContentSection
         boardTrackRef={boardTrackRef}
@@ -252,7 +259,7 @@ export function TasksWorkspaceContent({
     );
   }
 
-  if (state.viewMode === "agenda") {
+  if (state.viewMode === TASKS_VIEW_MODES.byKey.Agenda) {
     if (state.agendaFilteredTasks.length === 0 && state.isTasksPartiallyScanned) {
       return <TasksPartialScanState state={state} />;
     }
@@ -263,7 +270,7 @@ export function TasksWorkspaceContent({
       : undefined;
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
-        <Suspense fallback={<TasksLoadingSkeleton viewMode="agenda" />}>
+        <Suspense fallback={<TasksLoadingSkeleton viewMode={TASKS_VIEW_MODES.byKey.Agenda} />}>
           <HotkeysProvider enabled={!state.isReadOnly} scope="view:agenda">
             <LazyTasksAgendaView
               agendaDate={state.agendaDate}
