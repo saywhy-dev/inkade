@@ -558,4 +558,41 @@ describe("objects_root_backfill resumable idempotent repair (Slice 1.2b)", () =>
       { skipSeed: true },
     );
   });
+
+  test("yields to the macrotask queue between chunks so external timers and AbortSignal interleave cleanly", async () => {
+    await withTestDb(
+      async (ctx) => {
+        const wsId = ctx.workspace.id;
+        for (let i = 0; i < 6; i += 1) {
+          await ctx.kernel.proseTree.createDocument(wsId, {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            kind: "article",
+            title: `Yield Doc ${i}`,
+            contentMarkdown: `Body ${i}`,
+          });
+        }
+        const abortController = new AbortController();
+        let timerRanBetweenChunks = false;
+        const backfillPromise = runObjectsRootBackfill(ctx.kernel, {
+          chunkSize: 1,
+          signal: abortController.signal,
+        });
+        setTimeout(() => {
+          timerRanBetweenChunks = true;
+          abortController.abort();
+        }, 0);
+        const result = await backfillPromise;
+        expect(timerRanBetweenChunks).toBe(true);
+        expect(result.status).toBe("aborted");
+        expect(result.chunksProcessed).toBeGreaterThanOrEqual(1);
+        expect(result.chunksProcessed).toBeLessThan(6);
+        expect(readObjectsRootBackfillProgress(ctx.sqlite)?.completed).toBe(false);
+
+        const resumed = await runObjectsRootBackfill(ctx.kernel, { chunkSize: 2 });
+        expect(resumed.status).toBe("completed");
+        assertObjectsRootParity(ctx.sqlite);
+      },
+      { seedMode: "structure_only" },
+    );
+  });
 });

@@ -28,10 +28,9 @@ const TAG_TRUST_TIER_CASE_SQL =
           WHEN 'entity_comment' THEN ec.trust_tier
           ELSE NULL END END`;
 
-/** Excludes system-hidden documents, hidden outline parents, and hidden `custom:*` objects. */
+/** Excludes system-hidden object roots, hidden documents, and hidden outline parents symmetrically with tag mutations. */
 export const TAG_USER_VISIBILITY_SQL =
-  `(d.id IS NULL OR d.visibility = 'user') AND (outline_doc.id IS NULL OR outline_doc.visibility = 'user')
-   AND (NOT ${CUSTOM_TYPE_PREDICATE} OR er.visibility = 'user')`;
+  `er.visibility = 'user' AND (d.id IS NULL OR d.visibility = 'user') AND (outline_doc.id IS NULL OR outline_doc.visibility = 'user')`;
 
 /** Scope columns shared by every raw-SQL `entity_tags` query. */
 const TAG_SCOPE_COLUMNS = {

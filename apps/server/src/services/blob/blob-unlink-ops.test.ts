@@ -511,7 +511,30 @@ describe("services/blob/blob-unlink-ops", () => {
     expect(afterRollback[0]?.quarantinePath).toBe(quarantinedPath);
     expect(afterRollback[0]?.lastErrorCode).toBe("SQLITE_BUSY");
 
-    // P1-2-B: Startup/GC retry deletes BOTH .quarantine/A and the waiting canonical file, then clears the ledger.
+    // P2-2: If retry deletes .quarantine/A and then canonical release hits a DB error before
+    // unlinking canonical, the durable ledger row must stay tracked as canonical intent (no orphan window).
+    const retryDbFailSpy = spyOn(
+      harness.instance.kernel.blob,
+      "countLiveAttachmentsByStorageKey",
+    ).mockRejectedValueOnce(Object.assign(new Error("transient db err"), { code: "SQLITE_BUSY" }));
+    try {
+      await retryPendingBlobUnlinksWithIntent(
+        { ...deps, blobStore: localStore },
+        wsId,
+        "2026-12-23T00:08:00.000Z",
+      );
+    } finally {
+      retryDbFailSpy.mockRestore();
+    }
+    expect(existsSync(quarantinedAbs)).toBe(false);
+    expect(existsSync(canonicalAbs)).toBe(true);
+    const afterPartialRetry =
+      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
+    expect(afterPartialRetry).toHaveLength(1);
+    expect(afterPartialRetry[0]?.quarantinePath).toBe(key);
+    expect(afterPartialRetry[0]?.lastErrorCode).toBe("SQLITE_BUSY");
+
+    // P1-2-B: Subsequent retry drains the waiting canonical file and clears the ledger.
     await retryPendingBlobUnlinksWithIntent(
       { ...deps, blobStore: localStore },
       wsId,

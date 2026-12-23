@@ -246,8 +246,15 @@ export async function retryPendingBlobUnlinksWithIntent(
           });
         }
         await deps.blobStore.deleteObject(entry.quarantinePath);
-        await deps.kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
-        // Also reconcile any unreferenced canonical file that waited behind the stuck quarantine row.
+        // Transition the durable ledger row in-place from .quarantine/* to canonical intent BEFORE
+        // releasing canonical, so a crash or DB error cannot drop the row and orphan canonical.
+        await deps.kernel.blob.recordPendingBlobUnlink(
+          scopedWorkspaceId,
+          entry.storageKey,
+          entry.storageKey,
+          nowIsoValue,
+          null,
+        );
         await releaseBlobIfUnreferencedLocked(
           { ...deps, nowIso: () => nowIsoValue },
           scopedWorkspaceId,

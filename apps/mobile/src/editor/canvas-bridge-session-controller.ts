@@ -361,29 +361,25 @@ export class CanvasBridgeSessionController {
       getOutgoingFlushDocId: () => this.outgoingFlushDocId,
       getHandlers: this.options.getHandlers,
     });
-    try {
-      dispatchMobileCanvasToHostMessage(rawData, {
-        ...this.options.getHandlers(),
-        ...scopedHandlers,
-        onFlushAck: (ack) => {
-          this.flushLedger.acknowledge(ack.requestId, ack.ok, {
-            generation: this.switchGeneration,
-          });
-          this.options.getHandlers().onFlushAck?.(ack);
-        },
-        onBridgeAuthMismatch: (mismatch) => {
-          this.options.getHandlers().onBridgeAuthMismatch?.(mismatch);
-          if (!this.destroyed && (this.options.isActiveForeground?.() ?? true)) {
-            this.options.onBridgeAuthMismatchActive?.();
-          }
-        },
-        onSessionTokenRotated: (ack) => this.handleSessionTokenRotated(ack),
-        onRuntimeError: (runtimeError) => this.handleRuntimeError(runtimeError.error),
-        onReady: (readyDocId) => this.handleReady(readyDocId),
-      });
-    } catch {
-      /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
-    }
+    dispatchMobileCanvasToHostMessage(rawData, {
+      ...this.options.getHandlers(),
+      ...scopedHandlers,
+      onFlushAck: (ack) => {
+        this.flushLedger.acknowledge(ack.requestId, ack.ok, {
+          generation: this.switchGeneration,
+        });
+        this.options.getHandlers().onFlushAck?.(ack);
+      },
+      onBridgeAuthMismatch: (mismatch) => {
+        this.options.getHandlers().onBridgeAuthMismatch?.(mismatch);
+        if (!this.destroyed && (this.options.isActiveForeground?.() ?? true)) {
+          this.options.onBridgeAuthMismatchActive?.();
+        }
+      },
+      onSessionTokenRotated: (ack) => this.handleSessionTokenRotated(ack),
+      onRuntimeError: (runtimeError) => this.handleRuntimeError(runtimeError.error),
+      onReady: (readyDocId) => this.handleReady(readyDocId),
+    });
   }
 
   destroy(): void {

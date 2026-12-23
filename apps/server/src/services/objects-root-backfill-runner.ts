@@ -148,7 +148,9 @@ export function createObjectsRootBackfillRunner(
     started = true;
     if (options.signal.aborted) {
       internalAbort.abort();
-      activePromise = execute();
+      activePromise = new Promise<ObjectsRootBackfillMetrics | null>((resolve) => {
+        settleExecution(execute(), resolve);
+      });
       return;
     }
     externalAbortListener = () => {

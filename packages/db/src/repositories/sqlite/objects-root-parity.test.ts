@@ -786,6 +786,39 @@ describe("objects root parity (Slice 1.1a)", () => {
           .get()!;
         expect(hiddenDocAfter.contentMarkdown).toBe("Body with #hidden-only-tag");
         expect(hiddenDocAfter.version).toBe(hiddenDoc.version);
+
+        // Built-in object roots marked system_hidden stay symmetrically excluded from listTags, scope counts, and rewrites.
+        const hiddenTask = await ctx.kernel.work.createTask(wsId, {
+          spaceId: projectsSpace,
+          title: "Hidden Task Root",
+          descriptionMarkdown: "Task with #hidden-task-tag",
+        });
+        await ctx.kernel.object.attachTag(
+          wsId,
+          projectsSpace,
+          { entityType: "task", entityId: hiddenTask.id },
+          "hidden-task-tag",
+        );
+        ctx.sqlite
+          .query("UPDATE objects SET visibility = 'system_hidden' WHERE type_id = 'task' AND id = ?")
+          .run(hiddenTask.id);
+        expect(
+          (await ctx.kernel.object.listTags(wsId)).map((entry) => entry.tagKey),
+        ).not.toContain("hidden-task-tag");
+        expect(
+          await ctx.kernel.object.countOutOfScopeTaggedEntities(
+            wsId,
+            "hidden-task-tag",
+            ["*"],
+            { spaceIds: [researchSpace] },
+          ),
+        ).toBe(0);
+        await ctx.kernel.object.renameOrMergeTag(wsId, "hidden-task-tag", "renamed-hidden-task-tag");
+        const hiddenTaskTagsAfter = await ctx.kernel.object.listEntityTags(wsId, {
+          entityType: "task",
+          entityId: hiddenTask.id,
+        });
+        expect(hiddenTaskTagsAfter.map((t) => t.tagKey)).toEqual(["hidden-task-tag"]);
       },
       { seedMode: "structure_only" },
     );

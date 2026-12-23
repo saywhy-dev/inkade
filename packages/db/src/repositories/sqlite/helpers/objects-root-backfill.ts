@@ -80,7 +80,14 @@ export interface RunObjectsRootBackfillOptions {
   readonly onChunkCompleted?:
     | ((chunk: ObjectsRootBackfillChunkInfo) => void | Promise<void>)
     | undefined;
+  readonly yieldToEventLoop?: (() => Promise<void>) | undefined;
   readonly now?: (() => string) | undefined;
+}
+
+function defaultYieldToEventLoop(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
 }
 
 interface BackfillFieldMapping {
@@ -360,14 +367,16 @@ function emitMetrics(
   return metrics;
 }
 
-function recordErrorOnCursor(
-  sqlite: Database,
+async function recordErrorOnCursor(
+  kernel: Pick<InkadeDbKernel, "sqlite" | "tx">,
   cursor: BackfillCursorState,
   primaryMessage: string,
   ts: string,
-): string {
+): Promise<string> {
   try {
-    persistCursorRow(sqlite, { ...cursor, completed: false, lastError: primaryMessage }, ts);
+    await kernel.tx.runAtomic(() => {
+      persistCursorRow(kernel.sqlite, { ...cursor, completed: false, lastError: primaryMessage }, ts);
+    });
     return primaryMessage;
   } catch (persistErr) {
     return `${primaryMessage}; failed to persist error cursor: ${formatErrorMessage(persistErr)}`;
@@ -484,6 +493,7 @@ export async function runObjectsRootBackfill(
   const chunkSize = resolveChunkSize(options.chunkSize);
   const clock = options.now ?? nowIso;
   const signal = options.signal;
+  const yieldToEventLoop = options.yieldToEventLoop ?? defaultYieldToEventLoop;
 
   let runChunks = 0;
   let runScanned = 0;
@@ -499,6 +509,7 @@ export async function runObjectsRootBackfill(
   }
 
   try {
+    await kernel.tx.waitForActiveTransactionToSettle();
     const persisted = readCursorRow(kernel.sqlite);
     if (persisted?.completed && !options.forceRescan) {
       return emitMetrics(
@@ -549,8 +560,8 @@ export async function runObjectsRootBackfill(
         applyOneChunkTx(kernel.sqlite, spec, cursor, chunkSize, clock()),
       );
     } catch (err) {
-      const errorMessage = recordErrorOnCursor(
-        kernel.sqlite,
+      const errorMessage = await recordErrorOnCursor(
+        kernel,
         cursor,
         formatErrorMessage(err),
         clock(),
@@ -580,8 +591,8 @@ export async function runObjectsRootBackfill(
         try {
           await options.onChunkCompleted(chunk);
         } catch (err) {
-          const errorMessage = recordErrorOnCursor(
-            kernel.sqlite,
+          const errorMessage = await recordErrorOnCursor(
+            kernel,
             cursor,
             formatErrorMessage(err),
             clock(),
@@ -601,6 +612,9 @@ export async function runObjectsRootBackfill(
           throw err;
         }
       }
+      if (!cursor.completed && !signal?.aborted) {
+        await yieldToEventLoop();
+      }
     }
   }
 
@@ -619,8 +633,8 @@ export async function runObjectsRootBackfill(
       });
       cursor = finalCursor;
     } catch (err) {
-      const errorMessage = recordErrorOnCursor(
-        kernel.sqlite,
+      const errorMessage = await recordErrorOnCursor(
+        kernel,
         cursor,
         formatErrorMessage(err),
         clock(),
