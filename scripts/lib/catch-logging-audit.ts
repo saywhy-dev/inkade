@@ -513,7 +513,7 @@ function isParameterMutatedInOwner(param: ts.ParameterDeclaration, paramName: st
     ts.forEachChild(curr, visit);
   };
   for (const sibling of owner.parameters) {
-    if (sibling.initializer) visit(sibling.initializer);
+    visit(sibling);
     if (mutated) return true;
   }
   if (owner.body) visit(owner.body);

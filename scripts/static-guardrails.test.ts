@@ -5963,6 +5963,43 @@ export function badParamAngleAssertReassign(ctx: EngineRuntimeContext) {
 }
 `,
       },
+      {
+        file: "packages/sync-engine/src/core/neg-ctor-destructured-sibling-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class CtorDestructuredSiblingReassignRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor(ctx: EngineRuntimeContext, { _m = (ctx = makeFake()) }: { _m?: EngineRuntimeContext }) {
+    void _m;
+    this.ctx = ctx;
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-fn-destructured-sibling-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export function badFnDestructuredSiblingReassign(
+  ctx: EngineRuntimeContext,
+  { _m = (ctx = makeFake()) }: { _m?: EngineRuntimeContext },
+) {
+  void _m;
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+}
+`,
+      },
     ];
 
     for (const fixture of negativeFixtures) {
