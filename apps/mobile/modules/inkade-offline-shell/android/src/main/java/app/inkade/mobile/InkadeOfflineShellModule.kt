@@ -450,9 +450,27 @@ class InkadeOfflineShellModule : Module() {
         }
         val jsonFile = resolveStagedShareFile(ctx, handle) ?: return@synchronized null
         if (!jsonFile.isFile) return@synchronized null
+        val raw = runCatching { jsonFile.readText(Charsets.UTF_8) }.getOrNull() ?: return@synchronized null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@synchronized null
+        if (obj.optBoolean("consumed", false)) return@synchronized null
+        val nowMs = System.currentTimeMillis()
+        val createdAt = obj.optLong("createdAt", 0L)
+        if (createdAt <= 0L || nowMs - createdAt > SHARE_STAGING_TTL_MS) {
+          runCatching { jsonFile.delete() }
+          return@synchronized null
+        }
+        val attachment = obj.optJSONObject("attachment") ?: return@synchronized null
+        val attachmentUri = attachment.optString("uri").trim()
+        if (attachmentUri.isEmpty() || attachmentUri.contains("..") || !SHARE_ATTACHMENT_BASENAME_REGEX.matches(attachmentUri)) {
+          return@synchronized null
+        }
+        val attachmentName = attachment.optString("name").trim()
+        if (name != attachmentUri && (attachmentName.isEmpty() || name != attachmentName)) {
+          return@synchronized null
+        }
         val root = File(ctx.cacheDir.canonicalFile, SHARE_STAGING_DIR_NAME).canonicalFile
         val rootPrefix = if (root.path.endsWith(File.separator)) root.path else root.path + File.separator
-        val file = File(root, name).canonicalFile
+        val file = File(root, attachmentUri).canonicalFile
         if (!file.path.startsWith(rootPrefix) || !file.isFile || file.length() > 10L * 1024L * 1024L) {
           return@synchronized null
         }

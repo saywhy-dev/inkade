@@ -13,6 +13,7 @@ import {
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   useInkadeProjectMilestones,
   useInkadeProjects,
@@ -23,7 +24,7 @@ import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calen
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { LayersIcon } from "@solar-icons/react-native/linear/layers";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { MobileCard, MobileChip, MobileRow } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
@@ -489,17 +490,25 @@ export function TaskDetailMetaSection({
   const milestonesQuery = useInkadeProjectMilestones(task.projectId ? task.projectId : undefined, {
     enabled: remoteEnabled && Boolean(task.projectId),
   });
+  const readTaskDetailSpaces = useCallback(
+    (replica: LocalReplicaStore) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
+  const readTaskDetailProjects = useCallback(
+    (replica: LocalReplicaStore) => readLocalVaultProjects(replica),
+    [],
+  );
   const localSpaces = useLocalVaultReplicaValue(
     localVaultSession,
     isLocalOnly && isQueryEnabled && !spacesProp,
-    (replica) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    readTaskDetailSpaces,
     [],
     "task-detail-spaces",
   );
   const localProjects = useLocalVaultReplicaValue(
     localVaultSession,
     isLocalOnly && isQueryEnabled && !projectsProp,
-    (replica) => readLocalVaultProjects(replica),
+    readTaskDetailProjects,
     [],
     "task-detail-projects",
   );

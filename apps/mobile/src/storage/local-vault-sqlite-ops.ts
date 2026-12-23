@@ -336,6 +336,30 @@ export async function collectOutlineTextInTx(
   return parts.join("\n");
 }
 
+export type LocalVaultCorruptEntityReason = "json_parse_failed" | "non_object_json";
+
+export class LocalVaultCorruptEntityError extends Error {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly reason: LocalVaultCorruptEntityReason;
+
+  constructor(
+    entityType: OpenEntityType,
+    entityId: string,
+    reason: LocalVaultCorruptEntityReason,
+    options?: { readonly cause?: unknown },
+  ) {
+    super(
+      `Local vault entity ${entityType}:${entityId} is corrupt (${reason})`,
+      options && "cause" in options ? { cause: options.cause } : undefined,
+    );
+    this.name = "LocalVaultCorruptEntityError";
+    this.entityType = entityType;
+    this.entityId = entityId;
+    this.reason = reason;
+  }
+}
+
 export async function readExistingVersionInTx(
   tx: SqliteExecutor,
   entityType: OpenEntityType,
@@ -346,16 +370,21 @@ export async function readExistingVersionInTx(
     [makeEntityKey(entityType, entityId)],
   );
   if (!row) return null;
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(row.data_json) as unknown;
-    return {
-      version: row.version !== null ? Number(row.version) : 0,
-      data: isPlainRecord(parsed) ? parsed : {},
-    };
-  } catch (err) {
-    ignoreExpectedError(err, "parse_invalid");
-    return { version: row.version !== null ? Number(row.version) : 0, data: {} };
+    parsed = JSON.parse(row.data_json) as unknown;
+  } catch (error) {
+    throw new LocalVaultCorruptEntityError(entityType, entityId, "json_parse_failed", {
+      cause: error,
+    });
   }
+  if (!isPlainRecord(parsed)) {
+    throw new LocalVaultCorruptEntityError(entityType, entityId, "non_object_json");
+  }
+  return {
+    version: row.version !== null ? Number(row.version) : 0,
+    data: parsed,
+  };
 }
 
 export async function deleteEntityRowsInTx(

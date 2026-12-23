@@ -87,7 +87,7 @@ function readSavedViewRuleFieldValue(doc: DocumentSummary, dimId: string): unkno
 
 function matchesSavedViewRuleValue(actual: unknown, values: readonly string[]): boolean {
   const wanted = values.map((value) => value.trim().toLowerCase()).filter(Boolean);
-  if (wanted.length === 0) return true;
+  if (wanted.length === 0) return false;
   if (Array.isArray(actual)) {
     return actual.some((item) =>
       wanted.includes(normalizeRuleLookupValue(item)),
@@ -102,7 +102,7 @@ function matchesSavedViewRule(
   rule: SavedViewFilterRule,
 ): boolean {
   const values = rule.values;
-  if (!Array.isArray(values) || values.length === 0) return true;
+  if (!Array.isArray(values) || values.length === 0) return false;
   const operator = rule.operator;
   if (operator !== FILTER_RULE_OPERATORS.byKey.Is && operator !== FILTER_RULE_OPERATORS.byKey.IsAnyOf && operator !== FILTER_RULE_OPERATORS.byKey.IsNot) {
     return false;
@@ -526,15 +526,26 @@ export async function resolvePublicDocDetailOp(
         }),
       );
       return {
-        ...node,
+        id: node.id,
+        documentId: node.documentId,
+        parentNodeId: node.parentNodeId,
+        orderKey: node.orderKey,
         contentMarkdown: safeContentMarkdown,
         contentText: safeContentText,
         noteMarkdown: safeNoteMarkdown,
         noteText: safeNoteText,
-        mirrorOfNodeId: null,
-        rolledOverToDocId: null,
+        checked: node.checked,
+        collapsed: node.collapsed,
+        authorType: node.authorType,
         authorId: null,
         sourceBindingId: null,
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
+        createdAt: node.createdAt,
+        updatedAt: node.updatedAt,
+        deletedAt: null,
       };
     });
 

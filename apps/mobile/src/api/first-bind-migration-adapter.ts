@@ -1,17 +1,12 @@
 import {
   AUDIT_PRINCIPAL_KINDS,
   CORE_ENTITY_TYPES,
-  DOCUMENT_KINDS,
-  ENTITY_LINK_RELATION_KINDS,
   ignoreExpectedError,
   isPlainRecord,
-  isValidOrderKey,
   MIGRATION_TARGET_STATES,
   normalizeBaseUrl,
   sha256Hex,
-  TASK_PRIORITIES,
   TOKEN_PERMISSIONS,
-  WORKFLOW_STATE_CATEGORIES,
   type MigrationTargetPreflight,
   type WorkflowStateRecord,
 } from "@inkade/core";
@@ -28,9 +23,17 @@ import {
 } from "../storage/local-vault-registry.ts";
 import type { LocalVaultStoreHandle } from "../storage/local-vault-store.ts";
 import {
-  resolveMigrationProjectStatus,
-  resolveMigrationWorkflowState,
+  detectLossyFirstBindFields,
+  type LossyFirstBindField,
 } from "./first-bind-migration-helpers.ts";
+import {
+  createHttpError,
+  extractNestedId,
+  mapEntityIdOrThrow,
+  readNonEmptyStr,
+  resolveCommitRequest,
+  type CommitPostCreateAction,
+} from "./first-bind-migration-payloads.ts";
 import {
   cancelFirstBindMigration,
   resumeFirstBindMigration,
@@ -43,24 +46,11 @@ import {
   type MigrationPreflightState,
 } from "./first-bind-migration-runner.ts";
 
-export { cancelFirstBindMigration, type FirstBindMigrationResult };
-
-export interface MigrationHttpError extends Error {
-  readonly status: number;
-  readonly code: string;
-}
-
-function createHttpError(status: number, code: string, message: string): MigrationHttpError {
-  const err = new Error(message) as MigrationHttpError;
-  err.name = "MigrationHttpError";
-  Object.defineProperty(err, "status", { value: status, enumerable: true });
-  Object.defineProperty(err, "code", { value: code, enumerable: true });
-  return err;
-}
+export { cancelFirstBindMigration, detectLossyFirstBindFields, type FirstBindMigrationResult };
+export type { LossyFirstBindField };
+export type { MigrationHttpError } from "./first-bind-migration-payloads.ts";
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const PROJECT_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PROJECT_KEY_PREFIX_RE = /^[A-Z][A-Z0-9]{1,7}$/;
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
   let out = "";
@@ -138,404 +128,6 @@ function mapPreflightState(state: MigrationTargetPreflight["state"]): MigrationP
   return "has_user_content";
 }
 
-function mapEntityIdOrThrow(
-  entityIdMap: ReadonlyMap<string, string>,
-  entityType: string,
-  localId: string | null | undefined,
-  fieldLabel: string,
-): string | null {
-  if (!localId) return null;
-  const mapped = entityIdMap.get(`${entityType}:${localId}`);
-  if (!mapped) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Missing remote ID mapping for ${fieldLabel} "${localId}" (${entityType})`,
-    );
-  }
-  return mapped;
-}
-
-function rewriteBlobReferences(
-  markdown: string,
-  blobIdMap: ReadonlyMap<string, string>,
-): string {
-  let next = markdown;
-  for (const [localBlobId, remoteBlobId] of blobIdMap.entries()) {
-    if (localBlobId === remoteBlobId || !next.includes(localBlobId)) continue;
-    next = next.split(localBlobId).join(remoteBlobId);
-  }
-  return next;
-}
-
-function readStr(data: Record<string, unknown>, key: string): string | undefined {
-  const val = data[key];
-  return typeof val === "string" ? val : undefined;
-}
-
-function readNonEmptyStr(data: Record<string, unknown>, key: string): string | undefined {
-  const val = data[key];
-  if (typeof val !== "string") return undefined;
-  const trimmed = val.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readStrEmpty(data: Record<string, unknown>, key: string): string {
-  const val = data[key];
-  return typeof val === "string" ? val : "";
-}
-
-function readStrArray(data: Record<string, unknown>, key: string): string[] {
-  const val = data[key];
-  return Array.isArray(val) ? val.filter((v): v is string => typeof v === "string") : [];
-}
-
-interface CommitRequestContext {
-  readonly entityType: string;
-  readonly entity: StoredSyncEntity;
-  readonly data: Record<string, unknown>;
-  readonly mappedSpaceId: string | null;
-  readonly blobIdMap: ReadonlyMap<string, string>;
-  readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly WorkflowStateRecord[];
-}
-
-interface CommitRequestSpec {
-  readonly path: string;
-  readonly body: Record<string, unknown>;
-  readonly extractId: (json: unknown) => string;
-  readonly markCompletedAfterCreate?: boolean | undefined;
-}
-
-function buildSpaceCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const spaceType = CORE_ENTITY_TYPES.byKey.Space;
-  const icon = readNonEmptyStr(ctx.data, "icon");
-  const color = readNonEmptyStr(ctx.data, "color");
-  const defaultKind = readNonEmptyStr(ctx.data, "defaultKind");
-  const slug = readNonEmptyStr(ctx.data, "slug") ?? ctx.entity.entityId;
-  const sortOrder = ctx.data["sortOrder"];
-  return {
-    path: "/api/v1/spaces",
-    body: {
-      name: readNonEmptyStr(ctx.data, "name") ?? ctx.entity.entityId,
-      slug,
-      parentId: mapEntityIdOrThrow(
-        ctx.entityIdMap,
-        spaceType,
-        readNonEmptyStr(ctx.data, "parentId"),
-        "space.parentId",
-      ),
-      ...(icon ? { icon } : {}),
-      ...(color ? { color } : {}),
-      ...(defaultKind ? { defaultKind } : {}),
-      ...(typeof sortOrder === "number" && Number.isInteger(sortOrder) ? { sortOrder } : {}),
-    },
-    extractId: (json) => extractNestedId(json, "space"),
-  };
-}
-
-function requireMappedSpaceId(ctx: CommitRequestContext): string {
-  if (!ctx.mappedSpaceId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Entity "${ctx.entityType}:${ctx.entity.entityId}" requires a mapped target spaceId`,
-    );
-  }
-  return ctx.mappedSpaceId;
-}
-
-function buildDocumentCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const rawMd = readStrEmpty(ctx.data, "contentMarkdown");
-  const dailyDate = readNonEmptyStr(ctx.data, "dailyDate");
-  const sourceUrl = readNonEmptyStr(ctx.data, "sourceUrl");
-  return {
-    path: "/api/v1/documents",
-    body: {
-      spaceId: requireMappedSpaceId(ctx),
-      kind: readNonEmptyStr(ctx.data, "kind") ?? DOCUMENT_KINDS.byKey.Article,
-      title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-      contentMarkdown: rewriteBlobReferences(rawMd, ctx.blobIdMap),
-      tags: readStrArray(ctx.data, "tags"),
-      pinned: ctx.data["pinned"] === true,
-      ...(dailyDate ? { dailyDate } : {}),
-      ...(sourceUrl ? { sourceUrl } : {}),
-    },
-    extractId: (json) => extractNestedId(json, "document"),
-  };
-}
-
-function buildOutlineNodeCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const rawDocId =
-    readNonEmptyStr(ctx.data, "documentId") ??
-    (ctx.entity.scopeRootId ? ctx.entity.scopeRootId.trim() : undefined);
-  const mappedDocId = mapEntityIdOrThrow(ctx.entityIdMap, docType, rawDocId, "outline_node.documentId");
-  if (!mappedDocId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Outline node "${ctx.entity.entityId}" is missing documentId`,
-    );
-  }
-  const mappedParentId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.OutlineNode,
-    readNonEmptyStr(ctx.data, "parentNodeId"),
-    "outline_node.parentNodeId",
-  );
-  const noteMarkdown = readStr(ctx.data, "noteMarkdown");
-  const orderKey = readNonEmptyStr(ctx.data, "orderKey");
-  return {
-    path: "/api/v1/outline-nodes",
-    body: {
-      documentId: mappedDocId,
-      parentNodeId: mappedParentId,
-      ...(orderKey && isValidOrderKey(orderKey) ? { orderKey } : {}),
-      contentMarkdown: rewriteBlobReferences(readStrEmpty(ctx.data, "contentMarkdown"), ctx.blobIdMap),
-      ...(noteMarkdown !== undefined ? { noteMarkdown } : {}),
-      ...(typeof ctx.data["checked"] === "boolean" ? { checked: ctx.data["checked"] } : {}),
-    },
-    extractId: (json) => extractNestedId(json, "node"),
-  };
-}
-
-function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const status = resolveMigrationProjectStatus(
-    readNonEmptyStr(ctx.data, "status") ?? readNonEmptyStr(ctx.data, "statusId"),
-  );
-  const icon = readNonEmptyStr(ctx.data, "icon");
-  const color = readNonEmptyStr(ctx.data, "color");
-  const rawSlug = readNonEmptyStr(ctx.data, "slug");
-  const rawKeyPrefix = readNonEmptyStr(ctx.data, "keyPrefix")?.toUpperCase();
-  const startDate = readNonEmptyStr(ctx.data, "startDate");
-  const targetDate = readNonEmptyStr(ctx.data, "targetDate");
-  const sortOrder = ctx.data["sortOrder"];
-  return {
-    path: "/api/v1/projects",
-    body: {
-      spaceId: requireMappedSpaceId(ctx),
-      name:
-        readNonEmptyStr(ctx.data, "name") ??
-        readNonEmptyStr(ctx.data, "title") ??
-        ctx.entity.entityId,
-      summary: readStrEmpty(ctx.data, "summary"),
-      ...(status ? { status } : {}),
-      ...(rawSlug && PROJECT_SLUG_RE.test(rawSlug) ? { slug: rawSlug } : {}),
-      ...(rawKeyPrefix && PROJECT_KEY_PREFIX_RE.test(rawKeyPrefix)
-        ? { keyPrefix: rawKeyPrefix }
-        : {}),
-      ...(icon ? { icon } : {}),
-      ...(color ? { color } : {}),
-      ...(startDate ? { startDate } : {}),
-      ...(targetDate ? { targetDate } : {}),
-      ...(typeof sortOrder === "number" && Number.isInteger(sortOrder) ? { sortOrder } : {}),
-    },
-    extractId: (json) => extractNestedId(json, "project"),
-  };
-}
-
-function buildTaskCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const rawStatusId = readNonEmptyStr(ctx.data, "statusId");
-  const completedAt = readNonEmptyStr(ctx.data, "completedAt");
-  const canceledAt = readNonEmptyStr(ctx.data, "canceledAt");
-  const matchedState = resolveMigrationWorkflowState(
-    ctx.workflowStates,
-    rawStatusId,
-    completedAt,
-    canceledAt,
-  );
-  const rawPriority = readNonEmptyStr(ctx.data, "priority");
-  const orderKey = readNonEmptyStr(ctx.data, "orderKey");
-  const dueDate = readNonEmptyStr(ctx.data, "dueDate");
-  const scheduledDate = readNonEmptyStr(ctx.data, "scheduledDate");
-  const projectId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.Project,
-    readNonEmptyStr(ctx.data, "projectId"),
-    "task.projectId",
-  );
-  const parentTaskId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.Task,
-    readNonEmptyStr(ctx.data, "parentTaskId"),
-    "task.parentTaskId",
-  );
-  const shouldComplete =
-    Boolean(completedAt) ||
-    matchedState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
-  return {
-    path: "/api/v1/tasks",
-    body: {
-      spaceId: requireMappedSpaceId(ctx),
-      title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-      ...(matchedState ? { statusId: matchedState.id } : {}),
-      ...(rawPriority && TASK_PRIORITIES.is(rawPriority) ? { priority: rawPriority } : {}),
-      ...(orderKey && isValidOrderKey(orderKey) ? { orderKey } : {}),
-      projectId,
-      parentTaskId,
-      dueDate: dueDate ?? null,
-      scheduledDate: scheduledDate ?? null,
-      descriptionMarkdown: rewriteBlobReferences(
-        readStrEmpty(ctx.data, "descriptionMarkdown"),
-        ctx.blobIdMap,
-      ),
-      tags: readStrArray(ctx.data, "tags"),
-      parseQuickSyntax: false,
-    },
-    extractId: (json) => extractNestedId(json, "task"),
-    markCompletedAfterCreate: shouldComplete,
-  };
-}
-
-const VALID_ENTITY_LINK_RELATION_KINDS: ReadonlySet<string> = new Set(
-  ENTITY_LINK_RELATION_KINDS.values,
-);
-
-function buildEntityLinkCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const srcType = readNonEmptyStr(ctx.data, "srcType") ?? docType;
-  const dstType = readNonEmptyStr(ctx.data, "dstType") ?? docType;
-  const rawKind = readNonEmptyStr(ctx.data, "relationKind");
-  const relationKind =
-    rawKind && VALID_ENTITY_LINK_RELATION_KINDS.has(rawKind)
-      ? rawKind
-      : ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo;
-  const srcId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    srcType,
-    readNonEmptyStr(ctx.data, "srcId"),
-    "entity_link.srcId",
-  );
-  if (!srcId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Entity link "${ctx.entity.entityId}" is missing srcId`,
-    );
-  }
-  const dstId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    dstType,
-    readNonEmptyStr(ctx.data, "dstId"),
-    "entity_link.dstId",
-  );
-  const dstUnresolvedKey = readNonEmptyStr(ctx.data, "dstUnresolvedKey");
-  return {
-    path: "/api/v1/entity-links",
-    body: {
-      srcType,
-      srcId,
-      dstType,
-      dstId,
-      ...(dstId === null && dstUnresolvedKey ? { dstUnresolvedKey } : {}),
-      relationKind,
-    },
-    extractId: (json) => {
-      if (isPlainRecord(json)) {
-        if (isPlainRecord(json["link"]) && typeof json["link"]["id"] === "string" && json["link"]["id"].trim()) {
-          return json["link"]["id"];
-        }
-        if (isPlainRecord(json["entityLink"]) && typeof json["entityLink"]["id"] === "string" && json["entityLink"]["id"].trim()) {
-          return json["entityLink"]["id"];
-        }
-      }
-      return extractNestedId(json, "link");
-    },
-  };
-}
-
-function buildCustomObjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const coverLocal = readNonEmptyStr(ctx.data, "coverBlobId");
-  const coverRemote = coverLocal ? (ctx.blobIdMap.get(coverLocal) ?? null) : null;
-  if (coverLocal && !coverRemote) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Missing remote blob mapping for custom object coverBlobId "${coverLocal}"`,
-    );
-  }
-  const nestedData = ctx.data["data"];
-  const icon = readNonEmptyStr(ctx.data, "icon");
-  return {
-    path: "/api/v1/objects",
-    body: {
-      typeId: ctx.entityType,
-      spaceId: requireMappedSpaceId(ctx),
-      title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-      summary: readStrEmpty(ctx.data, "summary"),
-      ...(icon ? { icon } : {}),
-      data: isPlainRecord(nestedData) ? nestedData : {},
-      tags: readStrArray(ctx.data, "tags"),
-      ...(coverRemote ? { coverBlobId: coverRemote } : {}),
-    },
-    extractId: (json) => extractNestedId(json, "object"),
-  };
-}
-
-const COMMIT_BUILDERS: Readonly<Record<string, (ctx: CommitRequestContext) => CommitRequestSpec>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: buildSpaceCommit,
-  [CORE_ENTITY_TYPES.byKey.Document]: buildDocumentCommit,
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: buildOutlineNodeCommit,
-  [CORE_ENTITY_TYPES.byKey.Project]: buildProjectCommit,
-  [CORE_ENTITY_TYPES.byKey.Task]: buildTaskCommit,
-  [CORE_ENTITY_TYPES.byKey.EntityLink]: buildEntityLinkCommit,
-};
-
-function resolveCommitRequest(input: {
-  readonly entityType: string;
-  readonly entity: StoredSyncEntity;
-  readonly blobIdMap: ReadonlyMap<string, string>;
-  readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly WorkflowStateRecord[];
-}): CommitRequestSpec {
-  const data = isPlainRecord(input.entity.data) ? input.entity.data : {};
-  const needsMappedSpace =
-    input.entityType !== CORE_ENTITY_TYPES.byKey.Space &&
-    input.entityType !== CORE_ENTITY_TYPES.byKey.EntityLink;
-  const rawSpaceId = needsMappedSpace
-    ? (input.entity.spaceId ?? readNonEmptyStr(data, "spaceId") ?? null)
-    : null;
-  const ctx: CommitRequestContext = {
-    entityType: input.entityType,
-    entity: input.entity,
-    data,
-    mappedSpaceId: mapEntityIdOrThrow(
-      input.entityIdMap,
-      CORE_ENTITY_TYPES.byKey.Space,
-      rawSpaceId,
-      `${input.entityType}.spaceId`,
-    ),
-    blobIdMap: input.blobIdMap,
-    entityIdMap: input.entityIdMap,
-    workflowStates: input.workflowStates,
-  };
-  const builder = COMMIT_BUILDERS[input.entityType];
-  return builder ? builder(ctx) : buildCustomObjectCommit(ctx);
-}
-
-function extractNestedId(json: unknown, key: string): string {
-  if (!isPlainRecord(json)) {
-    throw createHttpError(
-      502,
-      "INVALID_REMOTE_RESPONSE",
-      `Remote response for "${key}" is not a JSON object`,
-    );
-  }
-  const nested = json[key];
-  if (isPlainRecord(nested) && typeof nested["id"] === "string" && nested["id"].trim()) {
-    return nested["id"];
-  }
-  if (typeof json["id"] === "string" && json["id"].trim()) {
-    return json["id"];
-  }
-  throw createHttpError(
-    502,
-    "INVALID_REMOTE_RESPONSE",
-    `Remote response missing valid "${key}.id"`,
-  );
-}
-
 async function parseJsonOrThrow(response: Response, path: string): Promise<unknown> {
   let payload: unknown = null;
   try {
@@ -592,6 +184,10 @@ function createDefaultBackupStorage(): FirstBindMigrationBackupStorage {
   };
 }
 
+export interface FirstBindPreflightDiagnostics {
+  readonly lossyFields: readonly LossyFirstBindField[];
+}
+
 export interface FirstBindMigrationHttpAdapterOptions {
   readonly runId: string;
   readonly baseUrl: string;
@@ -608,10 +204,13 @@ export interface FirstBindMigrationHttpAdapterOptions {
   readonly writeKey?: ((key: string, value: string) => void) | undefined;
   readonly onAtomicSwitch?: ((binding: FirstBindMigrationBindingTuple) => Promise<void>) | undefined;
   readonly onPreflightObserved?: ((preflight: MigrationTargetPreflight) => void) | undefined;
+  readonly onPreflightDiagnostics?:
+    | ((diagnostics: FirstBindPreflightDiagnostics) => void)
+    | undefined;
 }
 
 type RequestJsonFn = (
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   options?: {
     readonly body?: Record<string, unknown> | undefined;
@@ -764,6 +363,112 @@ async function countVerifiedRemoteBlobs(
   return verifiedUniqueIds.size;
 }
 
+async function executePostCreateActions(params: {
+  readonly requestJson: RequestJsonFn;
+  readonly remoteId: string;
+  readonly createJson: unknown;
+  readonly actions: readonly CommitPostCreateAction[];
+}): Promise<void> {
+  const encodedId = encodeURIComponent(params.remoteId);
+  for (const action of params.actions) {
+    if (action.kind === "complete_task") {
+      const taskObj =
+        isPlainRecord(params.createJson) && isPlainRecord(params.createJson["task"])
+          ? params.createJson["task"]
+          : null;
+      if (!taskObj || taskObj["completedAt"] === null || taskObj["completedAt"] === undefined) {
+        await params.requestJson("POST", `/api/v1/tasks/${encodedId}/complete`, {
+          body: { completed: true },
+        });
+      }
+      continue;
+    }
+    if (action.kind === "cancel_task") {
+      await params.requestJson("PATCH", `/api/v1/tasks/${encodedId}`, {
+        body: { canceled: true },
+      });
+      continue;
+    }
+    if (action.kind === "trash_task") {
+      await params.requestJson("PATCH", `/api/v1/tasks/${encodedId}`, {
+        body: { trashed: true },
+      });
+      continue;
+    }
+    if (action.kind === "archive_space") {
+      await params.requestJson("POST", `/api/v1/spaces/${encodedId}/archive`);
+      continue;
+    }
+    if (action.kind === "archive_project") {
+      await params.requestJson("PATCH", `/api/v1/projects/${encodedId}`, {
+        body: { archived: true },
+      });
+      continue;
+    }
+    if (action.kind === "trash_document") {
+      await params.requestJson("DELETE", `/api/v1/documents/${encodedId}`);
+      continue;
+    }
+    await params.requestJson("PATCH", `/api/v1/entity-links/${encodedId}`, {
+      body: action.body,
+    });
+  }
+}
+
+function errorStatusOf(err: unknown): number {
+  if (err && typeof err === "object" && "status" in err) {
+    const status = (err as { readonly status?: unknown }).status;
+    if (typeof status === "number") return status;
+  }
+  return 502;
+}
+
+async function applySpaceGuidancePatches(
+  requestJson: RequestJsonFn,
+  localEntities: readonly StoredSyncEntity[],
+  entityIdMap: ReadonlyMap<string, string>,
+): Promise<void> {
+  const spaceType = CORE_ENTITY_TYPES.byKey.Space;
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  for (const entity of localEntities) {
+    if (entity.entityType !== spaceType) continue;
+    const data = isPlainRecord(entity.data) ? entity.data : {};
+    const localDocId = readNonEmptyStr(data, "guidanceDocId");
+    if (!localDocId) continue;
+    const remoteSpaceId = mapEntityIdOrThrow(
+      entityIdMap,
+      spaceType,
+      entity.entityId,
+      "space.guidanceDocId.spaceId",
+    );
+    const remoteDocId = mapEntityIdOrThrow(
+      entityIdMap,
+      docType,
+      localDocId,
+      "space.guidanceDocId",
+    );
+    if (!remoteSpaceId || !remoteDocId) {
+      throw createHttpError(
+        409,
+        "MISSING_ENTITY_MAPPING",
+        `Missing remote ID mapping for space "${entity.entityId}" guidanceDocId`,
+      );
+    }
+    try {
+      await requestJson("PATCH", `/api/v1/spaces/${encodeURIComponent(remoteSpaceId)}`, {
+        body: { guidanceDocId: remoteDocId },
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw createHttpError(
+        errorStatusOf(err),
+        "SPACE_GUIDANCE_PATCH_FAILED",
+        `Failed to patch space "${entity.entityId}" guidanceDocId: ${detail}`,
+      );
+    }
+  }
+}
+
 export async function executeFirstBindMigrationAdapter(
   mode: "start" | "resume",
   options: FirstBindMigrationHttpAdapterOptions,
@@ -811,6 +516,14 @@ export async function executeFirstBindMigrationAdapter(
         });
         options.onPreflightObserved?.(probe.preflight);
         lastPristineSeedIds = probe.preflight.pristineSeedDocuments.map((d) => d.documentId);
+        const localEntities = await options.sourceHandle.stores.replicaStore.listAllEntities();
+        const lossyFields = detectLossyFirstBindFields(localEntities);
+        options.onPreflightDiagnostics?.({ lossyFields });
+        if (lossyFields.length > 0 && !options.onPreflightDiagnostics) {
+          console.warn(
+            `[first-bind-migration] ${lossyFields.length} local field(s) cannot be preserved verbatim`,
+          );
+        }
         return {
           state: mapPreflightState(probe.preflight.state),
           binding: probe.binding,
@@ -865,27 +578,17 @@ export async function executeFirstBindMigrationAdapter(
           body: req.body,
         });
         const remoteId = req.extractId(json);
-        if (req.markCompletedAfterCreate) {
-          const taskObj = isPlainRecord(json) && isPlainRecord(json["task"]) ? json["task"] : null;
-          if (!taskObj || taskObj["completedAt"] === null || taskObj["completedAt"] === undefined) {
-            await requestJson(
-              "POST",
-              `/api/v1/tasks/${encodeURIComponent(remoteId)}/complete`,
-              { body: { completed: true } },
-            );
-          }
+        if (req.postCreate && req.postCreate.length > 0) {
+          await executePostCreateActions({
+            requestJson,
+            remoteId,
+            createJson: json,
+            actions: req.postCreate,
+          });
         }
         return { remoteId };
       },
       readbackCounts: async (): Promise<MigrationEntityCounts> => {
-        const [spaces, documents, projects, tasks, links, attachments] = await Promise.all([
-          requestJson("GET", "/api/v1/spaces"),
-          requestJson("GET", "/api/v1/documents?limit=1"),
-          requestJson("GET", "/api/v1/projects"),
-          requestJson("GET", "/api/v1/tasks?limit=1&includeCompleted=true"),
-          requestJson("GET", "/api/v1/entity-links?limit=500"),
-          requestJson("GET", "/api/v1/attachments"),
-        ]);
         const [localEntities, localBlobs, mappings, blobMaps] = await Promise.all([
           options.sourceHandle.stores.replicaStore.listAllEntities(),
           options.blobs.listBlobs(),
@@ -904,6 +607,15 @@ export async function executeFirstBindMigrationAdapter(
             blobIdMap.set(row.localBlobId, row.remoteBlobId);
           }
         }
+        await applySpaceGuidancePatches(requestJson, localEntities, entityIdMap);
+        const [spaces, documents, projects, tasks, links, attachments] = await Promise.all([
+          requestJson("GET", "/api/v1/spaces?includeArchived=true"),
+          requestJson("GET", "/api/v1/documents?limit=1&includeTrashed=true"),
+          requestJson("GET", "/api/v1/projects?includeArchived=true"),
+          requestJson("GET", "/api/v1/tasks?limit=1&includeCompleted=true&includeTrashed=true"),
+          requestJson("GET", "/api/v1/entity-links?limit=500"),
+          requestJson("GET", "/api/v1/attachments"),
+        ]);
         const localOutlineDocIds = new Set<string>();
         for (const entity of localEntities) {
           if (entity.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;

@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
+import { asDocumentId, asTaskId, type SavedView } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { buildPublicWikilinkKeySet, excerptMayLeakPrivateKey } from "../public-view-renderer.ts";
+import {
+  buildPublicWikilinkKeySet,
+  excerptMayLeakPrivateKey,
+  normalizeWikilinkLookupCandidates,
+  sanitizePublicWikilinksInText,
+} from "../public-view-renderer.ts";
 import { cleanupAllTestServers, startTestServer } from "../../test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -477,5 +483,265 @@ describe("S5.3 public boundary adversarial invariants (W13-W15)", () => {
       body: JSON.stringify({ sourceType: "saved_view", sourceId: ruleView.id }),
     });
     expect(restrictedRes.status).toBe(403);
+  });
+
+  test("L1-P1-1 normalizes wikilink lookup candidates and fails closed on private paths, markdown suffixes, and document IDs", () => {
+    expect(normalizeWikilinkLookupCandidates("Folder\\Sub/Private Title.MD")).toEqual([
+      "folder\\sub/private title.md",
+      "folder/sub/private title.md",
+      "folder/sub/private title",
+      "private title",
+    ]);
+
+    const publicDoc = {
+      id: asDocumentId("doc_public_handbook"),
+      slug: "public-handbook",
+      title: "Public Handbook",
+      excerpt: "",
+      dailyDate: null,
+    };
+    const privateDoc = {
+      id: asDocumentId("doc_private_secret"),
+      slug: "private-slug",
+      title: "Private Title",
+      excerpt: "",
+      dailyDate: null,
+    };
+    const keySet = buildPublicWikilinkKeySet([publicDoc], [publicDoc, privateDoc]);
+
+    const sanitized = sanitizePublicWikilinksInText(
+      [
+        "[[Folder/Private Title]]",
+        "[[Private Title.md]]",
+        "[[sub/private-slug.md#sec]]",
+        "[[Folder/Private Title|Safe Alias]]",
+        "[[Unresolved/Path.md]]",
+        "[[doc_secret_123]]",
+        "[[Open Knowledge Graph]]",
+        "[[Public Handbook]]",
+        "[[Public Handbook#Intro]]",
+      ].join("\n"),
+      keySet,
+      { preservePublicWikilink: false },
+    );
+    expect(sanitized.split("\n")).toEqual([
+      "",
+      "",
+      "",
+      "Safe Alias",
+      "",
+      "",
+      "Open Knowledge Graph",
+      "Public Handbook",
+      "Public Handbook#Intro",
+    ]);
+    expect(excerptMayLeakPrivateKey("Truncated excerpt with doc_secret_123…", keySet)).toBe(true);
+    expect(excerptMayLeakPrivateKey("Truncated excerpt with notes/leak.md…", keySet)).toBe(true);
+    expect(excerptMayLeakPrivateKey("Unrelated public summary…", keySet)).toBe(false);
+  });
+
+  test("L1-P1-1 public site, share, RSS, and excerpts never leak private path, markdown-suffix, or doc-id wikilinks", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const privateTitle = "Private Title";
+    const privateDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: privateTitle,
+      contentMarkdown: "Private inbox payload.",
+    });
+    const publicDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Boundary Target Article",
+      tags: ["public-boundary"],
+      contentMarkdown: [
+        `[[Folder/${privateTitle}]]`,
+        `[[${privateTitle}.md]]`,
+        `[[sub/${privateDoc.slug}.md#sec]]`,
+        `[[Folder/${privateTitle}|Safe Alias]]`,
+        "[[Unresolved/Path.md]]",
+        "[[doc_secret_123]]",
+        "[[Open Knowledge Graph]]",
+      ].join("\n\n"),
+    });
+
+    await adminSdk.publicSites.create({
+      slug: "wikilink-boundary-garden",
+      title: "Wikilink Boundary Garden",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: true,
+      enabled: true,
+    });
+    const shareLink = await adminSdk.shareLinks.create({ documentId: publicDoc.id });
+
+    const indexText = await (
+      await fetch(`${baseUrl}/api/v1/public/sites/wikilink-boundary-garden`)
+    ).text();
+    const docText = await (
+      await fetch(
+        `${baseUrl}/api/v1/public/sites/wikilink-boundary-garden/docs/${publicDoc.slug}`,
+      )
+    ).text();
+    const feedText = await (
+      await fetch(`${baseUrl}/site/wikilink-boundary-garden/feed.xml`)
+    ).text();
+    const shareText = await (
+      await fetch(`${baseUrl}/api/v1/public/shares/${shareLink.token}`)
+    ).text();
+
+    const assertNoLeak = (text: string): void => {
+      expect(text).not.toContain(privateTitle);
+      expect(text).not.toContain(privateDoc.slug);
+      expect(text).not.toContain(privateDoc.id);
+      expect(text).not.toContain("Folder/");
+      expect(text).not.toContain("sub/");
+      expect(text).not.toContain("Unresolved/Path");
+      expect(text).not.toContain("doc_secret_123");
+    };
+    for (const text of [indexText, docText, feedText, shareText]) {
+      assertNoLeak(text);
+    }
+
+    expect(indexText).toContain("Boundary Target Article");
+    for (const text of [docText, shareText]) {
+      expect(text).toContain("Safe Alias");
+      expect(text).toContain("Open Knowledge Graph");
+      expect(text).not.toContain("[[");
+    }
+    expect(feedText).toContain("Open Knowledge Graph");
+  });
+
+  test("EXT-9 public site outline nodes strip embeddedEntity and internal binding fields", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const outlineDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Public Embed Outline",
+      tags: ["public-outline"],
+    });
+    const secretTaskId = asTaskId("tsk_secret_1");
+    await instance.kernel.work.createTask(
+      outlineDoc.workspaceId,
+      { spaceId: DEFAULT_SPACE_IDS.research, title: "Secret Embedded Task" },
+      { id: secretTaskId },
+    );
+    await adminSdk.outlineNodes.create({
+      documentId: outlineDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Public outline bullet [[Open Knowledge Graph]]",
+      noteMarkdown: "Public outline note",
+      embeddedEntity: { entityType: "task", entityId: secretTaskId },
+    });
+
+    await adminSdk.publicSites.create({
+      slug: "embed-boundary-garden",
+      title: "Embed Boundary Garden",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: true,
+      enabled: true,
+    });
+
+    const res = await fetch(
+      `${baseUrl}/api/v1/public/sites/embed-boundary-garden/docs/${outlineDoc.slug}`,
+    );
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    expect(raw).not.toContain("tsk_secret_1");
+    const parsed = JSON.parse(raw) as {
+      document: {
+        outlineNodes?: Array<{
+          contentMarkdown: string;
+          embeddedEntity: unknown;
+          mirrorOfNodeId: unknown;
+          rolledOverToDocId: unknown;
+          authorId: unknown;
+          sourceBindingId: unknown;
+        }>;
+      };
+    };
+    const node = parsed.document.outlineNodes?.[0];
+    expect(node).toBeDefined();
+    expect(node?.contentMarkdown).toContain("Open Knowledge Graph");
+    expect(node?.embeddedEntity).toBeNull();
+    expect(node?.mirrorOfNodeId).toBeNull();
+    expect(node?.rolledOverToDocId).toBeNull();
+    expect(node?.authorId).toBeNull();
+    expect(node?.sourceBindingId).toBeNull();
+
+    const indexText = await (
+      await fetch(`${baseUrl}/api/v1/public/sites/embed-boundary-garden`)
+    ).text();
+    expect(indexText).not.toContain("tsk_secret_1");
+  });
+
+  test("L1-P2-5 malformed saved-view rules with empty or missing values fail closed and publish nothing", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const privateDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Private Inbox Saved View Secret",
+      contentMarkdown: "PRIVATE_SAVED_VIEW_CANARY",
+    });
+    const view = await adminSdk.savedViews.create({
+      name: "Malformed Rule View",
+      displayMode: "table",
+      filter: { tag: "public" },
+    });
+    const malformedFilters = [
+      { rules: [{ dimId: "space", operator: "is_any_of", values: [] }] },
+      { rules: [{ dimId: "space", operator: "is_any_of" }] },
+    ];
+    let currentView: SavedView = view;
+    const savedViewSpy = spyOn(instance.kernel.object, "getSavedViewById").mockImplementation(
+      (_workspaceId, viewId) => Promise.resolve(viewId === view.id ? currentView : null),
+    );
+
+    try {
+      for (const [index, filter] of malformedFilters.entries()) {
+        currentView = JSON.parse(
+          JSON.stringify({
+            ...view,
+            filter,
+            updatedAt: `2026-01-01T00:00:0${index}.000Z`,
+          }),
+        ) as SavedView;
+        const site = await adminSdk.publicSites.create({
+          slug: `malformed-rule-site-${index}`,
+          title: `Malformed Rule Site ${index}`,
+          subtitle: "",
+          sourceType: "saved_view",
+          sourceId: view.id,
+          exposedFields: [],
+          enableRss: true,
+          enabled: true,
+        });
+
+        const res = await fetch(`${baseUrl}/api/v1/public/sites/${site.slug}`);
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(text).not.toContain(privateDoc.id);
+        expect(text).not.toContain("PRIVATE_SAVED_VIEW_CANARY");
+        const payload = JSON.parse(text) as { documents: Array<{ id: string }> };
+        expect(payload.documents).toEqual([]);
+        const docRes = await fetch(
+          `${baseUrl}/api/v1/public/sites/${site.slug}/docs/${privateDoc.slug}`,
+        );
+        expect(docRes.status).toBe(404);
+      }
+    } finally {
+      savedViewSpy.mockRestore();
+    }
   });
 });

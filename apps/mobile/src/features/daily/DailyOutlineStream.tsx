@@ -21,6 +21,7 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { flattenDailyOutlineNodes, type FlattenedDailyOutlineRow } from "./daily-helpers.ts";
@@ -210,6 +211,8 @@ export function DailyOutlineStream({
   const minTouch = resolveMobileTouchTarget(theme);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
 
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
   const [collapsedOverrides, setCollapsedOverrides] = useState<ReadonlyMap<OutlineNodeId, boolean>>(
@@ -269,6 +272,22 @@ export function DailyOutlineStream({
     if (!canToggleTodo || !documentId || node.checked === null) return;
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
+      if (isLocalOnly) {
+        if (
+          !localVaultSession ||
+          !localVaultSession.principal.canWrite ||
+          localVaultSession.handle.isFrozen()
+        ) {
+          return;
+        }
+        await localVaultSession.writer.patchOutlineNodes(documentId, [
+          {
+            op: "upsert",
+            node: { id: node.id, checked: !node.checked, updatedAt: new Date().toISOString() },
+          },
+        ]);
+        return;
+      }
       await outlineBatch.mutateAsync({
         documentId,
         dailyDate: selectedDate,

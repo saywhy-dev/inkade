@@ -83,14 +83,48 @@ export interface PublicWikilinkKeySet {
   readonly privateDocKeys: ReadonlySet<string>;
 }
 
+function stripWikilinkMarkdownExtension(value: string): string {
+  if (value.endsWith(".markdown")) return value.slice(0, -".markdown".length);
+  if (value.endsWith(".md")) return value.slice(0, -".md".length);
+  return value;
+}
+
+function normalizeWikilinkTargetForms(rawTarget: string): {
+  readonly full: readonly string[];
+  readonly basename: readonly string[];
+} {
+  const trimmedLower = rawTarget.trim().toLowerCase();
+  if (!trimmedLower) return { full: [], basename: [] };
+  const normalizedPath = trimmedLower
+    .replace(/\\/gu, "/")
+    .replace(/^(?:\.\/|\/)+/u, "");
+  const withoutExtension = stripWikilinkMarkdownExtension(normalizedPath);
+  const lastSlash = withoutExtension.lastIndexOf("/");
+  const basename = lastSlash >= 0 ? withoutExtension.slice(lastSlash + 1) : "";
+  const full = [...new Set([trimmedLower, normalizedPath, withoutExtension].filter(Boolean))];
+  return { full, basename: basename ? [basename] : [] };
+}
+
+/**
+ * Normalizes an Obsidian wikilink target into all lookup forms: raw lowercased target, slash-normalized
+ * path, extension-stripped path, and the final basename (also without `.md` / `.markdown`).
+ */
+export function normalizeWikilinkLookupCandidates(rawTarget: string): string[] {
+  const { full, basename } = normalizeWikilinkTargetForms(rawTarget);
+  return [...new Set([...full, ...basename].filter(Boolean))];
+}
+
+function addNormalizedLookupKeys(target: Set<string>, rawValue: string): void {
+  for (const key of normalizeWikilinkLookupCandidates(rawValue)) {
+    target.add(key);
+  }
+}
+
 function addDocLookupKeys(target: Set<string>, doc: Pick<DocumentSummary, "id" | "slug" | "title" | "excerpt" | "dailyDate">): void {
-  target.add(doc.id.trim().toLowerCase());
-  const slug = doc.slug.trim().toLowerCase();
-  if (slug) target.add(slug);
-  const rawTitle = doc.title.trim().toLowerCase();
-  if (rawTitle) target.add(rawTitle);
-  const displayTitle = resolveDocumentDisplayTitle(doc).trim().toLowerCase();
-  if (displayTitle) target.add(displayTitle);
+  addNormalizedLookupKeys(target, doc.id);
+  addNormalizedLookupKeys(target, doc.slug);
+  addNormalizedLookupKeys(target, doc.title);
+  addNormalizedLookupKeys(target, resolveDocumentDisplayTitle(doc));
 }
 
 /**
@@ -114,6 +148,31 @@ export function buildPublicWikilinkKeySet(
   return { publicDocKeys, privateDocKeys };
 }
 
+function failClosedWikilinkReplacement(link: ParsedObsidianWikiLink): string {
+  if (link.alias !== null) return link.alias;
+  return "";
+}
+
+function resolvePublicWikilinkValue(
+  link: ParsedObsidianWikiLink,
+  preservePublicWikilink: boolean,
+): string | null {
+  if (preservePublicWikilink) return null;
+  if (link.alias !== null) return link.alias;
+  return link.anchor ? `${link.target}#${link.anchor}` : link.target;
+}
+
+function isHiddenOrPathLikeWikilinkTarget(targetLower: string): boolean {
+  return (
+    targetLower.includes("/") ||
+    targetLower.includes("\\") ||
+    targetLower.includes("..") ||
+    targetLower.endsWith(".md") ||
+    targetLower.endsWith(".markdown") ||
+    targetLower.startsWith("doc_")
+  );
+}
+
 function resolvePublicWikilinkReplacement(
   link: ParsedObsidianWikiLink,
   keySet: PublicWikilinkKeySet,
@@ -121,15 +180,21 @@ function resolvePublicWikilinkReplacement(
 ): string | null {
   const targetLower = link.target.trim().toLowerCase();
   if (targetLower.startsWith("ade:")) {
-    return link.alias !== null ? link.alias : "";
+    return failClosedWikilinkReplacement(link);
   }
-  if (targetLower && keySet.publicDocKeys.has(targetLower)) {
-    if (preservePublicWikilink) return null;
-    if (link.alias !== null) return link.alias;
-    return link.anchor ? `${link.target}#${link.anchor}` : link.target;
+  const { full, basename } = normalizeWikilinkTargetForms(targetLower);
+  if (full.some((key) => keySet.publicDocKeys.has(key))) {
+    return resolvePublicWikilinkValue(link, preservePublicWikilink);
   }
-  if (targetLower && keySet.privateDocKeys.has(targetLower)) {
-    return link.alias !== null ? link.alias : "";
+  const candidates = [...full, ...basename];
+  if (candidates.some((key) => keySet.privateDocKeys.has(key))) {
+    return failClosedWikilinkReplacement(link);
+  }
+  if (candidates.some((key) => keySet.publicDocKeys.has(key))) {
+    return resolvePublicWikilinkValue(link, preservePublicWikilink);
+  }
+  if (isHiddenOrPathLikeWikilinkTarget(targetLower)) {
+    return failClosedWikilinkReplacement(link);
   }
   if (link.isEmbed) {
     return null;
@@ -167,9 +232,18 @@ export function excerptMayLeakPrivateKey(
   keySet: PublicWikilinkKeySet,
 ): boolean {
   if (!excerpt) return false;
-  if (excerpt.includes("[[") || excerpt.toLowerCase().includes("ade:")) return true;
-  if (keySet.privateDocKeys.size === 0) return false;
   const lower = excerpt.toLowerCase();
+  if (
+    excerpt.includes("[[") ||
+    lower.includes("ade:") ||
+    lower.includes("doc_") ||
+    lower.includes(".md") ||
+    excerpt.includes("/") ||
+    excerpt.includes("\\")
+  ) {
+    return true;
+  }
+  if (keySet.privateDocKeys.size === 0) return false;
   const isTruncated = excerpt.endsWith("…");
   const tail = isTruncated ? lower.slice(Math.max(0, lower.length - 80), -1).trimEnd() : "";
   for (const key of keySet.privateDocKeys) {

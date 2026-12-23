@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   SYNC_MUTATION_STATUSES,
+  type BatchOutlineNodesResult,
   type DocumentId,
   type DocumentRecord,
   type ParsedOutlineBatchOperation,
@@ -17,7 +18,9 @@ import {
 import type { ActiveEditorRebaseEvent, SyncEngineState } from "@inkade/sync-engine";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { LocalVaultSession } from "../api/local-vault-session.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
+import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
 import { useAppStore } from "../store/app-store.ts";
 import {
   clearCrashDraft,
@@ -31,6 +34,7 @@ import {
   toMobileCanvasDocumentUpdateMessage,
 } from "./editor-canvas-mappers.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
+import { applyLocalVaultOutlineBatch } from "./local-vault-outline-batch.ts";
 import {
   useCrashDraftPersistence,
   type PendingCrashDraftSnapshot,
@@ -148,6 +152,76 @@ interface PendingCrashDraftSettlement {
   readonly savedMarkdown: string;
 }
 
+function isLocalVaultSessionWritable(session: LocalVaultSession | null): session is LocalVaultSession {
+  if (!session) return false;
+  if (!session.principal.canWrite) return false;
+  if (session.handle.readOnlyDueToSchemaMismatch) return false;
+  return !session.handle.isFrozen();
+}
+
+interface LocalDocumentSaveSettlementParams {
+  readonly session: LocalVaultSession;
+  readonly document: DocumentRecord;
+  readonly payload: {
+    readonly documentId: string;
+    readonly markdown: string;
+    readonly expectedVersion: number;
+  };
+  readonly latestDraftMarkdownRef: React.MutableRefObject<string | null>;
+  readonly activeDocIdRef: React.RefObject<string | null>;
+  readonly saveOwnerKey: string | undefined;
+  readonly cancelPendingCrashDraft: () => void;
+  readonly setIsDirty: (dirty: boolean) => void;
+  readonly recordApplied: () => void;
+  readonly recordFailed: () => void;
+  readonly showErrorToast: () => void;
+}
+
+async function settleLocalDocumentSave(params: LocalDocumentSaveSettlementParams): Promise<void> {
+  const { document, payload } = params;
+  try {
+    await params.session.writer.upsertDocument({
+      id: payload.documentId,
+      spaceId: document.spaceId,
+      kind: document.kind,
+      title: document.title,
+      tags: document.tags,
+      docStatus: document.docStatus,
+      slug: document.slug,
+      dailyDate: document.dailyDate,
+      sourceUrl: document.sourceUrl,
+      icon: document.icon,
+      pinned: document.pinned,
+      properties: document.properties ?? undefined,
+      sourceMeta: document.sourceMeta,
+      triage: document.triage,
+      visibility: document.visibility,
+      contentMarkdown: payload.markdown,
+      updatedAt: new Date().toISOString(),
+    });
+    params.recordApplied();
+    if (params.latestDraftMarkdownRef.current !== payload.markdown) return;
+    if (
+      shouldClearCrashDraftAfterSaveSettlement({
+        ownerKey: params.saveOwnerKey,
+        savedDocumentId: payload.documentId,
+        activeDocumentId: params.activeDocIdRef.current,
+        savedMarkdown: payload.markdown,
+        latestDraftMarkdown: params.latestDraftMarkdownRef.current,
+        result: { mutationId: null, document },
+      })
+    ) {
+      params.cancelPendingCrashDraft();
+      clearCrashDraft(payload.documentId, params.saveOwnerKey);
+    }
+    params.setIsDirty(false);
+  } catch (error) {
+    params.recordFailed();
+    console.warn("[mobile-document-save] local vault save failed", error);
+    params.showErrorToast();
+  }
+}
+
 function useDocumentSaveMutations(args: {
   readonly documentId: DocumentId | undefined;
   readonly document: DocumentRecord | undefined;
@@ -174,6 +248,8 @@ function useDocumentSaveMutations(args: {
   } = args;
   const { t } = useInkadeTranslation();
   const showToast = useAppStore((s) => s.showToast);
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const localVaultSession = useOptionalLocalVaultSession();
   const syncCtx = useOptionalSyncEngine();
   const mutationAck = useDocumentMutationAckTracker();
   const pendingSettlementsRef = useRef<Map<string, PendingCrashDraftSettlement>>(new Map());
@@ -264,6 +340,48 @@ function useDocumentSaveMutations(args: {
       const targetDocId = asDocumentId(payload.documentId);
       const saveOwnerKey = resolveMobileCrashDraftOwnerKey();
       const attemptSeq = mutationAck.beginAttempt(targetDocId);
+      if (sessionMode === "local_only") {
+        if (!isLocalVaultSessionWritable(localVaultSession) || !document) {
+          mutationAck.record(targetDocId, {
+            sequence: attemptSeq,
+            mutationId: null,
+            outcome: "failed",
+          });
+          showToast({ message: t("document.saveFailed"), tone: "error" });
+          return;
+        }
+        latestDraftMarkdownRef.current = payload.markdown;
+        latestBaseVersionRef.current = payload.expectedVersion;
+        scheduleCrashDraftSave({
+          docId: payload.documentId,
+          baseVersion: payload.expectedVersion,
+          markdown: payload.markdown,
+        });
+        void settleLocalDocumentSave({
+          session: localVaultSession,
+          document,
+          payload,
+          latestDraftMarkdownRef,
+          activeDocIdRef,
+          saveOwnerKey,
+          cancelPendingCrashDraft,
+          setIsDirty,
+          recordApplied: () =>
+            mutationAck.record(targetDocId, {
+              sequence: attemptSeq,
+              mutationId: null,
+              outcome: "applied",
+            }),
+          recordFailed: () =>
+            mutationAck.record(targetDocId, {
+              sequence: attemptSeq,
+              mutationId: null,
+              outcome: "failed",
+            }),
+          showErrorToast: () => showToast({ message: t("document.saveFailed"), tone: "error" }),
+        });
+        return;
+      }
       latestDraftMarkdownRef.current = payload.markdown;
       latestBaseVersionRef.current = payload.expectedVersion;
       scheduleCrashDraftSave({
@@ -347,13 +465,18 @@ function useDocumentSaveMutations(args: {
     },
     [
       cancelPendingCrashDraft,
+      document,
       latestBaseVersionRef,
       latestDraftMarkdownRef,
+      localVaultSession,
       mutationAck,
       saveContentMutation,
       scheduleCrashDraftSave,
+      sessionMode,
       setIsDirty,
+      showToast,
       syncCtx?.engine,
+      t,
     ],
   );
 
@@ -361,15 +484,30 @@ function useDocumentSaveMutations(args: {
     (payload: {
       readonly documentId: string;
       readonly operations: readonly ParsedOutlineBatchOperation[];
-    }): void => {
+    }): void | Promise<BatchOutlineNodesResult | void> => {
       if (payload.operations.length === 0) return;
+      if (sessionMode === "local_only") {
+        if (!isLocalVaultSessionWritable(localVaultSession)) {
+          showToast({ message: t("document.saveFailed"), tone: "error" });
+          return;
+        }
+        return applyLocalVaultOutlineBatch({
+          writer: localVaultSession.writer,
+          replicaStore: localVaultSession.observedReplicaStore,
+          documentId: asDocumentId(payload.documentId),
+          operations: payload.operations,
+        }).catch((error) => {
+          console.warn("[mobile-document-save] local vault outline batch failed", error);
+          showToast({ message: t("document.saveFailed"), tone: "error" });
+        });
+      }
       outlineBatchMutation.mutate({
         documentId: asDocumentId(payload.documentId),
         ...(document?.dailyDate ? { dailyDate: document.dailyDate } : {}),
         operations: payload.operations,
       });
     },
-    [document?.dailyDate, outlineBatchMutation],
+    [document?.dailyDate, localVaultSession, outlineBatchMutation, sessionMode, showToast, t],
   );
 
   const isSaving = saveContentMutation.isPending || outlineBatchMutation.isPending;

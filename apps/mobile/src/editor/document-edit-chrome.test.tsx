@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import React from "react";
-import { asDocumentId, asWorkspaceId, sha256Hex, type DocumentRecord } from "@inkade/core";
+import React, { act } from "react";
+import { asDocumentId, asSpaceId, asWorkspaceId, sha256Hex, type DocumentRecord } from "@inkade/core";
 import { DraftSafetyController, InkadeClient, inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import { createSdkSyncTransport, type ActiveEditorRebaseBridge } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getSharedMobileSyncStores } from "../storage/sync-sqlite-store.ts";
+import type { MobileSafetyDraftPayload } from "../storage/draft-safety-store.ts";
+import { createLocalVaultId } from "../storage/local-vault-id.ts";
+import { resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { createOfflineSyncController } from "../api/offline-sync-controller.ts";
@@ -213,6 +216,123 @@ describe("native document edit chrome owns the only outline history commands", (
     } finally {
       await unmountActiveScreen();
       safetyController.dispose();
+    }
+  });
+
+  test("local_only crash drafts use local::<vaultId> owner key and mark payload as local_standalone", async () => {
+    const vaultId = createLocalVaultId();
+    const saved: {
+      ownerKey: string | undefined;
+      origin: string | undefined;
+      derivedFromServerReplica: boolean | undefined;
+      serverEntityId: string | null | undefined;
+      payloadOwnerKey: string | undefined;
+    } = {
+      ownerKey: undefined,
+      origin: undefined,
+      derivedFromServerReplica: undefined,
+      serverEntityId: undefined,
+      payloadOwnerKey: undefined,
+    };
+    const safetyController = new DraftSafetyController<MobileSafetyDraftPayload>({
+      debounceMs: 10_000,
+      storage: {
+        saveDraft: async (record) => {
+          await Promise.resolve();
+          saved.ownerKey = record.ownerKey;
+          saved.origin = record.payload.origin;
+          saved.derivedFromServerReplica = record.payload.derivedFromServerReplica;
+          saved.serverEntityId = record.payload.serverEntityId;
+          saved.payloadOwnerKey = record.payload.ownerKey;
+        },
+        loadDraft: () => null,
+        deleteDraft: () => undefined,
+        listDrafts: () => [],
+      },
+    });
+    const doc: DocumentRecord = {
+      id: asDocumentId("doc_local_owner_1"),
+      workspaceId: asWorkspaceId("ws_local"),
+      spaceId: asSpaceId("spc_local"),
+      kind: "article",
+      title: "Local Draft Doc",
+      slug: "local-draft-doc",
+      dailyDate: null,
+      contentMarkdown: "# Local",
+      contentText: "Local",
+      excerpt: "Local",
+      tags: [],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: "2026-12-23T00:00:00.000Z",
+      updatedAt: "2026-12-23T00:00:00.000Z",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    };
+    const isDirtyRef = { current: true };
+    const latestMarkdownRef = { current: "# Local unsaved" };
+    const latestBaseVersionRef = { current: 1 };
+    const canvasRef = { current: null };
+    const scheduleRef: {
+      current:
+        | ((snapshot: { readonly docId: string; readonly baseVersion: number; readonly markdown: string }) => void)
+        | null;
+    } = { current: null };
+
+    function LocalHookHarness(): React.ReactElement | null {
+      const { scheduleCrashDraftSave } = useCrashDraftPersistenceHook(
+        doc,
+        isDirtyRef,
+        latestMarkdownRef,
+        latestBaseVersionRef,
+        canvasRef,
+        safetyController,
+      );
+      scheduleRef.current = scheduleCrashDraftSave;
+      return null;
+    }
+
+    activeScreen = await renderMobileScreen(<LocalHookHarness />);
+    try {
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vaultId);
+      });
+      expect(resolveMobileCrashDraftOwnerKey()).toBe(`local::${vaultId}`);
+      scheduleRef.current?.({
+        docId: doc.id,
+        baseVersion: 1,
+        markdown: "# Local unsaved",
+      });
+      await act(async () => {
+        emitMockAppStateChange("background");
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+      expect(saved.ownerKey).toBe(`local::${vaultId}`);
+      expect(saved.payloadOwnerKey).toBe(`local::${vaultId}`);
+      expect(saved.origin).toBe("local_standalone");
+      expect(saved.derivedFromServerReplica).toBe(false);
+      expect(saved.serverEntityId).toBeNull();
+
+      useAppStore.setState({ sessionMode: "local_only", activeLocalVaultId: null });
+      expect(resolveMobileCrashDraftOwnerKey()).toBeUndefined();
+    } finally {
+      await unmountActiveScreen();
+      safetyController.dispose();
+      emitMockAppStateChange("active");
+      useAppStore.getState().clearConnection();
     }
   });
 

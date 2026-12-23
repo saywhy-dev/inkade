@@ -55,6 +55,16 @@ function buildIosShareExtensionInfoPlist() {
 <dict>
   <key>CFBundleDisplayName</key>
   <string>Inkade</string>
+  <key>CFBundleIdentifier</key>
+  <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key>
+  <string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <key>CFBundleExecutable</key>
+  <string>$(EXECUTABLE_NAME)</string>
   <key>NSExtension</key>
   <dict>
     <key>NSExtensionAttributes</key>
@@ -85,32 +95,49 @@ import Foundation
 import Security
 import UIKit
 import UniformTypeIdentifiers
-
 final class ShareViewController: UIViewController {
   private let appGroupId = "${appGroupId}"
   private let stagingDirName = "${IOS_SHARE_STAGING_DIR}"
   private let maxTextChars = 131072
   private let maxTitleChars = 512
+  private let maxStagedFiles = 64
+  private let stagingTtlSeconds: TimeInterval = 24 * 60 * 60
+  private let maxAttachmentBytes = 10 * 1024 * 1024
   private let stateLock = NSLock()
-
+  private var hasStaged = false
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     stageIncomingItems()
   }
-
-  private func generateHandle() -> String {
+  private func generateHandle() throws -> String {
     var bytes = [UInt8](repeating: 0, count: 16)
-    _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+    guard status == errSecSuccess else {
+      throw NSError(
+        domain: "InkadeShareExtension",
+        code: Int(status),
+        userInfo: [NSLocalizedDescriptionKey: "SecRandomCopyBytes failed with status \\(status)"]
+      )
+    }
     let hex = bytes.map { String(format: "%02x", $0) }.joined()
     return "shr_\\(hex)"
   }
-
   private func clampUtf16(_ value: String, limit: Int) -> String {
-    if value.utf16.count <= limit { return value }
-    let idx = String.Index(utf16Offset: limit, in: value)
-    return String(value[..<idx])
+    if limit <= 0 { return "" }
+    let utf16 = value.utf16
+    if utf16.count <= limit { return value }
+    var end = limit
+    let lastIndex = utf16.index(utf16.startIndex, offsetBy: end - 1)
+    let lastUnit = utf16[lastIndex]
+    if lastUnit >= 0xD800 && lastUnit <= 0xDBFF {
+      end -= 1
+    }
+    let cutIndex = utf16.index(utf16.startIndex, offsetBy: end)
+    guard let stringIndex = String.Index(cutIndex, within: value) else {
+      return value
+    }
+    return String(value[..<stringIndex])
   }
-
   private func sanitizeBasename(_ raw: String, fallback: String) -> String {
     let base = (raw as NSString).lastPathComponent
     let cleaned = base.replacingOccurrences(of: "..", with: "")
@@ -121,7 +148,67 @@ final class ShareViewController: UIViewController {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     return cleaned.isEmpty ? fallback : clampUtf16(cleaned, limit: 255)
   }
-
+  private func removeStagedEntry(jsonURL: URL, dir: URL) {
+    let handle = jsonURL.deletingPathExtension().lastPathComponent
+    if let data = try? Data(contentsOf: jsonURL),
+       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+       let attachment = obj["attachment"] as? [String: Any],
+       let uri = attachment["uri"] as? String,
+       !uri.isEmpty,
+       !uri.contains(".."),
+       !uri.contains("/") {
+      try? FileManager.default.removeItem(at: dir.appendingPathComponent(uri))
+    }
+    if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+      for file in files where file.lastPathComponent.hasPrefix("\\(handle)_") {
+        try? FileManager.default.removeItem(at: file)
+      }
+    }
+    try? FileManager.default.removeItem(at: jsonURL)
+  }
+  private func isStagedEntryExpired(jsonURL: URL, modified: Date, now: Date) -> Bool {
+    if now.timeIntervalSince(modified) > stagingTtlSeconds { return true }
+    guard let data = try? Data(contentsOf: jsonURL),
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let createdAt = (obj["createdAt"] as? NSNumber)?.doubleValue else {
+      return true
+    }
+    let nowMs = now.timeIntervalSince1970 * 1000
+    return createdAt <= 0 || nowMs - createdAt > stagingTtlSeconds * 1000
+  }
+  private func pruneStagingDirectory(_ dir: URL) {
+    let fm = FileManager.default
+    guard let files = try? fm.contentsOfDirectory(
+      at: dir,
+      includingPropertiesForKeys: [.contentModificationDateKey],
+      options: []
+    ) else { return }
+    let now = Date()
+    var activeJson: [(url: URL, modified: Date)] = []
+    for file in files {
+      let name = file.lastPathComponent
+      let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      if name.hasSuffix(".tmp") {
+        try? fm.removeItem(at: file)
+      } else if name.hasSuffix(".json") {
+        if isStagedEntryExpired(jsonURL: file, modified: modified, now: now) {
+          removeStagedEntry(jsonURL: file, dir: dir)
+        } else {
+          activeJson.append((url: file, modified: modified))
+        }
+      } else if now.timeIntervalSince(modified) > stagingTtlSeconds {
+        try? fm.removeItem(at: file)
+      }
+    }
+    activeJson.sort { $0.modified < $1.modified }
+    let maxActive = maxStagedFiles - 1
+    let overflow = activeJson.count - maxActive
+    if overflow > 0 {
+      for index in 0..<overflow {
+        removeStagedEntry(jsonURL: activeJson[index].url, dir: dir)
+      }
+    }
+  }
   private func stageImageData(
     _ data: Any?,
     suggestedExt: String,
@@ -133,12 +220,15 @@ final class ShareViewController: UIViewController {
     var ext = rawExt.isEmpty ? "jpg" : rawExt
     var mimeType = ext == "png" ? "image/png" : "image/jpeg"
     let fileBytes: Data?
-
     if let fileUrl = data as? URL {
       let urlExt = fileUrl.pathExtension.lowercased()
       if !urlExt.isEmpty {
         ext = urlExt
         mimeType = urlExt == "png" ? "image/png" : (urlExt == "webp" ? "image/webp" : "image/jpeg")
+      }
+      let declaredSize = (try? fileUrl.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+      if declaredSize > maxAttachmentBytes {
+        return nil
       }
       fileBytes = try? Data(contentsOf: fileUrl)
     } else if let image = data as? UIImage {
@@ -156,13 +246,15 @@ final class ShareViewController: UIViewController {
     } else {
       fileBytes = nil
     }
-
-    guard let bytes = fileBytes, !bytes.isEmpty else { return nil }
+    guard let bytes = fileBytes, !bytes.isEmpty, bytes.count <= maxAttachmentBytes else { return nil }
     let safeExt = ext.filter { $0.isLetter || $0.isNumber }
     let finalExt = safeExt.isEmpty ? "jpg" : safeExt
     let safeBasename = sanitizeBasename("\\(handle)_img.\\(finalExt)", fallback: "\\(handle)_img.jpg")
     let targetFile = dir.appendingPathComponent(safeBasename)
-    guard (try? bytes.write(to: targetFile, options: .atomic)) != nil else {
+    do {
+      try bytes.write(to: targetFile, options: .atomic)
+    } catch {
+      try? FileManager.default.removeItem(at: targetFile)
       return nil
     }
     let displayName = sanitizeBasename(suggestedName, fallback: safeBasename)
@@ -172,25 +264,36 @@ final class ShareViewController: UIViewController {
       "name": displayName,
     ]
   }
-
   private func stageIncomingItems() {
+    stateLock.lock()
+    if hasStaged {
+      stateLock.unlock()
+      return
+    }
+    hasStaged = true
+    stateLock.unlock()
     guard let container = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: appGroupId
     ) else {
       extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
       return
     }
-
-    let handle = self.generateHandle()
-    let dir = container.appendingPathComponent(self.stagingDirName, isDirectory: true)
+    let dir = container.appendingPathComponent(stagingDirName, isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-
+    pruneStagingDirectory(dir)
+    let handle: String
+    do {
+      handle = try generateHandle()
+    } catch {
+      extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+      return
+    }
     let group = DispatchGroup()
     var collectedText = ""
     var collectedUrl = ""
     var collectedTitle = ""
     var collectedAttachment: [String: String]? = nil
-
+    var attachmentFailed = false
     let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
     for item in items {
       stateLock.lock()
@@ -198,7 +301,6 @@ final class ShareViewController: UIViewController {
         collectedTitle = clampUtf16(attrTitle.trimmingCharacters(in: .whitespacesAndNewlines), limit: maxTitleChars)
       }
       stateLock.unlock()
-
       for provider in item.attachments ?? [] {
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
           group.enter()
@@ -224,13 +326,15 @@ final class ShareViewController: UIViewController {
               handle: handle,
               dir: dir
             )
+            self.stateLock.lock()
             if let staged = staged {
-              self.stateLock.lock()
               if collectedAttachment == nil {
                 collectedAttachment = staged
               }
-              self.stateLock.unlock()
+            } else {
+              attachmentFailed = true
             }
+            self.stateLock.unlock()
           }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
           group.enter()
@@ -246,20 +350,22 @@ final class ShareViewController: UIViewController {
         }
       }
     }
-
     group.notify(queue: .main) {
       self.stateLock.lock()
       let finalText = collectedText
       let finalUrl = collectedUrl
       let finalTitle = collectedTitle
       let finalAttachment = collectedAttachment
+      let finalAttachmentFailed = attachmentFailed
       self.stateLock.unlock()
-
+      if finalAttachmentFailed {
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+        return
+      }
       if finalText.isEmpty && finalUrl.isEmpty && finalTitle.isEmpty && finalAttachment == nil {
         self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
         return
       }
-
       var payload: [String: Any] = [
         "handle": handle,
         "text": finalText,
@@ -271,38 +377,72 @@ final class ShareViewController: UIViewController {
       if let finalAttachment = finalAttachment {
         payload["attachment"] = finalAttachment
       }
-      if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
-        let target = dir.appendingPathComponent("\\(handle).json")
-        try? data.write(to: target, options: .atomic)
-        if let deepLink = URL(string: "inkade://capture?shareHandle=\\(handle)") {
-          self.openHostApp(url: deepLink)
-        }
-      }
-      self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
-    }
-  }
-
-  private func openHostApp(url: URL) {
-    var responder: UIResponder? = self
-    while responder != nil {
-      if let application = responder as? UIApplication {
-        application.open(url, options: [:], completionHandler: nil)
+      guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
         return
       }
-      responder = responder?.next
+      let target = dir.appendingPathComponent("\\(handle).json")
+      do {
+        try data.write(to: target, options: .atomic)
+      } catch {
+        try? FileManager.default.removeItem(at: target)
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+        return
+      }
+      guard let deepLink = URL(string: "inkade://capture?shareHandle=\\(handle)") else {
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+        return
+      }
+      self.openHostApp(url: deepLink) {
+        self.extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+      }
+    }
+  }
+  private func openHostApp(url: URL, completion: @escaping () -> Void) {
+    var finished = false
+    let finishOnce: () -> Void = {
+      DispatchQueue.main.async {
+        if finished { return }
+        finished = true
+        completion()
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+      finishOnce()
+    }
+    DispatchQueue.main.async {
+      var responder: UIResponder? = self
+      while responder != nil {
+        if let application = responder as? UIApplication {
+          application.open(url, options: [:]) { _ in
+            finishOnce()
+          }
+          return
+        }
+        responder = responder?.next
+      }
+      finishOnce()
     }
   }
 }
 `;
-}
-
-function buildIosWidgetInfoPlist() {
+}function buildIosWidgetInfoPlist() {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleDisplayName</key>
   <string>Inkade Today</string>
+  <key>CFBundleIdentifier</key>
+  <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key>
+  <string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <key>CFBundleExecutable</key>
+  <string>$(EXECUTABLE_NAME)</string>
   <key>NSExtension</key>
   <dict>
     <key>NSExtensionPointIdentifier</key>
@@ -500,10 +640,7 @@ function ensureEmbedExtensionsCopyPhase(project, mainTargetUuid, mainTarget) {
     const phase = copyPhases[ref.value];
     if (!phase) continue;
     const phaseName = stripQuotes(phase.name);
-    if (
-      phaseName === IOS_EMBED_EXTENSIONS_PHASE_NAME ||
-      String(phase.dstSubfolderSpec) === "13"
-    ) {
+    if (phaseName === IOS_EMBED_EXTENSIONS_PHASE_NAME) {
       phase.name = `"${IOS_EMBED_EXTENSIONS_PHASE_NAME}"`;
       phase.dstSubfolderSpec = 13;
       phase.dstPath = '""';
@@ -614,7 +751,30 @@ function ensureProductEmbeddedOnce(project, embedPhase, targetObj) {
   });
 }
 
-function removeDuplicateExtensionCopyPhases(project, mainTarget, canonicalEmbedUuid) {
+function phaseContainsOwnedExtensionProduct(
+  phase,
+  registeredTargets,
+  objects,
+) {
+  const buildFiles = objects.PBXBuildFile || {};
+  const ownedProductRefs = new Set(
+    registeredTargets.map((entry) => entry.target?.productReference).filter(Boolean),
+  );
+  const files = Array.isArray(phase.files) ? phase.files : [];
+  for (const fileRef of files) {
+    const buildFile = buildFiles[fileRef.value];
+    if (buildFile && ownedProductRefs.has(buildFile.fileRef)) return true;
+  }
+  return false;
+}
+
+function removeDuplicateExtensionCopyPhases(
+  project,
+  mainTarget,
+  canonicalEmbedUuid,
+  pluginOwnedPhaseIds = new Set(),
+  registeredTargets = [],
+) {
   const objects = project.hash.project.objects;
   const copyPhases = objects.PBXCopyFilesBuildPhase || {};
   const kept = [];
@@ -623,7 +783,10 @@ function removeDuplicateExtensionCopyPhases(project, mainTarget, canonicalEmbedU
     if (
       phase &&
       ref.value !== canonicalEmbedUuid &&
-      String(phase.dstSubfolderSpec) === "13"
+      (stripQuotes(phase.name) === IOS_EMBED_EXTENSIONS_PHASE_NAME ||
+        pluginOwnedPhaseIds.has(ref.value) ||
+        (stripQuotes(phase.name) === "Copy Files" &&
+          phaseContainsOwnedExtensionProduct(phase, registeredTargets, objects)))
     ) {
       delete copyPhases[ref.value];
       delete copyPhases[`${ref.value}_comment`];
@@ -683,12 +846,20 @@ function applyIosExtensionTargetsToXcodeProject(project, options = {}) {
 
   const embedPhase = ensureEmbedExtensionsCopyPhase(project, mainEntry.uuid, mainEntry.target);
   const registeredTargets = [];
+  const pluginOwnedPhaseIds = new Set();
+  const copyPhasesSection = () => objects.PBXCopyFilesBuildPhase || {};
 
   for (const spec of specs) {
     let existing = findTargetByName(project, spec.name);
     if (!existing) {
+      const beforePhaseIds = new Set(Object.keys(copyPhasesSection()));
       const added = project.addTarget(spec.name, "app_extension", spec.folder, spec.bundleId);
       existing = { uuid: added.uuid, target: added.pbxNativeTarget };
+      for (const key of Object.keys(copyPhasesSection())) {
+        if (!key.endsWith("_comment") && !beforePhaseIds.has(key)) {
+          pluginOwnedPhaseIds.add(key);
+        }
+      }
     }
     configureExtensionBuildSettings(project, existing.target, spec);
     ensureExtensionGroupAndSources(project, existing.uuid, existing.target, spec);
@@ -697,7 +868,13 @@ function applyIosExtensionTargetsToXcodeProject(project, options = {}) {
   }
 
   if (embedPhase) {
-    removeDuplicateExtensionCopyPhases(project, mainEntry.target, embedPhase.uuid);
+    removeDuplicateExtensionCopyPhases(
+      project,
+      mainEntry.target,
+      embedPhase.uuid,
+      pluginOwnedPhaseIds,
+      registeredTargets,
+    );
   }
 
   const existingDeps = new Set(

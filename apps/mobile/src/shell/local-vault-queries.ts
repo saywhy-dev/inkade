@@ -41,7 +41,7 @@ import {
 import { inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalVaultSession } from "../api/local-vault-session.ts";
 
 const LOCAL_VAULT_DEFAULT_SPACE_ID = "spc_local_inbox";
@@ -818,17 +818,25 @@ export function useLocalVaultSearchData(
   session: LocalVaultSession | null,
   options: LocalVaultSearchOptions & { readonly enabled: boolean },
 ) {
+  const readSearchDocs = useCallback(
+    (replica: LocalReplicaStore) => readLocalVaultDocuments(replica, { trashedOnly: false }),
+    [],
+  );
+  const readSearchSpaces = useCallback(
+    (replica: LocalReplicaStore) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
   const docs = useLocalVaultReplicaValue(
     session,
     options.enabled,
-    (replica) => readLocalVaultDocuments(replica, { trashedOnly: false }),
+    readSearchDocs,
     [] as readonly DocumentSummary[],
     "search-docs",
   );
   const spaces = useLocalVaultReplicaValue(
     session,
     options.enabled,
-    (replica) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    readSearchSpaces,
     [] as readonly Space[],
     "search-spaces",
   );
@@ -924,6 +932,8 @@ export function useLocalVaultReplicaValue<T>(
   const [data, setData] = useState<T>(initialValue);
   const [isPending, setIsPending] = useState(enabled && session !== null);
   const [revision, setRevision] = useState(0);
+  const readerRef = useRef(reader);
+  readerRef.current = reader;
 
   useEffect(() => {
     if (!enabled || !session) return;
@@ -939,7 +949,7 @@ export function useLocalVaultReplicaValue<T>(
     }
     let cancelled = false;
     setIsPending(true);
-    void reader(session.observedReplicaStore)
+    void readerRef.current(session.observedReplicaStore)
       .then((next) => {
         if (!cancelled) {
           setData(next);
@@ -954,11 +964,11 @@ export function useLocalVaultReplicaValue<T>(
     return () => {
       cancelled = true;
     };
-  }, [enabled, reader, refreshKey, revision, session]);
+  }, [enabled, refreshKey, revision, session]);
 
   const refetch = async (): Promise<T> => {
     if (!session) return initialValue;
-    const next = await reader(session.observedReplicaStore);
+    const next = await readerRef.current(session.observedReplicaStore);
     setData(next);
     return next;
   };

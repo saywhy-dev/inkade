@@ -1,4 +1,11 @@
-import { asAttachmentId, ignoreExpectedError, isPlainRecord, type AttachmentId } from "@inkade/core";
+import {
+  asAttachmentId,
+  createClientDeterministicId,
+  ID_PREFIXES,
+  ignoreExpectedError,
+  isPlainRecord,
+  type AttachmentId,
+} from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
 import {
@@ -189,7 +196,7 @@ export async function prepareStagedShareAttachmentForSubmit(params: {
         params.attachment,
         params.nativeModuleOverride,
       );
-      const attachmentId = asAttachmentId(`att_share_${Date.now().toString(36)}`);
+      const attachmentId = createClientDeterministicId(ID_PREFIXES.attachment);
       await putLocalVaultCaptureAttachment({
         session: params.localVaultSession,
         attachmentId,
@@ -263,7 +270,7 @@ export async function prepareStagedShareAttachmentForSubmit(params: {
 export async function applyStagedShareAttachmentToForm(params: {
   readonly activeShareHandle: string | undefined;
   readonly stagedShareAttachment: StagedShareAttachment | null;
-  readonly form: { readonly content: string; readonly mode: string; readonly target: string; readonly title: string; readonly url: string; readonly tagsRaw: string };
+  readonly form: { readonly content: string };
   readonly pendingAttachments: readonly CaptureUploadedAttachment[];
   readonly isLocalOnly: boolean;
   readonly localVaultSession: LocalVaultSession | null;

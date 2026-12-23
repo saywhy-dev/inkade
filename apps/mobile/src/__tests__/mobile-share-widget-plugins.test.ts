@@ -276,6 +276,18 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(once).toContain('streamUri.scheme?.lowercase() != "content"');
     expect(once).toContain("packageName.lowercase()");
     expect(once).toContain("onNewIntent");
+    expect(once).toContain("runCatching { contentResolver.getType(streamUri) }.getOrNull()");
+    expect(once).toContain("contentResolver.openInputStream(streamUri)");
+    expect(once).toContain("_att.");
+    expect(once).toContain("10485760L");
+    expect(once).toContain("total > maxBytes");
+    expect(once).toContain("getCharSequenceExtra(Intent.EXTRA_TEXT)");
+    expect(once).toContain("getCharSequenceExtra(Intent.EXTRA_SUBJECT)");
+    expect(once).toContain('put("uri", basename)');
+    expect(once).not.toContain('put("uri", streamUri.toString())');
+    expect(once).toContain("deleteStagedShareEntry");
+    expect(once).toContain('child.name.startsWith(handle + "_")');
+    expect(once).toContain(".tmp");
 
     // Migrating a legacy v1 prebuilt MainActivity strips the old block without duplicate declarations.
     const migrated = patchMainActivityForStagedShare(LEGACY_V1_MAIN_ACTIVITY);
@@ -285,6 +297,18 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(migrated.match(/override fun onNewIntent\(/g)).toHaveLength(1);
     expect(migrated.match(/normalizeShareIntent\(intent\)\?\.let/g)).toHaveLength(1);
     expect(patchMainActivityForStagedShare(migrated)).toBe(migrated);
+  });
+
+  test("with-android-share-intent fails closed when MainActivity template anchors are missing", () => {
+    const missingSuper = SAMPLE_MAIN_ACTIVITY.replace("    super.onCreate(null)\n", "");
+    expect(() => patchMainActivityForStagedShare(missingSuper)).toThrow(/Missing anchor/);
+    const missingComponentName = SAMPLE_MAIN_ACTIVITY.replace(
+      "override fun getMainComponentName()",
+      "override fun getOtherComponentName()",
+    );
+    expect(() => patchMainActivityForStagedShare(missingComponentName)).toThrow(/Missing anchor/);
+    const missingPackage = SAMPLE_MAIN_ACTIVITY.replace(/^package .*\n/, "");
+    expect(() => patchMainActivityForStagedShare(missingPackage)).toThrow(/package/);
   });
 
   test("with-android-app-widget registers provider/receiver safely and supports lockscreen redaction", () => {
@@ -335,15 +359,85 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(shareSwift).toContain('"uri": safeBasename');
     expect(shareSwift).toContain("inkade://capture?shareHandle=");
     expect(shareSwift).toContain(".atomic");
-    expect(sharePlist).toContain("com.apple.share-services");
-
+    expect(shareSwift).toContain("guard status == errSecSuccess else");
+    expect(shareSwift).toContain("if lastUnit >= 0xD800 && lastUnit <= 0xDBFF");
+    expect(shareSwift).toContain("if hasStaged");
+    expect(shareSwift).toContain("hasStaged = true");
+    expect(shareSwift).toContain("application.open(url, options: [:]) { _ in");
+    expect(shareSwift).toContain("asyncAfter(deadline: .now() + 3.0)");
+    expect(shareSwift).toContain("self.openHostApp(url: deepLink) {");
+    expect(shareSwift).toContain("private let maxAttachmentBytes = 10 * 1024 * 1024");
+    expect(shareSwift).toContain("bytes.count <= maxAttachmentBytes");
+    expect(shareSwift).toContain("declaredSize > maxAttachmentBytes");
+    expect(shareSwift).toContain("pruneStagingDirectory(dir)");
+    expect(shareSwift).toContain("removeStagedEntry");
+    expect(shareSwift).toContain("stagingTtlSeconds");
     const widgetSwift = buildIosWidgetSwift();
     const widgetPlist = buildIosWidgetInfoPlist();
+    expect(sharePlist).toContain("com.apple.share-services");
+    for (const plist of [sharePlist, widgetPlist]) {
+      expect(plist).toContain("<key>CFBundleIdentifier</key>");
+      expect(plist).toContain("<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>");
+      expect(plist).toContain("<key>CFBundleShortVersionString</key>");
+      expect(plist).toContain("<string>$(MARKETING_VERSION)</string>");
+      expect(plist).toContain("<key>CFBundleVersion</key>");
+      expect(plist).toContain("<string>$(CURRENT_PROJECT_VERSION)</string>");
+      expect(plist).toContain("<key>CFBundlePackageType</key>");
+      expect(plist).toContain("<string>XPC!</string>");
+      expect(plist).toContain("<key>CFBundleExecutable</key>");
+      expect(plist).toContain("<string>$(EXECUTABLE_NAME)</string>");
+    }
+
     expect(widgetSwift).toContain(".privacySensitive()");
     expect(widgetSwift).toContain('hideTitles ? "Inkade"');
     expect(widgetSwift).toContain("expectedCompleted");
     expect(widgetSwift).toContain("workspaceId");
     expect(widgetPlist).toContain("com.apple.widgetkit-extension");
+  });
+
+  test("applyIosExtensionTargetsToXcodeProject preserves pre-existing third-party copy-files phase", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-pbx-third-party-"));
+    try {
+      const pbxPath = join(dir, "project.pbxproj");
+      writeFileSync(pbxPath, SAMPLE_PBXPROJ, "utf8");
+      const project = xcode.project(pbxPath);
+      project.parseSync();
+      const objects = project.hash.project.objects;
+      const copyPhases = objects.PBXCopyFilesBuildPhase || {};
+      objects.PBXCopyFilesBuildPhase = copyPhases;
+      copyPhases["THIRD_PARTY_PHASE_0001"] = {
+        isa: "PBXCopyFilesBuildPhase",
+        dstSubfolderSpec: 13,
+        name: '"Embed Third Party Extension"',
+        files: [],
+      };
+      let mainTarget = null;
+      for (const [key, value] of Object.entries(project.pbxNativeTargetSection())) {
+        if (key.endsWith("_comment") || !value) continue;
+        if (String(value.productType).replace(/^"+|"+$/g, "") === "com.apple.product-type.application") {
+          mainTarget = value;
+          break;
+        }
+      }
+      expect(mainTarget).not.toBeNull();
+      if (!mainTarget) return;
+      const phases = mainTarget.buildPhases;
+      expect(Array.isArray(phases)).toBe(true);
+      if (!Array.isArray(phases)) return;
+      phases.push({ value: "THIRD_PARTY_PHASE_0001", comment: "Embed Third Party Extension" });
+      applyIosExtensionTargetsToXcodeProject(project, {
+        appGroupId: IOS_APP_GROUP_ID,
+        bundleIdentifier: "app.inkade.mobile",
+      });
+      const phaseEntries = Object.entries(copyPhases).filter(([key]) => !key.endsWith("_comment"));
+      expect(phaseEntries.some(([key]) => key === "THIRD_PARTY_PHASE_0001")).toBe(true);
+      const pluginOwned = phaseEntries.filter(
+        ([, phase]) => String(phase.name).replace(/^"+|"+$/g, "") === IOS_EMBED_EXTENSIONS_PHASE_NAME,
+      );
+      expect(pluginOwned).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("applyIosExtensionTargetsToXcodeProject registers both app_extension targets idempotently", () => {

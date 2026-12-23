@@ -6,11 +6,14 @@ import type { LocalVaultSession } from "../api/local-vault-session.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 
 let prepareStagedShareAttachmentForSubmit: typeof import("./staged-share-attachment.ts").prepareStagedShareAttachmentForSubmit;
+let applyStagedShareAttachmentToForm: typeof import("./staged-share-attachment.ts").applyStagedShareAttachmentToForm;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   prepareStagedShareAttachmentForSubmit = (await import("./staged-share-attachment.ts"))
     .prepareStagedShareAttachmentForSubmit;
+  applyStagedShareAttachmentToForm = (await import("./staged-share-attachment.ts"))
+    .applyStagedShareAttachmentToForm;
 });
 
 const noopT = ((key: string) => key) as Parameters<
@@ -142,5 +145,67 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
 
     expect(result.ok).toBe(false);
     expect(toasts).toEqual(["mobile.capture.mediaFileFailed"]);
+  });
+
+  test("H2: generates collision-free CSPRNG attachment ids within the same millisecond", async () => {
+    const localVaultSession = {
+      blobs: {
+        putBlob: (input: { attachmentId: string }) => Promise.resolve({ attachmentId: input.attachmentId }),
+      },
+    } as unknown as LocalVaultSession;
+    const nativeMock: InkadeOfflineShellNativeModule = {
+      hasBundledWebDist: () => Promise.resolve(false),
+      configure: () => Promise.resolve(),
+      readStagedShareAttachmentBase64: () => Promise.resolve("aGVsbG8="),
+    };
+    const originalNow = Date.now;
+    Date.now = () => 1_700_000_000_000;
+    try {
+      const ids = new Set<string>();
+      for (let i = 0; i < 25; i += 1) {
+        const result = await prepareStagedShareAttachmentForSubmit({
+          shareHandle: "shr_abcdef0123456789",
+          attachment: {
+            uri: "shr_abcdef0123456789_img.jpg",
+            mimeType: "image/jpeg",
+            name: "photo.jpg",
+          },
+          isLocalOnly: true,
+          localVaultSession,
+          client: null,
+          isOnline: false,
+          showToast: () => "t_1",
+          t: noopT,
+          nativeModuleOverride: nativeMock,
+        });
+        expect(result.ok).toBe(true);
+        const attachmentId = result.attachment?.attachmentId ?? "";
+        expect(attachmentId.startsWith("att_")).toBe(true);
+        expect(attachmentId.includes("_share_")).toBe(false);
+        ids.add(attachmentId);
+      }
+      expect(ids.size).toBe(25);
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+
+  test("M3: applyStagedShareAttachmentToForm only requires form.content", async () => {
+    const result = await applyStagedShareAttachmentToForm({
+      activeShareHandle: undefined,
+      stagedShareAttachment: null,
+      form: { content: "  hello  " },
+      pendingAttachments: [],
+      isLocalOnly: true,
+      localVaultSession: null,
+      client: null,
+      isOnline: false,
+      showToast: () => "t_1",
+      t: noopT,
+      onAttachmentsUpdated: () => undefined,
+      onContentUpdated: () => undefined,
+      onClearStagedAttachment: () => undefined,
+    });
+    expect(result).toEqual({ ok: true, content: "hello", attachments: [] });
   });
 });

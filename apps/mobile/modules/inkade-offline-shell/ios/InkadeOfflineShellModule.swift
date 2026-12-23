@@ -346,6 +346,7 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
         return nil
       }
       defer { sqlite3_close(handle) }
+      sqlite3_busy_timeout(handle, 3000)
 
       var stmt: OpaquePointer?
       let sql = "SELECT mime_type, bytes_blob FROM local_pending_blobs WHERE attachment_id = ? LIMIT 1"
@@ -354,7 +355,12 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       }
       defer { sqlite3_finalize(query) }
 
-      sqlite3_bind_text(query, 1, (attachmentId as NSString).utf8String, -1, nil)
+      let bindResult = attachmentId.withCString { ptr in
+        sqlite3_bind_text(query, 1, ptr, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+      }
+      guard bindResult == SQLITE_OK else {
+        return nil
+      }
       guard sqlite3_step(query) == SQLITE_ROW else {
         return nil
       }
@@ -458,8 +464,8 @@ public class InkadeOfflineShellModule: Module {
     return candidate
   }
 
-  private func widgetUserDefaults() -> UserDefaults {
-    return UserDefaults(suiteName: inkadeAppGroupId) ?? UserDefaults.standard
+  private func widgetUserDefaults() -> UserDefaults? {
+    return UserDefaults(suiteName: inkadeAppGroupId)
   }
 
   private func reloadAllWidgetTimelines() -> Bool {
@@ -550,12 +556,37 @@ public class InkadeOfflineShellModule: Module {
             nameRegex.firstMatch(in: name, options: [], range: NSRange(location: 0, length: name.utf16.count)) != nil,
             let dir = self.shareStagingDirectory(),
             let jsonURL = self.resolveStagedShareURL(handle: handle),
-            FileManager.default.fileExists(atPath: jsonURL.path) else {
+            FileManager.default.fileExists(atPath: jsonURL.path),
+            let jsonData = try? Data(contentsOf: jsonURL),
+            let obj = (try? JSONSerialization.jsonObject(with: jsonData)) as? [String: Any] else {
+        return nil
+      }
+      if (obj["consumed"] as? Bool) == true {
+        return nil
+      }
+      let nowMs = Date().timeIntervalSince1970 * 1000
+      let createdAt = (obj["createdAt"] as? NSNumber)?.doubleValue ?? 0
+      if createdAt <= 0 || nowMs - createdAt > inkadeShareStagingTtlMs {
+        try? FileManager.default.removeItem(at: jsonURL)
+        return nil
+      }
+      guard let attachment = obj["attachment"] as? [String: Any],
+            let attachmentUri = attachment["uri"] as? String,
+            !attachmentUri.isEmpty,
+            !attachmentUri.contains(".."),
+            let uriRegex = shareAttachmentBasenameRegex,
+            uriRegex.firstMatch(in: attachmentUri, options: [], range: NSRange(location: 0, length: attachmentUri.utf16.count)) != nil else {
+        return nil
+      }
+      let attachmentName = attachment["name"] as? String
+      let matchesUri = name == attachmentUri
+      let matchesName = attachmentName != nil && name == attachmentName
+      guard matchesUri || matchesName else {
         return nil
       }
       let canonicalRoot = dir.resolvingSymlinksInPath().standardizedFileURL.path
       let prefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
-      let fileURL = dir.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
+      let fileURL = dir.appendingPathComponent(attachmentUri).resolvingSymlinksInPath().standardizedFileURL
       guard fileURL.path.hasPrefix(prefix),
             FileManager.default.fileExists(atPath: fileURL.path),
             let data = try? Data(contentsOf: fileURL),
@@ -610,7 +641,9 @@ public class InkadeOfflineShellModule: Module {
     }
 
     AsyncFunction("writeWidgetSnapshot") { (snapshotJson: String) -> Bool in
-      let defaults = self.widgetUserDefaults()
+      guard let defaults = self.widgetUserDefaults() else {
+        return false
+      }
       defaults.set(snapshotJson, forKey: inkadeWidgetSnapshotKey)
       defaults.synchronize()
       _ = self.reloadAllWidgetTimelines()
@@ -618,7 +651,9 @@ public class InkadeOfflineShellModule: Module {
     }
 
     AsyncFunction("clearWidgetSnapshot") { () -> Bool in
-      let defaults = self.widgetUserDefaults()
+      guard let defaults = self.widgetUserDefaults() else {
+        return false
+      }
       defaults.removeObject(forKey: inkadeWidgetSnapshotKey)
       defaults.synchronize()
       _ = self.reloadAllWidgetTimelines()

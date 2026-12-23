@@ -1,7 +1,8 @@
 import type { Space, SpaceId } from "@inkade/core";
+import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces } from "@inkade/sdk/react";
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { MobileHeader, MobileScreen } from "../src/components/native/index.ts";
 import { LibraryTrashList } from "../src/features/library/LibraryTrashList.tsx";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
@@ -24,10 +25,14 @@ export default function TrashRouteScreen(): React.ReactElement {
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
   const localVaultSession = useOptionalLocalVaultSession();
   const spacesQuery = useInkadeSpaces({ enabled: !isLocalOnly && isConnected });
+  const readTrashSpaces = useCallback(
+    (replica: LocalReplicaStore) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
   const localSpaces = useLocalVaultReplicaValue(
     localVaultSession,
     isLocalOnly && isQueryEnabled,
-    (replica) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    readTrashSpaces,
     [],
     "trash-spaces",
   );

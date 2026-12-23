@@ -1,14 +1,13 @@
-import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type DocumentRecord } from "@inkade/core";
+import type { DocumentRecord } from "@inkade/core";
 import type { DraftSafetyController } from "@inkade/sdk";
 import type React from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { AppState } from "react-native";
 import {
   getMobileDraftSafetyController,
   type MobileSafetyDraftPayload,
 } from "../storage/draft-safety-store.ts";
-import { useAppStore } from "../store/app-store.ts";
-import { resolveCrashDraftSnapshot } from "./crash-drafts.ts";
+import { resolveCrashDraftSnapshot, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
 export interface PendingCrashDraftSnapshot {
@@ -17,15 +16,16 @@ export interface PendingCrashDraftSnapshot {
   readonly markdown: string;
 }
 
-function resolveCurrentOwnerKey(): string | undefined {
-  const conn = useAppStore.getState().connection;
-  if (conn.status !== "connected") return undefined;
-  const endpoint = normalizeBaseUrl(conn.baseUrl);
-  const accountId =
-    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
-      ? `user:${conn.whoami.userId ?? ""}`
-      : `token:${conn.whoami.tokenId ?? ""}`;
-  return `${endpoint}::${accountId}`;
+function isSamePendingSnapshot(
+  current: PendingCrashDraftSnapshot | null,
+  expected: PendingCrashDraftSnapshot | null,
+): boolean {
+  if (current === null || expected === null) return current === expected;
+  return (
+    current.docId === expected.docId &&
+    current.baseVersion === expected.baseVersion &&
+    current.markdown === expected.markdown
+  );
 }
 
 function toSafetyPayload(
@@ -39,6 +39,7 @@ function toSafetyPayload(
   ownerKey: string | undefined,
 ): MobileSafetyDraftPayload {
   const isStandaloneLocal = snapshot.docId.startsWith("tmp_") && !document;
+  const isLocalOrigin = snapshot.docId.startsWith("tmp_") || ownerKey?.startsWith("local::") === true;
   return {
     docId: snapshot.docId,
     baseVersion: isStandaloneLocal ? 0 : snapshot.baseVersion,
@@ -47,9 +48,9 @@ function toSafetyPayload(
     ...(document?.title ? { title: document.title } : {}),
     ...(document?.spaceId ? { spaceId: document.spaceId } : {}),
     ...(ownerKey ? { ownerKey } : {}),
-    origin: isStandaloneLocal ? "local_standalone" : "server_replica_edit",
-    derivedFromServerReplica: !isStandaloneLocal,
-    serverEntityId: isStandaloneLocal ? null : snapshot.docId,
+    origin: isLocalOrigin ? "local_standalone" : "server_replica_edit",
+    derivedFromServerReplica: !isLocalOrigin,
+    serverEntityId: isLocalOrigin ? null : snapshot.docId,
   };
 }
 
@@ -67,17 +68,22 @@ export function useCrashDraftPersistence(
 ) {
   const pendingRef = useRef<PendingCrashDraftSnapshot | null>(null);
   const controller = controllerOverride ?? getMobileDraftSafetyController();
+  const documentId = document?.id;
+  const documentRef = useRef(document);
+  const documentMarkdownRef = useRef(document?.contentMarkdown ?? "");
 
   const markControllerDirtySafe = useCallback(
     (snapshot: PendingCrashDraftSnapshot & { readonly updatedAt: number }): void => {
-      const ownerKey = resolveCurrentOwnerKey();
+      const currentDocument = documentRef.current;
+      if (documentId !== undefined && currentDocument?.id !== documentId) return;
+      const ownerKey = resolveMobileCrashDraftOwnerKey();
       if (!controllerOverride && !ownerKey) return;
       try {
         controller.markDirty({
           entityType: "document",
           entityId: snapshot.docId,
           ...(ownerKey ? { ownerKey } : {}),
-          payload: toSafetyPayload(snapshot, document, ownerKey),
+          payload: toSafetyPayload(snapshot, currentDocument, ownerKey),
           immediate: false,
         });
       } catch (error) {
@@ -87,15 +93,16 @@ export function useCrashDraftPersistence(
         }
       }
     },
-    [controller, controllerOverride, document],
+    [controller, controllerOverride, documentId],
   );
 
   const stageLatestSnapshotToController = useCallback((): void => {
+    const currentDocument = documentRef.current;
     const pending = pendingRef.current;
     const snapshot = resolveCrashDraftSnapshot({
-      documentId: document?.id ?? null,
-      documentMarkdown: document?.contentMarkdown ?? "",
-      baseVersion: latestBaseVersionRef.current || document?.version || 1,
+      documentId: currentDocument?.id ?? documentId ?? null,
+      documentMarkdown: documentMarkdownRef.current,
+      baseVersion: latestBaseVersionRef.current || currentDocument?.version || 1,
       latestDraftMarkdown: latestDraftMarkdownRef.current,
       pendingDraft: pending,
       isDirty: isDirtyRef.current,
@@ -103,7 +110,24 @@ export function useCrashDraftPersistence(
     });
     if (!snapshot) return;
     markControllerDirtySafe(snapshot);
-  }, [document, isDirtyRef, latestBaseVersionRef, latestDraftMarkdownRef, markControllerDirtySafe]);
+  }, [
+    documentId,
+    isDirtyRef,
+    latestBaseVersionRef,
+    latestDraftMarkdownRef,
+    markControllerDirtySafe,
+  ]);
+
+  const stageLatestRef = useRef(stageLatestSnapshotToController);
+  const controllerRef = useRef(controller);
+  const controllerOverrideRef = useRef(controllerOverride);
+  useLayoutEffect(() => {
+    documentRef.current = document;
+    documentMarkdownRef.current = document?.contentMarkdown ?? "";
+    stageLatestRef.current = stageLatestSnapshotToController;
+    controllerRef.current = controller;
+    controllerOverrideRef.current = controllerOverride;
+  }, [controller, controllerOverride, document, stageLatestSnapshotToController]);
 
   const flushOnSuspend = useCallback(
     async (reason: "app_background" | "app_inactive"): Promise<void> => {
@@ -115,8 +139,9 @@ export function useCrashDraftPersistence(
         }
       }
       stageLatestSnapshotToController();
+      const pendingAtFlushStart = pendingRef.current;
       const summary = await controller.handlePlatformSuspend(reason);
-      if (summary.failed === 0) {
+      if (summary.failed === 0 && isSamePendingSnapshot(pendingRef.current, pendingAtFlushStart)) {
         pendingRef.current = null;
       }
     },
@@ -139,15 +164,21 @@ export function useCrashDraftPersistence(
     });
     return () => {
       sub.remove();
-      if (!controllerOverride && !resolveCurrentOwnerKey()) {
+    };
+  }, [flushOnSuspend]);
+
+  useEffect(() => {
+    return () => {
+      if (!controllerOverrideRef.current && !resolveMobileCrashDraftOwnerKey()) {
         pendingRef.current = null;
         return;
       }
-      stageLatestSnapshotToController();
-      void controller
+      const pendingAtFlushStart = pendingRef.current;
+      stageLatestRef.current();
+      void controllerRef.current
         .flushNow("manual")
         .then((summary) => {
-          if (summary.failed === 0) {
+          if (summary.failed === 0 && isSamePendingSnapshot(pendingRef.current, pendingAtFlushStart)) {
             pendingRef.current = null;
           }
         })
@@ -155,19 +186,20 @@ export function useCrashDraftPersistence(
           console.warn("[mobile-draft-safety] unmount draft flush failed", err);
         });
     };
-  }, [controller, controllerOverride, flushOnSuspend, stageLatestSnapshotToController]);
+  }, []);
 
   const cancelPendingCrashDraft = useCallback((): void => {
-    const pendingDocId = pendingRef.current?.docId ?? document?.id;
+    const pending = pendingRef.current;
+    const pendingDocId = pending?.docId ?? documentRef.current?.id;
     pendingRef.current = null;
     if (!pendingDocId) return;
-    const ownerKey = resolveCurrentOwnerKey();
+    const ownerKey = resolveMobileCrashDraftOwnerKey();
     void controller
       .markClean("document", pendingDocId, ownerKey, { deletePersisted: false })
       .catch((error) => {
         console.warn("[mobile-draft-safety] failed marking draft clean", error);
       });
-  }, [controller, document?.id]);
+  }, [controller]);
 
   return { scheduleCrashDraftSave, cancelPendingCrashDraft };
 }

@@ -1,5 +1,6 @@
 import {
   CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
   isPlainRecord,
   PROJECT_STATUSES,
   WORKFLOW_STATE_CATEGORIES,
@@ -58,6 +59,7 @@ const TOPOLOGICAL_ORDER_RANK: Readonly<Record<string, number>> = {
   [CORE_ENTITY_TYPES.byKey.Document]: 1,
   [CORE_ENTITY_TYPES.byKey.OutlineNode]: 2,
   [CORE_ENTITY_TYPES.byKey.Project]: 3,
+  [CORE_ENTITY_TYPES.byKey.ProjectMilestone]: 3,
   [CORE_ENTITY_TYPES.byKey.Task]: 4,
   [CORE_ENTITY_TYPES.byKey.EntityLink]: 6,
 };
@@ -260,6 +262,70 @@ export function isIrreversibleRunState(
     phase === "completed" ||
     resumeFromPhase === "atomic_switch"
   );
+}
+
+export interface LossyFirstBindField {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly field: "aliases" | "tags" | "visibility" | "archivedAt" | "trashedAt" | "canceledAt" | "completedAt";
+  readonly reason: string;
+}
+
+const LOSSY_TIMESTAMP_FIELDS = [
+  "archivedAt",
+  "trashedAt",
+  "canceledAt",
+  "completedAt",
+] as const;
+
+function hasNonEmptyStringField(data: Record<string, unknown>, key: string): boolean {
+  const value = data[key];
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Pure audit of local vault fields that cannot be recreated byte-for-byte by the existing
+ * REST create/lifecycle endpoints. Surfaced during preflight diagnostics instead of being
+ * silently dropped during migration.
+ */
+export function detectLossyFirstBindFields(
+  entities: readonly StoredSyncEntity[],
+): LossyFirstBindField[] {
+  const findings: LossyFirstBindField[] = [];
+  for (const entity of entities) {
+    const data = isPlainRecord(entity.data) ? entity.data : {};
+    const push = (
+      field: LossyFirstBindField["field"],
+      reason: string,
+    ): void => {
+      findings.push({ entityType: entity.entityType, entityId: entity.entityId, field, reason });
+    };
+    if (Array.isArray(data["aliases"]) && data["aliases"].length > 0) {
+      push("aliases", "Document aliases are not preserved by the REST create endpoint");
+    }
+    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Project) {
+      const tags = data["tags"];
+      if (Array.isArray(tags) && tags.length > 0) {
+        push("tags", "Project tags are not preserved by the REST create endpoint");
+      }
+    }
+    if (data["visibility"] === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+      push("visibility", "system_hidden visibility is not preserved by the REST create endpoint");
+    }
+    for (const field of LOSSY_TIMESTAMP_FIELDS) {
+      if (hasNonEmptyStringField(data, field)) {
+        push(field, `Original ${field} timestamp cannot be preserved verbatim by remote lifecycle endpoints`);
+      }
+    }
+  }
+  findings.sort((a, b) => {
+    const typeDiff = a.entityType.localeCompare(b.entityType);
+    if (typeDiff !== 0) return typeDiff;
+    const idDiff = a.entityId.localeCompare(b.entityId);
+    if (idDiff !== 0) return idDiff;
+    return a.field.localeCompare(b.field);
+  });
+  return findings;
 }
 
 /**

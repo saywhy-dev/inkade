@@ -23,6 +23,7 @@ import {
   getMobileDraftSafetyController,
 } from "../storage/draft-safety-store.ts";
 import { readKvString, removeKvKey, writeKvStringStrict } from "../storage/kv.ts";
+import { isLocalVaultId } from "../storage/local-vault-id.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { toMobileCanvasDocumentUpdateMessage } from "./editor-canvas-mappers.ts";
 
@@ -139,11 +140,18 @@ const DEFAULT_KV_ADAPTER: CrashDraftKvAdapter = {
 };
 
 /**
- * Resolves the canonical `endpoint::principal` owner key for the active mobile session.
- * Returns `undefined` when disconnected so callers fail closed instead of sharing drafts.
+ * Resolves the canonical owner key for the active mobile session: `local::<vaultId>` for a
+ * standalone local vault, otherwise the connected `endpoint::principal`. Returns `undefined`
+ * when the session identity is not valid so callers fail closed instead of sharing drafts.
  */
 export function resolveMobileCrashDraftOwnerKey(): string | undefined {
-  const conn = useAppStore.getState().connection;
+  const state = useAppStore.getState();
+  if (state.sessionMode === "local_only") {
+    const vaultId = state.activeLocalVaultId;
+    if (!vaultId || !isLocalVaultId(vaultId)) return undefined;
+    return `local::${vaultId}`;
+  }
+  const conn = state.connection;
   if (conn.status !== "connected") return undefined;
   const endpoint = normalizeBaseUrl(conn.baseUrl);
   const accountId =
@@ -227,7 +235,7 @@ export function saveCrashDraft(
   }
   const normalizedBaseVersion = Math.max(0, Math.floor(draft.baseVersion));
   const normalizedUpdatedAt = Math.max(1, Math.floor(draft.updatedAt));
-  const isStandaloneLocal = cleanDocId.startsWith("tmp_");
+  const isStandaloneLocal = cleanDocId.startsWith("tmp_") || cleanOwnerKey.startsWith("local::");
   const normalizedEnvelope = {
     docId: cleanDocId,
     baseVersion: normalizedBaseVersion,

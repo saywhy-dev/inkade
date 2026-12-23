@@ -2,15 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES } from "@inkade/core";
-import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import { asSpaceId, CORE_ENTITY_TYPES, isPlainRecord } from "@inkade/core";
 import { openFirstBindMigrationStore } from "../storage/first-bind-migration-store.ts";
-import { LocalVaultBlobStore, type LocalVaultFileSystem } from "../storage/local-vault-blobs.ts";
 import { createLocalVaultId } from "../storage/local-vault-id.ts";
-import { registerLocalVault, writeFirstBindMigrationCheckpoint } from "../storage/local-vault-registry.ts";
-import { LocalVaultWriter, openLocalVaultStore } from "../storage/local-vault-store.ts";
+import {
+  insertStoredEntity,
+  openTempVaultFixture,
+  patchStoredEntityData,
+  resolveRequestUrl,
+  SAMPLE_WHOAMI,
+} from "./first-bind-migration-test-helpers.ts";
+import { writeFirstBindMigrationCheckpoint } from "../storage/local-vault-registry.ts";
 import {
   buildMigrationBindingTuple,
+  detectLossyFirstBindFields,
   encodeBytesToBase64,
   executeFirstBindMigrationAdapter,
   formatMigrationBlobIdempotencyKey,
@@ -18,54 +23,9 @@ import {
   inspectPendingFirstBindMigration,
   isFirstBindMigrationResumablePhase,
   probeFirstBindMigrationTarget,
+  type FirstBindPreflightDiagnostics,
 } from "./first-bind-migration-adapter.ts";
-
-const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
-  workspaceId: asWorkspaceId("ws_mig_target"),
-  principalKind: "token",
-  tokenId: "tok_mig_1" as WhoAmIScopeResponse["tokenId"],
-  tokenName: "Migration Token",
-  userId: null,
-  serverInstanceId: "srv_mig_1",
-  scope: {
-    permission: "write",
-    spaceIds: "*",
-    includeDescendants: true,
-    denyHardDelete: false,
-  },
-  effectiveSummary: {
-    permission: "write",
-    allowedSpaceIds: "*",
-    includeDescendants: true,
-    tagAllowlist: null,
-    allowedEntityTypes: null,
-    allowedTrustTiers: null,
-    denyHardDelete: false,
-  },
-  visibleSpaces: [
-    {
-      id: asSpaceId("spc_1"),
-      workspaceId: asWorkspaceId("ws_mig_target"),
-      parentId: null,
-      slug: "notes",
-      name: "Notes",
-      sortOrder: 0,
-      archivedAt: null,
-      createdAt: "2026-12-01T00:00:00.000Z",
-      updatedAt: "2026-12-01T00:00:00.000Z",
-      icon: null,
-      color: null,
-      defaultKind: null,
-      guidanceDocId: null,
-    },
-  ],
-};
-
-function resolveRequestUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.toString();
-  return input.url;
-}
+import { rewriteBlobReferences } from "./first-bind-migration-payloads.ts";
 
 describe("first-bind-migration-adapter", () => {
   test("formats deterministic Idempotency-Key headers and encodes binary payloads", () => {
@@ -153,59 +113,18 @@ describe("first-bind-migration-adapter", () => {
 
   test("sends deterministic Idempotency-Key headers across blob upload and entity commits and purges confirmed pristine seeds", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "inkade-s43b-adapter-"));
-    const vaultId = createLocalVaultId();
-    const { Database } = await import("bun:sqlite");
-    const sqliteDb = new Database(join(tmpDir, "vault.db"));
-    const migDb = new Database(join(tmpDir, "mig.db"));
-    type SqlBindings = Parameters<ReturnType<typeof sqliteDb.prepare>["run"]>;
-    const makeExecutor = (db: InstanceType<typeof Database>) => ({
-      exec: (sql: string) => {
-        db.exec(sql);
-        return Promise.resolve();
-      },
-      run: (sql: string, params: readonly unknown[] = []) => {
-        const res = db.prepare(sql).run(...(params as SqlBindings));
-        return Promise.resolve({ changes: res.changes, lastInsertRowid: Number(res.lastInsertRowid) });
-      },
-      get: <T>(sql: string, params: readonly unknown[] = []) =>
-        Promise.resolve((db.prepare(sql).get(...(params as SqlBindings)) as T | undefined) ?? null),
-      all: <T>(sql: string, params: readonly unknown[] = []) =>
-        Promise.resolve(db.prepare(sql).all(...(params as SqlBindings)) as T[]),
-    });
-
-    const memFiles = new Map<string, Uint8Array>();
-    const blobFs: LocalVaultFileSystem = {
-      ensureDir: () => Promise.resolve(),
-      writeBytes: (p, b) => {
-        memFiles.set(p, new Uint8Array(b));
-        return Promise.resolve();
-      },
-      readBytes: (p) => Promise.resolve(memFiles.get(p) ?? null),
-      getSize: (p) => Promise.resolve(memFiles.get(p)?.byteLength ?? null),
-      exists: (p) => Promise.resolve(memFiles.has(p)),
-      rename: (from, to) => {
-        const data = memFiles.get(from);
-        if (data) {
-          memFiles.set(to, data);
-          memFiles.delete(from);
-        }
-        return Promise.resolve();
-      },
-      deleteFile: (p) => {
-        memFiles.delete(p);
-        return Promise.resolve();
-      },
-      listFiles: () => Promise.resolve([]),
-    };
-
-    const kv = new Map<string, string>();
-    const readKey = (k: string) => kv.get(k) ?? null;
-    const writeKey = (k: string, v: string) => { kv.set(k, v); };
-    registerLocalVault(vaultId, { readKey, writeKey });
-
-    const handle = await openLocalVaultStore(vaultId, { executor: makeExecutor(sqliteDb) });
-    const writer = new LocalVaultWriter({ handle });
-    const blobs = new LocalVaultBlobStore({ handle, fs: blobFs });
+    const fixture = await openTempVaultFixture(tmpDir);
+    const {
+      vaultId,
+      migDb,
+      makeExecutor,
+      readKey,
+      writeKey,
+      handle,
+      writer,
+      blobs,
+      close,
+    } = fixture;
     await writer.upsertSpace({ id: "spc_loc_1", slug: "notes", name: "Notes" });
     await writer.upsertDocument({ id: "doc_loc_1", spaceId: "spc_loc_1", kind: "outline", title: "Hello", contentMarkdown: "Body" });
     await writer.patchOutlineNodes("doc_loc_1", [
@@ -395,10 +314,602 @@ describe("first-bind-migration-adapter", () => {
       expect(idempHeaders.get("POST /api/v1/entity-links")).toBe("mig:run_adapter_1:entity_link:lnk_loc_1");
     } finally {
       spy.mockRestore();
-      await handle.close();
-      sqliteDb.close();
-      migDb.close();
+      await close();
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("rewrites attachment URLs once in length-descending order outside fenced code blocks", () => {
+    const markdown = [
+      "![one](/api/v1/attachments/att_1/download)",
+      "![ten](/api/v1/attachments/att_10/download)",
+      "```md",
+      "![fenced one](/api/v1/attachments/att_1/download)",
+      "![fenced ten](/api/v1/attachments/att_10/download)",
+      "```",
+      "~~~",
+      "[tilde](/api/v1/attachments/att_1/download)",
+      "~~~",
+      "[proto](inkade-attachment://att_1 \"title\")",
+    ].join("\n");
+    const rewritten = rewriteBlobReferences(
+      markdown,
+      new Map([
+        ["att_1", "att_remote_1"],
+        ["att_10", "att_remote_10"],
+      ]),
+    );
+    expect(rewritten).toContain("![one](/api/v1/attachments/att_remote_1/download)");
+    expect(rewritten).toContain("![ten](/api/v1/attachments/att_remote_10/download)");
+    expect(rewritten).toContain("```md\n![fenced one](/api/v1/attachments/att_1/download)\n![fenced ten](/api/v1/attachments/att_10/download)\n```");
+    expect(rewritten).toContain("~~~\n[tilde](/api/v1/attachments/att_1/download)\n~~~");
+    expect(rewritten).toContain('[proto](inkade-attachment://att_remote_1 "title")');
+  });
+
+  test("detects lossy first-bind fields across entities without silently dropping them", () => {
+    const entities: Parameters<typeof detectLossyFirstBindFields>[0] = [
+      {
+        key: "document:doc_lossy",
+        entityType: "document",
+        entityId: "doc_lossy",
+        spaceId: asSpaceId("spc_1"),
+        scopeRootType: "document",
+        scopeRootId: "doc_lossy",
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: {
+          aliases: ["old-name"],
+          visibility: "system_hidden",
+          trashedAt: "2025-01-01T00:00:00.000Z",
+        },
+      },
+      {
+        key: "project:prj_lossy",
+        entityType: "project",
+        entityId: "prj_lossy",
+        spaceId: asSpaceId("spc_1"),
+        scopeRootType: "project",
+        scopeRootId: "prj_lossy",
+        syncSeq: 2,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { tags: ["legacy"], archivedAt: "2025-02-01T00:00:00.000Z" },
+      },
+      {
+        key: "task:tsk_lossy",
+        entityType: "task",
+        entityId: "tsk_lossy",
+        spaceId: asSpaceId("spc_1"),
+        scopeRootType: "task",
+        scopeRootId: "tsk_lossy",
+        syncSeq: 3,
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: {
+          canceledAt: "2025-03-01T00:00:00.000Z",
+          completedAt: "2025-03-02T00:00:00.000Z",
+        },
+      },
+    ];
+    const keys = detectLossyFirstBindFields(entities).map(
+      (item) => `${item.entityType}:${item.entityId}:${item.field}`,
+    );
+    expect(keys).toEqual([
+      "document:doc_lossy:aliases",
+      "document:doc_lossy:trashedAt",
+      "document:doc_lossy:visibility",
+      "project:prj_lossy:archivedAt",
+      "project:prj_lossy:tags",
+      "task:tsk_lossy:canceledAt",
+      "task:tsk_lossy:completedAt",
+    ]);
+  });
+
+  test("preserves full C2 fields, post-create lifecycle actions, guidance patch, and archived readback counts", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-c2-full-"));
+    const fixture = await openTempVaultFixture(tmpDir);
+    const { vaultId, migDb, makeExecutor, handle, writer, blobs, readKey, writeKey, close } = fixture;
+    const readJsonRecord = (raw: string | null): Record<string, unknown> => {
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return isPlainRecord(parsed) ? parsed : {};
+    };
+    try {
+      await writer.upsertSpace({
+        id: "spc_loc_full",
+        slug: "space-full",
+        name: "Space Full",
+        icon: "folder",
+        color: "amber",
+        defaultKind: "article",
+        sortOrder: 2,
+      });
+      await patchStoredEntityData(handle, "space", "spc_loc_full", {
+        archivedAt: "2025-01-02T00:00:00.000Z",
+        guidanceDocId: "doc_loc_full",
+      });
+      const markdown = [
+        "![one](/api/v1/attachments/att_1/download)",
+        "![ten](/api/v1/attachments/att_10/download)",
+        "```md",
+        "![fenced one](/api/v1/attachments/att_1/download)",
+        "![fenced ten](/api/v1/attachments/att_10/download)",
+        "```",
+        "[proto](inkade-attachment://att_1)",
+      ].join("\n");
+      await writer.upsertDocument({
+        id: "doc_loc_full",
+        spaceId: "spc_loc_full",
+        kind: "article",
+        title: "Doc Full",
+        slug: "valid-slug",
+        contentMarkdown: markdown,
+        tags: ["t1"],
+        aliases: ["legacy-alias"],
+        docStatus: "evergreen",
+        sourceUrl: "https://example.com/source",
+        icon: "book",
+        pinned: true,
+        visibility: "system_hidden",
+        properties: { foo: "bar" },
+        trashedAt: "2025-01-03T00:00:00.000Z",
+      });
+      await patchStoredEntityData(handle, "document", "doc_loc_full", {
+        sourceMeta: { via: "share" },
+      });
+      await writer.upsertDocument({
+        id: "doc_loc_bad_slug",
+        spaceId: "spc_loc_full",
+        kind: "article",
+        title: "Bad Slug",
+        slug: "中文标题",
+        contentMarkdown: "plain",
+      });
+      await writer.upsertProject({
+        id: "prj_loc_full",
+        spaceId: "spc_loc_full",
+        title: "Proj Full",
+        summary: "Summary",
+        statusId: "active",
+        tags: ["legacy-project-tag"],
+      });
+      await patchStoredEntityData(handle, "project", "prj_loc_full", {
+        name: "Proj Full",
+        status: "in_progress",
+        slug: "proj-full",
+        keyPrefix: "prjf",
+        icon: "folder",
+        color: "red",
+        startDate: "2026-01-01",
+        targetDate: "2026-02-01",
+        sortOrder: 2,
+        properties: { p: 1 },
+        leadId: "usr_lead",
+        descriptionDocId: "doc_loc_full",
+        guidanceDocId: "doc_loc_bad_slug",
+        archivedAt: "2025-02-02T00:00:00.000Z",
+      });
+      await insertStoredEntity(handle, {
+        entityType: "project_milestone",
+        entityId: "mls_loc_1",
+        spaceId: "spc_loc_full",
+        data: {
+          id: "mls_loc_1",
+          projectId: "prj_loc_full",
+          name: "Milestone 1",
+          spaceId: "spc_loc_full",
+        },
+      });
+      await writer.upsertTask({
+        id: "tsk_loc_full",
+        spaceId: "spc_loc_full",
+        title: "Task Full",
+        projectId: "prj_loc_full",
+      });
+      await patchStoredEntityData(handle, "task", "tsk_loc_full", {
+        title: "Task Full",
+        statusId: "wst_custom",
+        priority: "p1",
+        orderKey: "a0",
+        projectId: "prj_loc_full",
+        dueDate: "2026-01-05",
+        dueTimeMin: 600,
+        scheduledDate: "2026-01-04",
+        scheduledEndDate: "2026-01-06",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 45,
+        timezone: "Asia/Shanghai",
+        properties: { mode: "deep" },
+        recurrenceRule: "daily",
+        recurrenceMode: "completion",
+        estimate: 3,
+        assigneeId: "usr_assignee",
+        milestoneId: "mls_loc_1",
+        sourceKind: "markdown_mirror",
+        completedAt: "2025-03-03T00:00:00.000Z",
+        canceledAt: "2025-03-04T00:00:00.000Z",
+        trashedAt: "2025-03-05T00:00:00.000Z",
+      });
+      await writer.upsertEntityLink({
+        id: "lnk_loc_full",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
+        srcId: "doc_loc_full",
+        srcSpaceId: "spc_loc_full",
+        dstType: CORE_ENTITY_TYPES.byKey.Task,
+        dstId: "tsk_loc_full",
+        dstSpaceId: "spc_loc_full",
+        relationKind: "blocks",
+      });
+      await patchStoredEntityData(handle, "entity_link", "lnk_loc_full", {
+        anchor: {
+          anchorText: "quote",
+          contextSnippet: "ctx",
+          lineNumber: 4,
+          blockKey: "blk1",
+          nodeId: "nod_x",
+          quote: "q",
+        },
+        reanchorStatus: "orphaned",
+      });
+      await blobs.putBlob({
+        attachmentId: "att_1",
+        documentId: "doc_loc_full",
+        filename: "one.txt",
+        mimeType: "text/plain",
+        bytes: new TextEncoder().encode("one"),
+      });
+      await blobs.putBlob({
+        attachmentId: "att_10",
+        documentId: "doc_loc_full",
+        filename: "ten.txt",
+        mimeType: "text/plain",
+        bytes: new TextEncoder().encode("ten"),
+      });
+
+      const requests: Array<{
+        readonly method: string;
+        readonly pathname: string;
+        readonly search: string;
+        readonly body: Record<string, unknown> | null;
+      }> = [];
+      const fetchImpl: typeof globalThis.fetch = Object.assign(
+        (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(resolveRequestUrl(input));
+          const method = init?.method ?? "GET";
+          const rawBody = typeof init?.body === "string" ? init.body : null;
+          const body = rawBody ? readJsonRecord(rawBody) : null;
+          requests.push({ method, pathname: url.pathname, search: url.search, body });
+          if (method === "GET" && url.pathname === "/api/v1/whoami") {
+            return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/migration/target-preflight") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  workspaceId: "ws_mig_target",
+                  state: "truly_empty",
+                  pristineSeedDocuments: [],
+                  userDocumentCount: 0,
+                  userTaskCount: 0,
+                  userProjectCount: 0,
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/workflow-states") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  states: [
+                    { id: "wst_todo", name: "Todo", category: "unstarted" },
+                    { id: "wst_done", name: "Done", category: "completed" },
+                    { id: "wst_cancel", name: "Canceled", category: "canceled" },
+                  ],
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "POST" && url.pathname === "/api/v1/attachments") {
+            const attachmentId = body?.["filename"] === "one.txt" ? "att_remote_1" : "att_remote_10";
+            return Promise.resolve(
+              new Response(JSON.stringify({ attachment: { id: attachmentId } }), { status: 201 }),
+            );
+          }
+          if (method === "POST" && url.pathname.startsWith("/api/v1/attachments/") && url.pathname.endsWith("/bind")) {
+            return Promise.resolve(new Response(JSON.stringify({ binding: { id: "eb_1" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces") {
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_remote_full" } }), { status: 201 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces/spc_remote_full/archive") {
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_remote_full" } }), { status: 200 }));
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/spaces/spc_remote_full") {
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_remote_full" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/documents") {
+            const documentId = body?.["title"] === "Bad Slug" ? "doc_remote_bad" : "doc_remote_full";
+            return Promise.resolve(
+              new Response(JSON.stringify({ document: { id: documentId } }), { status: 201 }),
+            );
+          }
+          if (method === "DELETE" && url.pathname.startsWith("/api/v1/documents/")) {
+            return Promise.resolve(new Response(JSON.stringify({ deleted: true }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/projects") {
+            return Promise.resolve(new Response(JSON.stringify({ project: { id: "prj_remote_full" } }), { status: 201 }));
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/projects/prj_remote_full") {
+            return Promise.resolve(new Response(JSON.stringify({ project: { id: "prj_remote_full" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/objects") {
+            return Promise.resolve(new Response(JSON.stringify({ object: { id: "mls_remote_1" } }), { status: 201 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/tasks") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ task: { id: "tsk_remote_full", completedAt: null } }), {
+                status: 201,
+              }),
+            );
+          }
+          if (method === "POST" && url.pathname === "/api/v1/tasks/tsk_remote_full/complete") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ task: { id: "tsk_remote_full", completedAt: "2026-01-01" } }), {
+                status: 200,
+              }),
+            );
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/tasks/tsk_remote_full") {
+            return Promise.resolve(new Response(JSON.stringify({ task: { id: "tsk_remote_full" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/entity-links") {
+            return Promise.resolve(new Response(JSON.stringify({ link: { id: "lnk_remote_full" } }), { status: 201 }));
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/entity-links/lnk_remote_full") {
+            return Promise.resolve(new Response(JSON.stringify({ link: { id: "lnk_remote_full" } }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/spaces") {
+            return Promise.resolve(new Response(JSON.stringify({ spaces: [{ id: "spc_remote_full" }] }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/documents") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  documents: [{ id: "doc_remote_full" }, { id: "doc_remote_bad" }],
+                  total: 2,
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/projects") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ projects: [{ id: "prj_remote_full" }], total: 1 }), { status: 200 }),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/tasks") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ tasks: [{ id: "tsk_remote_full" }], total: 1 }), { status: 200 }),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/entity-links") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ links: [{ id: "lnk_remote_full" }], total: 1 }), { status: 200 }),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/attachments") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  attachments: [{ id: "att_remote_1" }, { id: "att_remote_10" }],
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          return Promise.resolve(new Response("{}", { status: 200 }));
+        },
+        { preconnect: () => undefined },
+      );
+
+      const migStore = await openFirstBindMigrationStore(vaultId, {
+        executor: makeExecutor(migDb),
+      });
+      const bunTest = await import("bun:test");
+      const spy = bunTest
+        .spyOn(await import("../storage/first-bind-migration-store.ts"), "openFirstBindMigrationStore")
+        .mockResolvedValueOnce(migStore);
+      const diagnostics: FirstBindPreflightDiagnostics[] = [];
+      try {
+        const res = await executeFirstBindMigrationAdapter("start", {
+          runId: "run_c2_full",
+          baseUrl: "https://inkade.example.com",
+          authHeaders: { Authorization: "Bearer tok_mig_1" },
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: vaultId,
+          sourceHandle: handle,
+          blobs,
+          fetchImpl,
+          backupStorage: {
+            writeBackup: () => Promise.resolve(),
+            readBackupSha256: () => Promise.resolve(null),
+          },
+          readKey,
+          writeKey,
+          onPreflightDiagnostics: (item) => diagnostics.push(item),
+        });
+        expect({ phase: res.phase, errorCode: res.errorCode }).toEqual({
+          phase: "completed",
+          errorCode: undefined,
+        });
+
+        const lossyKeys = diagnostics[0]?.lossyFields.map(
+          (item) => `${item.entityType}:${item.entityId}:${item.field}`,
+        ) ?? [];
+        expect(lossyKeys).toContain("space:spc_loc_full:archivedAt");
+        expect(lossyKeys).toContain("document:doc_loc_full:aliases");
+        expect(lossyKeys).toContain("document:doc_loc_full:visibility");
+        expect(lossyKeys).toContain("document:doc_loc_full:trashedAt");
+        expect(lossyKeys).toContain("project:prj_loc_full:tags");
+        expect(lossyKeys).toContain("project:prj_loc_full:archivedAt");
+        expect(lossyKeys).toContain("task:tsk_loc_full:completedAt");
+        expect(lossyKeys).toContain("task:tsk_loc_full:canceledAt");
+        expect(lossyKeys).toContain("task:tsk_loc_full:trashedAt");
+
+        const findRequests = (method: string, pathname: string) =>
+          requests.filter((req) => req.method === method && req.pathname === pathname);
+        const spaceCreate = findRequests("POST", "/api/v1/spaces")[0];
+        expect(spaceCreate?.body).toMatchObject({
+          name: "Space Full",
+          slug: "space-full",
+          parentId: null,
+          icon: "folder",
+          color: "amber",
+          defaultKind: "article",
+          sortOrder: 2,
+        });
+        expect(spaceCreate?.body).not.toHaveProperty("guidanceDocId");
+        expect(findRequests("POST", "/api/v1/spaces/spc_remote_full/archive")).toHaveLength(1);
+        const guidancePatch = findRequests("PATCH", "/api/v1/spaces/spc_remote_full");
+        expect(guidancePatch).toHaveLength(1);
+        expect(guidancePatch[0]?.body).toEqual({ guidanceDocId: "doc_remote_full" });
+        const guidanceIndex = requests.findIndex(
+          (req) => req.method === "PATCH" && req.pathname === "/api/v1/spaces/spc_remote_full",
+        );
+        const lastDocumentCreateIndex = requests.reduce(
+          (acc, req, index) =>
+            req.method === "POST" && req.pathname === "/api/v1/documents" ? index : acc,
+          -1,
+        );
+        expect(guidanceIndex).toBeGreaterThan(lastDocumentCreateIndex);
+
+        const docCreates = findRequests("POST", "/api/v1/documents");
+        expect(docCreates).toHaveLength(2);
+        const fullDocCreate = docCreates.find((req) => req.body?.["title"] === "Doc Full");
+        expect(fullDocCreate?.body).toMatchObject({
+          spaceId: "spc_remote_full",
+          kind: "article",
+          title: "Doc Full",
+          docStatus: "evergreen",
+          icon: "book",
+          slug: "valid-slug",
+          properties: { foo: "bar" },
+          sourceMeta: { via: "share" },
+          tags: ["t1"],
+          pinned: true,
+          sourceUrl: "https://example.com/source",
+          contentMarkdown: [
+            "![one](/api/v1/attachments/att_remote_1/download)",
+            "![ten](/api/v1/attachments/att_remote_10/download)",
+            "```md",
+            "![fenced one](/api/v1/attachments/att_1/download)",
+            "![fenced ten](/api/v1/attachments/att_10/download)",
+            "```",
+            "[proto](inkade-attachment://att_remote_1)",
+          ].join("\n"),
+        });
+        const badSlugCreate = docCreates.find((req) => req.body?.["title"] === "Bad Slug");
+        expect(badSlugCreate?.body).not.toHaveProperty("slug");
+        expect(findRequests("DELETE", "/api/v1/documents/doc_remote_full")).toHaveLength(1);
+        expect(findRequests("DELETE", "/api/v1/documents/doc_remote_bad")).toHaveLength(0);
+
+        const projectCreate = findRequests("POST", "/api/v1/projects")[0];
+        expect(projectCreate?.body).toMatchObject({
+          spaceId: "spc_remote_full",
+          name: "Proj Full",
+          summary: "Summary",
+          status: "in_progress",
+          slug: "proj-full",
+          keyPrefix: "PRJF",
+          icon: "folder",
+          color: "red",
+          startDate: "2026-01-01",
+          targetDate: "2026-02-01",
+          sortOrder: 2,
+          properties: { p: 1 },
+          leadId: "usr_lead",
+          descriptionDocId: "doc_remote_full",
+          guidanceDocId: "doc_remote_bad",
+        });
+        expect(findRequests("PATCH", "/api/v1/projects/prj_remote_full")[0]?.body).toEqual({
+          archived: true,
+        });
+
+        const taskCreate = findRequests("POST", "/api/v1/tasks")[0];
+        expect(taskCreate?.body).toMatchObject({
+          spaceId: "spc_remote_full",
+          title: "Task Full",
+          statusId: "wst_done",
+          priority: "p1",
+          orderKey: "a0",
+          projectId: "prj_remote_full",
+          parentTaskId: null,
+          dueDate: "2026-01-05",
+          dueTimeMin: 600,
+          scheduledDate: "2026-01-04",
+          scheduledEndDate: "2026-01-06",
+          scheduledSlot: "morning",
+          scheduledStartMin: 540,
+          durationMin: 45,
+          timezone: "Asia/Shanghai",
+          properties: { mode: "deep" },
+          recurrenceRule: "daily",
+          recurrenceMode: "completion",
+          estimate: 3,
+          assigneeId: "usr_assignee",
+          milestoneId: "mls_remote_1",
+          sourceKind: "markdown_mirror",
+          parseQuickSyntax: false,
+        });
+        expect(findRequests("POST", "/api/v1/tasks/tsk_remote_full/complete")[0]?.body).toEqual({
+          completed: true,
+        });
+        const taskPatches = findRequests("PATCH", "/api/v1/tasks/tsk_remote_full").map(
+          (req) => req.body,
+        );
+        expect(taskPatches).toEqual([{ canceled: true }, { trashed: true }]);
+
+        const linkCreate = findRequests("POST", "/api/v1/entity-links")[0];
+        expect(linkCreate?.body).toMatchObject({
+          srcType: "document",
+          srcId: "doc_remote_full",
+          dstType: "task",
+          dstId: "tsk_remote_full",
+          relationKind: "blocks",
+          anchor: {
+            anchorText: "quote",
+            contextSnippet: "ctx",
+            lineNumber: 4,
+            blockKey: "blk1",
+            nodeId: "nod_x",
+            quote: "q",
+          },
+        });
+        expect(findRequests("PATCH", "/api/v1/entity-links/lnk_remote_full")[0]?.body).toEqual({
+          reanchorStatus: "orphaned",
+        });
+
+        const hasGet = (pathname: string, search: string) =>
+          requests.some(
+            (req) => req.method === "GET" && req.pathname === pathname && req.search === search,
+          );
+        expect(hasGet("/api/v1/spaces", "?includeArchived=true")).toBe(true);
+        expect(hasGet("/api/v1/projects", "?includeArchived=true")).toBe(true);
+        expect(hasGet("/api/v1/documents", "?limit=1&includeTrashed=true")).toBe(true);
+        expect(
+          hasGet("/api/v1/tasks", "?limit=1&includeCompleted=true&includeTrashed=true"),
+        ).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });

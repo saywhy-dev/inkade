@@ -5,13 +5,20 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   LOCAL_SYNC_STORAGE_VERSION,
   isPlainRecord,
+  stripMarkdownToPlainText,
   stripTagPrefix,
+  type DocumentTriageState,
   type OpenEntityType,
 } from "@inkade/core";
 import type { SyncSearchEnrichedHit, SyncSearchEnrichedQueryOptions } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
 import { readLocalVaultRegistry } from "./local-vault-registry.ts";
 import { resolveLocalVaultDbName, type LocalVaultId } from "./local-vault-id.ts";
+import {
+  patchLocalVaultOutlineNodesInTx,
+  type LocalOutlineNodePatchOp,
+  type LocalVaultOutlineNodeInput,
+} from "./local-vault-outline-ops.ts";
 import {
   collectOutlineTextInTx,
   deleteDocumentFtsInTx,
@@ -35,6 +42,7 @@ import {
 } from "./sync-sqlite-store.ts";
 
 export { LOCAL_VAULT_COMMIT_SEQ_META_KEY };
+export type { LocalOutlineNodePatchOp, LocalVaultOutlineNodeInput };
 
 const LOCAL_VAULT_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
@@ -245,26 +253,13 @@ export interface LocalVaultDocumentInput {
   readonly pinned?: boolean | undefined;
   readonly visibility?: "user" | "system_hidden" | undefined;
   readonly properties?: Readonly<Record<string, unknown>> | undefined;
+  readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  readonly triage?: DocumentTriageState | null | undefined;
+  readonly readingMinutes?: number | undefined;
   readonly trashedAt?: string | null | undefined;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
 }
-
-export interface LocalVaultOutlineNodeInput {
-  readonly id: string;
-  readonly parentNodeId?: string | null | undefined;
-  readonly orderKey: string;
-  readonly contentMarkdown: string;
-  readonly noteMarkdown?: string | undefined;
-  readonly checked?: boolean | null | undefined;
-  readonly collapsed?: boolean | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export type LocalOutlineNodePatchOp =
-  | { readonly op: "upsert"; readonly node: LocalVaultOutlineNodeInput }
-  | { readonly op: "delete"; readonly nodeId: string };
 
 export interface LocalVaultTaskInput {
   readonly id: string;
@@ -442,7 +437,7 @@ export class LocalVaultWriter {
       const existing = await readExistingVersionInTx(tx, DOC_TYPE, input.id);
       const prev = existing ? existing.data : {};
       const markdown = input.contentMarkdown ?? readStrOrEmpty(prev, "contentMarkdown");
-      const text = input.contentText ?? markdown;
+      const text = input.contentText ?? stripMarkdownToPlainText(markdown);
       const tags = input.tags ? [...input.tags] : readTagsFromData(prev);
       const trashedAt = input.trashedAt !== undefined ? input.trashedAt : readStr(prev, "trashedAt");
       const visibility = input.visibility ?? readStr(prev, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User;
@@ -470,6 +465,23 @@ export class LocalVaultWriter {
         createdAt: input.createdAt ?? readStr(prev, "createdAt") ?? nowIso,
         updatedAt: nowIso,
       };
+      if (input.sourceMeta !== undefined) {
+        data.sourceMeta = input.sourceMeta;
+      } else if (isPlainRecord(prev["sourceMeta"])) {
+        data.sourceMeta = prev["sourceMeta"];
+      } else {
+        data.sourceMeta = null;
+      }
+      if (input.triage !== undefined) {
+        data.triage = input.triage;
+      } else if (isPlainRecord(prev["triage"])) {
+        data.triage = prev["triage"];
+      }
+      if (input.readingMinutes !== undefined) {
+        data.readingMinutes = input.readingMinutes;
+      } else if (typeof prev["readingMinutes"] === "number") {
+        data.readingMinutes = prev["readingMinutes"];
+      }
       await upsertLocalEntityRowInTx(tx, {
         entityType: DOC_TYPE,
         entityId: input.id,
@@ -601,73 +613,9 @@ export class LocalVaultWriter {
     this.assertWritable();
     if (operations.length === 0) return;
     const nowIso = new Date().toISOString();
-    let docSpaceId: string | null = null;
-    await runInLocalVaultTx(this.executor, async (tx) => {
-      const parentDoc = await readExistingVersionInTx(tx, DOC_TYPE, documentId);
-      docSpaceId = parentDoc ? readStr(parentDoc.data, "spaceId") : null;
-
-      for (const op of operations) {
-        if (op.op === "delete") {
-          const existing = await readExistingVersionInTx(tx, OUTLINE_NODE_TYPE, op.nodeId);
-          if (!existing) continue;
-          await upsertLocalEntityRowInTx(tx, {
-            entityType: OUTLINE_NODE_TYPE,
-            entityId: op.nodeId,
-            spaceId: docSpaceId,
-            scopeRootType: DOC_TYPE,
-            scopeRootId: documentId,
-            version: existing.version + 1,
-            updatedAt: nowIso,
-            data: { ...existing.data, deletedAt: nowIso, updatedAt: nowIso },
-          });
-          continue;
-        }
-        const existing = await readExistingVersionInTx(tx, OUTLINE_NODE_TYPE, op.node.id);
-        const existingData = existing ? existing.data : {};
-        const nodeUpdatedAt = op.node.updatedAt ?? nowIso;
-        await upsertLocalEntityRowInTx(tx, {
-          entityType: OUTLINE_NODE_TYPE,
-          entityId: op.node.id,
-          spaceId: docSpaceId,
-          scopeRootType: DOC_TYPE,
-          scopeRootId: documentId,
-          version: (existing?.version ?? 0) + 1,
-          updatedAt: nodeUpdatedAt,
-          data: {
-            ...existingData,
-            id: op.node.id,
-            documentId,
-            parentNodeId: op.node.parentNodeId ?? null,
-            orderKey: op.node.orderKey,
-            contentMarkdown: op.node.contentMarkdown,
-            contentText: op.node.contentMarkdown,
-            noteMarkdown: op.node.noteMarkdown !== undefined ? op.node.noteMarkdown : "",
-            checked: op.node.checked ?? null,
-            collapsed: op.node.collapsed ?? false,
-            deletedAt: null,
-            createdAt:
-              op.node.createdAt ?? readStr(existingData, "createdAt") ?? nodeUpdatedAt,
-            updatedAt: nodeUpdatedAt,
-          },
-        });
-      }
-
-      if (parentDoc) {
-        const outlineText = await collectOutlineTextInTx(tx, documentId);
-        const baseBody =
-          readStr(parentDoc.data, "contentText") ?? readStrOrEmpty(parentDoc.data, "contentMarkdown");
-        await upsertDocumentFtsInTx(tx, {
-          id: documentId,
-          spaceId: docSpaceId ?? "spc_unknown",
-          updatedAt: nowIso,
-          title: readStrOrEmpty(parentDoc.data, "title"),
-          tags: readTagsFromData(parentDoc.data),
-          body: outlineText ? `${baseBody}\n${outlineText}` : baseBody,
-          trashedAt: readStr(parentDoc.data, "trashedAt"),
-          visibility: readStr(parentDoc.data, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User,
-        });
-      }
-    });
+    const { docSpaceId } = await runInLocalVaultTx(this.executor, (tx) =>
+      patchLocalVaultOutlineNodesInTx(tx, documentId, operations, nowIso),
+    );
     this.onReplicaChange?.({
       upserts: [
         {

@@ -2,31 +2,41 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asOutlineNodeId,
   asProjectId,
   asSpaceId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  stripMarkdownToPlainText,
   todayLocalDateString,
+  type BatchOutlineNodesResult,
   type DocumentId,
+  type DocumentRecord,
 } from "@inkade/core";
-import { t as inkadeT } from "@inkade/i18n";
+import { enUS, t as inkadeT } from "@inkade/i18n";
 import { QueryClient } from "@tanstack/react-query";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
-import { act } from "react";
+import { act, type MutableRefObject, type ReactElement, type RefObject } from "react";
 import { createLocalVaultSession, type LocalVaultSession } from "../../src/api/local-vault-session.ts";
+import type { EditorCanvasWebViewHandle } from "../../src/editor/EditorCanvasWebView.tsx";
 import {
   hydrateQueryClientFromLocalVault,
+  normalizeLocalVaultDocument,
   readLocalVaultDailyOutline,
   readLocalVaultDocuments,
   readLocalVaultSpaces,
   readLocalVaultTasks,
   searchLocalVault,
+  useLocalVaultReplicaValue,
 } from "../../src/shell/local-vault-queries.ts";
+import { buildMobileCrashDraftKvKey, setMobileDraftSafetyControllerForTesting } from "../../src/storage/draft-safety-store.ts";
+import { readKvString, removeKvKey } from "../../src/storage/kv.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../src/shell/mobile-session-mode.ts";
 import { createLocalVaultId } from "../../src/storage/local-vault-id.ts";
 import type { LocalVaultFileSystem } from "../../src/storage/local-vault-blobs.ts";
 import { openLocalVaultStore } from "../../src/storage/local-vault-store.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
-import { ensureRnModuleMocks } from "../../src/test-utils/rn-module-mocks.ts";
+import { emitMockAppStateChange, ensureRnModuleMocks } from "../../src/test-utils/rn-module-mocks.ts";
 import type { RenderedMobileScreen } from "../../src/test-utils/rn-screen-harness.tsx";
 
 let appendLocalVaultDailyNote: typeof import("../../src/capture/local-vault-capture.ts").appendLocalVaultDailyNote;
@@ -41,6 +51,12 @@ let useDocumentQueriesAndSync: typeof import("../../src/editor/useDocumentQuerie
 let useLibraryTabState: typeof import("../../src/features/library/useLibraryTabState.ts").useLibraryTabState;
 let useDailyTabState: typeof import("../../src/features/daily/useDailyTabState.ts").useDailyTabState;
 let redirectSystemPath: typeof import("../+native-intent.tsx").redirectSystemPath;
+let useDocumentSaveLifecycleHook: typeof import("../../src/editor/useDocumentSaveLifecycle.ts").useDocumentSaveLifecycle;
+let DailyOutlineStreamComponent: typeof import("../../src/features/daily/DailyOutlineStream.tsx").DailyOutlineStream;
+let resolveMobileCrashDraftOwnerKeyFn: typeof import("../../src/editor/crash-drafts.ts").resolveMobileCrashDraftOwnerKey;
+let readCrashDraftFn: typeof import("../../src/editor/crash-drafts.ts").readCrashDraft;
+
+type DocumentSaveLifecycle = ReturnType<typeof import("../../src/editor/useDocumentSaveLifecycle.ts").useDocumentSaveLifecycle>;
 
 function createBunSqliteExecutor(db: Database): SqliteExecutor {
   const exec: SqliteExecutor = {
@@ -151,6 +167,39 @@ function DocumentDetailProbe({
   );
 }
 
+interface SaveLifecycleProbeProps {
+  readonly document: DocumentRecord;
+  readonly latestDraftRef: MutableRefObject<string | null>;
+  readonly canvasRef: RefObject<EditorCanvasWebViewHandle | null>;
+  readonly onLifecycle: (lifecycle: DocumentSaveLifecycle) => void;
+}
+
+function SaveLifecycleProbe(props: SaveLifecycleProbeProps): ReactElement {
+  const lifecycle = useDocumentSaveLifecycleHook({
+    documentId: props.document.id,
+    document: props.document,
+    canvasRef: props.canvasRef,
+    latestDraftMarkdownRef: props.latestDraftRef,
+    isOnline: false,
+    syncState: null,
+  });
+  props.onLifecycle(lifecycle);
+  return (
+    <div
+      data-testid="save-lifecycle-probe"
+      data-dirty={lifecycle.isDirty ? "dirty" : "clean"}
+      data-recoverable={lifecycle.recoverableDraft?.markdown ?? ""}
+    />
+  );
+}
+
+function SessionGatedSaveLifecycleProbe(props: SaveLifecycleProbeProps): ReactElement {
+  const sessionKey = useAppStore(
+    (s) => `${s.sessionMode ?? "none"}:${s.activeLocalVaultId ?? "none"}`,
+  );
+  return <SaveLifecycleProbe key={sessionKey} {...props} />;
+}
+
 let activeScreen: RenderedMobileScreen | null = null;
 let activeSession: LocalVaultSession | null = null;
 let activeDb: Database | null = null;
@@ -171,6 +220,16 @@ beforeAll(async () => {
   ({ useLibraryTabState } = await import("../../src/features/library/useLibraryTabState.ts"));
   ({ useDailyTabState } = await import("../../src/features/daily/useDailyTabState.ts"));
   ({ redirectSystemPath } = await import("../+native-intent.tsx"));
+  ({ useDocumentSaveLifecycle: useDocumentSaveLifecycleHook } = await import(
+    "../../src/editor/useDocumentSaveLifecycle.ts"
+  ));
+  ({ DailyOutlineStream: DailyOutlineStreamComponent } = await import(
+    "../../src/features/daily/DailyOutlineStream.tsx"
+  ));
+  ({
+    resolveMobileCrashDraftOwnerKey: resolveMobileCrashDraftOwnerKeyFn,
+    readCrashDraft: readCrashDraftFn,
+  } = await import("../../src/editor/crash-drafts.ts"));
 });
 
 afterEach(async () => {
@@ -463,6 +522,565 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
     expect(screen.container.textContent).not.toContain("Unable to load document");
     expect(httpCallCount).toBe(0);
     } finally {
+      if (activeScreen) {
+        await activeScreen.unmount();
+        activeScreen = null;
+      }
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test("regression C1: useLocalVaultReplicaValue with an inline arrow reader reads exactly once without a re-render loop", async () => {
+    const vaultId = createLocalVaultId();
+    const db = new Database(":memory:");
+    activeDb = db;
+    const handle = await openLocalVaultStore(vaultId, { executor: createBunSqliteExecutor(db) });
+    const session = await createLocalVaultSession({
+      vaultId,
+      storeHandle: handle,
+      blobFs: createInMemoryBlobFs(),
+    });
+    activeSession = session;
+    let renderCount = 0;
+    let readCount = 0;
+
+    function InlineReaderProbe(): ReactElement {
+      renderCount += 1;
+      const value = useLocalVaultReplicaValue(
+        session,
+        true,
+        (replica) => {
+          readCount += 1;
+          return Promise.resolve(replica ? ["ok"] : []);
+        },
+        [] as readonly string[],
+        "inline-reader-loop-regression",
+      );
+      return (
+        <div data-testid="inline-reader-probe">
+          {value.isPending ? "pending" : "ready"}
+        </div>
+      );
+    }
+
+    const screen = await renderMobileScreen(<InlineReaderProbe />);
+    activeScreen = screen;
+    await screen.waitFor(() =>
+      screen.getByTestId("inline-reader-probe").textContent === "ready" ? true : null,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(readCount).toBe(1);
+    expect(renderCount).toBeLessThanOrEqual(4);
+  });
+
+  test("L5-P0-1: local_only markdown save persists content and plain contentText while preserving metadata with zero HTTP", async () => {
+    const prevFetch = globalThis.fetch;
+    let httpCallCount = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        httpCallCount += 1;
+        return Promise.reject(new Error("Unexpected HTTP call in local_only save"));
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      const vaultId = createLocalVaultId();
+      const db = new Database(":memory:");
+      activeDb = db;
+      const handle = await openLocalVaultStore(vaultId, { executor: createBunSqliteExecutor(db) });
+      const session = await createLocalVaultSession({
+        vaultId,
+        storeHandle: handle,
+        blobFs: createInMemoryBlobFs(),
+      });
+      activeSession = session;
+      const docId = asDocumentId("doc_local_save_1");
+      await session.writer.upsertDocument({
+        id: docId,
+        spaceId: asSpaceId("spc_local_save"),
+        kind: "article",
+        title: "Local Save Doc",
+        contentMarkdown: "# Original\n\nOriginal body.",
+        tags: ["local", "save"],
+        docStatus: "draft",
+        slug: "local-save-doc",
+        sourceUrl: "https://example.com/local-save",
+        sourceMeta: { url: "https://example.com/local-save" },
+        icon: "note",
+        pinned: true,
+        properties: { priority: "high" },
+        aliases: ["Local Save"],
+        triage: {
+          archived: false,
+          snoozedUntil: null,
+          markedUnread: false,
+          noteMarkdown: "triage note",
+        },
+        readingMinutes: 2,
+      });
+      const initialEntity = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.Document,
+        docId,
+      );
+      if (!initialEntity) throw new Error("missing local document");
+      const document = normalizeLocalVaultDocument(initialEntity.data, initialEntity.version ?? 1);
+      if (!document) throw new Error("failed to normalize local document");
+
+      const queryClient = new QueryClient();
+      const latestDraftRef: MutableRefObject<string | null> = { current: document.contentMarkdown };
+      const canvasRef: RefObject<EditorCanvasWebViewHandle | null> = { current: null };
+      let lifecycle: DocumentSaveLifecycle | null = null;
+      const screen = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={queryClient}>
+          <SessionGatedSaveLifecycleProbe
+            document={document}
+            latestDraftRef={latestDraftRef}
+            canvasRef={canvasRef}
+            onLifecycle={(next) => {
+              lifecycle = next;
+            }}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = screen;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vaultId);
+      });
+      await screen.waitFor(() => (lifecycle ? screen.getByTestId("save-lifecycle-probe") : null));
+
+      const updatedMarkdown = "# Updated Local Heading\n\n**Bold** local body with [link](https://example.com).";
+      act(() => {
+        lifecycle!.setIsDirty(true);
+        lifecycle!.handleSaveMarkdown({
+          documentId: document.id,
+          markdown: updatedMarkdown,
+          expectedVersion: document.version,
+        });
+      });
+      await screen.waitFor(async () => {
+        const row = await session.observedReplicaStore.getEntity(
+          CORE_ENTITY_TYPES.byKey.Document,
+          docId,
+        );
+        if (!row) return null;
+        const data = row.data as Record<string, unknown>;
+        return data["contentMarkdown"] === updatedMarkdown &&
+          data["contentText"] === stripMarkdownToPlainText(updatedMarkdown)
+          ? true
+          : null;
+      });
+      const persisted = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.Document,
+        docId,
+      );
+      const data = persisted?.data as Record<string, unknown>;
+      expect(data["tags"]).toEqual(["local", "save"]);
+      expect(data["docStatus"]).toBe("draft");
+      expect(data["slug"]).toBe("local-save-doc");
+      expect(data["sourceUrl"]).toBe("https://example.com/local-save");
+      expect(data["sourceMeta"]).toEqual({ url: "https://example.com/local-save" });
+      expect(data["icon"]).toBe("note");
+      expect(data["pinned"]).toBe(true);
+      expect(data["properties"]).toEqual({ priority: "high" });
+      expect(data["aliases"]).toEqual(["Local Save"]);
+      expect(data["triage"]).toMatchObject({ noteMarkdown: "triage note" });
+      expect(data["readingMinutes"]).toBe(2);
+      await screen.waitFor(() => (lifecycle!.isDirty === false ? true : null));
+      const ownerKey = resolveMobileCrashDraftOwnerKeyFn();
+      expect(ownerKey).toBe(`local::${vaultId}`);
+      const draftKey = buildMobileCrashDraftKvKey(docId, ownerKey ?? "");
+      await screen.waitFor(() => (readKvString(draftKey) === null ? true : null));
+      expect(httpCallCount).toBe(0);
+    } finally {
+      if (activeScreen) {
+        await activeScreen.unmount();
+        activeScreen = null;
+      }
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test("L5-P0-1: local_only outline batch create/update/move/delete and Daily todo toggle persist with zero HTTP", async () => {
+    const prevFetch = globalThis.fetch;
+    let httpCallCount = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        httpCallCount += 1;
+        return Promise.reject(new Error("Unexpected HTTP call in local_only outline"));
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      const vaultId = createLocalVaultId();
+      const db = new Database(":memory:");
+      activeDb = db;
+      const handle = await openLocalVaultStore(vaultId, { executor: createBunSqliteExecutor(db) });
+      const session = await createLocalVaultSession({
+        vaultId,
+        storeHandle: handle,
+        blobFs: createInMemoryBlobFs(),
+      });
+      activeSession = session;
+      const docId = asDocumentId("doc_local_outline_save_1");
+      await session.writer.upsertDocument({
+        id: docId,
+        spaceId: asSpaceId("spc_local_outline"),
+        kind: "outline",
+        title: "Local Outline Doc",
+        contentMarkdown: "",
+      });
+      await session.writer.patchOutlineNodes(docId, [
+        {
+          op: "upsert",
+          node: {
+            id: "nod_existing_1",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Existing node",
+            noteMarkdown: "Keep note",
+            checked: false,
+            collapsed: true,
+          },
+        },
+        {
+          op: "upsert",
+          node: { id: "nod_delete_root", parentNodeId: null, orderKey: "a1", contentMarkdown: "Delete root" },
+        },
+        {
+          op: "upsert",
+          node: {
+            id: "nod_delete_child",
+            parentNodeId: "nod_delete_root",
+            orderKey: "a0",
+            contentMarkdown: "Delete child",
+          },
+        },
+      ]);
+      const initialEntity = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.Document,
+        docId,
+      );
+      if (!initialEntity) throw new Error("missing local outline document");
+      const document = normalizeLocalVaultDocument(initialEntity.data, initialEntity.version ?? 1);
+      if (!document) throw new Error("failed to normalize local outline document");
+
+      const queryClient = new QueryClient();
+      const latestDraftRef: MutableRefObject<string | null> = { current: document.contentMarkdown };
+      const canvasRef: RefObject<EditorCanvasWebViewHandle | null> = { current: null };
+      let lifecycle: DocumentSaveLifecycle | null = null;
+      const screen = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={queryClient}>
+          <SessionGatedSaveLifecycleProbe
+            document={document}
+            latestDraftRef={latestDraftRef}
+            canvasRef={canvasRef}
+            onLifecycle={(next) => {
+              lifecycle = next;
+            }}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = screen;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vaultId);
+      });
+      await screen.waitFor(() => (lifecycle ? screen.getByTestId("save-lifecycle-probe") : null));
+
+      let batchResult: BatchOutlineNodesResult | null = null;
+      await act(async () => {
+        const returned = lifecycle!.handleOutlineBatch({
+          documentId: docId,
+          operations: [
+            {
+              op: "create",
+              tempId: "tmp_root",
+              parentNodeId: null,
+              contentMarkdown: "Root created",
+              checked: null,
+              collapsed: false,
+              authorType: "human",
+            },
+            {
+              op: "create",
+              tempId: "tmp_child",
+              parentNodeId: "tmp_root",
+              contentMarkdown: "Child created",
+              noteMarkdown: "Child note",
+              checked: false,
+              collapsed: false,
+              authorType: "human",
+            },
+            {
+              op: "update",
+              nodeId: asOutlineNodeId("nod_existing_1"),
+              contentMarkdown: "Existing updated",
+            },
+            {
+              op: "move",
+              nodeId: asOutlineNodeId("nod_existing_1"),
+              parentNodeId: "tmp_root",
+              afterNodeId: "tmp_child",
+            },
+            {
+              op: "delete",
+              nodeId: asOutlineNodeId("nod_delete_root"),
+            },
+          ],
+        });
+        const awaited = await returned;
+        if (awaited) batchResult = awaited;
+      });
+      if (!batchResult) throw new Error("expected structured outline batch result");
+      const resolvedBatch: BatchOutlineNodesResult = batchResult;
+      const rootId = resolvedBatch.tempIdMap["tmp_root"];
+      const childId = resolvedBatch.tempIdMap["tmp_child"];
+      if (!rootId || !childId) throw new Error("expected tempIdMap entries");
+      expect(resolvedBatch.nodes.find((node) => node.id === rootId)?.contentMarkdown).toBe("Root created");
+      expect(resolvedBatch.nodes.find((node) => node.id === childId)?.noteMarkdown).toBe("Child note");
+      const updatedNode = resolvedBatch.nodes.find((node) => node.id === "nod_existing_1");
+      expect(updatedNode?.contentMarkdown).toBe("Existing updated");
+      expect(updatedNode?.noteMarkdown).toBe("Keep note");
+      expect(updatedNode?.collapsed).toBe(true);
+      expect(updatedNode?.parentNodeId).toBe(rootId);
+      expect(resolvedBatch.nodes.some((node) => node.id === "nod_delete_root")).toBe(false);
+      expect(resolvedBatch.deletedIds).toContain(asOutlineNodeId("nod_delete_root"));
+      expect(resolvedBatch.deletedIds).toContain(asOutlineNodeId("nod_delete_child"));
+
+      const persistedRoot = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.OutlineNode,
+        rootId,
+      );
+      expect((persistedRoot?.data as Record<string, unknown>)["contentMarkdown"]).toBe("Root created");
+      const persistedExisting = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.OutlineNode,
+        asOutlineNodeId("nod_existing_1"),
+      );
+      const existingData = persistedExisting?.data as Record<string, unknown>;
+      expect(existingData["contentMarkdown"]).toBe("Existing updated");
+      expect(existingData["noteMarkdown"]).toBe("Keep note");
+      expect(existingData["collapsed"]).toBe(true);
+      expect(existingData["parentNodeId"]).toBe(rootId);
+      const persistedDeleted = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.OutlineNode,
+        asOutlineNodeId("nod_delete_root"),
+      );
+      expect(typeof (persistedDeleted?.data as Record<string, unknown>)["deletedAt"]).toBe("string");
+      const persistedDeletedChild = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.OutlineNode,
+        asOutlineNodeId("nod_delete_child"),
+      );
+      expect(typeof (persistedDeletedChild?.data as Record<string, unknown>)["deletedAt"]).toBe("string");
+
+      // Daily todo toggle uses the same local vault writer and never calls the remote outline batch.
+      const dailyDate = "2026-12-23";
+      const dailyDocId = asDocumentId("doc_local_daily_1");
+      await session.writer.upsertDocument({
+        id: dailyDocId,
+        spaceId: asSpaceId("spc_local_outline"),
+        kind: "outline",
+        title: dailyDate,
+        dailyDate,
+        contentMarkdown: "",
+      });
+      await session.writer.patchOutlineNodes(dailyDocId, [
+        {
+          op: "upsert",
+          node: {
+            id: "nod_daily_todo_1",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Local daily todo",
+            noteMarkdown: "Keep daily note",
+            checked: false,
+            collapsed: true,
+          },
+        },
+      ]);
+      const daily = await readLocalVaultDailyOutline(session.observedReplicaStore, dailyDate);
+      if (!daily) throw new Error("missing local daily outline");
+      await activeScreen.unmount();
+      activeScreen = null;
+      const dailyScreen = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={new QueryClient()}>
+          <DailyOutlineStreamComponent
+            documentId={dailyDocId}
+            dailyDate={dailyDate}
+            selectedDate={dailyDate}
+            nodes={daily.nodes}
+            isLoading={false}
+            canWrite
+            onOpenFullEdit={() => undefined}
+            onOpenWikilink={() => undefined}
+            onClickTag={() => undefined}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = dailyScreen;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vaultId);
+      });
+      await dailyScreen.waitFor(() =>
+        dailyScreen.queryByText("Local daily todo") !== null ? true : null,
+      );
+      const checkbox = dailyScreen.getByAriaLabel(enUS.outline.todoMarkCompleteAria);
+      expect(checkbox.getAttribute("aria-checked")).toBe("false");
+      await dailyScreen.press(checkbox);
+      await dailyScreen.waitFor(async () => {
+        const row = await session.observedReplicaStore.getEntity(
+          CORE_ENTITY_TYPES.byKey.OutlineNode,
+          asOutlineNodeId("nod_daily_todo_1"),
+        );
+        const nodeData = row?.data as Record<string, unknown> | undefined;
+        return nodeData?.["checked"] === true ? true : null;
+      });
+      const toggledRow = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.OutlineNode,
+        asOutlineNodeId("nod_daily_todo_1"),
+      );
+      const toggledData = toggledRow?.data as Record<string, unknown>;
+      expect(toggledData["checked"]).toBe(true);
+      expect(toggledData["contentMarkdown"]).toBe("Local daily todo");
+      expect(toggledData["noteMarkdown"]).toBe("Keep daily note");
+      expect(toggledData["collapsed"]).toBe(true);
+      expect(httpCallCount).toBe(0);
+    } finally {
+      if (activeScreen) {
+        await activeScreen.unmount();
+        activeScreen = null;
+      }
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test("L5-P0-1/L5-P3-5: local_only crash drafts are vault-isolated and recover after simulated restart with zero HTTP", async () => {
+    const prevFetch = globalThis.fetch;
+    let httpCallCount = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        httpCallCount += 1;
+        return Promise.reject(new Error("Unexpected HTTP call in local_only crash draft"));
+      },
+      { preconnect: () => undefined },
+    );
+    setMobileDraftSafetyControllerForTesting(null);
+    const vault1 = createLocalVaultId();
+    const ownerKey1 = `local::${vault1}`;
+    const docId = asDocumentId("doc_local_crash_1");
+    const draftKey = buildMobileCrashDraftKvKey(docId, ownerKey1);
+    removeKvKey(draftKey);
+    try {
+      const db = new Database(":memory:");
+      activeDb = db;
+      const handle = await openLocalVaultStore(vault1, { executor: createBunSqliteExecutor(db) });
+      const session = await createLocalVaultSession({
+        vaultId: vault1,
+        storeHandle: handle,
+        blobFs: createInMemoryBlobFs(),
+      });
+      activeSession = session;
+      await session.writer.upsertDocument({
+        id: docId,
+        spaceId: asSpaceId("spc_local_crash"),
+        kind: "article",
+        title: "Crash Local",
+        contentMarkdown: "# Saved local body",
+      });
+      const initialEntity = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.Document,
+        docId,
+      );
+      if (!initialEntity) throw new Error("missing local crash document");
+      const document = normalizeLocalVaultDocument(initialEntity.data, initialEntity.version ?? 1);
+      if (!document) throw new Error("failed to normalize local crash document");
+
+      const latestDraftRef: MutableRefObject<string | null> = { current: document.contentMarkdown };
+      const canvasRef: RefObject<EditorCanvasWebViewHandle | null> = { current: null };
+      let lifecycle: DocumentSaveLifecycle | null = null;
+      const screen = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={new QueryClient()}>
+          <SessionGatedSaveLifecycleProbe
+            document={document}
+            latestDraftRef={latestDraftRef}
+            canvasRef={canvasRef}
+            onLifecycle={(next) => {
+              lifecycle = next;
+            }}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = screen;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vault1);
+      });
+      await screen.waitFor(() => (lifecycle ? screen.getByTestId("save-lifecycle-probe") : null));
+      expect(resolveMobileCrashDraftOwnerKeyFn()).toBe(ownerKey1);
+
+      const unsavedDraft = "# Unsaved local draft\n\nRecover me";
+      act(() => {
+        lifecycle!.setIsDirty(true);
+        latestDraftRef.current = unsavedDraft;
+      });
+      await act(async () => {
+        emitMockAppStateChange("background");
+        await Promise.resolve();
+      });
+      await screen.waitFor(() => (readKvString(draftKey) !== null ? true : null));
+      const rawPersisted = readKvString(draftKey);
+      const persisted = JSON.parse(rawPersisted ?? "{}") as Record<string, unknown>;
+      expect(persisted["docId"]).toBe(docId);
+      expect(persisted["markdown"]).toBe(unsavedDraft);
+      expect(persisted["ownerKey"]).toBe(ownerKey1);
+      expect(persisted["origin"]).toBe("local_standalone");
+      expect(persisted["derivedFromServerReplica"]).toBe(false);
+      expect(persisted["serverEntityId"]).toBeNull();
+
+      await screen.unmount();
+      activeScreen = null;
+      const vault2 = createLocalVaultId();
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vault2);
+      });
+      expect(resolveMobileCrashDraftOwnerKeyFn()).toBe(`local::${vault2}`);
+      expect(readCrashDraftFn(docId, { ownerKey: `local::${vault2}` })).toBeNull();
+      expect(readCrashDraftFn(docId, { ownerKey: ownerKey1 })?.markdown).toBe(unsavedDraft);
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vault1);
+      });
+      latestDraftRef.current = document.contentMarkdown;
+      let reopenedLifecycle: DocumentSaveLifecycle | null = null;
+      const reopened = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={new QueryClient()}>
+          <SessionGatedSaveLifecycleProbe
+            document={document}
+            latestDraftRef={latestDraftRef}
+            canvasRef={canvasRef}
+            onLifecycle={(next) => {
+              reopenedLifecycle = next;
+            }}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = reopened;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vault1);
+      });
+      await reopened.waitFor(() => {
+        const probe = reopened.queryByTestId("save-lifecycle-probe");
+        return probe?.getAttribute("data-recoverable") === unsavedDraft ? probe : null;
+      });
+      expect(reopenedLifecycle!.recoverableDraft?.markdown).toBe(unsavedDraft);
+      expect(httpCallCount).toBe(0);
+    } finally {
+      removeKvKey(draftKey);
+      emitMockAppStateChange("active");
+      setMobileDraftSafetyControllerForTesting(null);
       if (activeScreen) {
         await activeScreen.unmount();
         activeScreen = null;
