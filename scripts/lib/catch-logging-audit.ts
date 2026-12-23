@@ -442,7 +442,90 @@ function isDiagnosticCallResultHandled(call: ts.CallExpression): boolean {
   );
 }
 
-/** Strictly accepts only parenthesized direct `createEngineContext(...)` calls or typed ctor params. */
+function lhsContainsIdentifier(expr: ts.Expression, name: string): boolean {
+  const unwrapped = unwrapTsExprNode(expr);
+  if (ts.isIdentifier(unwrapped)) return unwrapped.text === name;
+  if (ts.isArrayLiteralExpression(unwrapped)) {
+    return unwrapped.elements.some((el) => {
+      if (ts.isOmittedExpression(el)) return false;
+      let target: ts.Expression = el;
+      if (ts.isSpreadElement(el)) target = el.expression;
+      else if (ts.isBinaryExpression(el)) target = el.left;
+      return lhsContainsIdentifier(target, name);
+    });
+  }
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    return unwrapped.properties.some((prop) => {
+      if (ts.isShorthandPropertyAssignment(prop)) return prop.name.text === name;
+      if (ts.isSpreadAssignment(prop)) return lhsContainsIdentifier(prop.expression, name);
+      if (ts.isPropertyAssignment(prop)) {
+        const init = ts.isBinaryExpression(prop.initializer) ? prop.initializer.left : prop.initializer;
+        return lhsContainsIdentifier(init, name);
+      }
+      return false;
+    });
+  }
+  return false;
+}
+
+function getFunctionLikeBody(node: ts.Node): ts.ConciseBody | undefined {
+  if (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isConstructorDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) ||
+    ts.isSetAccessorDeclaration(node)
+  ) {
+    return node.body;
+  }
+  return undefined;
+}
+
+function isParameterMutatedInOwnerBody(param: ts.ParameterDeclaration, paramName: string): boolean {
+  const ownerBody = getFunctionLikeBody(param.parent);
+  if (!ownerBody) return false;
+  let mutated = false;
+  const visit = (curr: ts.Node): void => {
+    if (mutated) return;
+    if (ts.isBinaryExpression(curr) && ASSIGNMENT_OPERATOR_KINDS.has(curr.operatorToken.kind)) {
+      if (lhsContainsIdentifier(curr.left, paramName)) {
+        mutated = true;
+        return;
+      }
+    } else if (
+      (ts.isPrefixUnaryExpression(curr) || ts.isPostfixUnaryExpression(curr)) &&
+      (curr.operator === ts.SyntaxKind.PlusPlusToken || curr.operator === ts.SyntaxKind.MinusMinusToken)
+    ) {
+      if (lhsContainsIdentifier(curr.operand, paramName)) {
+        mutated = true;
+        return;
+      }
+    } else if (
+      (ts.isForInStatement(curr) || ts.isForOfStatement(curr)) &&
+      !ts.isVariableDeclarationList(curr.initializer) &&
+      lhsContainsIdentifier(curr.initializer, paramName)
+    ) {
+      mutated = true;
+      return;
+    }
+    ts.forEachChild(curr, visit);
+  };
+  visit(ownerBody);
+  return mutated;
+}
+
+function isTrustedEngineContextParameter(decl: ts.ParameterDeclaration, ctx: CatchAuditContext): boolean {
+  return (
+    ts.isIdentifier(decl.name) &&
+    decl.initializer === undefined &&
+    isTypeRefToTrusted(decl.type, ctx.engineRuntimeContextTypeNames, decl) &&
+    !isParameterMutatedInOwnerBody(decl, decl.name.text)
+  );
+}
+
+/** Strictly accepts only parenthesized direct `createEngineContext(...)` calls or immutable typed ctor params. */
 function isTrustedEngineContextExpr(
   expr: ts.Expression,
   ctor: ts.ConstructorDeclaration | undefined,
@@ -469,8 +552,7 @@ function isTrustedEngineContextExpr(
       decl !== null &&
       ts.isParameter(decl) &&
       decl.parent === ctor &&
-      ts.isIdentifier(decl.name) &&
-      isTypeRefToTrusted(decl.type, ctx.engineRuntimeContextTypeNames, decl)
+      isTrustedEngineContextParameter(decl, ctx)
     );
   }
   return false;
@@ -478,8 +560,18 @@ function isTrustedEngineContextExpr(
 
 function findEnclosingClassForThis(node: ts.Node): ts.ClassLikeDeclaration | null {
   for (let curr: ts.Node | undefined = node.parent; curr; curr = curr.parent) {
+    if (ts.isFunctionDeclaration(curr) || ts.isFunctionExpression(curr) || ts.isClassStaticBlockDeclaration(curr)) {
+      return null;
+    }
+    if (ts.isMethodDeclaration(curr) || ts.isGetAccessorDeclaration(curr) || ts.isSetAccessorDeclaration(curr)) {
+      if (ts.isObjectLiteralExpression(curr.parent) || hasModifier(curr, ts.SyntaxKind.StaticKeyword)) {
+        return null;
+      }
+    }
+    if (ts.isPropertyDeclaration(curr) && hasModifier(curr, ts.SyntaxKind.StaticKeyword)) {
+      return null;
+    }
     if (ts.isClassDeclaration(curr) || ts.isClassExpression(curr)) return curr;
-    if (ts.isFunctionDeclaration(curr) || ts.isFunctionExpression(curr)) return null;
   }
   return null;
 }
@@ -507,6 +599,23 @@ function isOtherThisPropWrite(node: ts.Node, propName: string): boolean {
   );
 }
 
+function isNestedThisScopeInClass(curr: ts.Node, cls: ts.ClassLikeDeclaration): boolean {
+  if (curr === cls) return false;
+  if (
+    ts.isClassDeclaration(curr) ||
+    ts.isClassExpression(curr) ||
+    ts.isFunctionDeclaration(curr) ||
+    ts.isFunctionExpression(curr) ||
+    ts.isClassStaticBlockDeclaration(curr)
+  ) {
+    return true;
+  }
+  if (ts.isMethodDeclaration(curr) || ts.isGetAccessorDeclaration(curr) || ts.isSetAccessorDeclaration(curr)) {
+    return ts.isObjectLiteralExpression(curr.parent) || (curr.parent === cls && hasModifier(curr, ts.SyntaxKind.StaticKeyword));
+  }
+  return ts.isPropertyDeclaration(curr) && curr.parent === cls && hasModifier(curr, ts.SyntaxKind.StaticKeyword);
+}
+
 function scanClassThisPropWrites(
   cls: ts.ClassLikeDeclaration,
   propName: string,
@@ -515,11 +624,14 @@ function scanClassThisPropWrites(
   const scan = { ctorAssignRhs: [] as ts.Expression[], hasInvalidWrite: false };
   const visit = (curr: ts.Node): void => {
     if (scan.hasInvalidWrite) return;
-    if (
-      curr !== cls &&
-      (ts.isClassDeclaration(curr) || ts.isClassExpression(curr) || ts.isFunctionDeclaration(curr) || ts.isFunctionExpression(curr))
-    ) {
-      return;
+    if (isNestedThisScopeInClass(curr, cls)) return;
+    // Reject any bare `this` escape (aliasing, `Object.assign(this, ...)`, `Reflect.set(this, ...)`, `(this as T).x`, `this["x"]`).
+    if (curr.kind === ts.SyntaxKind.ThisKeyword) {
+      const parent = curr.parent;
+      if (!parent || !ts.isPropertyAccessExpression(parent) || parent.expression !== curr) {
+        scan.hasInvalidWrite = true;
+        return;
+      }
     }
     if (ts.isBinaryExpression(curr) && ASSIGNMENT_OPERATOR_KINDS.has(curr.operatorToken.kind)) {
       if (curr.operatorToken.kind === ts.SyntaxKind.EqualsToken && getThisPropNameForWrite(curr.left) === propName) {
@@ -560,7 +672,9 @@ function isVerifiedClassEngineContextProperty(
 
   const writes = scanClassThisPropWrites(cls, propName, ctor);
   if (writes.hasInvalidWrite) return false;
-  if (ts.isParameter(decl)) return writes.ctorAssignRhs.length === 0;
+  if (ts.isParameter(decl)) {
+    return writes.ctorAssignRhs.length === 0 && isTrustedEngineContextParameter(decl, ctx);
+  }
   if (decl.initializer) {
     return writes.ctorAssignRhs.length === 0 && isTrustedEngineContextExpr(decl.initializer, undefined, ctx);
   }
@@ -595,7 +709,7 @@ function isVerifiedRecordDiagnosticCall(call: ts.CallExpression, ctx?: CatchAudi
   if (!member || member.name !== RECORD_DIAGNOSTIC_METHOD) return false;
   if (ts.isIdentifier(member.target)) {
     const decl = findInnermostValueDeclaration(call, member.target.text);
-    return decl !== null && ts.isParameter(decl) && ts.isIdentifier(decl.name) && isTypeRefToTrusted(decl.type, ctx.engineRuntimeContextTypeNames, decl);
+    return decl !== null && ts.isParameter(decl) && isTrustedEngineContextParameter(decl, ctx);
   }
   const targetMember = readMemberAccess(member.target, unwrapParensOnly, true);
   return targetMember !== null && targetMember.target.kind === ts.SyntaxKind.ThisKeyword

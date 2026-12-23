@@ -5411,8 +5411,29 @@ export class ReassignOutsideCtorRunner {
     this.ctx = createEngineContext();
   }
   reset() {
-    (this as { ctx: EngineRuntimeContext }).ctx = createEngineContext();
     this.ctx = createEngineContext();
+  }
+  async tick() {
+    try { await run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-as-this-write.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class AsThisWriteRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    this.ctx = createEngineContext();
+  }
+  reset() {
+    (this as { ctx: EngineRuntimeContext }).ctx = createEngineContext();
   }
   async tick() {
     try { await run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
@@ -5596,14 +5617,302 @@ export const keepFactory = [createEngineContext, lifecycle];
       },
       {
         file: "packages/sync-engine/src/core/neg-append-in-core.ts",
-        code: `import type { LocalOutboxStore } from "@inkade/sync-engine";
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import type { LocalOutboxStore } from "@inkade/sync-engine";
 declare const p: Promise<void>;
 declare function run(): Promise<void>;
 
-export async function badAppendInCore(outboxStore: LocalOutboxStore) {
+export async function badAppendInCore(outboxStore: LocalOutboxStore, _ctx?: EngineRuntimeContext) {
+  void _ctx;
   try { await run(); } catch (err) { await outboxStore.appendDiagnostic({ message: String(err) }); }
   p.catch((err) => { void outboxStore.appendDiagnostic({ message: String(err) }); });
 }
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-destructure-write.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class DestructureWriteRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    ({ ctx: this.ctx } = { ctx: createEngineContext() });
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-ctor-param-default.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class CtorParamDefaultRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor(ctx: EngineRuntimeContext = makeFake()) {
+    this.ctx = ctx;
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-param-prop-default.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): unknown;
+
+export class ParamPropDefaultRunner {
+  constructor(private readonly ctx: EngineRuntimeContext = makeFake() as unknown as EngineRuntimeContext) {}
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-ctor-param-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class CtorParamReassignRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor(ctx: EngineRuntimeContext) {
+    ctx = makeFake();
+    this.ctx = ctx;
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-fn-param-default.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export function badFnParamDefault(ctx: EngineRuntimeContext = makeFake()) {
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-fn-param-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export function badFnParamReassign(ctx: EngineRuntimeContext) {
+  ctx = makeFake();
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-object-assign-this.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class ObjectAssignThisRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    this.ctx = createEngineContext();
+  }
+  hijack() {
+    Object.assign(this, { ctx: makeFake() });
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-reflect-set-this.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class ReflectSetThisRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    this.ctx = createEngineContext();
+  }
+  hijack() {
+    Reflect.set(this, "ctx", makeFake());
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-this-alias-write.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class ThisAliasWriteRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    this.ctx = createEngineContext();
+  }
+  hijack() {
+    const self = this;
+    (self as { ctx: EngineRuntimeContext }).ctx = makeFake();
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-static-method-this.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class StaticMethodThisRunner {
+  private static ctx = { recordDiagnostic: async () => undefined };
+  private readonly ctx: EngineRuntimeContext = createEngineContext();
+  static badStatic() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+  keep() {
+    return this.ctx;
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-static-block-this.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class StaticBlockThisRunner {
+  private static ctx = { recordDiagnostic: async () => undefined };
+  private readonly ctx: EngineRuntimeContext = createEngineContext();
+  static {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+  keep() {
+    return this.ctx;
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-object-literal-method-this.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import { createEngineContext } from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class ObjectLiteralMethodThisRunner {
+  private readonly ctx: EngineRuntimeContext = createEngineContext();
+  tick() {
+    const fake = {
+      ctx: { recordDiagnostic: async () => undefined },
+      run() {
+        try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+        p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+      },
+    };
+    fake.run();
+    return this.ctx;
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-generic-method-shadow.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export class GenericMethodShadowRunner {
+  tick<EngineRuntimeContext extends { recordDiagnostic(a: string, b: string, c: string): Promise<void> }>(
+    ctx: EngineRuntimeContext,
+  ) {
+    try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-generic-fn-expr-shadow.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export const badGenericFnExpr = function <EngineRuntimeContext extends { recordDiagnostic(a: string, b: string, c: string): Promise<void> }>(
+  ctx: EngineRuntimeContext,
+) {
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+};
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-shadowed-ns-factory.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+import * as lifecycle from "./engine-lifecycle.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class ShadowedNsFactoryRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor() {
+    const lifecycle = { createEngineContext: makeFake };
+    this.ctx = lifecycle.createEngineContext();
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+export const keepLifecycle = lifecycle;
 `,
       },
     ];
