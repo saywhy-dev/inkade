@@ -179,7 +179,6 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                 <div
                   className={cn(
                     "inkade-prose-host w-full min-w-0 max-w-full",
-                    borderless && "[&_.ProseMirror]:min-h-[12rem]",
                     ctrl.measureMaxWidthClass,
                   )}
                   data-font={readerFont}
@@ -187,7 +186,10 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                   data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
                   data-size={fontSize}
                 >
-                  <EditorContent editor={ctrl.editor} />
+                  <EditorContent
+                    className={borderless ? "[&>.ProseMirror]:min-h-[12rem]" : undefined}
+                    editor={ctrl.editor}
+                  />
                 </div>
               </EditorSurfaceContext.Provider>
             </div>

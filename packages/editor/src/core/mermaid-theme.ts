@@ -1,4 +1,4 @@
-import type { EffectiveTheme } from "@inkade/core/pure";
+import { READER_PAPER_MODES, THEME_PREFERENCES, type EffectiveTheme } from "@inkade/core/pure";
 import createDOMPurify, { type DOMPurify, type WindowLike } from "dompurify";
 import type { MermaidConfig } from "mermaid";
 import { BoundedLruCache } from "./editor-formatters.ts";
@@ -13,8 +13,324 @@ const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACH
   measureWeight: (svg) => svg.length,
 });
 
-export function buildMermaidCacheKey(chart: string, theme: EffectiveTheme): string {
-  return `v4:${theme}\0${chart.trim()}`;
+export interface MermaidSurfaceContext {
+  readonly surface: string;
+  readonly paper: string;
+  readonly skin?: string | undefined;
+}
+
+export interface MermaidThemeOptions {
+  readonly probe?: HTMLElement | null | undefined;
+  readonly surface?: string | undefined;
+  readonly paper?: string | undefined;
+  readonly skin?: string | undefined;
+}
+
+interface RgbColor {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly a: number;
+}
+
+interface MermaidTokenPalette {
+  readonly bg: string;
+  readonly card: string;
+  readonly muted: string;
+  readonly fg: string;
+  readonly mutedFg: string;
+  readonly border: string;
+  readonly primary: string;
+}
+
+const MERMAID_FALLBACK_PALETTES = {
+  light: {
+    bg: "#ffffff",
+    card: "#faf9f6",
+    muted: "#f4f3ef",
+    fg: "#171717",
+    mutedFg: "#666a71",
+    border: "#e6e6e6",
+    primary: "#171717",
+  },
+  "light-dimmed": {
+    bg: "#fbfaf7",
+    card: "#f7f5f0",
+    muted: "#f0ede6",
+    fg: "#1c1b18",
+    mutedFg: "#635f56",
+    border: "#e3dfd6",
+    primary: "#1c1b18",
+  },
+  "light:sepia": {
+    bg: "#fbf8f1",
+    card: "#fdfaf3",
+    muted: "#efe7d6",
+    fg: "#2b251e",
+    mutedFg: "#6e6254",
+    border: "#e0d5c3",
+    primary: "#2b251e",
+  },
+  dark: {
+    bg: "#141517",
+    card: "#18191c",
+    muted: "#22242a",
+    fg: "#eeeeef",
+    mutedFg: "#9297a0",
+    border: "#353840",
+    primary: "#eeeeef",
+  },
+  "dark-dimmed": {
+    bg: "#191b1f",
+    card: "#1f2126",
+    muted: "#272a31",
+    fg: "#eeeeef",
+    mutedFg: "#969ca6",
+    border: "#3a3e48",
+    primary: "#eeeeef",
+  },
+  "dark:sepia": {
+    bg: "#161411",
+    card: "#1e1b16",
+    muted: "#28241d",
+    fg: "#e6dec8",
+    mutedFg: "#a99e86",
+    border: "#423a2e",
+    primary: "#e6dec8",
+  },
+} satisfies Record<string, MermaidTokenPalette>;
+
+const MERMAID_FALLBACK_BY_KEY: Readonly<Record<string, MermaidTokenPalette>> =
+  MERMAID_FALLBACK_PALETTES;
+
+let cachedColorProbeCtx: CanvasRenderingContext2D | null | undefined;
+
+function getColorProbeContext(): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (cachedColorProbeCtx !== undefined) return cachedColorProbeCtx;
+  const canvas = document.createElement("canvas");
+  if (typeof canvas.getContext !== "function") {
+    cachedColorProbeCtx = null;
+    return null;
+  }
+  canvas.width = 1;
+  canvas.height = 1;
+  cachedColorProbeCtx = canvas.getContext("2d", { willReadFrequently: true });
+  return cachedColorProbeCtx;
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function formatRgbHex(rgb: RgbColor): string {
+  const toHex = (n: number) => clampByte(n).toString(16).padStart(2, "0");
+  return `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
+}
+
+function parseDirectRgb(raw: string): RgbColor | null {
+  const value = raw.trim();
+  const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
+  if (hex3?.[1] && hex3[2] && hex3[3]) {
+    return {
+      r: Number.parseInt(hex3[1] + hex3[1], 16),
+      g: Number.parseInt(hex3[2] + hex3[2], 16),
+      b: Number.parseInt(hex3[3] + hex3[3], 16),
+      a: 1,
+    };
+  }
+  const hex6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i.exec(value);
+  if (hex6?.[1] && hex6[2] && hex6[3]) {
+    return {
+      r: Number.parseInt(hex6[1], 16),
+      g: Number.parseInt(hex6[2], 16),
+      b: Number.parseInt(hex6[3], 16),
+      a: hex6[4] ? Number.parseInt(hex6[4], 16) / 255 : 1,
+    };
+  }
+  const rgbMatch = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i.exec(value);
+  if (rgbMatch?.[1] && rgbMatch[2] && rgbMatch[3]) {
+    const alpha = rgbMatch[4] !== undefined ? Number.parseFloat(rgbMatch[4]) : 1;
+    if (!Number.isFinite(alpha)) return null;
+    return {
+      r: clampByte(Number.parseFloat(rgbMatch[1])),
+      g: clampByte(Number.parseFloat(rgbMatch[2])),
+      b: clampByte(Number.parseFloat(rgbMatch[3])),
+      a: Math.max(0, Math.min(1, alpha)),
+    };
+  }
+  return null;
+}
+
+function parseCssColorToRgb(raw: string): RgbColor | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "transparent") return null;
+  const direct = parseDirectRgb(trimmed);
+  if (direct) return direct.a > 0 ? direct : null;
+  const ctx = getColorProbeContext();
+  if (!ctx) return null;
+  const sentinel = "#010203";
+  ctx.fillStyle = sentinel;
+  ctx.fillStyle = trimmed;
+  if (String(ctx.fillStyle) === sentinel && trimmed.toLowerCase() !== sentinel) {
+    return null;
+  }
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillRect(0, 0, 1, 1);
+  const pixel = ctx.getImageData(0, 0, 1, 1).data;
+  const a = (pixel[3] ?? 0) / 255;
+  if (a <= 0) return null;
+  return { r: pixel[0] ?? 0, g: pixel[1] ?? 0, b: pixel[2] ?? 0, a };
+}
+
+function compositeOver(fg: RgbColor, bg: RgbColor): RgbColor {
+  if (fg.a >= 0.999) return { r: fg.r, g: fg.g, b: fg.b, a: 1 };
+  const inv = 1 - fg.a;
+  return {
+    r: clampByte(fg.r * fg.a + bg.r * inv),
+    g: clampByte(fg.g * fg.a + bg.g * inv),
+    b: clampByte(fg.b * fg.a + bg.b * inv),
+    a: 1,
+  };
+}
+
+function mixRgb(base: RgbColor, accent: RgbColor, ratio: number): RgbColor {
+  const t = Math.max(0, Math.min(1, ratio));
+  const inv = 1 - t;
+  return {
+    r: clampByte(base.r * inv + accent.r * t),
+    g: clampByte(base.g * inv + accent.g * t),
+    b: clampByte(base.b * inv + accent.b * t),
+    a: 1,
+  };
+}
+
+function resolveFallbackPalette(theme: EffectiveTheme, ctx: MermaidSurfaceContext): MermaidTokenPalette {
+  const baseFallback =
+    theme === THEME_PREFERENCES.byKey.Dark
+      ? MERMAID_FALLBACK_PALETTES.dark
+      : MERMAID_FALLBACK_PALETTES.light;
+  if (ctx.paper === READER_PAPER_MODES.byKey.Sepia) {
+    return MERMAID_FALLBACK_BY_KEY[`${theme}:sepia`] ?? baseFallback;
+  }
+  return MERMAID_FALLBACK_BY_KEY[ctx.surface] ?? baseFallback;
+}
+
+/**
+ * Reads the active host `surface`, `paper`, and `skin` identifiers from explicit options,
+ * the closest DOM ancestor, or `document.documentElement`.
+ */
+export function resolveMermaidSurfaceContext(
+  probe: HTMLElement | null | undefined,
+  theme: EffectiveTheme,
+  options?: Pick<MermaidThemeOptions, "surface" | "paper" | "skin">,
+): MermaidSurfaceContext {
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  const surface =
+    options?.surface?.trim() ||
+    probe?.closest?.("[data-surface]")?.getAttribute("data-surface")?.trim() ||
+    root?.dataset?.surface?.trim() ||
+    theme;
+  const paper =
+    options?.paper?.trim() ||
+    probe?.closest?.("[data-paper]")?.getAttribute("data-paper")?.trim() ||
+    (probe?.closest?.(".inkade-paper-sepia") ? "sepia" : "") ||
+    root?.dataset?.paper?.trim() ||
+    "default";
+  const skin =
+    options?.skin?.trim() ||
+    probe?.closest?.("[data-skin]")?.getAttribute("data-skin")?.trim() ||
+    root?.dataset?.skin?.trim() ||
+    "";
+  return skin ? { surface, paper, skin } : { surface, paper };
+}
+
+function resolveCssVarRgb(style: CSSStyleDeclaration | null, token: string, fallbackHex: string): RgbColor {
+  const raw = style?.getPropertyValue(token) ?? "";
+  return parseCssColorToRgb(raw) ?? parseDirectRgb(fallbackHex) ?? { r: 255, g: 255, b: 255, a: 1 };
+}
+
+function resolveHostMermaidPalette(
+  theme: EffectiveTheme,
+  options?: MermaidThemeOptions,
+): {
+  readonly bg: string;
+  readonly card: string;
+  readonly muted: string;
+  readonly fg: string;
+  readonly nodeBorder: string;
+  readonly clusterBorder: string;
+  readonly lineColor: string;
+  readonly noteBkg: string;
+  readonly noteBorder: string;
+} {
+  const ctx = resolveMermaidSurfaceContext(options?.probe, theme, options);
+  const fallback = resolveFallbackPalette(theme, ctx);
+  const target =
+    options?.probe ?? (typeof document !== "undefined" ? document.documentElement : null);
+  const style =
+    target && typeof getComputedStyle === "function" ? getComputedStyle(target) : null;
+
+  const bgRgb = resolveCssVarRgb(style, "--background", fallback.bg);
+  const cardRgb = compositeOver(resolveCssVarRgb(style, "--card", fallback.card), bgRgb);
+  const mutedRgb = compositeOver(resolveCssVarRgb(style, "--muted", fallback.muted), cardRgb);
+  const fgRgb = compositeOver(resolveCssVarRgb(style, "--foreground", fallback.fg), bgRgb);
+  const mutedFgRgb = compositeOver(
+    resolveCssVarRgb(style, "--muted-foreground", fallback.mutedFg),
+    cardRgb,
+  );
+  const borderRgb = compositeOver(resolveCssVarRgb(style, "--border", fallback.border), cardRgb);
+  const primaryRgb = compositeOver(resolveCssVarRgb(style, "--primary", fallback.primary), bgRgb);
+
+  const isDark = theme === "dark";
+  return {
+    bg: formatRgbHex(bgRgb),
+    card: formatRgbHex(cardRgb),
+    muted: formatRgbHex(mutedRgb),
+    fg: formatRgbHex(fgRgb),
+    nodeBorder: formatRgbHex(mixRgb(borderRgb, mutedFgRgb, isDark ? 0.55 : 0.48)),
+    clusterBorder: formatRgbHex(mixRgb(borderRgb, mutedFgRgb, 0.3)),
+    lineColor: formatRgbHex(mixRgb(mutedFgRgb, fgRgb, isDark ? 0.45 : 0.35)),
+    noteBkg: formatRgbHex(mixRgb(cardRgb, primaryRgb, isDark ? 0.14 : 0.08)),
+    noteBorder: formatRgbHex(mixRgb(borderRgb, primaryRgb, 0.45)),
+  };
+}
+
+/**
+ * Resolves the opaque background color for PNG diagram exports from the rendered canvas/host
+ * computed styles instead of hardcoded light/dark literals.
+ */
+export function resolveMermaidExportBackground(
+  theme: EffectiveTheme,
+  probe?: HTMLElement | null,
+): string {
+  if (typeof getComputedStyle === "function") {
+    const candidates: Array<Element | null> = [
+      probe ?? null,
+      typeof document !== "undefined" ? document.body : null,
+      typeof document !== "undefined" ? document.documentElement : null,
+    ];
+    for (const el of candidates) {
+      if (!el) continue;
+      const computed = getComputedStyle(el);
+      const tokenBg = parseCssColorToRgb(computed.getPropertyValue("--background"));
+      if (tokenBg) return formatRgbHex(tokenBg);
+      const elBg = parseCssColorToRgb(computed.backgroundColor);
+      if (elBg) return formatRgbHex(elBg);
+    }
+  }
+  const ctx = resolveMermaidSurfaceContext(probe, theme);
+  return resolveFallbackPalette(theme, ctx).bg;
+}
+
+export function buildMermaidCacheKey(
+  chart: string,
+  theme: EffectiveTheme,
+  options?: Pick<MermaidThemeOptions, "surface" | "paper" | "skin">,
+): string {
+  const ctx = resolveMermaidSurfaceContext(undefined, theme, options);
+  const skinSegment = ctx.skin ? `:${ctx.skin}` : "";
+  return `v5:${theme}:${ctx.surface}:${ctx.paper}${skinSegment}\0${chart.trim()}`;
 }
 
 export function getCachedMermaidSvg(key: string): string | undefined {
@@ -93,111 +409,65 @@ function loadMermaid(): Promise<typeof import("mermaid").default> {
   return mermaidPromise;
 }
 
-const LIGHT_MERMAID_CONFIG: MermaidConfig = {
-  startOnLoad: false,
-  securityLevel: "strict",
-  htmlLabels: false,
-  flowchart: {
+export function getMermaidThemeConfig(
+  theme: EffectiveTheme,
+  options?: MermaidThemeOptions,
+): MermaidConfig {
+  const p = resolveHostMermaidPalette(theme, options);
+  const isDark = theme === "dark";
+  return {
+    startOnLoad: false,
+    securityLevel: "strict",
     htmlLabels: false,
-    useMaxWidth: true,
-  },
-  theme: "base",
-  themeVariables: {
-    darkMode: false,
-    background: "transparent",
-    fontFamily: "var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
-    primaryColor: "#f4f4f5",
-    primaryTextColor: "#18181b",
-    primaryBorderColor: "#a1a1aa",
-    secondaryColor: "#fafafa",
-    secondaryTextColor: "#27272a",
-    secondaryBorderColor: "#d4d4d8",
-    tertiaryColor: "#ffffff",
-    tertiaryTextColor: "#27272a",
-    tertiaryBorderColor: "#d4d4d8",
-    lineColor: "#52525b",
-    textColor: "#18181b",
-    mainBkg: "#f4f4f5",
-    nodeBkg: "#f4f4f5",
-    nodeBorder: "#a1a1aa",
-    clusterBkg: "#fafafa",
-    clusterBorder: "#d4d4d8",
-    edgeLabelBackground: "#ffffff",
-    labelBackground: "#ffffff",
-    titleColor: "#18181b",
-    nodeTextColor: "#18181b",
-    actorBkg: "#f4f4f5",
-    actorBorder: "#a1a1aa",
-    actorTextColor: "#18181b",
-    signalColor: "#52525b",
-    signalTextColor: "#18181b",
-    labelBoxBkgColor: "#ffffff",
-    labelBoxBorderColor: "#d4d4d8",
-    labelTextColor: "#18181b",
-  },
-  themeCSS: [
-    ".edgeLabel span, .edgeLabel p, .edgeLabel text, .nodeLabel, .label { color: #18181b !important; fill: #18181b !important; }",
-    ".edgeLabel rect, .edgeLabel .labelBkg { fill: #ffffff !important; background-color: #ffffff !important; opacity: 0.96 !important; }",
-    ".arrowheadPath, .flowchart-link { stroke: #52525b !important; }",
-  ].join(" "),
-};
-
-const DARK_MERMAID_CONFIG: MermaidConfig = {
-  startOnLoad: false,
-  securityLevel: "strict",
-  htmlLabels: false,
-  flowchart: {
-    htmlLabels: false,
-    useMaxWidth: true,
-  },
-  theme: "base",
-  themeVariables: {
-    darkMode: true,
-    background: "transparent",
-    fontFamily: "var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
-    primaryColor: "#262a34",
-    primaryTextColor: "#f4f4f5",
-    primaryBorderColor: "#636c7e",
-    secondaryColor: "#1f232c",
-    secondaryTextColor: "#e4e4e7",
-    secondaryBorderColor: "#4b5263",
-    tertiaryColor: "#181a20",
-    tertiaryTextColor: "#e4e4e7",
-    tertiaryBorderColor: "#4b5263",
-    lineColor: "#d4d4d8",
-    arrowheadColor: "#d4d4d8",
-    textColor: "#f4f4f5",
-    mainBkg: "#262a34",
-    nodeBkg: "#262a34",
-    nodeBorder: "#717a8c",
-    clusterBkg: "#1a1c22",
-    clusterBorder: "#4b5263",
-    edgeLabelBackground: "#1e2026",
-    labelBackground: "#1e2026",
-    titleColor: "#f4f4f5",
-    nodeTextColor: "#f4f4f5",
-    actorBkg: "#262a34",
-    actorBorder: "#717a8c",
-    actorTextColor: "#f4f4f5",
-    signalColor: "#d4d4d8",
-    signalTextColor: "#f4f4f5",
-    labelBoxBkgColor: "#262a34",
-    labelBoxBorderColor: "#717a8c",
-    labelTextColor: "#f4f4f5",
-    noteBkgColor: "#2e2a1f",
-    noteBorderColor: "#a16207",
-    noteTextColor: "#fef3c7",
-  },
-  themeCSS: [
-    ".edgeLabel span, .edgeLabel p, .edgeLabel text, .nodeLabel, .label, text.messageText, .actor tspan { color: #f4f4f5 !important; fill: #f4f4f5 !important; }",
-    ".edgeLabel rect, .edgeLabel .labelBkg { fill: #1e2026 !important; background-color: #1e2026 !important; stroke: #52525b !important; opacity: 0.98 !important; }",
-    ".arrowheadPath, .flowchart-link, path.path, .edgePath .path, .messageLine0, .messageLine1 { stroke: #d4d4d8 !important; }",
-    ".marker, marker path { fill: #d4d4d8 !important; stroke: #d4d4d8 !important; }",
-  ].join(" "),
-};
-
-export function getMermaidThemeConfig(theme: EffectiveTheme): MermaidConfig {
-  return theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
+    flowchart: {
+      htmlLabels: false,
+      useMaxWidth: true,
+    },
+    theme: "base",
+    themeVariables: {
+      darkMode: isDark,
+      background: "transparent",
+      fontFamily: "var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
+      primaryColor: p.muted,
+      primaryTextColor: p.fg,
+      primaryBorderColor: p.nodeBorder,
+      secondaryColor: p.card,
+      secondaryTextColor: p.fg,
+      secondaryBorderColor: p.clusterBorder,
+      tertiaryColor: p.bg,
+      tertiaryTextColor: p.fg,
+      tertiaryBorderColor: p.clusterBorder,
+      lineColor: p.lineColor,
+      arrowheadColor: p.lineColor,
+      textColor: p.fg,
+      mainBkg: p.muted,
+      nodeBkg: p.muted,
+      nodeBorder: p.nodeBorder,
+      clusterBkg: p.card,
+      clusterBorder: p.clusterBorder,
+      edgeLabelBackground: p.bg,
+      labelBackground: p.bg,
+      titleColor: p.fg,
+      nodeTextColor: p.fg,
+      actorBkg: p.muted,
+      actorBorder: p.nodeBorder,
+      actorTextColor: p.fg,
+      signalColor: p.lineColor,
+      signalTextColor: p.fg,
+      labelBoxBkgColor: p.bg,
+      labelBoxBorderColor: p.clusterBorder,
+      labelTextColor: p.fg,
+      noteBkgColor: p.noteBkg,
+      noteBorderColor: p.noteBorder,
+      noteTextColor: p.fg,
+    },
+    themeCSS: [
+      `.edgeLabel span, .edgeLabel p, .edgeLabel text, .nodeLabel, .label, text.messageText, .actor tspan { color: var(--foreground, ${p.fg}); fill: var(--foreground, ${p.fg}); }`,
+      `.edgeLabel rect, .edgeLabel .labelBkg { fill: var(--background, ${p.bg}); background-color: var(--background, ${p.bg}); stroke: var(--border, ${p.clusterBorder}); opacity: 0.96; }`,
+      `.arrowheadPath, .flowchart-link, path.path, .edgePath .path, .messageLine0, .messageLine1 { stroke: var(--muted-foreground, ${p.lineColor}); }`,
+      `.marker, marker path { fill: var(--muted-foreground, ${p.lineColor}); stroke: var(--muted-foreground, ${p.lineColor}); }`,
+    ].join(" "),
+  };
 }
 
 function parseSvgViewBoxParts(svgEl: Element): number[] {
@@ -373,10 +643,11 @@ export function renderMermaidDiagram(
   renderId: string,
   chart: string,
   theme: EffectiveTheme,
+  options?: MermaidThemeOptions,
 ): Promise<string> {
   const task = renderChain.then(async () => {
     const mermaid = await loadMermaid();
-    const baseConfig = theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
+    const baseConfig = getMermaidThemeConfig(theme, options);
     mermaid.initialize({ ...baseConfig, securityLevel: "strict", htmlLabels: false });
     const result = await mermaid.render(renderId, chart);
     return normalizeMermaidSvgIntrinsicSize(sanitizeMermaidSvg(result.svg));

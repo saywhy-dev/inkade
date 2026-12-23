@@ -17,6 +17,7 @@ import {
 import { makeTestSpace } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { GraphLegend } from "./GraphLegend.tsx";
+import { GraphListView } from "./GraphListView.tsx";
 import { GraphNodeDrawer } from "./GraphNodeDrawer.tsx";
 import { resolveGraphThemePalette } from "./graph-theme.ts";
 import { computeGraphNeighbors } from "./graph-neighbors.ts";
@@ -507,6 +508,84 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
         openBtn?.click();
       });
       expect(primaryOpened).toBe(0);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("separates graph palette roles, aligns semanticEdge fallback to amber, and uses warning badge in GraphListView", async () => {
+    const light = resolveGraphThemePalette("inkade", "default", "light", null);
+    const dark = resolveGraphThemePalette("inkade", "default", "dark", null);
+
+    for (const p of [light, dark]) {
+      expect(p.explicitEdge).not.toBe(p.dimEdge);
+      expect(p.explicitEdge).not.toBe(p.dimNode);
+      expect(p.dimEdge).not.toBe(p.dimNode);
+      expect(p.highlightNode).not.toBe(p.defaultNode);
+      expect(p.highlightNode).not.toBe(p.series[0]);
+      // Semantic fallback is amber (aligned with --warning), never legacy purple #7c3aed
+      expect(p.semanticEdge.toLowerCase()).not.toBe("#7c3aed");
+    }
+    expect(light.semanticEdge.toLowerCase()).toBe("#d97706");
+    expect(dark.semanticEdge.toLowerCase()).toBe("#fbbf24");
+
+    harness = installWebDomHarness({ locale: "en-US" });
+    const h = harness;
+    const probe = h.document.createElement("div");
+    probe.style.setProperty("--background", "#ffffff");
+    probe.style.setProperty("--foreground", "#111111");
+    probe.style.setProperty("--card", "#faf9f6");
+    probe.style.setProperty("--muted-foreground", "#666a71");
+    probe.style.setProperty("--success", "#10b981");
+    probe.style.setProperty("--warning", "#f59e0b");
+    probe.style.setProperty("--border", "rgba(0, 0, 0, 0.068)");
+    probe.style.setProperty("--input", "rgba(0, 0, 0, 0.11)");
+    probe.style.setProperty("--primary", "#18181b");
+    probe.style.setProperty("--secondary-foreground", "#3f3f46");
+    probe.style.setProperty("--info", "#3b82f6");
+    h.document.body.appendChild(probe);
+
+    const runtimeLight = resolveGraphThemePalette("inkade", "default", "light", probe);
+    expect(runtimeLight.explicitEdge).not.toBe(runtimeLight.dimEdge);
+    expect(runtimeLight.explicitEdge).not.toBe(runtimeLight.dimNode);
+    expect(runtimeLight.highlightNode).not.toBe(runtimeLight.defaultNode);
+    expect(runtimeLight.highlightNode).not.toBe(runtimeLight.series[0]);
+
+    const nodeA = makeNode("doc_sem_1", "spc_res");
+    const nodeB = makeNode("doc_sem_2", "spc_res");
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <GraphListView
+        edges={[
+          {
+            id: "edge_sem_1",
+            sourceType: "document",
+            source: nodeA.id,
+            targetType: "document",
+            target: nodeB.id,
+            kind: "semantic",
+            weight: 0.85,
+          },
+        ]}
+        nodes={[nodeA, nodeB]}
+        onOpenPrimary={() => {}}
+        onSelectNode={() => {}}
+        selectedNodeId={null}
+        spaceNameMap={new Map([[asSpaceId("spc_res"), "Research"]])}
+      />,
+      { container: h.container, queryClient },
+    );
+    try {
+      const semanticBadge = Array.from(
+        h.container.querySelectorAll<HTMLElement>("[data-inkade-size]"),
+      ).find((el) => el.textContent?.includes("1 suggested"));
+      expect(semanticBadge).toBeDefined();
+      expect(
+        semanticBadge?.getAttribute("data-color") === "yellow" ||
+          semanticBadge?.className.includes("yellow") ||
+          semanticBadge?.className.includes("amber"),
+      ).toBe(true);
     } finally {
       await queryClient.cancelQueries();
       await handle.unmount();

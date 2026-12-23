@@ -237,6 +237,8 @@ describe("Wave 2B settings pages grammar convergence", () => {
     const app = await renderWithRouter(<SyncAndMirrorSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-setting-id="sync-markdown-mirror"]')));
     expect((dom.container.textContent ?? "").match(/SyncEngine\s*运行状态/giu)?.length ?? 0).toBeLessThanOrEqual(1);
+    const mirrorAnchor = dom.container.querySelector('[data-setting-id="sync-markdown-mirror"]');
+    expect(mirrorAnchor?.className).not.toContain("ring-2");
     await app.unmount();
     dom.reset();
 
@@ -250,6 +252,10 @@ describe("Wave 2B settings pages grammar convergence", () => {
     );
     await waitForDom(() => dom.container.textContent?.includes("离线同步状态") ?? false);
     expect(dom.container.textContent).toContain("已同步 ·");
+    const advancedSection = dom.container.querySelector('[data-testid="sync-advanced-maintenance"]');
+    expect(advancedSection).not.toBeNull();
+    expect(advancedSection?.querySelector("details")).toBeNull();
+    expect(advancedSection?.querySelector('[data-slot="settings-disclosure"]')).not.toBeNull();
     const techToggles = dom.container.querySelectorAll('[data-setting-id="sync-diagnostics"] button[aria-expanded]');
     expect(techToggles).toHaveLength(1);
     const techToggle = techToggles[0] as HTMLElement | undefined;
@@ -323,6 +329,9 @@ describe("Wave 2B settings pages grammar convergence", () => {
 
     const standaloneAudit = await renderWithRouter(<AuditLogsSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-setting-id="security-audit-logs"]')));
+    expect(
+      dom.container.querySelector('[data-setting-id="security-audit-logs"]')?.className,
+    ).not.toContain("ring-2");
     await standaloneAudit.unmount();
   });
 

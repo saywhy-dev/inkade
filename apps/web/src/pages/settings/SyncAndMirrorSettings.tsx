@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, CopyButton, SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
+import { Badge, CopyButton, SettingsGroup, SettingsSectionHeader, resolveUserFacingError } from "@inkade/ui";
 import type React from "react";
 import {
   MarkdownMirrorPanel,
@@ -9,11 +9,10 @@ import {
 } from "../../features/desktop/index.ts";
 import { useWebMirrorExport } from "../../features/desktop/use-web-mirror-export.ts";
 import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
-import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
+import { useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
 export function SyncAndMirrorSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   // The runtime belongs to the app shell; this page only subscribes and forwards config edits.
   const runtime = useAppMirrorSchedulerRuntime();
@@ -25,10 +24,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
 
   const mirrorGroup = (
     <div
-      className={cn(
-        "rounded-[var(--radius-panel)]",
-        highlightedSettingId === "sync-markdown-mirror" && "ring-2 ring-primary/40",
-      )}
+      className="rounded-[var(--radius-panel)]"
       data-setting-id="sync-markdown-mirror"
       ref={(el) => registry?.registerSettingAnchor("sync-markdown-mirror", el)}
     >

@@ -12,6 +12,7 @@ import {
   MenuTrigger,
   resolveUserFacingError,
   SettingRow,
+  SettingsDisclosure,
   SettingsGroup,
   Skeleton,
   cn,
@@ -26,6 +27,7 @@ import {
   SsdIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useEffect, useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import {
   formatSyncPhaseLabel,
@@ -36,7 +38,10 @@ import {
 } from "../../../features/sync/index.ts";
 import type { WebSyncDegradedState } from "../../../lib/sync-runtime/types.ts";
 import { BucketMeter, type BucketMeterSegment } from "../BucketMeter.tsx";
-import { useSettingsSearchRegistry } from "../settings-search-context.tsx";
+import {
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "../settings-search-context.tsx";
 
 function resolveSyncSummary(
   engineState: SyncEngineState,
@@ -283,133 +288,135 @@ function SyncSummaryRow({
         : t("sync.storageInitFailedRecoveryHint")
       : null;
   const technicalNode = technicalDetail ? (
-    <details className="mt-1 text-[11px] text-muted-foreground">
-      <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
-      <div className="mt-1 flex flex-col gap-1.5">
-        <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">{technicalDetail}</pre>
-        <div className="flex justify-end">
-          <CopyButton
-            copiedLabel={t("errors.technicalDetailsCopied")}
-            label={t("errors.copyTechnicalDetails")}
-            showLabel
-            size="xs"
-            value={technicalDetail}
-            variant="outline"
-          />
+    <div className="px-4 pb-3 sm:px-5" data-testid="sync-engine-technical-details">
+      <SettingsDisclosure
+        className="bg-muted/20"
+        defaultOpen={false}
+        title={t("common.errorTechnicalDetails")}
+      >
+        <div className="flex flex-col gap-1.5 px-3 py-2 text-[11px] text-muted-foreground">
+          <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">{technicalDetail}</pre>
+          <div className="flex justify-end">
+            <CopyButton
+              copiedLabel={t("errors.technicalDetailsCopied")}
+              label={t("errors.copyTechnicalDetails")}
+              showLabel
+              size="xs"
+              value={technicalDetail}
+              variant="outline"
+            />
+          </div>
         </div>
-      </div>
-    </details>
+      </SettingsDisclosure>
+    </div>
   ) : null;
   return (
-    <SettingRow
-      badge={
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge data-sync-five-state={fiveState.stateKey} size="sm" variant={fiveState.variant}>
-            {fiveState.label}
-          </Badge>
-          {isDegraded ? (
-            <Badge size="sm" variant="warning">
-              {t("sync.degradedDirectOnlineBadge")}
+    <div className="flex flex-col">
+      <SettingRow
+        badge={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge data-sync-five-state={fiveState.stateKey} size="sm" variant={fiveState.variant}>
+              {fiveState.label}
             </Badge>
-          ) : null}
-          <Badge size="sm" variant={engineState.online ? "success" : "warning"}>
-            {engineState.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
-          </Badge>
-        </div>
-      }
-      description={
-        showVerifyDone ? (
-          <span className="inline-flex items-center gap-1.5 text-success-text" role="status">
-            <CheckCircleIcon className="size-3.5 shrink-0" />
-            <span>{t("sync.settingsVerifySuccessToast")}</span>
-          </span>
-        ) : degradedHint ? (
-          <span className="flex flex-col gap-1" data-testid="sync-settings-degraded-hint">
-            <span>{detailText}</span>
-            <span className="text-warning-text">{degradedHint}</span>
-            {technicalNode}
-          </span>
-        ) : technicalNode ? (
-          <span className="flex flex-col gap-0.5">
-            <span>{detailText}</span>
-            {technicalNode}
-          </span>
-        ) : (
-          detailText
-        )
-      }
-      title={
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotClass)} />
-          <span>{summaryText}</span>
-        </span>
-      }
-    >
-      <div className="flex items-center gap-1.5">
-        {isDegraded && syncProps?.onRetryStart ? (
-          <Button
-            disabled={syncProps.syncing}
-            loading={syncProps.syncing}
-            onClick={() => runSyncCallback(syncProps.onRetryStart, t("common.unknownError"))}
-            size="sm"
-            variant="default"
-          >
-            <RefreshIcon className="size-3.5" />
-            <span>{t("sync.actionRetryLocalStorage")}</span>
-          </Button>
-        ) : !isDegraded && syncProps?.onSyncNow ? (
-          <Button
-            disabled={
-              syncProps.syncing ||
-              !engineState.online ||
-              Boolean(engineState.protocolMismatchBlocked) ||
-              engineState.phase === "revoked" ||
-              engineState.phase === "paused_session_expired"
-            }
-            loading={syncProps.syncing}
-            onClick={() => runSyncCallback(syncProps.onSyncNow, t("common.unknownError"))}
-            size="sm"
-            variant="default"
-          >
-            <RefreshIcon className="size-3.5" />
-            <span>{t("sync.actionSyncNow")}</span>
-          </Button>
-        ) : null}
-
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                aria-label={t("common.moreActions")}
-                size="icon-sm"
-                title={t("common.moreActions")}
-                variant="outline"
-              />
-            }
-          >
-            <MoreHorizontalIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem disabled={syncProps?.verifying || verifyPending} onClick={onVerify}>
-              <ShieldCheckIcon />
-              <span>{t("sync.settingsVerifyRepairAction")}</span>
-            </MenuItem>
-            {syncProps?.onExportEscapeZip ? (
-              <>
-                <MenuSeparator />
-                <MenuItem
-                  disabled={syncProps.exportingEscape}
-                  onClick={() => runSyncCallback(syncProps.onExportEscapeZip, t("common.unknownError"))}
-                >
-                  <DownloadIcon />
-                  <span>{t("sync.actionExportEscapeZip")}</span>
-                </MenuItem>
-              </>
+            {isDegraded ? (
+              <Badge size="sm" variant="warning">
+                {t("sync.degradedDirectOnlineBadge")}
+              </Badge>
             ) : null}
-          </MenuPopup>
-        </Menu>
-      </div>
-    </SettingRow>
+            <Badge size="sm" variant={engineState.online ? "success" : "warning"}>
+              {engineState.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
+            </Badge>
+          </div>
+        }
+        description={
+          showVerifyDone ? (
+            <span className="inline-flex items-center gap-1.5 text-success-text" role="status">
+              <CheckCircleIcon className="size-3.5 shrink-0" />
+              <span>{t("sync.settingsVerifySuccessToast")}</span>
+            </span>
+          ) : degradedHint ? (
+            <span className="flex flex-col gap-1" data-testid="sync-settings-degraded-hint">
+              <span>{detailText}</span>
+              <span className="text-warning-text">{degradedHint}</span>
+            </span>
+          ) : (
+            detailText
+          )
+        }
+        title={
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+            <span>{summaryText}</span>
+          </span>
+        }
+      >
+        <div className="flex items-center gap-1.5">
+          {isDegraded && syncProps?.onRetryStart ? (
+            <Button
+              disabled={syncProps.syncing}
+              loading={syncProps.syncing}
+              onClick={() => runSyncCallback(syncProps.onRetryStart, t("common.unknownError"))}
+              size="sm"
+              variant="default"
+            >
+              <RefreshIcon className="size-3.5" />
+              <span>{t("sync.actionRetryLocalStorage")}</span>
+            </Button>
+          ) : !isDegraded && syncProps?.onSyncNow ? (
+            <Button
+              disabled={
+                syncProps.syncing ||
+                !engineState.online ||
+                Boolean(engineState.protocolMismatchBlocked) ||
+                engineState.phase === "revoked" ||
+                engineState.phase === "paused_session_expired"
+              }
+              loading={syncProps.syncing}
+              onClick={() => runSyncCallback(syncProps.onSyncNow, t("common.unknownError"))}
+              size="sm"
+              variant="default"
+            >
+              <RefreshIcon className="size-3.5" />
+              <span>{t("sync.actionSyncNow")}</span>
+            </Button>
+          ) : null}
+
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("common.moreActions")}
+                  size="icon-sm"
+                  title={t("common.moreActions")}
+                  variant="outline"
+                />
+              }
+            >
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem disabled={syncProps?.verifying || verifyPending} onClick={onVerify}>
+                <ShieldCheckIcon />
+                <span>{t("sync.settingsVerifyRepairAction")}</span>
+              </MenuItem>
+              {syncProps?.onExportEscapeZip ? (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    disabled={syncProps.exportingEscape}
+                    onClick={() => runSyncCallback(syncProps.onExportEscapeZip, t("common.unknownError"))}
+                  >
+                    <DownloadIcon />
+                    <span>{t("sync.actionExportEscapeZip")}</span>
+                  </MenuItem>
+                </>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </div>
+      </SettingRow>
+      {technicalNode}
+    </div>
   );
 }
 
@@ -452,6 +459,13 @@ export function SyncEngineStatusCard({
   const registry = useSettingsSearchRegistry();
   const advancedOpenByHighlight =
     highlightedSettingId === "sync-quota" || highlightedSettingId === "sync-clear-cache";
+  const [advancedOpen, setAdvancedOpen] = useState(advancedOpenByHighlight);
+  useSettingsDisclosureAutoExpand(["sync-quota", "sync-clear-cache"], () => setAdvancedOpen(true));
+  useEffect(() => {
+    if (advancedOpenByHighlight) {
+      setAdvancedOpen(true);
+    }
+  }, [advancedOpenByHighlight]);
 
   return (
     <SettingsGroup title={t("sync.settingsEngineTitle")}>
@@ -472,16 +486,13 @@ export function SyncEngineStatusCard({
         verifyPending={verifyPending}
       />
 
-      <details
-        className="border-t border-border/70"
-        data-testid="sync-advanced-maintenance"
-        open={advancedOpenByHighlight || undefined}
-      >
-        <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-muted-foreground hover:text-foreground sm:px-5">
-          <span>{t("settings.syncAdvancedMaintenanceTitle")}</span>
-          <span className="font-normal text-[11px]">{t("settings.syncAdvancedMaintenanceDesc")}</span>
-        </summary>
-        <div className="divide-y divide-border/70 border-t border-border/70">
+      <div className="p-3 sm:p-4" data-testid="sync-advanced-maintenance">
+        <SettingsDisclosure
+          description={t("settings.syncAdvancedMaintenanceDesc")}
+          onOpenChange={setAdvancedOpen}
+          open={advancedOpen}
+          title={t("settings.syncAdvancedMaintenanceTitle")}
+        >
           <SyncStorageQuotaRow
             bucketMeterCapacity={bucketMeterCapacity}
             highlightedSettingId={highlightedSettingId}
@@ -510,8 +521,8 @@ export function SyncEngineStatusCard({
               </Button>
             </SettingRow>
           </div>
-        </div>
-      </details>
+        </SettingsDisclosure>
+      </div>
     </SettingsGroup>
   );
 }

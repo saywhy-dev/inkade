@@ -5,6 +5,7 @@ import {
   fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
   getMermaidThemeConfig,
+  resolveMermaidExportBackground,
   sanitizeMermaidSvg,
   setCachedMermaidSvg,
 } from "./mermaid-theme.ts";
@@ -113,14 +114,69 @@ describe("mermaid SVG LRU cache", () => {
     }
   });
 
-  test("dark Mermaid theme uses high-contrast #d4d4d8 edges/arrowheads and crisp edge labels", () => {
-    const darkConfig = getMermaidThemeConfig("dark");
-    const vars = darkConfig.themeVariables as Record<string, unknown> | undefined;
-    expect(vars?.lineColor).toBe("#d4d4d8");
-    expect(vars?.arrowheadColor).toBe("#d4d4d8");
-    expect(vars?.textColor).toBe("#f4f4f5");
-    expect(darkConfig.themeCSS).toContain("#d4d4d8");
-    expect(darkConfig.themeCSS).toContain("#f4f4f5");
+  test("keys by theme, surface, paper, and chart and uses semantic CSS variables without !important", () => {
+    const env = installEditorDomEnv();
+    try {
+      const kLight = buildMermaidCacheKey("graph TD\nA-->B", "light");
+      const kDark = buildMermaidCacheKey("graph TD\nA-->B", "dark");
+      const kLightDimmed = buildMermaidCacheKey("graph TD\nA-->B", "light", {
+        surface: "light-dimmed",
+        paper: "default",
+      });
+      const kDarkDimmed = buildMermaidCacheKey("graph TD\nA-->B", "dark", {
+        surface: "dark-dimmed",
+        paper: "default",
+      });
+      const kSepia = buildMermaidCacheKey("graph TD\nA-->B", "light", {
+        surface: "light",
+        paper: "sepia",
+      });
+      expect(new Set([kLight, kDark, kLightDimmed, kDarkDimmed, kSepia]).size).toBe(5);
+
+      env.document.documentElement.dataset.surface = "dark-dimmed";
+      env.document.documentElement.dataset.paper = "sepia";
+      const kFromDom = buildMermaidCacheKey("graph TD\nA-->B", "dark");
+      expect(kFromDom).not.toBe(kDark);
+      expect(kFromDom).toContain("dark-dimmed:sepia");
+
+      // Fallback palettes differentiate surface & paper modes
+      const lightCfg = getMermaidThemeConfig("light", { surface: "light", paper: "default" });
+      const sepiaCfg = getMermaidThemeConfig("light", { surface: "light", paper: "sepia" });
+      const darkDimCfg = getMermaidThemeConfig("dark", { surface: "dark-dimmed", paper: "default" });
+      const sepiaVars = sepiaCfg.themeVariables as Record<string, unknown>;
+      const lightVars = lightCfg.themeVariables as Record<string, unknown>;
+      const darkDimVars = darkDimCfg.themeVariables as Record<string, unknown>;
+      expect(sepiaVars.edgeLabelBackground).toBe("#fbf8f1");
+      expect(sepiaVars.edgeLabelBackground).not.toBe(lightVars.edgeLabelBackground);
+      expect(darkDimVars.edgeLabelBackground).toBe("#191b1f");
+      expect(darkDimCfg.themeCSS).not.toContain("!important");
+      expect(darkDimCfg.themeCSS).not.toContain("#ffffff");
+      expect(darkDimCfg.themeCSS).toContain("var(--foreground,");
+      expect(darkDimCfg.themeCSS).toContain("var(--background,");
+      expect(darkDimCfg.themeCSS).toContain("var(--muted-foreground,");
+      expect(darkDimCfg.themeCSS).toContain("var(--border,");
+
+      // Reads live host computed CSS variables
+      const probe = env.document.createElement("div");
+      probe.style.setProperty("--background", "#f2ece1");
+      probe.style.setProperty("--card", "#ede5d6");
+      probe.style.setProperty("--muted", "#e5dbc7");
+      probe.style.setProperty("--foreground", "#2c241b");
+      probe.style.setProperty("--muted-foreground", "#6c5f4e");
+      probe.style.setProperty("--border", "#cbbca4");
+      probe.style.setProperty("--primary", "#8b5e34");
+      env.document.body.appendChild(probe);
+
+      const hostCfg = getMermaidThemeConfig("light", { probe, surface: "light", paper: "sepia" });
+      const hostVars = hostCfg.themeVariables as Record<string, unknown>;
+      expect(hostVars.edgeLabelBackground).toBe("#f2ece1");
+      expect(hostVars.clusterBkg).toBe("#ede5d6");
+      expect(hostVars.nodeBkg).toBe("#e5dbc7");
+      expect(hostVars.textColor).toBe("#2c241b");
+      expect(resolveMermaidExportBackground("light", probe)).toBe("#f2ece1");
+    } finally {
+      env.cleanup();
+    }
   });
 });
 

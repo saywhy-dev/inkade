@@ -243,4 +243,46 @@ describe("PdfPageCanvas viewport bitmap & TextLayer recycling", () => {
       observer.restore();
     }
   });
+
+  it("keeps mix-blend-multiply without dark:mix-blend-screen and adds Sepia paper styling", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const { pdfDoc } = makeMockPdfDoc();
+    const handle = await renderWithApp(
+      <div data-paper="sepia">
+        <PdfPageCanvas
+          activeFlashAnnotationId={null}
+          annotations={[
+            {
+              id: "ann_dark_sepia",
+              page: 1,
+              rects: [{ x: 0.1, y: 0.2, width: 0.4, height: 0.05 }],
+              quote: "Readable in dark & sepia",
+              color: "amber",
+              createdAt: "2026-12-01T00:00:00.000Z",
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ]}
+          pageNumber={1}
+          pdfDoc={pdfDoc}
+          readOnly
+          scale={1}
+        />
+      </div>,
+      { container: harness.container },
+    );
+
+    try {
+      const pageEl = harness.container.querySelector<HTMLDivElement>('[data-pdf-page="1"]')!;
+      expect(pageEl.className).toContain("in-data-[paper=sepia]:bg-[var(--paper-sepia)]");
+      expect(pageEl.className).toContain("in-data-[paper=sepia]:sepia-[0.16]");
+
+      const hlEl = harness.container.querySelector<HTMLDivElement>(
+        '[data-pdf-annotation-id="ann_dark_sepia"]',
+      )!;
+      expect(hlEl.className).toContain("mix-blend-multiply");
+      expect(hlEl.className).not.toContain("mix-blend-screen");
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

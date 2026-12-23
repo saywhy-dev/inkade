@@ -41,11 +41,15 @@ function AgentMentionNodeView({
 
   if (binding && opts.onOpenBinding) {
     return (
-      <NodeViewWrapper as="span" className="mx-0.5 inline-flex align-baseline" contentEditable={false}>
+      <NodeViewWrapper
+        as="span"
+        className="mx-0.5 inline-flex align-baseline"
+        contentEditable={false}
+        data-type="agent-mention"
+      >
         <button
           className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary/25 bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand-subtle-foreground transition-colors hover:bg-brand-subtle/80"
           data-binding-id={bindingId}
-          data-type="agent-mention"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -60,11 +64,15 @@ function AgentMentionNodeView({
   }
 
   return (
-    <NodeViewWrapper as="span" className="mx-0.5 inline-flex align-baseline" contentEditable={false}>
+    <NodeViewWrapper
+      as="span"
+      className="mx-0.5 inline-flex align-baseline"
+      contentEditable={false}
+      data-type="agent-mention"
+    >
       <span
         className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand-subtle-foreground"
         data-binding-id={bindingId}
-        data-type="agent-mention"
       >
         {content}
       </span>

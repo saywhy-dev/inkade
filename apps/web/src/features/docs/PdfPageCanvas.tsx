@@ -130,7 +130,7 @@ function PdfPageAnnotationsOverlay({
         return ann.rects.map((rect, idx) => (
           <div
             className={cn(
-              "group/hl pointer-events-auto absolute rounded-[2px] border mix-blend-multiply transition-opacity dark:mix-blend-screen",
+              "group/hl pointer-events-auto absolute rounded-[2px] border mix-blend-multiply transition-opacity",
               HIGHLIGHT_FILL_CLASSES[colorKey],
               isFlashing && "ring-1 ring-primary/50",
             )}
@@ -245,7 +245,7 @@ export function PdfPageCanvas({
 
   return (
     <div
-      className="relative mx-auto rounded-lg border border-border/80 bg-white shadow-sm select-text dark:border-border dark:brightness-[0.9] dark:contrast-[0.96]"
+      className="relative mx-auto rounded-lg border border-border/80 bg-white shadow-sm select-text dark:border-border dark:brightness-[0.9] dark:contrast-[0.96] in-data-[paper=sepia]:border-[var(--paper-sepia-border)] in-data-[paper=sepia]:bg-[var(--paper-sepia)] in-data-[paper=sepia]:sepia-[0.16] in-data-[paper=sepia]:brightness-[0.97] dark:in-data-[paper=sepia]:brightness-[0.86]"
       data-pdf-page={pageNumber}
       ref={pageContainerRef}
       style={

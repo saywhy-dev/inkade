@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  type AdeThreadBinding,
+  type DocumentRecord,
+} from "@inkade/core";
+import { InkadeI18nProvider } from "@inkade/i18n";
+import { Editor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { EditorSurfaceContext } from "../../core/editor-surface-context.tsx";
+import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  type EditorDomEnv,
+} from "../../test-utils/dom-env.ts";
+import { ArticleEditor } from "../ArticleEditor.tsx";
+import { AdeThreadChipExtension } from "../extensions/ade-thread-chip-extension.tsx";
+import { AgentMentionExtension } from "../extensions/agent-mention.tsx";
+import { InkadeCalloutExtension } from "../extensions/callout.ts";
+import { InkadeSpeakerNoteExtension } from "../extensions/speaker-note.ts";
+
+let domEnv: EditorDomEnv | null = null;
+let activeRoot: Root | null = null;
+let activeEditor: Editor | null = null;
+
+function makeDoc(): DocumentRecord {
+  return {
+    id: asDocumentId("doc_nodeview_test"),
+    workspaceId: asWorkspaceId("ws_default"),
+    spaceId: asSpaceId("spc_default"),
+    parentId: null,
+    kind: "article",
+    title: "NodeView Test",
+    slug: "nodeview-test",
+    dailyDate: null,
+    contentMarkdown: "Body paragraph",
+    contentText: "Body paragraph",
+    excerpt: "Body paragraph",
+    sourceUrl: null,
+    sourceMeta: null,
+    properties: {},
+    tags: [],
+    version: 1,
+    syncVersion: 1,
+    pinned: false,
+    archivedAt: null,
+    trashedAt: null,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    contentUpdatedAt: "2026-12-01T00:00:00.000Z",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    deletedAt: null,
+  } as unknown as DocumentRecord;
+}
+
+function makeBinding(): AdeThreadBinding {
+  const now = "2026-12-01T00:00:00.000Z";
+  return {
+    id: asThreadBindingId("bnd_test_1"),
+    workspaceId: asWorkspaceId("ws_default"),
+    spaceId: asSpaceId("spc_default"),
+    target: { entityType: "document", entityId: "doc_nodeview_test" },
+    targetTitle: "NodeView Test",
+    anchor: null,
+    adeKind: "codex",
+    externalWorkspaceId: null,
+    externalThreadId: "thr_ext_1",
+    deepLink: null,
+    title: "Review Notes",
+    status: "completed",
+    lastSummary: null,
+    unreadResult: false,
+    lastSyncedAt: now,
+    createdAt: now,
+    createdByTokenId: null,
+    tokenScopeSummary: null,
+    runningSince: null,
+    parentBindingId: null,
+    progressSteps: [],
+    activities: [],
+    pendingApproval: null,
+    steeringQueue: [],
+    lastAckAt: null,
+    cancelRequestedAt: null,
+    leaseExpiresAt: null,
+    releasedAt: null,
+  };
+}
+
+describe("W2-11 ArticleEditor direct-child selector, SpeakerNote not-typeset, and NodeView data-type", () => {
+  beforeEach(() => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+  });
+
+  afterEach(async () => {
+    if (activeRoot) {
+      act(() => {
+        activeRoot!.unmount();
+      });
+      activeRoot = null;
+    }
+    if (activeEditor) {
+      activeEditor.destroy();
+      activeEditor = null;
+    }
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
+  });
+
+  it("scopes borderless min-height to direct child ProseMirror instead of nested composers", async () => {
+    activeRoot = createRoot(domEnv!.container);
+    await act(async () => {
+      activeRoot!.render(
+        <InkadeI18nProvider locale="en-US">
+          <ArticleEditor borderless document={makeDoc()} hideTopChrome />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const proseHost = domEnv!.container.querySelector<HTMLElement>(".inkade-prose-host");
+    expect(proseHost).not.toBeNull();
+    expect(proseHost!.className).not.toContain("[&_.ProseMirror]:min-h-[12rem]");
+
+    const editorContentWrapper = proseHost!.firstElementChild;
+    expect(editorContentWrapper).not.toBeNull();
+    expect(editorContentWrapper!.className).toContain("[&>.ProseMirror]:min-h-[12rem]");
+  });
+
+  it("renders not-typeset on SpeakerNote and data-type on Callout, AdeThreadChip, and AgentMention NodeViewWrappers", async () => {
+    const binding = makeBinding();
+    const editor = new Editor({
+      extensions: [
+        StarterKit,
+        InkadeSpeakerNoteExtension,
+        InkadeCalloutExtension,
+        AdeThreadChipExtension.configure({
+          getBindingById: (id) => (id === binding.id ? binding : undefined),
+          onOpenBinding: () => {},
+        }),
+        AgentMentionExtension.configure({
+          getBindingById: (id) => (id === binding.id ? binding : undefined),
+          onOpenBinding: () => {},
+        }),
+      ],
+      content: {
+        type: "doc",
+        content: [
+          { type: "inkadeSpeakerNote", attrs: { note: "Presenter cue" } },
+          {
+            type: "inkadeCallout",
+            attrs: { kind: "note", title: "Tip" },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Inside callout" }] }],
+          },
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "adeThreadChip",
+                attrs: {
+                  bindingId: binding.id,
+                  adeKind: "codex",
+                  status: "completed",
+                  title: "Review Notes",
+                },
+              },
+              {
+                type: "agentMention",
+                attrs: { bindingId: binding.id, label: "Codex" },
+              },
+              {
+                type: "agentMention",
+                attrs: { bindingId: "bnd_missing", label: "OfflineAgent" },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    activeEditor = editor;
+
+    activeRoot = createRoot(domEnv!.container);
+    await act(async () => {
+      activeRoot!.render(
+        <InkadeI18nProvider locale="en-US">
+          <EditorSurfaceContext.Provider
+            value={{
+              theme: "light",
+              readOnly: true,
+              workspaceDocs: [],
+              spaces: [],
+              bindings: [binding],
+            }}
+          >
+            <EditorContent editor={editor} />
+          </EditorSurfaceContext.Provider>
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const speakerNote = domEnv!.container.querySelector<HTMLElement>(
+      '[data-type="inkade-speaker-note"]',
+    );
+    expect(speakerNote).not.toBeNull();
+    expect(speakerNote!.className).toContain("not-typeset");
+    expect(speakerNote!.className).toContain("border-dashed");
+
+    const callout = domEnv!.container.querySelector<HTMLElement>('[data-type="inkade-callout"]');
+    expect(callout).not.toBeNull();
+    expect(callout!.getAttribute("data-node-view-wrapper")).not.toBeNull();
+
+    const chip = domEnv!.container.querySelector<HTMLElement>('[data-type="ade-thread-chip"]');
+    expect(chip).not.toBeNull();
+    expect(chip!.getAttribute("data-node-view-wrapper")).not.toBeNull();
+
+    const mentions = Array.from(
+      domEnv!.container.querySelectorAll<HTMLElement>('[data-type="agent-mention"]'),
+    );
+    // Exactly 2 mention nodes (interactive button variant + static span variant), each on NodeViewWrapper only.
+    expect(mentions).toHaveLength(2);
+    for (const mention of mentions) {
+      expect(mention.getAttribute("data-node-view-wrapper")).not.toBeNull();
+    }
+    expect(mentions[0]!.querySelector("button")).not.toBeNull();
+    expect(mentions[1]!.querySelector("span")).not.toBeNull();
+  });
+});

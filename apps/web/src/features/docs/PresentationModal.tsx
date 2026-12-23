@@ -266,7 +266,12 @@ export function PresentationStage(props: PresentationStageProps): React.ReactEle
 
   return (
     <div
-      className="flex h-full min-h-0 w-full flex-col bg-[var(--studio-ground,var(--muted))] text-foreground outline-none"
+      className={cn(
+        "flex h-full min-h-0 w-full flex-col text-foreground outline-none",
+        paperMode === READER_PAPER_MODES.byKey.Sepia
+          ? "bg-muted"
+          : "bg-[var(--studio-ground,var(--muted))]",
+      )}
       data-fullscreen={isFullscreen ? "true" : "false"}
       data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
       data-testid="presentation-stage-root"
@@ -313,19 +318,23 @@ export function PresentationModal({
   ...stageProps
 }: PresentationModalProps): React.ReactElement {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const paperSepia =
+    (stageProps.typographyPrefs?.paper ?? DEFAULT_TYPOGRAPHY_PREFS.paper) ===
+    READER_PAPER_MODES.byKey.Sepia;
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup
+        backdropClassName="bg-black/85 backdrop-blur-md"
         bottomStickOnMobile={false}
         className={cn(
-          "flex flex-col overflow-hidden bg-[var(--studio-ground,var(--muted))] p-0 text-foreground transition-[width,height,border-radius] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
-          isFullscreen
-            ? "inset-0 top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0"
-            : "top-1/2 left-1/2 h-[92dvh] max-h-[92dvh] w-[96vw] max-w-none -translate-x-1/2 -translate-y-1/2 rounded-2xl",
+          "inset-0 top-0 left-0 flex h-dvh max-h-dvh w-dvw max-w-none translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-0 p-0 text-foreground transition-[width,height,border-radius] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
+          paperSepia ? "bg-muted" : "bg-[var(--studio-ground,var(--muted))]",
         )}
         data-fullscreen={isFullscreen ? "true" : "false"}
+        data-paper={paperSepia ? "sepia" : undefined}
         data-testid="presentation-modal"
+        paperSepia={paperSepia}
         showCloseButton={false}
       >
         <PresentationStage

@@ -23,8 +23,8 @@ export function InkadeSpeakerNoteNodeView({
     <NodeViewWrapper
       className={
         selected
-          ? "my-2 rounded-lg border border-dashed border-primary bg-muted/45 px-3 py-2 text-xs"
-          : "my-2 rounded-lg border border-dashed border-border/80 bg-muted/35 px-3 py-2 text-xs"
+          ? "not-typeset my-2 rounded-lg border border-dashed border-primary bg-muted/45 px-3 py-2 text-xs"
+          : "not-typeset my-2 rounded-lg border border-dashed border-border/80 bg-muted/35 px-3 py-2 text-xs"
       }
       contentEditable={false}
       data-inkade-speaker-note="true"

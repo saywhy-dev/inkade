@@ -124,7 +124,7 @@ export function GraphListView({
                       {t("graph.listDirectCount", { count: counts.explicitCount })}
                     </Badge>
                     {counts.semanticCount > 0 ? (
-                      <Badge size="sm" variant="info">
+                      <Badge size="sm" variant="warning">
                         {t("graph.listSemanticCount", { count: counts.semanticCount })}
                       </Badge>
                     ) : null}

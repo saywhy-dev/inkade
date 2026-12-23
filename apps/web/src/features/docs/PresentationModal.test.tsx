@@ -298,6 +298,11 @@ describe("PresentationModal & speaker notes isolation", () => {
         { label: "PresentationModal dialog portal" },
       );
       expect(modal.textContent).toContain("Slide 1 / 2");
+      expect(modal.className).toContain("h-dvh");
+      expect(modal.className).toContain("w-dvw");
+      const backdrop = harness.document.body.querySelector('[data-popup-part="backdrop"]');
+      expect(backdrop?.className).toContain("bg-black/85");
+      expect(backdrop?.className).toContain("backdrop-blur-md");
 
       await act(async () => {
         harness!.window.dispatchEvent(
@@ -306,6 +311,38 @@ describe("PresentationModal & speaker notes isolation", () => {
         await Promise.resolve();
       });
       expect(closed).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("propagates paperSepia to DialogPopup and uses warm muted ground in Sepia presentation mode", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <PresentationModal
+        markdown={"# Warm Slide"}
+        onOpenChange={() => {}}
+        open
+        title="Sepia Deck"
+        typographyPrefs={{
+          fontFamily: "serif",
+          fontSize: "base",
+          measure: "72ch",
+          paper: "sepia",
+        }}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const modal = await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="presentation-modal"]'),
+        { label: "Sepia PresentationModal dialog portal" },
+      );
+      expect(modal.classList.contains("inkade-paper-sepia")).toBe(true);
+      expect(modal.getAttribute("data-paper")).toBe("sepia");
+      expect(modal.className).toContain("bg-muted");
+      expect(modal.className).not.toContain("bg-[var(--studio-ground");
     } finally {
       await handle.unmount();
     }

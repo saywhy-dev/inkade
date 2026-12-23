@@ -45,7 +45,7 @@ import {
   AuditLogsListBody,
 } from "./audit-logs/AuditLogsToolbar.tsx";
 import { AuditBatchRollbackPreviewDialog } from "./audit-logs/AuditBatchRollbackPreviewDialog.tsx";
-import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
+import { useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
 export { isReadOnlyAuditPollingEntry } from "./audit-logs/audit-log-helpers.ts";
 
@@ -365,16 +365,12 @@ function useAuditLogsController() {
 
 export function AuditLogsSection(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   const ctrl = useAuditLogsController();
 
   return (
     <div
-      className={cn(
-        "rounded-[var(--radius-panel)]",
-        highlightedSettingId === "security-audit-logs" && "ring-2 ring-primary/40",
-      )}
+      className="rounded-[var(--radius-panel)]"
       data-setting-id="security-audit-logs"
       ref={(el) => registry?.registerSettingAnchor("security-audit-logs", el)}
     >

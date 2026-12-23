@@ -20,7 +20,10 @@ import {
   fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
   renderMermaidDiagram,
+  resolveMermaidExportBackground,
+  resolveMermaidSurfaceContext,
   setCachedMermaidSvg,
+  type MermaidSurfaceContext,
 } from "./mermaid-theme.ts";
 import { createFrameSlicedQueue } from "./viewport-deferred.ts";
 
@@ -31,6 +34,8 @@ const scheduleMermaidRender = createFrameSlicedQueue(1);
 export interface UseMermaidDiagramSvgOptions {
   readonly chart: string;
   readonly theme: EffectiveTheme;
+  readonly surface?: string | undefined;
+  readonly paper?: string | undefined;
   readonly enabled?: boolean | undefined;
   readonly debounceMs?: number | undefined;
   readonly idPrefix?: string | undefined;
@@ -42,19 +47,58 @@ export interface UseMermaidDiagramSvgResult {
   readonly error: string | null;
 }
 
+function useObservedMermaidSurface(
+  theme: EffectiveTheme,
+  surfaceOverride?: string,
+  paperOverride?: string,
+): MermaidSurfaceContext {
+  const [surfaceCtx, setSurfaceCtx] = useState<MermaidSurfaceContext>(() =>
+    resolveMermaidSurfaceContext(null, theme, { surface: surfaceOverride, paper: paperOverride }),
+  );
+
+  useEffect(() => {
+    const sync = (): void => {
+      const next = resolveMermaidSurfaceContext(null, theme, {
+        surface: surfaceOverride,
+        paper: paperOverride,
+      });
+      setSurfaceCtx((prev) =>
+        prev.surface === next.surface && prev.paper === next.paper && prev.skin === next.skin
+          ? prev
+          : next,
+      );
+    };
+    sync();
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-surface", "data-paper", "data-skin", "class"],
+    });
+    return () => {
+      observer.disconnect();
+    };
+  }, [paperOverride, surfaceOverride, theme]);
+
+  return surfaceCtx;
+}
+
 /**
  * Shared cached Mermaid SVG renderer with DOMPurify sanitization and optional live-typing debounce.
  */
 export function useMermaidDiagramSvg({
   chart,
   theme,
+  surface,
+  paper,
   enabled = true,
   debounceMs = 0,
   idPrefix = "inkade-mermaid",
   errorFallback,
 }: UseMermaidDiagramSvgOptions): UseMermaidDiagramSvgResult {
+  const surfaceCtx = useObservedMermaidSurface(theme, surface, paper);
   const trimmed = chart.trim();
-  const cacheKey = trimmed ? buildMermaidCacheKey(trimmed, theme) : null;
+  const cacheKey = trimmed ? buildMermaidCacheKey(trimmed, theme, surfaceCtx) : null;
   const [svg, setSvg] = useState<string | null>(() => {
     if (!enabled || !cacheKey) return null;
     return getCachedMermaidSvg(cacheKey) ?? null;
@@ -86,7 +130,7 @@ export function useMermaidDiagramSvg({
     const runRender = () => {
       const renderId = `${idPrefix}-${++mermaidRenderSeq}`;
       void scheduleMermaidRender(async () => {
-        const rendered = await renderMermaidDiagram(renderId, trimmed, theme);
+        const rendered = await renderMermaidDiagram(renderId, trimmed, theme, surfaceCtx);
         const safeRendered = setCachedMermaidSvg(cacheKey, rendered);
         if (!safeRendered) {
           throw new Error(errorFallbackRef.current);
@@ -120,7 +164,7 @@ export function useMermaidDiagramSvg({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [cacheKey, debounceMs, enabled, idPrefix, theme, trimmed]);
+  }, [cacheKey, debounceMs, enabled, idPrefix, surfaceCtx, theme, trimmed]);
 
   return { safeSvg: svg, error };
 }
@@ -153,8 +197,13 @@ export function exportMermaidSvg(safeSvg: string | null): void {
   saveBlob(blob, "diagram.svg");
 }
 
-export function exportMermaidPng(safeSvg: string | null, theme: EffectiveTheme): void {
+export function exportMermaidPng(
+  safeSvg: string | null,
+  theme: EffectiveTheme,
+  backgroundColor?: string,
+): void {
   if (!safeSvg || typeof document === "undefined") return;
+  const resolvedBackground = backgroundColor?.trim() || resolveMermaidExportBackground(theme);
   const parser = new DOMParser();
   const parsedDoc = parser.parseFromString(safeSvg, "image/svg+xml");
   const svgEl = parsedDoc.documentElement;
@@ -171,7 +220,7 @@ export function exportMermaidPng(safeSvg: string | null, theme: EffectiveTheme):
     canvas.height = Math.max(1, Math.round(height * 2));
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      ctx.fillStyle = theme === "dark" ? "#0e1015" : "#ffffff";
+      ctx.fillStyle = resolvedBackground;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((pngBlob) => {
@@ -282,7 +331,13 @@ export function MermaidZoomDialog({
               </Button>
               {allowPngExport && (
                 <Button
-                  onClick={() => exportMermaidPng(safeSvg, theme)}
+                  onClick={() =>
+                    exportMermaidPng(
+                      safeSvg,
+                      theme,
+                      resolveMermaidExportBackground(theme, viewportRef.current),
+                    )
+                  }
                   size="xs"
                   variant="outline"
                 >

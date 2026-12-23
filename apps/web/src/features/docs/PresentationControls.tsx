@@ -167,7 +167,7 @@ export function PresentationHeaderHud({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 py-2.5 backdrop-blur-sm sm:px-6">
+    <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
         <PresentationIcon className="size-4 shrink-0 text-primary" />
         {renderHeadingTitle ? renderHeadingTitle(headingLabel) : (
@@ -214,7 +214,7 @@ export function PresentationSpeakerNotesDrawer({
   return (
     <aside
       aria-label={t("presentation.speakerNotesHeading")}
-      className="flex h-48 shrink-0 flex-col border-t border-border bg-card/95 sm:h-auto sm:w-80 sm:border-t-0 sm:border-l lg:w-96"
+      className="flex h-48 shrink-0 flex-col border-t border-border bg-card sm:h-auto sm:w-80 sm:border-t-0 sm:border-l lg:w-96"
       data-testid="presentation-notes-drawer"
     >
       <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5">
@@ -267,7 +267,7 @@ export function PresentationFooterControls({
   const activeLabel = slideItems[safeIndex]?.label ?? "";
 
   return (
-    <footer className="flex shrink-0 flex-col gap-2 border-t border-border bg-card/90 px-4 py-2.5 sm:px-6">
+    <footer className="flex shrink-0 flex-col gap-2 border-t border-border bg-card px-4 py-2.5 sm:px-6">
       <div
         aria-label={t("presentation.slideCounter", { current: safeIndex + 1, total: Math.max(1, totalSlides) })}
         aria-valuemax={Math.max(1, totalSlides)}

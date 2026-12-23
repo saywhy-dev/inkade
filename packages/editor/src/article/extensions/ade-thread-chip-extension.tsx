@@ -98,7 +98,12 @@ function AdeThreadChipNodeView({
   };
 
   return (
-    <NodeViewWrapper as="span" className="mx-1 inline-flex align-middle" contentEditable={false}>
+    <NodeViewWrapper
+      as="span"
+      className="mx-1 inline-flex align-middle"
+      contentEditable={false}
+      data-type="ade-thread-chip"
+    >
       <AdeThreadChip binding={binding} compact onOpenInAde={opts.onOpenBinding} />
     </NodeViewWrapper>
   );

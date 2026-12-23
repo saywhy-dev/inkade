@@ -38,7 +38,7 @@ export function CalloutNodeView({
   const headingText = customTitle || t(spec.i18nKey);
 
   return (
-    <NodeViewWrapper className="inkade-callout my-3" data-callout={kind}>
+    <NodeViewWrapper className="inkade-callout my-3" data-callout={kind} data-type="inkade-callout">
       <div className="mb-1.5 flex items-center justify-between gap-2" contentEditable={false}>
         {readOnly ? (
           <div className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", spec.titleClass)}>

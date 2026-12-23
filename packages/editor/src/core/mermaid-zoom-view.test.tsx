@@ -219,4 +219,68 @@ describe("MermaidZoomView and helpers", () => {
       sanitizeSpy.mockRestore();
     }
   });
+
+  it("uses computed host canvas background instead of hardcoded #0e1015 when exporting PNG", () => {
+    const hostEl = domEnv!.document.createElement("div");
+    hostEl.style.setProperty("--background", "#f5efe2");
+    domEnv!.document.body.appendChild(hostEl);
+    expect(mermaidTheme.resolveMermaidExportBackground("dark", hostEl)).toBe("#f5efe2");
+
+    const fillStyles: string[] = [];
+    const canvasProto = domEnv!.window.HTMLCanvasElement.prototype;
+    const origGetContextDesc = Object.getOwnPropertyDescriptor(canvasProto, "getContext");
+    const origToBlobDesc = Object.getOwnPropertyDescriptor(canvasProto, "toBlob");
+    Object.defineProperty(canvasProto, "getContext", {
+      configurable: true,
+      writable: true,
+      value: () => ({
+        set fillStyle(val: string) {
+          fillStyles.push(val);
+        },
+        fillRect: () => {},
+        drawImage: () => {},
+      }),
+    });
+    Object.defineProperty(canvasProto, "toBlob", {
+      configurable: true,
+      writable: true,
+      value: (cb: (b: Blob | null) => void) => cb(new Blob(["png"], { type: "image/png" })),
+    });
+    const createObjDesc = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const revokeObjDesc = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const prevImage = globalThis.Image;
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: () => "blob:mermaid-png-test",
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+
+    try {
+      exportMermaidPng(
+        SAMPLE_SVG,
+        "dark",
+        mermaidTheme.resolveMermaidExportBackground("dark", hostEl),
+      );
+      expect(fillStyles).toEqual(["#f5efe2"]);
+    } finally {
+      globalThis.Image = prevImage;
+      if (origGetContextDesc) Object.defineProperty(canvasProto, "getContext", origGetContextDesc);
+      if (origToBlobDesc) Object.defineProperty(canvasProto, "toBlob", origToBlobDesc);
+      if (createObjDesc) Object.defineProperty(URL, "createObjectURL", createObjDesc);
+      if (revokeObjDesc) Object.defineProperty(URL, "revokeObjectURL", revokeObjDesc);
+    }
+  });
 });

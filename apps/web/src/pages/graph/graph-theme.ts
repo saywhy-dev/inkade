@@ -1,4 +1,4 @@
-import type { EffectiveTheme } from "@inkade/core";
+import { THEME_PREFERENCES, type EffectiveTheme } from "@inkade/core";
 export interface GraphThemePalette {
   readonly canvasBg: string;
   readonly labelColor: string;
@@ -22,26 +22,27 @@ const GRAPH_PALETTE_TOKENS = {
   explicitEdge: "--muted-foreground",
   mirrorEdge: "--success",
   semanticEdge: "--warning",
-  dimEdge: "--muted-foreground",
-  dimNode: "--muted-foreground",
+  dimEdge: "--border",
+  dimNode: "--input",
   highlightNode: "--primary",
-  defaultNode: "--primary",
+  defaultNode: "--secondary-foreground",
 } as const;
 
 const NODE_SERIES_TOKENS = [
-  "--primary",
   "--info",
   "--success",
   "--warning",
   "--destructive",
+  "--brand-subtle-foreground",
   "--ring",
   "--muted-foreground",
-  "--brand-subtle-foreground",
+  "--secondary-foreground",
 ] as const;
 
 /**
  * Non-DOM fallback only (SSR / jsdom); browsers resolve semantic token values at runtime. The
- * light/dark pairs keep the canvas readable in either scheme instead of always painting white.
+ * light/dark pairs keep the canvas readable in either scheme, separate dimmed/active roles, and
+ * align semantic edges with `--warning` amber.
  */
 const GRAPH_FALLBACK_PALETTES: Readonly<Record<EffectiveTheme, GraphThemePalette>> = {
   light: {
@@ -50,14 +51,23 @@ const GRAPH_FALLBACK_PALETTES: Readonly<Record<EffectiveTheme, GraphThemePalette
     labelBg: "rgba(255, 255, 255, 0.86)",
     backdropBg: "#ffffff",
     backdropShadow: "rgba(0, 0, 0, 0.3)",
-    explicitEdge: "#94a3b8",
+    explicitEdge: "#64748b",
     mirrorEdge: "#059669",
-    semanticEdge: "#7c3aed",
-    dimEdge: "#e5e7eb",
-    dimNode: "#d4d4d8",
+    semanticEdge: "#d97706",
+    dimEdge: "rgba(100, 116, 139, 0.22)",
+    dimNode: "rgba(100, 116, 139, 0.32)",
     highlightNode: "#2563eb",
     defaultNode: "#52525b",
-    series: [],
+    series: [
+      "#0891b2",
+      "#059669",
+      "#d97706",
+      "#dc2626",
+      "#7c3aed",
+      "#4f46e5",
+      "#64748b",
+      "#52525b",
+    ],
   },
   dark: {
     canvasBg: "#0b0b0c",
@@ -65,14 +75,23 @@ const GRAPH_FALLBACK_PALETTES: Readonly<Record<EffectiveTheme, GraphThemePalette
     labelBg: "rgba(11, 11, 12, 0.86)",
     backdropBg: "#17171a",
     backdropShadow: "rgba(0, 0, 0, 0.55)",
-    explicitEdge: "#8b8b95",
+    explicitEdge: "#94a3b8",
     mirrorEdge: "#34d399",
     semanticEdge: "#fbbf24",
-    dimEdge: "#3f3f46",
-    dimNode: "#52525b",
+    dimEdge: "rgba(148, 163, 184, 0.2)",
+    dimNode: "rgba(148, 163, 184, 0.3)",
     highlightNode: "#60a5fa",
     defaultNode: "#a1a1aa",
-    series: [],
+    series: [
+      "#38bdf8",
+      "#34d399",
+      "#fbbf24",
+      "#f87171",
+      "#c084fc",
+      "#818cf8",
+      "#94a3b8",
+      "#a1a1aa",
+    ],
   },
 };
 
@@ -84,7 +103,11 @@ function getColorProbeContext(): CanvasRenderingContext2D | null {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
-  cachedColorProbeCtx = canvas.getContext("2d", { willReadFrequently: true });
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx || typeof ctx.getImageData !== "function") {
+    return null;
+  }
+  cachedColorProbeCtx = ctx;
   return cachedColorProbeCtx;
 }
 
@@ -96,7 +119,15 @@ function normalizeCssColor(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   const context = getColorProbeContext();
-  if (!context) return null;
+  if (!context) {
+    if (
+      /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed) ||
+      /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)$/i.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    return null;
+  }
   const sentinel = "#010203";
   context.fillStyle = sentinel;
   context.fillStyle = trimmed;
@@ -140,6 +171,32 @@ function withAlphaColor(color: string, alpha: number): string {
   return `rgba(255, 255, 255, ${safeAlpha})`;
 }
 
+function extractColorAlpha(color: string): number {
+  const rgbaMatch = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([\d.]+)\s*\)$/i.exec(color.trim());
+  if (rgbaMatch?.[1]) {
+    const parsed = Number.parseFloat(rgbaMatch[1]);
+    return Number.isFinite(parsed) ? parsed : 1;
+  }
+  return 1;
+}
+
+function resolveDimRoleColor(
+  tokenColor: string | null,
+  explicitEdge: string,
+  minAlpha: number,
+  targetAlpha: number,
+  fallbackColor: string,
+): string {
+  if (!tokenColor) return fallbackColor;
+  if (tokenColor.toLowerCase() === explicitEdge.toLowerCase()) {
+    return withAlphaColor(explicitEdge, targetAlpha);
+  }
+  if (extractColorAlpha(tokenColor) < minAlpha) {
+    return withAlphaColor(explicitEdge, targetAlpha);
+  }
+  return tokenColor;
+}
+
 export function resolveGraphThemePalette(
   surfaceTheme: string,
   paperMode: string,
@@ -158,17 +215,31 @@ export function resolveGraphThemePalette(
   ) as Record<keyof typeof GRAPH_PALETTE_TOKENS, string | null>;
 
   const canvasBg = resolved.canvasBg ?? fallback.canvasBg;
+  const explicitEdge = resolved.explicitEdge ?? fallback.explicitEdge;
+  const isDark = effectiveTheme === THEME_PREFERENCES.byKey.Dark;
   const palette: GraphThemePalette = {
     canvasBg,
     labelColor: resolved.labelColor ?? fallback.labelColor,
     labelBg: withAlphaColor(canvasBg, 0.86),
     backdropBg: resolved.backdropBg ?? fallback.backdropBg,
     backdropShadow: fallback.backdropShadow,
-    explicitEdge: resolved.explicitEdge ?? fallback.explicitEdge,
+    explicitEdge,
     mirrorEdge: resolved.mirrorEdge ?? fallback.mirrorEdge,
     semanticEdge: resolved.semanticEdge ?? fallback.semanticEdge,
-    dimEdge: resolved.dimEdge ?? fallback.dimEdge,
-    dimNode: resolved.dimNode ?? fallback.dimNode,
+    dimEdge: resolveDimRoleColor(
+      resolved.dimEdge,
+      explicitEdge,
+      0.14,
+      isDark ? 0.2 : 0.24,
+      fallback.dimEdge,
+    ),
+    dimNode: resolveDimRoleColor(
+      resolved.dimNode,
+      explicitEdge,
+      0.24,
+      isDark ? 0.3 : 0.32,
+      fallback.dimNode,
+    ),
     highlightNode: resolved.highlightNode ?? fallback.highlightNode,
     defaultNode: resolved.defaultNode ?? fallback.defaultNode,
     series: [],
@@ -179,18 +250,6 @@ export function resolveGraphThemePalette(
   );
   return {
     ...palette,
-    series:
-      series.length > 0
-        ? series
-        : [
-            palette.highlightNode,
-            palette.mirrorEdge,
-            palette.semanticEdge,
-            palette.explicitEdge,
-            palette.defaultNode,
-            palette.labelColor,
-            palette.dimNode,
-            palette.dimEdge,
-          ],
+    series: series.length > 0 ? series : fallback.series,
   };
 }
