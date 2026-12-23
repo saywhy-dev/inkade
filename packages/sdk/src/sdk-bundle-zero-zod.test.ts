@@ -71,8 +71,8 @@ process.stdout.write(JSON.stringify(offenders));
 `;
   const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    Bun.readableStreamToText(proc.stdout),
+    Bun.readableStreamToText(proc.stderr),
     proc.exited,
   ]);
   if (exitCode !== 0) {
@@ -106,8 +106,8 @@ process.stdout.write(JSON.stringify({ code, inputs }));`,
     { stdout: "pipe", stderr: "pipe" },
   );
   const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    Bun.readableStreamToText(proc.stdout),
+    Bun.readableStreamToText(proc.stderr),
     proc.exited,
   ]);
   if (exitCode !== 0) {

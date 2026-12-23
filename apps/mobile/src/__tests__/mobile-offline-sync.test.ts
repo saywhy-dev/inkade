@@ -1807,25 +1807,47 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
       archive: Uint8Array,
       declaredSize: number,
       withDataDescriptor: boolean,
+      omitDescriptorBytes = false,
     ): Uint8Array => {
-      const out = archive.slice();
-      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      if (withDataDescriptor) {
-        const flags = view.getUint16(6, true);
-        view.setUint16(6, flags | 0x0008, true);
-        view.setUint32(14, 0, true);
-        view.setUint32(18, 0, true);
-        view.setUint32(22, 0, true);
-      } else {
-        view.setUint32(22, declaredSize, true);
+      const base = archive.slice();
+      const baseView = new DataView(base.buffer, base.byteOffset, base.byteLength);
+      let cdOffset = -1;
+      let eocdOffset = -1;
+      for (let i = 0; i + 4 <= base.byteLength; i += 1) {
+        const sig = baseView.getUint32(i, true);
+        if (cdOffset < 0 && sig === 0x02014b50) cdOffset = i;
+        if (sig === 0x06054b50) eocdOffset = i;
       }
-      for (let i = 0; i + 4 <= out.byteLength; i += 1) {
-        if (view.getUint32(i, true) === 0x02014b50) {
-          view.setUint32(i + 24, declaredSize, true);
-          return out;
-        }
+      if (cdOffset < 0 || eocdOffset < 0) {
+        throw new Error("missing central directory");
       }
-      throw new Error("missing central directory");
+      if (!withDataDescriptor) {
+        baseView.setUint32(22, declaredSize, true);
+        baseView.setUint32(cdOffset + 24, declaredSize, true);
+        return base;
+      }
+      const flags = baseView.getUint16(6, true);
+      baseView.setUint16(6, flags | 0x0008, true);
+      baseView.setUint32(14, 0, true);
+      baseView.setUint32(18, 0, true);
+      baseView.setUint32(22, 0, true);
+      if (omitDescriptorBytes) {
+        baseView.setUint32(cdOffset + 24, declaredSize, true);
+        return base;
+      }
+      const expectedCrc = baseView.getUint32(cdOffset + 16, true);
+      const compressedSize = baseView.getUint32(cdOffset + 20, true);
+      const out = new Uint8Array(base.byteLength + 16);
+      out.set(base.subarray(0, cdOffset), 0);
+      out.set(base.subarray(cdOffset), cdOffset + 16);
+      const outView = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      outView.setUint32(cdOffset, 0x08074b50, true);
+      outView.setUint32(cdOffset + 4, expectedCrc, true);
+      outView.setUint32(cdOffset + 8, compressedSize, true);
+      outView.setUint32(cdOffset + 12, declaredSize, true);
+      outView.setUint32(cdOffset + 16 + 24, declaredSize, true);
+      outView.setUint32(eocdOffset + 16 + 16, cdOffset + 16, true);
+      return out;
     };
 
     const forgedNoDdBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 64, false);
@@ -1835,6 +1857,14 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
         maxTotalBytes: 4 * 1024 * 1024,
       }),
     ).toThrow(/inflated past declared uncompressed size/i);
+
+    const truncatedDdBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 64, true, true);
+    expect(() =>
+      unzipMobileZipArchive(truncatedDdBomb, {
+        maxEntryBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 4 * 1024 * 1024,
+      }),
+    ).toThrow(/truncated data descriptor/i);
 
     const forgedDdBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 64, true);
     expect(() =>

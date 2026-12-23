@@ -349,6 +349,8 @@ describe("Golden Combo non-library workbenches default to URL SidePeek", () => {
       const dailyState = {
         t: (k: string) => k,
         navigation,
+        isReadOnly: false,
+        todayStr: "2026-04-06",
         focusRailOpen: true,
         allDocsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
         dailyQuery: { isPending: false, isError: false },
@@ -356,6 +358,9 @@ describe("Golden Combo non-library workbenches default to URL SidePeek", () => {
         spaces: [space],
         createdTodayDocs: [doc],
         focusRailTasks: [],
+        yesterdayRolloverTasks: [],
+        scheduleTaskForTodayMutation: { isPending: false, mutate: () => {} },
+        toggleFocusTaskMutation: { isPending: false, mutate: () => {} },
         scheduleBuckets: { morning: [], afternoon: [], evening: [], unslotted: [] },
         totalPlannedMinutes: 0,
         pendingAdeBindings: [],

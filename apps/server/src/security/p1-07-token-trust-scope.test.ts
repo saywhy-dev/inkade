@@ -74,9 +74,15 @@ function event(spaceId: string, trustTier: string) {
 }
 
 describe("P1-07 — strict HTTP token mutation contract", () => {
-  test("create/update reject unknown authorization keys and empty trust-tier allowlists with 400 VALIDATION_ERROR", async () => {
+  test("create/update reject unknown authorization keys with 400 VALIDATION_ERROR and enforce empty trust-tier allowlists fail-closed", async () => {
     const { baseUrl } = await startTestServer({ prefix: "inkade-p107-http-strict-" });
     const owner = createInkadeClient({ baseUrl });
+    await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "P107 Deny-All Hidden Doc",
+      contentMarkdown: "Must never be visible to empty allowedTrustTiers token.",
+    });
     const gov = await owner.tokens.create({
       name: "p107-governance",
       scope: { ...OWNER_SCOPE, permission: "admin", allowGovernanceMutation: true },
@@ -93,8 +99,15 @@ describe("P1-07 — strict HTTP token mutation contract", () => {
     expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
 
     const empty = await post({ name: "p107-empty", scope: { ...OWNER_SCOPE, allowedTrustTiers: [] } });
-    expect(empty.status).toBe(400);
-    expect(((await empty.json()) as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    expect(empty.status).toBe(201);
+    const emptyBody = (await empty.json()) as {
+      rawToken: string;
+      token: { scope: { allowedTrustTiers?: readonly string[] } };
+    };
+    expect(emptyBody.token.scope.allowedTrustTiers).toEqual([]);
+    const denyAllClient = createInkadeClient({ baseUrl, token: emptyBody.rawToken });
+    const denyAllDocs = await denyAllClient.documents.list();
+    expect(denyAllDocs).toEqual([]);
 
     const valid = await post({
       name: "p107-valid",
