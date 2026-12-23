@@ -625,18 +625,18 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
       });
       let interceptFirstMetaRead = true;
       const gatedCaches: SwGlobalScope["caches"] = {
+        ...memoryCaches,
         open: async (name: string) => {
           const inner = await memoryCaches.open(name);
           if (name !== "inkade-sw-meta" || !interceptFirstMetaRead) return inner;
           interceptFirstMetaRead = false;
           return {
-            match: async (req) => {
+            ...inner,
+            match: async (req, options) => {
               coldMatchPaused();
               await coldGate;
-              return inner.match(req);
+              return inner.match(req, options);
             },
-            put: (req, res) => inner.put(req, res),
-            delete: (req) => inner.delete(req),
           };
         },
         delete: (name: string) => memoryCaches.delete(name),
