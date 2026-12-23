@@ -150,11 +150,11 @@ export async function captureMultiSkinShowcase(params: {
   const isZh = locale === "zh-CN";
   const tiles = [
     {
-      skin: "modern-apple",
-      pack: "solar-duotone",
+      skin: "inkade",
+      pack: "solar-linear",
       surface: "light" as const,
-      title: isZh ? "macOS · 半透明玻璃" : "macOS · Translucent Glass",
-      badge: isZh ? "自动 · Solar Duotone" : "Auto · Solar Duotone",
+      title: isZh ? "Inkade · 默认浅色" : "Inkade · Default Light",
+      badge: isZh ? "自动 · Solar Linear" : "Auto · Solar Linear",
       path: `/docs/${heroDocId}`,
     },
     {
@@ -166,19 +166,19 @@ export async function captureMultiSkinShowcase(params: {
       path: "/tasks?view=board",
     },
     {
-      skin: "sketch",
-      pack: "phosphor",
+      skin: "minimal",
+      pack: "lucide",
       surface: "light-dimmed" as const,
-      title: isZh ? "Sketch · 手绘墨线" : "Sketch · Hand-Drawn Ink",
-      badge: isZh ? "自动 · Phosphor" : "Auto · Phosphor",
+      title: isZh ? "Minimal · 平面编辑" : "Minimal · Flat Editorial",
+      badge: isZh ? "自动 · Lucide" : "Auto · Lucide",
       path: "/daily",
     },
     {
-      skin: "windows-98",
-      pack: "pixel",
-      surface: "light" as const,
-      title: isZh ? "Windows 98 · 浮雕经典" : "Windows 98 · Bevel Classic",
-      badge: isZh ? "自动 · Pixelarticons" : "Auto · Pixelarticons",
+      skin: "inkade",
+      pack: "solar-linear",
+      surface: "dark" as const,
+      title: isZh ? "Inkade 深色 · 专注工作台" : "Inkade Dark · Focused Studio",
+      badge: isZh ? "自动 · Solar Linear" : "Auto · Solar Linear",
       path: "/library?view=table",
     },
   ] as const;
@@ -351,12 +351,12 @@ export async function captureIconPacksShowcase(params: {
   await left.page.getByTestId("icon-pack-select-trigger").waitFor({ state: "visible", timeout: 10000 });
   await left.page.getByTestId("icon-pack-select-trigger").click();
   await left.page.waitForSelector('[data-testid="icon-pack-select-popup"]');
-  await left.page.locator('[data-icon-pack-option="pixel"]').hover();
-  await waitSkinAndIconsReady(left.page, "inkade", "pixel");
+  await left.page.locator('[data-icon-pack-option="lucide"]').hover();
+  await waitSkinAndIconsReady(left.page, "inkade", "lucide");
   const settingsDropdownPng = (await left.page.screenshot({ type: "png" })).toString("base64");
   await left.ctx.close();
 
-  // 2. Right panel: 5 isolated contexts capturing 3x high-DPI real ArticleFormattingToolbar + DocumentHeader
+  // 2. Right panel: 4 isolated contexts capturing 3x high-DPI real ArticleFormattingToolbar + DocumentHeader
   const packSpecs = [
     {
       id: "solar-linear",
@@ -369,10 +369,10 @@ export async function captureIconPacksShowcase(params: {
     },
     {
       id: "solar-duotone",
-      skin: "modern-apple",
-      surface: "light" as const,
+      skin: "inkade",
+      surface: "light-dimmed" as const,
       label: "Solar Duotone",
-      badge: isZh ? "自动 · macOS / CuiCui" : "Auto · macOS / CuiCui",
+      badge: isZh ? "可选 · 双色柔和" : "Optional · Soft Duotone",
       license: "MIT / CC BY 4.0",
       bg: "#f8fafc",
     },
@@ -381,27 +381,18 @@ export async function captureIconPacksShowcase(params: {
       skin: "linear",
       surface: "dark" as const,
       label: "Lucide",
-      badge: isZh ? "自动 · Linear / Minimal / Mastra / Rig" : "Auto · Linear / Minimal / Mastra / Rig",
+      badge: isZh ? "自动 · Linear / Minimal" : "Auto · Linear / Minimal",
       license: "ISC",
       bg: "#111217",
     },
     {
       id: "phosphor",
-      skin: "sketch",
+      skin: "minimal",
       surface: "light-dimmed" as const,
       label: "Phosphor",
-      badge: isZh ? "自动 · Sketch" : "Auto · Sketch",
+      badge: isZh ? "可选 · 几何描边" : "Optional · Geometric Stroke",
       license: "MIT",
       bg: "#f6f3eb",
-    },
-    {
-      id: "pixel",
-      skin: "windows-98",
-      surface: "light" as const,
-      label: "Pixelarticons",
-      badge: isZh ? "自动 · Windows 98 / XP" : "Auto · Windows 98 / XP",
-      license: "MIT",
-      bg: "#d4d0c8",
     },
   ] as const;
 

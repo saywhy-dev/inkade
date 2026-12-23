@@ -233,28 +233,13 @@ function seedValidCssTokensRepo(root: string): void {
     "packages/ui/src/control-ui/control-ui-base.css",
     `@layer components {\n  :where(:root, [data-skin]) {\n    --pill-radius: var(--radius-control);\n  }\n}\n`,
   );
-  const retroBadgeColors = ["neutral", "primary", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
-  for (const [rel, val, retroSkin] of [
-    ["packages/ui/src/vendor/skins/cuicui/skin.css", "9999px", null],
-    ["packages/ui/src/vendor/skins/linear/linear-surfaces.css", "9999px", null],
-    ["packages/ui/src/vendor/skins/mastra/skin.css", "calc(var(--radius) * 1.75)", null],
-    ["packages/ui/src/vendor/skins/sketch/skin.css", "4px", null],
-    ["packages/ui/src/vendor/skins/xp/skin.css", "2px", "xp"],
-    ["packages/ui/src/vendor/skins/windows-98/skin.css", "0px", "windows-98"],
-    ["packages/ui/src/vendor/skins/rig/skin.css", "0px", null],
+  for (const [rel, val] of [
+    ["packages/ui/src/vendor/skins/linear/linear-surfaces.css", "9999px"],
   ] as const) {
-    const retroBadges = retroSkin
-      ? retroBadgeColors
-          .map(
-            (color) =>
-              `[data-skin="${retroSkin}"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"]) { --cui-badge-foreground: var(--foreground); }\n`,
-          )
-          .join("")
-      : "";
     writeRepoFile(
       root,
       rel,
-      `@layer components {\n  :where([data-skin]) {\n    --pill-radius: ${val};\n  }\n}\n${retroBadges}`,
+      `@layer components {\n  :where([data-skin]) {\n    --pill-radius: ${val};\n  }\n}\n`,
     );
   }
   writeRepoFile(
@@ -481,8 +466,8 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     );
     writeRepoFile(
       repo,
-      "packages/ui/src/vendor/skins/rig/skin.css",
-      `/* @layer components { :where([data-skin]) { --pill-radius: 0px; } } */\n[data-skin="rig"] { --pill-radius: 0px; }\n`,
+      "packages/ui/src/vendor/skins/linear/linear-surfaces.css",
+      `/* @layer components { :where([data-skin]) { --pill-radius: 9999px; } } */\n[data-skin="linear"] { --pill-radius: 9999px; }\n`,
     );
     writeRepoFile(
       repo,
@@ -494,8 +479,8 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     expect(errors.some((e) => e.includes("--inkade-pill-h"))).toBe(true);
     expect(errors.some((e) => e.includes("--inkade-scroll-gutter"))).toBe(true);
     expect(errors.some((e) => e.includes("dark-mode semantic boundary token: --warning-border"))).toBe(true);
-    expect(errors.some((e) => e.includes("rig/skin.css") && e.includes("outside @layer components"))).toBe(true);
-    expect(errors.some((e) => e.includes('skin "rig" is missing --pill-radius'))).toBe(true);
+    expect(errors.some((e) => e.includes("linear/linear-surfaces.css") && e.includes("outside @layer components"))).toBe(true);
+    expect(errors.some((e) => e.includes('skin "linear" is missing --pill-radius'))).toBe(true);
     expect(errors.some((e) => e.includes("tag-pill.tsx") && e.includes("rounded-full"))).toBe(true);
     expect(errors.some((e) => e.includes("tag-pill.tsx") && e.includes("border-0"))).toBe(true);
   });

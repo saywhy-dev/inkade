@@ -21,13 +21,7 @@ const REQUIRED_SEMANTIC_BOUNDARY_TOKENS = [
 ] as const;
 
 const REQUIRED_CUSTOM_PILL_RADIUS_SKINS = [
-  "cuicui",
   "linear",
-  "mastra",
-  "sketch",
-  "xp",
-  "windows-98",
-  "rig",
 ] as const;
 
 const CANONICAL_PILL_RADIUS_CLASS = "rounded-[var(--nest-radius,var(--pill-radius))]";

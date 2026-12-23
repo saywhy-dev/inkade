@@ -68,29 +68,13 @@ export const VENDORED_ASSET_LICENSES: readonly {
   readonly id: string;
   readonly path: string;
   readonly requiredMarkers: readonly string[];
-}[] = [
-  {
-    id: "Excalifont (SIL OFL-1.1)",
-    path: "packages/ui/src/vendor/skins/sketch/excalifont.css",
-    requiredMarkers: ["SIL Open Font License", "Version 1.1"],
-  },
-  {
-    id: "XP.css / 98.css retro font (MIT)",
-    path: "packages/ui/src/vendor/skins/retro-system-font.css",
-    requiredMarkers: ["XP.css and 98.css", "Permission is hereby granted"],
-  },
-] as const;
+}[] = [] as const;
 
 const THIRD_PARTY_NOTICE_REQUIRED_MARKERS: readonly string[] = [
   "Lucide",
   "Phosphor",
-  "Pixelarticons",
-  "Excalifont",
-  "XP.css",
-  "98.css",
   "MPL-2.0",
   "Unicode-3.0",
-  "OFL-1.1",
 ] as const;
 
 function isApprovedBuildOnlyMplPackage(

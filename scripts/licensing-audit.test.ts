@@ -46,18 +46,13 @@ function seedAuditRepo(root: string): void {
   );
   write(
     root,
-    "packages/ui/src/vendor/skins/sketch/excalifont.css",
-    "/* license: This Font Software is licensed under the SIL Open Font License, Version 1.1. */\n",
-  );
-  write(
-    root,
-    "packages/ui/src/vendor/skins/retro-system-font.css",
-    "/* Pixelated MS Sans Serif from XP.css and 98.css. Permission is hereby granted, free of charge. */\n",
+    "packages/ui/src/vendor/skins/linear/skin.css",
+    "/* linear skin */\n",
   );
   write(
     root,
     "THIRD-PARTY-NOTICES.md",
-    "Lucide Phosphor Pixelarticons Excalifont XP.css 98.css MPL-2.0 Unicode-3.0 OFL-1.1\n",
+    "Lucide Phosphor MPL-2.0 Unicode-3.0\n",
   );
 }
 
@@ -106,18 +101,12 @@ describe("check:licenses Cargo.lock and vendored asset audit (P1-09)", () => {
         },
       }),
     );
-    write(
-      root,
-      "packages/ui/src/vendor/skins/sketch/excalifont.css",
-      "/* missing license header */\n",
-    );
     write(root, "THIRD-PARTY-NOTICES.md", "Incomplete notice\n");
 
     const result = auditLicenses(root);
     const reasons = result.violations.map((v) => `${v.id}: ${v.reason}`).join("\n");
     expect(reasons).toContain("[cargo] unapproved-mpl-crate@1.0.0");
     expect(reasons).toContain("[cargo] missing-entry@2.0.0");
-    expect(reasons).toContain("Excalifont (SIL OFL-1.1)");
     expect(reasons).toContain("Third-party notices missing required attributions");
   });
 });
