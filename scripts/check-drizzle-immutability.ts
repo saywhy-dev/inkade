@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 import type { InlineMigrationJournalEntry } from "../packages/db/src/migrations-inline.ts";
-import { resolveCiRatchetBaseRefFromEnv } from "./check-ratchet-lock.ts";
+import { resolveCiRatchetBaseRefFromEnv } from "./lib/ci-baseline.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const DRIZZLE_DIR = "packages/db/drizzle";

@@ -1,5 +1,9 @@
 name: CI
 
+permissions:
+  contents: read
+  pull-requests: read
+
 on:
   push:
     branches: [main, dev, "refactor/**"]
@@ -24,6 +28,41 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Resolve PR governance trust signals (label + CODEOWNERS APPROVED review)
+        id: governance
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          INKADE_TASK_KIND: ${{ vars.INKADE_TASK_KIND }}
+        run: |
+          set -euo pipefail
+          label_flag=0
+          if gh api "repos/$REPO/issues/$PR_NUMBER/labels" --paginate --jq '.[].name' | grep -Fxq 'governance'; then
+            label_flag=1
+          fi
+          owner_logins=$(grep -Eo '@[A-Za-z0-9._-]+' .github/CODEOWNERS | sed 's/^@//' | tr '[:upper:]' '[:lower:]' | sort -u)
+          approved=0
+          if [ -n "$owner_logins" ]; then
+            approvers=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -s 'add // [] | group_by(.user.login) | map(sort_by(.submitted_at) | last | select(.state == "APPROVED") | .user.login | ascii_downcase) | .[]')
+            for login in $owner_logins; do
+              if printf '%s\n' "$approvers" | grep -Fxq "$login"; then
+                approved=1
+                break
+              fi
+            done
+          fi
+          task_kind="${INKADE_TASK_KIND:-feature}"
+          if [ "$label_flag" = "1" ]; then
+            task_kind="governance"
+          fi
+          echo "label=$label_flag" >> "$GITHUB_OUTPUT"
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+          echo "task_kind=$task_kind" >> "$GITHUB_OUTPUT"
+          echo "INKADE_PR_HAS_GOVERNANCE_LABEL=$label_flag" >> "$GITHUB_ENV"
+          echo "INKADE_GOVERNANCE_APPROVED=$approved" >> "$GITHUB_ENV"
+
       - name: Enforce cross-commit ratchet lock
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -33,12 +72,15 @@ jobs:
         # The immutable prep commit is available through ancestry; a local tag is not required.
         run: bun run check:ratchet-lock --ci-auto --new-key-budget-ref 8202060e9cca1bf1cdc10354b807c905b5943a89
 
-      - name: Run 17 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals; ratchet-lock enforced above)
+      - name: Run 19 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, diff-budget, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals; ratchet-lock enforced above; runs on both push and pull_request)
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GITHUB_REF: ${{ github.ref }}
+          INKADE_TASK_KIND: ${{ steps.governance.outputs.task_kind || vars.INKADE_TASK_KIND || 'feature' }}
+          INKADE_PR_HAS_GOVERNANCE_LABEL: ${{ steps.governance.outputs.label || '0' }}
+          INKADE_GOVERNANCE_APPROVED: ${{ steps.governance.outputs.approved || '0' }}
         run: bun run check:static -- --skip-ratchet-lock --ci-auto
 
       - name: Validate release gate plan contract (list-only, zero-device CI check; not a release sign-off)

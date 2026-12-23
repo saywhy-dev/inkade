@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { resolveCiRatchetBaseRef, resolveCiRatchetBaseRefFromEnv } from "./check-ratchet-lock.ts";
+import {
+  createGitRatchetRuntime,
+  resolveCiRatchetBaseRef,
+  resolveCiRatchetBaseRefFromEnv,
+} from "./lib/ci-baseline.ts";
 import { normalizePosixPath, TEST_FILE_SUFFIX_RE } from "./lib/fs-walk.ts";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 
@@ -108,24 +112,7 @@ export function resolveTestHygieneBaseRefFromEnv(
   if (baseBranch) {
     const resolved = resolveCiRatchetBaseRef(
       { eventName: "pull_request", baseRef: baseBranch },
-      {
-        resolveCommit: (ref) => {
-          const proc = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
-            cwd: repoRoot,
-            encoding: "utf8",
-          });
-          return proc.status === 0 ? proc.stdout.trim() || null : null;
-        },
-        mergeBase: (left, right) => {
-          const proc = spawnSync("git", ["merge-base", left, right], {
-            cwd: repoRoot,
-            encoding: "utf8",
-          });
-          return proc.status === 0 ? proc.stdout.trim() || null : null;
-        },
-        fetch: () => false,
-        isShallow: () => false,
-      },
+      createGitRatchetRuntime(repoRoot),
     );
     return resolved.ok ? { ok: true, baseRef: resolved.baseSha } : resolved;
   }

@@ -63,10 +63,13 @@ import {
   auditRatchetLock,
   auditRatchetLockSnapshots,
   parseRatchetLockCli,
+} from "./check-ratchet-lock.ts";
+import {
+  createGitRatchetRuntime,
   resolveCiRatchetBaseRef,
   resolveCiRatchetBaseRefFromEnv,
   type CiRatchetGitRuntime,
-} from "./check-ratchet-lock.ts";
+} from "./lib/ci-baseline.ts";
 import { auditCssTokens } from "./check-css-tokens.ts";
 import { auditIcons } from "./check-icons.ts";
 import { auditLicenses } from "./check-licenses.ts";
@@ -3115,14 +3118,16 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     }
   });
 
-  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 17 gates", () => {
+  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 19 gates", () => {
     const full = buildStaticCheckSteps(false).map((s) => s.label);
     const skipped = buildStaticCheckSteps(true).map((s) => s.label);
-    expect(full).toHaveLength(18);
+    expect(full).toHaveLength(20);
     expect(full).toContain("check:ratchet-lock");
     expect(full).toContain("check:drizzle-immutability");
     expect(full).toContain("check:domain-literals");
-    expect(skipped).toHaveLength(17);
+    expect(full).toContain("check:protected-paths");
+    expect(full).toContain("check:diff-budget");
+    expect(skipped).toHaveLength(19);
     expect(skipped).not.toContain("check:ratchet-lock");
     expect(skipped).toEqual(full.filter((label) => label !== "check:ratchet-lock"));
   });
@@ -3788,6 +3793,9 @@ export function unrelatedShadowedHelper(h: (e: unknown) => void) { const local =
     const ciSteps = buildStaticCheckSteps(true, true);
     expect(ciSteps.find((s) => s.label === "check:test-hygiene")?.cmd).toContain("--ci-auto");
     expect(ciSteps.find((s) => s.label === "check:drizzle-immutability")?.cmd).toContain("--ci-auto");
+    expect(ciSteps.find((s) => s.label === "check:protected-paths")?.cmd).toContain("--ci-auto");
+    expect(ciSteps.find((s) => s.label === "check:diff-budget")?.cmd).toContain("--ci-auto");
+    expect(createGitRatchetRuntime(repo).resolveCommit("HEAD")).toMatch(/^[0-9a-f]{40,64}$/);
   });
 
   test("mutation-runner blocks advisory downgrade on protected sources and fails closed on omitted baselinePassed", async () => {

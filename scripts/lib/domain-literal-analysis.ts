@@ -11,8 +11,180 @@ export interface ExtractedLiteralTypeInfo {
   readonly typeAliasName: string | null;
 }
 
-const DOMAIN_FIELD_NAME_RE =
-  /^(?:entityType|entity_type|openEntityType|objectType|object_type|targetType|target_type|srcType|src_type|dstType|dst_type|scopeType|scope_type|scopeRootType|scope_root_type|docKind|kind|defaultKind|default_kind|assetKind|asset_kind|sourceKind|source_kind|anchorKind|anchor_kind|principalKind|principal_kind|senderKind|sender_kind|triggerKind|trigger_kind|docStatus|doc_status|status|reanchorStatus|reanchor_status|deliveryStatus|delivery_status|lastStatus|last_status|statusCategory|status_category|op|opName|changelogOp|relation|relationKind|relation_kind|transition|lifecycle|visibility|trustTier|trust_tier|priority|role|actorType|actor_type|authorType|author_type|resolvedByType|lastEditedByType|serverLastEditedByType|category|permission|action|errorCode|error_code|lastErrorCode|reason|rebootstrapReason|executionMode|execution_mode|executionPath|execution_path|defaultLayout|default_layout|displayMode|display_mode|viewMode|view_mode|sortField|sort_field|sortDir|sortDirection|direction|transport|decision|bucket|dateBucket|date_bucket|slot|scheduleSlot|recurrenceMode|color|highlightColor|fieldType|field_type|matchType|match_type|sourceType|source_type|serverGroup|clientRewriteGroup|dependencyGroup|pullMode|authStatus|settlementStatus|outcome|format|exportFormat|importFormat|conflictStrategy|strategy|risk|urgency|steeringMode|approvalDecision|integrity|domain|operator|locale|originGroup|captureSource|source|boardGroup|syncClass|phase|stage|state|type_id|entitySubtype|entity_subtype|targetEntityType|target_entity_type|group)$/i;
+/**
+ * Pure-data field-name allowlist consumed statically by `check:ratchet-lock` (superset lock).
+ * Keep the exact alternative list intact when extending: detector behavior is derived from it.
+ */
+export const DOMAIN_FIELD_NAMES = [
+  "entityType",
+  "entity_type",
+  "openEntityType",
+  "objectType",
+  "object_type",
+  "targetType",
+  "target_type",
+  "srcType",
+  "src_type",
+  "dstType",
+  "dst_type",
+  "scopeType",
+  "scope_type",
+  "scopeRootType",
+  "scope_root_type",
+  "docKind",
+  "kind",
+  "defaultKind",
+  "default_kind",
+  "assetKind",
+  "asset_kind",
+  "sourceKind",
+  "source_kind",
+  "anchorKind",
+  "anchor_kind",
+  "principalKind",
+  "principal_kind",
+  "senderKind",
+  "sender_kind",
+  "triggerKind",
+  "trigger_kind",
+  "docStatus",
+  "doc_status",
+  "status",
+  "reanchorStatus",
+  "reanchor_status",
+  "deliveryStatus",
+  "delivery_status",
+  "lastStatus",
+  "last_status",
+  "statusCategory",
+  "status_category",
+  "op",
+  "opName",
+  "changelogOp",
+  "relation",
+  "relationKind",
+  "relation_kind",
+  "transition",
+  "lifecycle",
+  "visibility",
+  "trustTier",
+  "trust_tier",
+  "priority",
+  "role",
+  "actorType",
+  "actor_type",
+  "authorType",
+  "author_type",
+  "resolvedByType",
+  "lastEditedByType",
+  "serverLastEditedByType",
+  "category",
+  "permission",
+  "action",
+  "errorCode",
+  "error_code",
+  "lastErrorCode",
+  "reason",
+  "rebootstrapReason",
+  "executionMode",
+  "execution_mode",
+  "executionPath",
+  "execution_path",
+  "defaultLayout",
+  "default_layout",
+  "displayMode",
+  "display_mode",
+  "viewMode",
+  "view_mode",
+  "sortField",
+  "sort_field",
+  "sortDir",
+  "sortDirection",
+  "direction",
+  "transport",
+  "decision",
+  "bucket",
+  "dateBucket",
+  "date_bucket",
+  "slot",
+  "scheduleSlot",
+  "recurrenceMode",
+  "color",
+  "highlightColor",
+  "fieldType",
+  "field_type",
+  "matchType",
+  "match_type",
+  "sourceType",
+  "source_type",
+  "serverGroup",
+  "clientRewriteGroup",
+  "dependencyGroup",
+  "pullMode",
+  "authStatus",
+  "settlementStatus",
+  "outcome",
+  "format",
+  "exportFormat",
+  "importFormat",
+  "conflictStrategy",
+  "strategy",
+  "risk",
+  "urgency",
+  "steeringMode",
+  "approvalDecision",
+  "integrity",
+  "domain",
+  "operator",
+  "locale",
+  "originGroup",
+  "captureSource",
+  "source",
+  "boardGroup",
+  "syncClass",
+  "phase",
+  "stage",
+  "state",
+  "type_id",
+  "entitySubtype",
+  "entity_subtype",
+  "targetEntityType",
+  "target_entity_type",
+  "group",
+] as const;
+
+const DOMAIN_FIELD_NAME_RE = new RegExp(`^(?:${DOMAIN_FIELD_NAMES.join("|")})$`, "i");
+
+/** Pure-data excluded directory segments locked monotonic by `check:ratchet-lock`. */
+export const EXCLUDED_DOMAIN_LITERAL_DIRS = [
+  "__tests__",
+  "test-utils",
+  "test-helpers",
+  "fixtures",
+  "node_modules",
+  "dist",
+  "locales",
+  "web-dist",
+  "src/test",
+] as const;
+
+/** Pure-data excluded file names/paths locked monotonic by `check:ratchet-lock`. */
+export const EXCLUDED_DOMAIN_LITERAL_FILES = [
+  "packages/core/src/domain-literals.ts",
+  "test-helpers.ts",
+  "test-helpers.tsx",
+  "test-helpers.mts",
+  "test-helpers.cts",
+] as const;
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const EXCLUDED_DOMAIN_LITERAL_DIR_RE = new RegExp(
+  `(?:^|\\/)(?:${EXCLUDED_DOMAIN_LITERAL_DIRS.map(escapeRegexLiteral).join("|")})\\/`,
+);
+const EXCLUDED_DOMAIN_LITERAL_FILE_SET = new Set<string>(EXCLUDED_DOMAIN_LITERAL_FILES);
 
 const NON_DOMAIN_PROP_RE =
   /^(?:type|nodeType|tagName|eventType|contentType|mimeType|header|method|httpMethod|href|pathname|lastSegment|segment|queryKey|key|id|name|slug|className|testId|dataTestId|ariaLabel|roleAttr|keyCode|code|inputType|rel|encoding|charset|algorithm|protocol|scheme|env|platform|os|arch|theme|skin|icon|iconPack|variant|size|align|side|placement|orientation|position|edge|cursor)$/i;
@@ -24,17 +196,11 @@ export function isExcludedDomainLiteralFile(relPath: string): boolean {
   const norm = relPath.replaceAll("\\", "/");
   if (!/\.[cm]?tsx?$/.test(norm) || norm.endsWith(".d.ts")) return true;
   if (/\.(?:test|spec)\.[cm]?tsx?$/.test(norm)) return true;
-  if (
-    /(?:^|\/)(?:__tests__|test-utils|test-helpers|fixtures|node_modules|dist|locales|web-dist)\//.test(
-      norm,
-    )
-  ) {
-    return true;
-  }
-  if (/(?:^|\/)test-helpers\.[cm]?tsx?$/.test(norm)) return true;
-  if (/\/src\/test\//.test(norm)) return true;
-  if (norm === "packages/core/src/domain-literals.ts" || norm.endsWith("/packages/core/src/domain-literals.ts")) {
-    return true;
+  if (EXCLUDED_DOMAIN_LITERAL_DIR_RE.test(norm)) return true;
+  const baseName = norm.slice(norm.lastIndexOf("/") + 1);
+  if (EXCLUDED_DOMAIN_LITERAL_FILE_SET.has(baseName)) return true;
+  for (const file of EXCLUDED_DOMAIN_LITERAL_FILES) {
+    if (norm === file || norm.endsWith(`/${file}`)) return true;
   }
   return false;
 }

@@ -31,3 +31,6 @@ playwright/.cache/
 
 # Local product / UX competitor research & screenshots (never commit)
 .local-research/
+
+# Local BB agent toolbox runtime artifacts (never commit)
+.bb-agent-toolbox/

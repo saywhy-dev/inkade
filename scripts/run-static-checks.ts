@@ -11,6 +11,12 @@ export function buildStaticCheckSteps(
   const drizzleImmutabilityCmd = ciAuto
     ? ["bun", "run", "check:drizzle-immutability", "--", "--ci-auto"]
     : ["bun", "run", "check:drizzle-immutability"];
+  const protectedPathsCmd = ciAuto
+    ? ["bun", "run", "check:protected-paths", "--", "--ci-auto"]
+    : ["bun", "run", "check:protected-paths"];
+  const diffBudgetCmd = ciAuto
+    ? ["bun", "run", "check:diff-budget", "--", "--ci-auto"]
+    : ["bun", "run", "check:diff-budget"];
   let ratchetLockCmd: string[] = ["bun", "run", "check:ratchet-lock"];
   if (ciAuto) {
     ratchetLockCmd = ["bun", "run", "check:ratchet-lock", "--", "--ci-auto"];
@@ -26,6 +32,8 @@ export function buildStaticCheckSteps(
     { label: "check:css-tokens", cmd: ["bun", "run", "check:css-tokens"] },
     { label: "check:icons", cmd: ["bun", "run", "check:icons"] },
     { label: "check:test-hygiene", cmd: testHygieneCmd },
+    { label: "check:protected-paths", cmd: protectedPathsCmd },
+    { label: "check:diff-budget", cmd: diffBudgetCmd },
     { label: "check:mcp-ssot", cmd: ["bun", "run", "check:mcp-ssot"] },
     { label: "check:knip", cmd: ["bun", "run", "check:knip"] },
     { label: "check:deps", cmd: ["bun", "run", "check:deps"] },

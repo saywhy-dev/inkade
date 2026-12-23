@@ -48,6 +48,8 @@
     "check:icons": "bun run scripts/check-icons.ts",
     "check:domain-literals": "bun run scripts/check-domain-literals.ts",
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
+    "check:protected-paths": "bun run scripts/check-protected-paths.ts",
+    "check:diff-budget": "bun run scripts/check-diff-budget.ts",
     "check:artifacts": "bun run scripts/check-artifacts.ts",
     "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",
     "check:ratchet-lock": "bun run scripts/check-ratchet-lock.ts",

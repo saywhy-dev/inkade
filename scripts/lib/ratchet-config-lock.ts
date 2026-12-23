@@ -20,6 +20,10 @@ export interface GateConfigSnapshot {
   readonly codeHealthReport?: string | undefined;
   readonly catchLoggingAudit?: string | undefined;
   readonly codeHygieneGuards?: string | undefined;
+  readonly protectedPaths?: string | undefined;
+  readonly diffBudget?: string | undefined;
+  readonly domainLiteralAnalysis?: string | undefined;
+  readonly domainLiteralOpenStrings?: string | undefined;
 }
 
 export const GATE_CONFIG_FILES = {
@@ -29,6 +33,10 @@ export const GATE_CONFIG_FILES = {
   codeHealthReport: "scripts/lib/code-health-report.ts",
   catchLoggingAudit: "scripts/lib/catch-logging-audit.ts",
   codeHygieneGuards: "scripts/lib/code-hygiene-guards.ts",
+  protectedPaths: "scripts/lib/protected-paths.ts",
+  diffBudget: "scripts/check-diff-budget.ts",
+  domainLiteralAnalysis: "scripts/lib/domain-literal-analysis.ts",
+  domainLiteralOpenStrings: "scripts/lib/domain-literal-open-strings.ts",
 } as const;
 
 function readStringArray(source: string, name: string): readonly string[] | undefined {
@@ -58,6 +66,109 @@ function lockSupersetList(
   for (const item of baseList) {
     if (!curSet.has(item)) {
       violations.push(`[${label}] ${file}: ${constName} removed required entry "${item}".`);
+    }
+  }
+}
+
+export function lockStringListSuperset(
+  file: string,
+  constName: string,
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  const baseList = readStringArray(baseSrc, constName);
+  if (baseList === undefined) return;
+  const curList = readStringArray(curSrc, constName);
+  if (curList === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  const curSet = new Set(curList);
+  for (const item of baseList) {
+    if (!curSet.has(item)) {
+      violations.push(`[${label}] ${file}: ${constName} removed required entry "${item}".`);
+    }
+  }
+}
+
+interface RegistryEntryRecord {
+  readonly file: string;
+  readonly symbol: string;
+  readonly literal: string;
+}
+
+function readRegistryEntries(
+  source: string,
+  constName: string,
+): readonly RegistryEntryRecord[] | undefined {
+  const raw = readConst(source, constName);
+  if (!Array.isArray(raw)) return undefined;
+  const entries: RegistryEntryRecord[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) return undefined;
+    if (typeof entry.file !== "string" || typeof entry.symbol !== "string") return undefined;
+    let literal = "";
+    if (typeof entry.literal === "string") literal = entry.literal;
+    entries.push({
+      file: entry.file,
+      symbol: entry.symbol,
+      literal,
+    });
+  }
+  return entries;
+}
+
+function registryEntryKey(entry: RegistryEntryRecord): string {
+  return JSON.stringify([entry.file, entry.symbol, entry.literal]);
+}
+
+export function lockRegistryEntriesMonotonic(
+  file: string,
+  constName: string,
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  const baseEntries = readRegistryEntries(baseSrc, constName);
+  if (baseEntries === undefined) return;
+  const curEntries = readRegistryEntries(curSrc, constName);
+  if (curEntries === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  const baseCounts = new Map<string, number>();
+  for (const entry of baseEntries) {
+    const key = registryEntryKey(entry);
+    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
+  }
+  const curCounts = new Map<string, number>();
+  for (const entry of curEntries) {
+    const key = registryEntryKey(entry);
+    curCounts.set(key, (curCounts.get(key) ?? 0) + 1);
+  }
+  const entryByKey = new Map<string, RegistryEntryRecord>();
+  for (const entry of curEntries) entryByKey.set(registryEntryKey(entry), entry);
+  for (const [key, count] of curCounts) {
+    const baseCount = baseCounts.get(key) ?? 0;
+    if (count > baseCount) {
+      const entry = entryByKey.get(key);
+      const suffix = entry?.literal ? ` (${entry.literal})` : "";
+      violations.push(
+        `[${label}] ${file}: ${constName} added new entry ${entry?.file ?? "unknown"}::${entry?.symbol ?? "unknown"}${suffix}.`,
+      );
     }
   }
 }
@@ -268,6 +379,103 @@ function lockCodeSmellAllowlistConfig(
   }
 }
 
+function lockProtectedPathsConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.protectedPaths;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockStringListSuperset(file, "TIER_G1_EXACT_FILES", baseSrc, curSrc, label, violations);
+  lockStringListSuperset(file, "TIER_G1_PREFIXES", baseSrc, curSrc, label, violations);
+  lockStringListSuperset(file, "TIER_G2_EXACT_FILES", baseSrc, curSrc, label, violations);
+}
+
+function lockDiffBudgetConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.diffBudget;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockMaxNumericConst(file, "MAX_PROD_FILES_WARN", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_PROD_FILES_FAIL", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_NET_PROD_LOGIC_LINES_FAIL", baseSrc, curSrc, label, violations);
+}
+
+function lockDomainLiteralAnalysisConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.domainLiteralAnalysis;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockStringListSuperset(file, "DOMAIN_FIELD_NAMES", baseSrc, curSrc, label, violations);
+  lockSubsetList(file, "EXCLUDED_DOMAIN_LITERAL_DIRS", baseSrc, curSrc, label, violations, "array");
+  lockSubsetList(file, "EXCLUDED_DOMAIN_LITERAL_FILES", baseSrc, curSrc, label, violations, "array");
+}
+
+function lockDomainLiteralOpenStringsConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.domainLiteralOpenStrings;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockRegistryEntriesMonotonic(file, "OPEN_STRING_REGISTRY", baseSrc, curSrc, label, violations);
+}
+
+export function auditGateConfigFileRegistry(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+): readonly string[] {
+  const violations: string[] = [];
+  if (baseSrc === undefined) return violations;
+  const file = "scripts/lib/ratchet-config-lock.ts";
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return violations;
+  }
+  const baseRegistry = readConst(baseSrc, "GATE_CONFIG_FILES");
+  if (!isRecord(baseRegistry)) return violations;
+  const curRegistry = readConst(curSrc, "GATE_CONFIG_FILES");
+  if (!isRecord(curRegistry)) {
+    violations.push(`[${label}] ${file}: GATE_CONFIG_FILES was removed or made unparseable.`);
+    return violations;
+  }
+  for (const [key, value] of Object.entries(baseRegistry)) {
+    if (!Object.hasOwn(curRegistry, key)) {
+      violations.push(`[${label}] GATE_CONFIG_FILES removed protected config key "${key}".`);
+    } else if (typeof value === "string" && curRegistry[key] !== value) {
+      violations.push(
+        `[${label}] GATE_CONFIG_FILES["${key}"] changed locked path (${value} -> ${String(curRegistry[key])}).`,
+      );
+    }
+  }
+  return violations;
+}
+
 export function lockGateConfigConstants(
   base: GateConfigSnapshot,
   current: GateConfigSnapshot,
@@ -335,4 +543,18 @@ export function lockGateConfigConstants(
       "set",
     );
   }
+  lockProtectedPathsConfig(base.protectedPaths, current.protectedPaths, label, violations);
+  lockDiffBudgetConfig(base.diffBudget, current.diffBudget, label, violations);
+  lockDomainLiteralAnalysisConfig(
+    base.domainLiteralAnalysis,
+    current.domainLiteralAnalysis,
+    label,
+    violations,
+  );
+  lockDomainLiteralOpenStringsConfig(
+    base.domainLiteralOpenStrings,
+    current.domainLiteralOpenStrings,
+    label,
+    violations,
+  );
 }

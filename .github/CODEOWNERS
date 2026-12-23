@@ -1,0 +1,24 @@
+# Code ownership for governance guardrails.
+# Enable GitHub Branch Protection / Rulesets ("Require review from Code Owners",
+# "Require status checks", and no direct pushes to protected branches) for this
+# file to become an external hard boundary.
+# Tier G1: governance gate scripts, configs, suppressions, workflows, parity specs.
+/scripts/check-* @saywhy-dev
+/scripts/run-* @saywhy-dev
+/scripts/lib/ @saywhy-dev
+/scripts/eslint-plugins/ @saywhy-dev
+/eslint.config.mjs @saywhy-dev
+/.dependency-cruiser.cjs @saywhy-dev
+/knip.json @saywhy-dev
+/tsconfig.base.json @saywhy-dev
+/.eslint-suppressions/ @saywhy-dev
+/.github/workflows/ @saywhy-dev
+/.github/CODEOWNERS @saywhy-dev
+/packages/core/src/contracts/parity/ @saywhy-dev
+/.agents/skills/verify-sync-protocol/spec/ @saywhy-dev
+
+# Tier G2: frozen Drizzle baseline migrations and snapshot.
+/packages/db/drizzle/0000_enterprise_kernel.sql @saywhy-dev
+/packages/db/drizzle/0001_fts5.sql @saywhy-dev
+/packages/db/drizzle/0002_index_jobs.sql @saywhy-dev
+/packages/db/drizzle/meta/0000_snapshot.json @saywhy-dev
