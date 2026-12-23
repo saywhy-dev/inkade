@@ -1,36 +1,191 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { resolve } from "node:path";
 import {
   REPO_ROOT,
-  reportAndExitIfFailed,
   runCommandStep,
   runParallelSteps,
+  type CommandResult,
   type CommandSpec,
 } from "./lib/exec-parallel.ts";
 import { walkFiles } from "./lib/fs-walk.ts";
 
 const ESLINT_BIN = resolve(REPO_ROOT, "node_modules/eslint/bin/eslint.js");
-const CACHE_LOCATION = resolve(REPO_ROOT, "node_modules/.cache/eslint/.eslintcache");
-const ESLINT_CONFIG_PATHS = [
+const CACHE_DIR = resolve(REPO_ROOT, "node_modules/.cache/eslint");
+const SUPPRESSIONS_DIR = ".eslint-suppressions";
+const LINTABLE_EXT_RE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
+const LINTABLE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"] as const;
+
+export const LINT_SHARD_LABELS = [
+  "packages-core",
+  "packages-ui",
+  "apps-web",
+  "apps-server",
+  "apps-other-root",
+] as const;
+
+export type LintShardLabel = (typeof LINT_SHARD_LABELS)[number];
+
+const CORE_PACKAGE_SHARD = new Set([
+  "ade-kit",
+  "cli",
+  "core",
+  "db",
+  "sdk",
+  "sync-engine",
+]);
+
+const SKIP_ROOT_DIRS = new Set([
+  ".git",
+  "apps",
+  "dist",
+  "node_modules",
+  "packages",
+]);
+
+const ESLINT_CONFIG_PATHS: readonly string[] = [
   resolve(REPO_ROOT, "eslint.config.mjs"),
   ...walkFiles("scripts/eslint-plugins", {
     rootDir: REPO_ROOT,
     extensions: [".ts", ".mjs"],
   }),
-] as const;
+  ...LINT_SHARD_LABELS.map((label) => resolve(REPO_ROOT, getSuppressionsFileForShard(label))),
+];
 
-function isLintCacheValid(): boolean {
-  if (!existsSync(CACHE_LOCATION)) return false;
-  try {
-    const cacheMtime = statSync(CACHE_LOCATION).mtimeMs;
-    return ESLINT_CONFIG_PATHS.every((p) => !existsSync(p) || cacheMtime >= statSync(p).mtimeMs);
-  } catch {
-    return false;
-  }
+interface LintShard {
+  readonly label: LintShardLabel;
+  readonly targets: readonly string[];
 }
 
-const LINTABLE_EXT_RE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
+function normalizeLintPath(input: string): string {
+  const normalized = input.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  return normalized.length === 0 ? "." : normalized;
+}
+
+export function getSuppressionsFileForShard(shardLabel: LintShardLabel): string {
+  return `${SUPPRESSIONS_DIR}/${shardLabel}.json`;
+}
+
+export function resolveLintShardForPath(relPath: string): LintShardLabel {
+  const normalized = normalizeLintPath(relPath);
+  if (normalized.startsWith("packages/")) {
+    const packageName = normalized.split("/")[1] ?? "";
+    if (CORE_PACKAGE_SHARD.has(packageName)) return "packages-core";
+    return "packages-ui";
+  }
+  if (normalized.startsWith("apps/")) {
+    const appName = normalized.split("/")[1] ?? "";
+    if (appName === "web") return "apps-web";
+    if (appName === "server") return "apps-server";
+  }
+  return "apps-other-root";
+}
+
+function listSubdirs(relDir: string): readonly string[] {
+  const full = resolve(REPO_ROOT, relDir);
+  if (!existsSync(full)) return [];
+  return readdirSync(full, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * Splits a full-repo lint into five independent OS processes so `typescript-eslint`
+ * never accumulates all workspace TS programs into a single V8 heap or worker thread.
+ * Each shard owns a canonical `.eslint-suppressions/<shard>.json` baseline file.
+ */
+export function buildFullRepoLintShards(): readonly LintShard[] {
+  const packageNames = listSubdirs("packages");
+  const packagesCore = packageNames
+    .filter((name) => CORE_PACKAGE_SHARD.has(name))
+    .map((name) => `packages/${name}`);
+  const packagesUi = packageNames
+    .filter((name) => !CORE_PACKAGE_SHARD.has(name))
+    .map((name) => `packages/${name}`);
+
+  const appNames = listSubdirs("apps");
+  const appsWeb = appNames.includes("web") ? ["apps/web"] : [];
+  const appsServer = appNames.includes("server") ? ["apps/server"] : [];
+  const appsOther = appNames
+    .filter((name) => name !== "web" && name !== "server")
+    .map((name) => `apps/${name}`);
+
+  const rootExtras: string[] = [];
+  for (const entry of readdirSync(REPO_ROOT, { withFileTypes: true })) {
+    if (entry.isFile() && LINTABLE_EXT_RE.test(entry.name)) {
+      rootExtras.push(entry.name);
+    } else if (entry.isDirectory() && !SKIP_ROOT_DIRS.has(entry.name)) {
+      const files = walkFiles(entry.name, {
+        rootDir: REPO_ROOT,
+        extensions: LINTABLE_EXTENSIONS,
+      });
+      if (files.length > 0) rootExtras.push(entry.name);
+    }
+  }
+  rootExtras.sort();
+
+  return [
+    { label: "packages-core", targets: packagesCore },
+    { label: "packages-ui", targets: packagesUi },
+    { label: "apps-web", targets: appsWeb },
+    { label: "apps-server", targets: appsServer },
+    { label: "apps-other-root", targets: [...appsOther, ...rootExtras] },
+  ];
+}
+
+/**
+ * Routes explicit targets to their owning lint shard. `.` and cross-shard container
+ * directories expand to the canonical targets of every shard they cover.
+ */
+export function groupPathsByLintShard(
+  paths: readonly string[],
+): ReadonlyMap<LintShardLabel, readonly string[]> {
+  const grouped = new Map<LintShardLabel, string[]>();
+  const addTarget = (label: LintShardLabel, target: string): void => {
+    const existing = grouped.get(label);
+    if (!existing) {
+      grouped.set(label, [target]);
+      return;
+    }
+    if (!existing.includes(target)) existing.push(target);
+  };
+
+  const expandCrossShardDir = (dir: string): boolean => {
+    const prefix = `${dir}/`;
+    let matched = false;
+    for (const shard of buildFullRepoLintShards()) {
+      for (const target of shard.targets) {
+        if (target === dir || target.startsWith(prefix)) {
+          addTarget(shard.label, target);
+          matched = true;
+        }
+      }
+    }
+    return matched;
+  };
+
+  for (const rawPath of paths) {
+    const normalized = normalizeLintPath(rawPath);
+    if (normalized === ".") {
+      for (const shard of buildFullRepoLintShards()) {
+        for (const target of shard.targets) addTarget(shard.label, target);
+      }
+      continue;
+    }
+    if (normalized === "packages" || normalized === "apps") {
+      if (expandCrossShardDir(normalized)) continue;
+    }
+    addTarget(resolveLintShardForPath(normalized), normalized);
+  }
+
+  const ordered = new Map<LintShardLabel, readonly string[]>();
+  for (const label of LINT_SHARD_LABELS) {
+    const targets = grouped.get(label);
+    if (targets && targets.length > 0) ordered.set(label, targets);
+  }
+  return ordered;
+}
 
 function resolveLintConcurrency(): number {
   const override = process.env.INKADE_LINT_CONCURRENCY;
@@ -66,143 +221,241 @@ async function listChangedFiles(): Promise<readonly string[]> {
   return [...unique];
 }
 
-const CORE_PACKAGE_SHARD = new Set([
-  "ade-kit",
-  "cli",
-  "core",
-  "db",
-  "sdk",
-  "sync-engine",
-]);
+function getCacheLocationForShard(shardLabel: LintShardLabel): string {
+  return resolve(CACHE_DIR, `.eslintcache-${shardLabel}`);
+}
 
-const SKIP_ROOT_DIRS = new Set([
-  ".git",
-  "apps",
-  "dist",
-  "node_modules",
-  "packages",
-]);
+function isLintCacheValid(cacheLocation: string): boolean {
+  if (!existsSync(cacheLocation)) return false;
+  const cacheMtime = statSync(cacheLocation).mtimeMs;
+  for (const configPath of ESLINT_CONFIG_PATHS) {
+    if (!existsSync(configPath)) continue;
+    if (cacheMtime < statSync(configPath).mtimeMs) return false;
+  }
+  return true;
+}
 
-const LINTABLE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"] as const;
+function prepareCacheForShard(shardLabel: LintShardLabel): string {
+  const cacheLocation = getCacheLocationForShard(shardLabel);
+  if (existsSync(cacheLocation) && !isLintCacheValid(cacheLocation)) {
+    unlinkSync(cacheLocation);
+  }
+  return cacheLocation;
+}
 
-interface LintShard {
-  readonly label: string;
+function appendFastCacheFlags(cmd: string[], shardLabel: LintShardLabel): void {
+  const cacheLocation = prepareCacheForShard(shardLabel);
+  cmd.push("--cache", "--cache-location", cacheLocation, "--cache-strategy", "content");
+}
+
+function buildNodeEslintCommand(): string[] {
+  return ["node", "--max-old-space-size=8192", ESLINT_BIN];
+}
+
+function ensureSuppressionsFilesExist(labels: readonly LintShardLabel[]): boolean {
+  const missing = labels.filter(
+    (label) => !existsSync(resolve(REPO_ROOT, getSuppressionsFileForShard(label))),
+  );
+  if (missing.length === 0) return true;
+  const fullShards = buildFullRepoLintShards();
+  console.error("[lint] Missing ESLint suppressions baseline file(s):");
+  for (const label of missing) {
+    const relPath = getSuppressionsFileForShard(label);
+    const shard = fullShards.find((entry) => entry.label === label);
+    const targets = shard && shard.targets.length > 0 ? shard.targets.join(" ") : ".";
+    console.error(`  - ${relPath}`);
+    console.error(
+      `    Initialize the baseline without --fix: node --max-old-space-size=8192 ${ESLINT_BIN} --suppressions-location ${relPath} --suppress-all ${targets}`,
+    );
+  }
+  return false;
+}
+
+function reportShardResults(results: readonly CommandResult[], banner: string): void {
+  console.log(banner);
+  for (const result of results) {
+    const status = result.exitCode === 0 ? "PASS" : `FAIL(${result.exitCode})`;
+    console.log(`  [${status}] ${result.label} (${(result.durationMs / 1000).toFixed(2)}s)`);
+  }
+}
+
+function printFailedResults(failed: readonly CommandResult[]): void {
+  for (const result of failed) {
+    console.error(`\n--- [${result.label}] exit=${result.exitCode} ---`);
+    if (result.stdout.trim()) console.error(result.stdout.trimEnd());
+    if (result.stderr.trim()) console.error(result.stderr.trimEnd());
+    if (result.exitCode === 2 && result.stderr.includes("do not occur anymore")) {
+      console.error(
+        "[lint] Unused suppressions detected. Run `bun run lint:prune-suppressions` to tighten the baseline.",
+      );
+    }
+  }
+}
+
+interface FullRunOptions {
+  readonly fast: boolean;
+  readonly pruneSuppressions: boolean;
+  readonly extraFlags: readonly string[];
+}
+
+function buildFullShardCommand(shard: LintShard, options: FullRunOptions): string[] {
+  const cmd = buildNodeEslintCommand();
+  if (options.fast) appendFastCacheFlags(cmd, shard.label);
+  cmd.push("--suppressions-location", getSuppressionsFileForShard(shard.label));
+  if (options.pruneSuppressions) cmd.push("--prune-suppressions");
+  const extraFlags = options.extraFlags.filter(
+    (flag) => flag !== "--pass-on-unpruned-suppressions",
+  );
+  if (extraFlags.length > 0) cmd.push(...extraFlags);
+  cmd.push(...shard.targets);
+  return cmd;
+}
+
+async function runFullRepoLint(options: FullRunOptions): Promise<void> {
+  const shards = buildFullRepoLintShards();
+  if (!ensureSuppressionsFilesExist(shards.map((shard) => shard.label))) {
+    process.exit(1);
+  }
+  const specs: readonly CommandSpec[] = shards.map((shard) => ({
+    label: `lint:${shard.label}`,
+    cmd: buildFullShardCommand(shard, options),
+  }));
+  const startedAt = performance.now();
+  const results = await runParallelSteps(specs, { maxConcurrency: resolveLintConcurrency() });
+  const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
+  reportShardResults(results, `[lint] completed ${shards.length} shards in ${totalSec}s`);
+  for (const result of results) {
+    if (result.exitCode === 0 && result.stdout.trim()) console.log(result.stdout.trimEnd());
+  }
+  const failed = results.filter((result) => result.exitCode !== 0);
+  if (failed.length === 0) process.exit(0);
+  printFailedResults(failed);
+  const exitCode = failed.some((result) => result.exitCode === 2) ? 2 : 1;
+  process.exit(exitCode);
+}
+
+interface TargetedRunOptions {
+  readonly fast: boolean;
+  readonly changedOnly: boolean;
+  readonly passThroughFlags: readonly string[];
   readonly targets: readonly string[];
 }
 
-function listSubdirs(relDir: string): readonly string[] {
-  const full = resolve(REPO_ROOT, relDir);
-  if (!existsSync(full)) return [];
-  return readdirSync(full, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-}
-
-/**
- * Splits a full-repo uncached lint into independent OS processes so `typescript-eslint`
- * never accumulates all 16 workspace TS programs into a single V8 heap or 4 GB worker thread.
- * Every workspace and root-level lintable file/directory is discovered dynamically.
- */
-function buildFullRepoLintShards(): readonly LintShard[] {
-  const packageNames = listSubdirs("packages");
-  const packagesCore = packageNames
-    .filter((name) => CORE_PACKAGE_SHARD.has(name))
-    .map((name) => `packages/${name}`);
-  const packagesUi = packageNames
-    .filter((name) => !CORE_PACKAGE_SHARD.has(name))
-    .map((name) => `packages/${name}`);
-
-  const appNames = listSubdirs("apps");
-  const appsWeb = appNames.includes("web") ? ["apps/web"] : [];
-  const appsServer = appNames.includes("server") ? ["apps/server"] : [];
-  const appsOther = appNames
-    .filter((name) => name !== "web" && name !== "server")
-    .map((name) => `apps/${name}`);
-
-  const rootExtras: string[] = [];
-  for (const entry of readdirSync(REPO_ROOT, { withFileTypes: true })) {
-    if (entry.isFile() && LINTABLE_EXT_RE.test(entry.name)) {
-      rootExtras.push(entry.name);
-    } else if (entry.isDirectory() && !SKIP_ROOT_DIRS.has(entry.name)) {
-      const files = walkFiles(entry.name, {
-        rootDir: REPO_ROOT,
-        extensions: LINTABLE_EXTENSIONS,
-      });
-      if (files.length > 0) rootExtras.push(entry.name);
-    }
+function buildTargetedShardCommand(
+  shardLabel: LintShardLabel,
+  targets: readonly string[],
+  options: TargetedRunOptions,
+): string[] {
+  const cmd = buildNodeEslintCommand();
+  if (options.fast) appendFastCacheFlags(cmd, shardLabel);
+  cmd.push("--suppressions-location", getSuppressionsFileForShard(shardLabel));
+  if (options.changedOnly) cmd.push("--no-warn-ignored");
+  if (!options.passThroughFlags.includes("--pass-on-unpruned-suppressions")) {
+    cmd.push("--pass-on-unpruned-suppressions");
   }
-  rootExtras.sort();
-
-  const shards: LintShard[] = [
-    { label: "packages-core", targets: packagesCore },
-    { label: "packages-ui", targets: packagesUi },
-    { label: "apps-web", targets: appsWeb },
-    { label: "apps-server", targets: appsServer },
-    { label: "apps-other+root", targets: [...appsOther, ...rootExtras] },
-  ];
-  return shards.filter((shard) => shard.targets.length > 0);
+  cmd.push(...options.passThroughFlags);
+  cmd.push(...targets);
+  return cmd;
 }
 
-const rawArgs = process.argv.slice(2);
-const useFastCache = rawArgs.includes("--fast");
-const changedOnly = rawArgs.includes("--changed");
-const passThrough = rawArgs.filter((arg) => arg !== "--fast" && arg !== "--changed");
+function suppressionFileHasEntriesForTargets(
+  shardLabel: LintShardLabel,
+  targets: readonly string[],
+): boolean {
+  const suppressionPath = resolve(REPO_ROOT, getSuppressionsFileForShard(shardLabel));
+  if (!existsSync(suppressionPath)) return false;
+  const parsed: unknown = JSON.parse(readFileSync(suppressionPath, "utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
+  const keys = Object.keys(parsed);
+  return keys.some((filePath) =>
+    targets.some((target) => {
+      const normalized = normalizeLintPath(target);
+      if (normalized === ".") return true;
+      return filePath === normalized || filePath.startsWith(`${normalized}/`);
+    }),
+  );
+}
 
-if (!useFastCache && !changedOnly && passThrough.length === 0) {
-  const shards = buildFullRepoLintShards();
-  const maxConcurrency = resolveLintConcurrency();
+async function runTargetedLint(options: TargetedRunOptions): Promise<void> {
+  const grouped = groupPathsByLintShard(options.targets);
+  if (grouped.size === 0) {
+    console.log("[lint] No lintable targets matched.");
+    process.exit(0);
+  }
+  if (!ensureSuppressionsFilesExist([...grouped.keys()])) {
+    process.exit(1);
+  }
+  const specs: CommandSpec[] = [];
+  for (const [shardLabel, targets] of grouped) {
+    specs.push({
+      label: options.changedOnly ? `lint:changed:${shardLabel}` : `lint:${shardLabel}`,
+      cmd: buildTargetedShardCommand(shardLabel, targets, options),
+    });
+  }
   const startedAt = performance.now();
-  const specs: readonly CommandSpec[] = shards.map((shard) => ({
-    label: shard.label,
-    cmd: ["node", "--max-old-space-size=8192", ESLINT_BIN, ...shard.targets],
-  }));
-  const results = await runParallelSteps(specs, { maxConcurrency });
-  for (const result of results) {
-    if (result.exitCode === 0 && result.stdout.trim()) {
-      console.log(result.stdout.trimEnd());
-    }
-  }
+  const results = await runParallelSteps(specs, { maxConcurrency: resolveLintConcurrency() });
   const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
-  reportAndExitIfFailed(results, `[lint] completed ${shards.length} shards in ${totalSec}s`);
+  for (const result of results) {
+    if (result.exitCode === 0 && result.stdout.trim()) console.log(result.stdout.trimEnd());
+  }
+  const failed = results.filter((result) => result.exitCode !== 0);
+  if (failed.length > 0) {
+    printFailedResults(failed);
+    const exitCode = failed.some((result) => result.exitCode === 2) ? 2 : 1;
+    process.exit(exitCode);
+  }
+  const hasSuppressionEntries = [...grouped].some(([shardLabel, targets]) =>
+    suppressionFileHasEntriesForTargets(shardLabel, targets),
+  );
+  if (hasSuppressionEntries) {
+    console.log(
+      "[lint] If you reduced violations listed in .eslint-suppressions/, run `bun run lint:prune-suppressions` to prune the baseline.",
+    );
+  }
+  console.log(
+    `[lint] ${options.changedOnly ? "lint:changed" : "lint"} completed ${specs.length} shard group(s) in ${totalSec}s`,
+  );
   process.exit(0);
 }
 
-let targets: readonly string[] = passThrough.length > 0 ? passThrough : ["."];
-if (changedOnly) {
-  targets = await listChangedFiles();
-  if (targets.length === 0) {
-    console.log("[lint:changed] 0 changed JS/TS files to lint.");
-    process.exit(0);
+async function main(): Promise<void> {
+  const rawArgs = process.argv.slice(2);
+  const useFastCache = rawArgs.includes("--fast");
+  const changedOnly = rawArgs.includes("--changed");
+  const pruneSuppressions = rawArgs.includes("--prune-suppressions");
+  const passThroughFlags: string[] = [];
+  const explicitPaths: string[] = [];
+  let afterSeparator = false;
+  for (const arg of rawArgs) {
+    if (!afterSeparator && arg === "--") {
+      afterSeparator = true;
+      continue;
+    }
+    if (arg === "--fast" || arg === "--changed" || arg === "--prune-suppressions") continue;
+    if (!afterSeparator && arg.startsWith("-")) {
+      passThroughFlags.push(arg);
+      continue;
+    }
+    explicitPaths.push(arg);
   }
+
+  const useFullShards = pruneSuppressions || (!changedOnly && explicitPaths.length === 0);
+  if (useFullShards) {
+    await runFullRepoLint({ fast: useFastCache, pruneSuppressions, extraFlags: passThroughFlags });
+    return;
+  }
+
+  let targets: readonly string[] = explicitPaths;
+  if (changedOnly) {
+    targets = await listChangedFiles();
+    if (targets.length === 0) {
+      console.log("[lint:changed] 0 changed JS/TS files to lint.");
+      process.exit(0);
+    }
+  }
+  await runTargetedLint({ fast: useFastCache, changedOnly, passThroughFlags, targets });
 }
 
-let concurrency = resolveLintConcurrency();
-if (changedOnly && targets.length < 8) {
-  concurrency = 1;
-} else if (useFastCache && isLintCacheValid()) {
-  concurrency = 1;
+if (import.meta.main) {
+  await main();
 }
-
-const cmd: string[] = [
-  "node",
-  "--max-old-space-size=8192",
-  ESLINT_BIN,
-];
-if (concurrency > 1) {
-  cmd.push("--concurrency", String(concurrency));
-}
-if (useFastCache) {
-  cmd.push("--cache", "--cache-location", CACHE_LOCATION, "--cache-strategy", "content");
-}
-if (changedOnly) {
-  cmd.push("--no-warn-ignored");
-}
-cmd.push(...targets);
-
-const res = await runCommandStep({
-  label: changedOnly ? `lint:changed (${targets.length} files)` : "lint",
-  cmd,
-  inheritOutput: true,
-});
-process.exit(res.exitCode);

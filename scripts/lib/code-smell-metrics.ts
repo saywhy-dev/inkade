@@ -215,7 +215,7 @@ function getTypeofStringTarget(binary: ts.BinaryExpression, sf: ts.SourceFile): 
   return null;
 }
 
-function classifyWorkaroundTernary(node: ts.ConditionalExpression, sf: ts.SourceFile): string | null {
+export function classifyWorkaroundTernary(node: ts.ConditionalExpression, sf: ts.SourceFile): string | null {
   const cond = unwrapParensOnly(node.condition);
   const whenTrue = unwrapParensOnly(node.whenTrue);
   const whenFalse = unwrapParensOnly(node.whenFalse);

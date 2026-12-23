@@ -1,3 +1,5 @@
+import * as ts from "typescript";
+import { isInlineReplicaReaderCall } from "../../lib/code-hygiene-guards.ts";
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import {
   getContextFilename,
@@ -5,6 +7,7 @@ import {
   getJsxAttr,
   getObjectPropertyName,
   getStaticAttrStrings,
+  getTsNodeForEslintNode,
   isTestFilePath,
   normalizePath,
 } from "./ast-utils.ts";
@@ -491,4 +494,30 @@ export const reactRules: Record<string, EslintRuleModule> = {
     },
   },
 
+
+  "no-inline-replica-reader": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow inline arrow/function reader arguments to useLocalVaultReplicaValue by delegating to the shared isInlineReplicaReaderCall helper.",
+      },
+      schema: [],
+      messages: {
+        inlineReplicaReader:
+          "Do not pass an inline arrow/function reader to useLocalVaultReplicaValue; hoist a stable reader reference so the replica subscription does not resubscribe every render.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      return {
+        CallExpression(node: AstNodeLike) {
+          const tsNode = getTsNodeForEslintNode(context, node);
+          if (!tsNode || !ts.isCallExpression(tsNode)) return;
+          if (isInlineReplicaReaderCall(tsNode)) {
+            context.report({ node, messageId: "inlineReplicaReader" });
+          }
+        },
+      };
+    },
+  },
 };

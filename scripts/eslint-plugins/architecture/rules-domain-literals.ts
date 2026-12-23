@@ -93,7 +93,7 @@ export const domainLiteralRules: Record<string, EslintRuleModule> = {
       },
     },
     create(rawContext: EslintRuleContext) {
-      const context = rawContext as TypeAwareRuleContext;
+      const context = rawContext;
       const filename = normalizePath(getContextFilename(context));
       if (isExcludedDomainLiteralFile(filename) || isSqlSchemaExemptFile(filename)) {
         return {};

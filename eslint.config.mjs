@@ -17,6 +17,23 @@ const ALL_TYPECHECKED_TS_FILES = [
   "e2e/**/*.{ts,tsx,mts,cts}",
 ];
 
+const TEST_CODE_IGNORES = [
+  "**/*.test.{ts,tsx,mts,cts}",
+  "**/*.spec.{ts,tsx,mts,cts}",
+  "**/__tests__/**",
+  "**/src/test/**",
+  "**/test-utils/**",
+  "**/test-helpers/**",
+  "**/test-helpers.*",
+  "**/fixtures/**",
+];
+
+const DECLARATIVE_DATA_IGNORES = [
+  "**/locales/**",
+  "**/SiteBrandIcons.tsx",
+  "**/BrandIcons.tsx",
+];
+
 const UI_I18N_FILES = [
   "packages/ui/src/**/*.{ts,tsx}",
   "packages/editor/src/**/*.{ts,tsx}",
@@ -1024,6 +1041,52 @@ export default [
             "CallExpression[callee.name='readFileSync'], CallExpression[callee.property.name='readFileSync']",
           message:
             "Do not use readFileSync to regex-scan production source files in unit tests. Assert runtime behavior, or enforce architectural invariants via ESLint / check:deps / check:css-tokens.",
+        },
+      ],
+    },
+  },
+  // Wave G2 SSOT shared-helper rules and strict production-only TS hygiene.
+  {
+    files: ALL_TYPECHECKED_TS_FILES,
+    ignores: [...TEST_CODE_IGNORES, ...DECLARATIVE_DATA_IGNORES],
+    plugins: {
+      "inkade-arch": inkadeArchitecturePlugin,
+    },
+    rules: {
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-ignore": true,
+          "ts-nocheck": true,
+          "ts-expect-error": true,
+        },
+      ],
+      "no-nested-ternary": "error",
+      "inkade-arch/no-ternary-fallback-evasion": "error",
+      "inkade-arch/no-wrapped-double-cast": "error",
+      "inkade-arch/no-math-random-id": "error",
+      "inkade-arch/no-inline-replica-reader": "error",
+      "inkade-arch/max-function-span-250": "error",
+    },
+  },
+  // Keep described @ts-expect-error compile-time negative type tests working.
+  {
+    files: [
+      "packages/**/*.test.{ts,tsx,mts,cts}",
+      "apps/**/*.test.{ts,tsx,mts,cts}",
+      "scripts/**/*.test.{ts,tsx,mts,cts}",
+      "e2e/**/*.spec.{ts,tsx,mts,cts}",
+      "**/__tests__/**/*.{ts,tsx,mts,cts}",
+      "**/src/test/**/*.{ts,tsx,mts,cts}",
+    ],
+    rules: {
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-ignore": true,
+          "ts-nocheck": true,
+          "ts-expect-error": "allow-with-description",
+          minimumDescriptionLength: 8,
         },
       ],
     },

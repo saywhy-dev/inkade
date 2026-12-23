@@ -71,7 +71,7 @@ const CJK_COPY_RE = /[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF]/;
 const CJK_DICTIONARY_PATH_RE =
   /(?:^|\/)(?:locales|i18n|dictionar(?:y|ies)|catalogs?)(?:\/|$)|(?:^|\/)(?:registry|descriptors|presets|messages|labels|template-catalog)\.ts$/;
 const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/g;
-const FUNCTION_LINE_SOFT_WALL = 250;
+export const FUNCTION_LINE_SOFT_WALL = 250;
 
 const CYCLOMATIC_DECISION_KINDS: ReadonlySet<ts.SyntaxKind> = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.IfStatement,
@@ -409,6 +409,40 @@ function unwrapTypeNode(typeNode: ts.TypeNode): ts.TypeNode {
   return curr;
 }
 
+/**
+ * Measures the inclusive line span of a function boundary using the exact same
+ * `getStart`/`getEnd` semantics as the health report's `oversizedFunctions250` metric.
+ */
+export function measureFunctionSpan(
+  node: ts.Node,
+  sourceFile: ts.SourceFile,
+): { readonly startLine: number; readonly endLine: number; readonly span: number } {
+  const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+  return { startLine, endLine, span: endLine - startLine + 1 };
+}
+
+/**
+ * Shared `(x as unknown) as T` detection used by the health report's
+ * `parenAsUnknownAs` metric and the `no-wrapped-double-cast` ESLint rule.
+ */
+export function isParenAsUnknownAsAssertion(
+  node: ts.AsExpression | ts.TypeAssertion,
+): boolean {
+  if (unwrapTypeNode(node.type).kind !== ts.SyntaxKind.UnknownKeyword) return false;
+  let parent: ts.Node | undefined = node.parent;
+  let crossedParen = false;
+  while (parent && ts.isParenthesizedExpression(parent)) {
+    crossedParen = true;
+    parent = parent.parent;
+  }
+  return (
+    crossedParen &&
+    parent !== undefined &&
+    (ts.isAsExpression(parent) || ts.isTypeAssertionExpression(parent))
+  );
+}
+
 function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void {
   const isNamedMeasured = isMeasuredFunctionNode(node);
   const isInlineCallback = !isNamedMeasured && isFunctionBoundary(node);
@@ -441,10 +475,7 @@ function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void
     }
   }
   if (isFunctionBoundary(node)) {
-    const startLine = acc.lineOf(node);
-    const endLine =
-      acc.sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
-    const span = endLine - startLine + 1;
+    const { startLine, endLine, span } = measureFunctionSpan(node, acc.sourceFile);
     if (span > FUNCTION_LINE_SOFT_WALL) {
       acc.oversizedFunctions250.push({
         file: acc.relPath,
@@ -453,6 +484,10 @@ function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void
       });
     }
   }
+}
+
+function parentIsAsExpression(parent: ts.Node): boolean {
+  return ts.isAsExpression(parent);
 }
 
 function collectAssertionEscapes(node: ts.Node, acc: MeasureAccumulator): void {
@@ -471,26 +506,18 @@ function collectAssertionEscapes(node: ts.Node, acc: MeasureAccumulator): void {
         lines: acc.lineOf(node),
       });
     } else if (targetKind === ts.SyntaxKind.UnknownKeyword) {
-      let parent: ts.Node | undefined = node.parent;
-      let crossedParen = false;
-      while (parent && ts.isParenthesizedExpression(parent)) {
-        crossedParen = true;
-        parent = parent.parent;
-      }
-      if (parent && (ts.isAsExpression(parent) || ts.isTypeAssertionExpression(parent))) {
-        if (crossedParen) {
-          acc.parenAsUnknownAs.push({
-            file: acc.relPath,
-            name: "(as unknown) as",
-            lines: acc.lineOf(node),
-          });
-        } else if (ts.isAsExpression(node) && ts.isAsExpression(parent)) {
-          acc.assertionEscapes.push({
-            file: acc.relPath,
-            name: "as unknown as",
-            lines: acc.lineOf(node),
-          });
-        }
+      if (isParenAsUnknownAsAssertion(node)) {
+        acc.parenAsUnknownAs.push({
+          file: acc.relPath,
+          name: "(as unknown) as",
+          lines: acc.lineOf(node),
+        });
+      } else if (ts.isAsExpression(node) && parentIsAsExpression(node.parent)) {
+        acc.assertionEscapes.push({
+          file: acc.relPath,
+          name: "as unknown as",
+          lines: acc.lineOf(node),
+        });
       }
     }
   } else if (ts.isNonNullExpression(node)) {

@@ -36,6 +36,7 @@
     "lint": "bun run scripts/run-lint.ts",
     "lint:fast": "bun run scripts/run-lint.ts --fast",
     "lint:changed": "bun run scripts/run-lint.ts --changed",
+    "lint:prune-suppressions": "bun run scripts/run-lint.ts --prune-suppressions",
     "check:static": "bun run scripts/run-static-checks.ts",
     "bench:release-perf": "bun run scripts/bench-release-perf.ts",
     "release:gate": "bun run scripts/check-release-gate.ts",

@@ -1,7 +1,12 @@
+import * as ts from "typescript";
+import { isFunctionBoundary } from "../../lib/catch-logging-audit.ts";
+import { FUNCTION_LINE_SOFT_WALL, measureFunctionSpan } from "../../lib/code-health-report.ts";
+import { classifyWorkaroundTernary } from "../../lib/code-smell-metrics.ts";
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import {
   getContextFilename,
   getContextSourceCode,
+  getTsNodeForEslintNode,
   isTestFilePath,
   normalizePath,
   unwrapExpr,
@@ -228,6 +233,73 @@ export const controlFlowRules: Record<string, EslintRuleModule> = {
             context.report({ node, messageId: "silentCatch" });
           }
         },
+      };
+    },
+  },
+
+  "no-ternary-fallback-evasion": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow workaround ternary fallbacks (x ? x : empty / typeof-string ternaries) classified by the shared classifyWorkaroundTernary SSOT helper.",
+      },
+      schema: [],
+      messages: {
+        workaroundTernary:
+          "Workaround ternary fallback ({{kind}}) detected. Replace it with an explicit nullish/existence check, an early return, or a typed helper instead of duplicating the tested value with an empty fallback.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      return {
+        ConditionalExpression(node: AstNodeLike) {
+          const tsNode = getTsNodeForEslintNode(context, node);
+          if (!tsNode || !ts.isConditionalExpression(tsNode)) return;
+          const kind = classifyWorkaroundTernary(tsNode, tsNode.getSourceFile());
+          if (kind) {
+            context.report({ node, messageId: "workaroundTernary", data: { kind } });
+          }
+        },
+      };
+    },
+  },
+
+  "max-function-span-250": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow functions spanning more than 250 lines using the shared measureFunctionSpan SSOT helper (same measurement as oversizedFunctions250).",
+      },
+      schema: [],
+      messages: {
+        functionTooLong:
+          "Function spans {{span}} lines (L{{start}}-L{{end}}) and exceeds the 250-line soft wall. Extract cohesive helpers so the function fits within 250 lines.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const checkedTsNodes = new Set<ts.Node>();
+      const checkFunction = (node: AstNodeLike): void => {
+        const tsNode = getTsNodeForEslintNode(context, node);
+        if (!tsNode || checkedTsNodes.has(tsNode) || !isFunctionBoundary(tsNode)) return;
+        checkedTsNodes.add(tsNode);
+        const span = measureFunctionSpan(tsNode, tsNode.getSourceFile());
+        if (span.span > FUNCTION_LINE_SOFT_WALL) {
+          context.report({
+            node,
+            messageId: "functionTooLong",
+            data: {
+              span: String(span.span),
+              start: String(span.startLine),
+              end: String(span.endLine),
+            },
+          });
+        }
+      };
+      return {
+        FunctionDeclaration: checkFunction,
+        FunctionExpression: checkFunction,
+        ArrowFunctionExpression: checkFunction,
       };
     },
   },

@@ -1,0 +1,402 @@
+{
+  "packages/ade-kit/src/dispatch.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/ade-kit/src/prompts.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/checks/harness-profile.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/checks/token-scope.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/local-discovery.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/cli/src/nudge.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/agent-control.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/chunking.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/clipper/templates-pure.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/document-text.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "packages/core/src/format.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/frontmatter.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/src/markdown/artifact.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/src/markdown/fence.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/core/src/markdown/parse-once.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 4
+    }
+  },
+  "packages/core/src/markdown/sections.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/src/markdown/slides.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/core/src/markdown/speaker-notes.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/core/src/property-index.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/property-validation.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/scope.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/task-quick-syntax.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/task-timing-pure.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/src/text.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    }
+  },
+  "packages/core/src/url-regex-pure.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/src/view-query.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/wake.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/mappers/assets.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/blob/attachment-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/blob/entity-attachment-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/briefing.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/entity-comment.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/entity-link.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/entity-property.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/object-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/object/thread-binding.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/prose-tree/outline-ops.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/search-rag/index-jobs-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/search-rag/rag-index-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/search-rag/worker-jobs-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/sync-audit/audit-ops.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/stores/sync-audit/sync-ops.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/sync-hydrate-metadata.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/db/src/repositories/sqlite/sync-hydrate-work.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/controllers/session-lifecycle-ops.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-cache-sync.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-document-readers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-entity-readers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-hydrate-lists.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-hydrate-pages.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "packages/sdk/src/react/replica/replica-inbox-feed-sync.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-reader-primitives.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/replica-summary.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/replica/synced-entity-registry.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 6
+    }
+  },
+  "packages/sdk/src/react/sync-provider.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 2
+    }
+  },
+  "packages/sdk/src/react/sync/local-first-documents.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/sync/local-first-entity-comments.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/sdk/src/react/sync/local-first-projects.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sdk/src/react/sync/local-first-tasks.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/browser/wa-sqlite-worker.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/base64.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/conflict-resolution-helpers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/engine-baselines.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    }
+  },
+  "packages/sync-engine/src/core/engine-dead-letters.ts": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/sync-engine/src/core/engine-helpers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/local-codecs.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/memory-query-evaluator.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/rebase-merge.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/core/rebase-replica.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "packages/sync-engine/src/sqlite/fts-search.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/sqlite/outline-fts-sync.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    }
+  },
+  "packages/sync-engine/src/sqlite/property-index.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/sqlite/replica-mappers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/sync-engine/src/sqlite/replica-store.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  }
+}

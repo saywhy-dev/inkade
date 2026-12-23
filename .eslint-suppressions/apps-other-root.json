@@ -1,0 +1,408 @@
+{
+  "apps/clipper/src/content/HighlightOverlay.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/content/PageUiRoot.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/content/RegionPicker.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/content/SelectionToolbar.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/content/extractor-entry.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/content/useHighlightGeometries.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/core/offline-queue-policy.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/core/offline-queue/snapshot.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/core/offline-queue/storage-migration.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 2
+    },
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/core/scope-quarantine.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/shared/clip-submission.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/shared/storage/popup-draft.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 6
+    }
+  },
+  "apps/clipper/src/shared/storage/scope.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/shared/storage/settings.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/clipper/src/shared/webext.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/options.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/options/OptionsSystemSection.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/options/useOptionsController.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/options/useOptionsQueueAndAi.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/popup/PopupNoticeCards.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/popup/usePopupBootAndDraft.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/popup/usePopupClipActions.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/clipper/src/ui/sidepanel/SidePanelAdeTab.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/sidepanel/SidePanelRelatedTab.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/sidepanel/useSidePanelRelatedSearch.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/templates/TemplateDryRunTester.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/templates/TemplateEditorForm.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/clipper/src/ui/templates/useTemplateManagerState.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/markdown-mirror.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/migration/push.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/migration/storage-migration.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 2
+    }
+  },
+  "apps/mobile/app/trash.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/api/first-bind-migration-payloads.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/api/mobile-sse-transport.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/mobile/src/api/mobile-sync-runtime.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/mobile/src/api/useDeadLetterController.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/capture/useCaptureMediaHandlers.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/capture/useCaptureSubmitFlow.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/DocumentAiAdeSheet.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/DocumentPdfStudyView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/DocumentRevisionDiffView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/DocumentRevisionsSheet.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/EditorCanvasWebView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/useDocumentDetailController.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/useDocumentPdfStudy.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/editor/useDocumentSaveLifecycle.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/connect/ConnectFirstBindPanel.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/connect/useConnectFirstBindController.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/daily/useDailyTabState.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/inbox/InboxApprovalControls.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/inbox/useInboxTabState.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/inbox/useMobileInboxActions.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/library/LibraryTrashList.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/library/useLibraryTabState.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/projects/MobileProjectDetailScreen.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/projects/ProjectFormSheet.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/projects/ProjectOverviewTab.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/search/SearchResultsBody.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/settings/ConflictResolutionContent.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/settings/SettingsHubContent.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/settings/SyncHealthContent.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/tasks/MobileTaskDetailScreen.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/tasks/TaskCreateSheet.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/tasks/TaskDetailMetaSection.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/tasks/agenda/MobileAgendaSurface.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/features/tasks/useTasksWidgetIntegration.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/lib/staged-share-intent.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/shell/local-vault-queries.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/mobile/src/storage/draft-safety-store.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/storage/local-vault-record-readers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/storage/mobile-storage-migration-io.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/mobile/src/store/app-store.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/mobile/src/theme/preferences-sync-adapter.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "e2e/server.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "scripts/eslint-plugins/architecture/rules-contracts.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "scripts/eslint-plugins/architecture/rules-domain-literals.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "scripts/eslint-plugins/architecture/rules-test-and-types.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "scripts/lib/css-pill-token-audit.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "scripts/lib/showcase-composites.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "scripts/verify-mobile-release.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  }
+}

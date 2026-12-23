@@ -1,0 +1,840 @@
+{
+  "apps/web/src/components/AuthGate.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/DigitalGardenDialog.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/GlobalShortcutsDrawer.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/QuickCaptureFormFields.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/SettingsModal.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/TopHeaderBar.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/auth/SignInView.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/command-palette/CommandPalette.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/command-palette/command-palette-types.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/command-palette/use-waiting-threads-group.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/quick-capture/attachment-recovery.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/quick-capture/quick-capture-commit-receipt.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/quick-capture/use-quick-capture-commit.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/shell/ViewErrorBoundary.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/useQuickCaptureIngest.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/useQuickCaptureMutations.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/agents/AgentComposerMentionPills.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/agents/AgentLedgerRow.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/agents/AgentStepsLog.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/agents/ApprovalResolvedRow.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/daily/DailyCreatedTodaySection.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/daily/DailyFocusTasksSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/daily/DailyOutlineView.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/daily/DailyReviewCard.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/daily/daily-outline-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/daily/useDailyPreferencesAndUi.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/desktop/MarkdownMirrorNotices.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/desktop/mirror-config.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/BacklinksPanel.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/DocumentCardSplitDialog.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/DocumentDetailView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/docs/DocumentHeroIdentityControls.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/DocumentPropertiesGrid.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/DocumentShareAndTocDrawers.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/DocumentWorkspaceHost.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/EmbeddedDocumentBacklinks.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/LocalGraphCanvas.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/LocalGraphEdgeEvidenceCard.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/LocalGraphPanel.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/OutlineTickScrubber.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/PdfStudyViewer.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/document-autosave-flight.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/history/DocumentHistoryReviewView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/history/HistoryReviewCanvasBody.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/history/VersionTimelinePanel.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorActivityThreadsTab.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorActivityTimelineSection.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorAttachmentsAndShareSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorLiveThreadCapsule.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorOutlineTab.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorRelationsTab.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorShellHeader.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/inspector/InspectorTimelineItemView.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/SchemaFieldReadonlyValue.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/inspector/SchemaRelationDocControl.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/inspector/SchemaTypedFieldControl.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/inspector/helpers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/useDocumentDraftAndAutosave.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/docs/useDocumentEmergencyDraftLifecycle.ts": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/docs/useDocumentHighlightMutations.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/docs/useDocumentMirrorAndLinks.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/inbox/BriefingsPanel.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/inbox/InboxBindingOutcomeView.tsx": {
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "apps/web/src/features/inbox/InboxBlockingQuestionView.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/inbox/InboxConflictView.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/inbox/InboxHandoffMenu.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/inbox/InboxQueuePane.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/inbox/InboxQueueRowItem.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/inbox/InboxTriageQuickNoteSection.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/inbox/inbox-engine-collectors.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/inbox/inbox-presenter.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/inbox/useArchiveClipsMutation.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/LibraryHealthAuditDrawer.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/LibraryListMode.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/library/LibrarySharedControls.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/components/HighlightsToolbar.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/components/LibraryBoardColumn.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/components/LibraryToolbarHeader.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/library/table/cells.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/table/choice-cells.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/table/column-registry.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/table/sections.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/library/useLibraryViewState.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/projects/ProjectCustomPropertiesSection.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/projects/ProjectMainDocumentSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/projects/ProjectTasksSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/EntityPickerPopover.tsx": {
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "apps/web/src/features/shell/InlineDocumentTitle.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/SidePeekDrawer.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/UnifiedFilterBuilder.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/ViewLoadErrorCard.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/shell/app-history.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/daily-studio.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/new-doc-draft.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/new-doc-input.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/shell/preferences/preferences-merge.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/route-meta.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/use-view-filter-controller.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/workspace-shell-store.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/shell/workspace-tabs-store.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/spaces/SpaceHubView.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/sync/SyncGuardBanners.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/TaskDetailDrawer.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/TasksAgendaView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/TasksVirtualList.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/agenda/AgendaCalendarKernel.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/agenda/AgendaCalendarLayers.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/agenda/AgendaEventDetails.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/agenda/AgendaEventPopover.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/tasks/agenda/AgendaSubscriptionForm.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/components/TaskDetailHeader.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/components/TaskDetailLinksAndProperties.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    }
+  },
+  "apps/web/src/features/tasks/components/TaskDetailNotesPanel.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/components/TaskDetailTrackingSection.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/tasks/components/TaskMetaBadges.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/features/tasks/composer/TaskComposer.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/hooks/useTasksBatchAndKeyboard.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/task-card-derivations.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/tasks-mutation-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/features/tasks/useTasksWorkspace.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/embed-bridge/protocol.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/embed-config.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/escape-export.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/web/src/lib/session-snapshot.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 3
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime/env-and-namespace.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "apps/web/src/lib/sync-runtime/runtime-methods.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime/sqlite-backend.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime/web-revocation-candidates.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime/web-session-lifecycle.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/sync-runtime/web-storage-migration.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/GraphPage.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/SettingsPage.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/TrashPage.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/clipper/ClipperPairCards.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/connect-ai/BridgeDiagnosticsSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/connect-ai/ContextPackPreviewPanel.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/graph/GraphCanvas.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/graph/GraphNodeDrawer.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/graph/GraphToolbar.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/AccountSecurityCards.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/AuditLogsSettings.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/EmbeddingConfigSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/SettingsMobileHeader.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/SettingsSkeletons.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/SpacesSettings.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/audit-logs/AuditBatchRollbackPreviewDialog.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/audit-logs/AuditLogsTable.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/intelligence-form.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/settings/offline-sync/SyncDiagnosticsAndDeadLetters.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/offline-sync/SyncEngineStatusCard.tsx": {
+    "no-nested-ternary": {
+      "count": 5
+    }
+  },
+  "apps/web/src/pages/settings/scope-rules/MatchTester.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/scope-rules/ScopeRuleRowList.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/shared/MaskedSecretField.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/storage/AttachmentsTable.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/tags/TagGovernanceDialog.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/tokens/TokenListGroup.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/settings/workflow-states/WorkflowStateFormFields.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  }
+}

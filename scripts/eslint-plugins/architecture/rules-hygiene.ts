@@ -1,7 +1,10 @@
+import { isForbiddenMathRandom } from "../../lib/code-hygiene-guards.ts";
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import {
   getContextFilename,
   getObjectPropertyName,
+  getRepoRelativePath,
+  getTsNodeForEslintNode,
   isTestFilePath,
   normalizePath,
   unwrapExpr,
@@ -592,6 +595,32 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
             if (receiver?.type === "Identifier" && receiver.name === "React") {
               context.report({ node, messageId: "routerReactLazy" });
             }
+          }
+        },
+      };
+    },
+  },
+
+  "no-math-random-id": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow Math.random() outside the locked MATH_RANDOM_ALLOWLIST by delegating to the shared isForbiddenMathRandom helper.",
+      },
+      schema: [],
+      messages: {
+        mathRandomId:
+          "Do not use Math.random() for IDs or security-sensitive values. Use crypto.randomUUID()/getRandomValues() or a typed domain ID generator; only the locked jitter/contract allowlist is exempt.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const relPath = getRepoRelativePath(context);
+      return {
+        MemberExpression(node: AstNodeLike) {
+          const tsNode = getTsNodeForEslintNode(context, node);
+          if (tsNode && isForbiddenMathRandom(relPath, tsNode)) {
+            context.report({ node, messageId: "mathRandomId" });
           }
         },
       };

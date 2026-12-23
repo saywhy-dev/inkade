@@ -1,0 +1,427 @@
+{
+  "packages/clipper-core/src/adapters/video-transcript.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/clipper-core/src/dom-utils.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/clipper-core/src/templates/dynamic-lookup.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor-host/src/bridge-contract.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor-host/src/mobile-editor-host-dispatch.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor-host/src/mobile-editor-read-selection.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor-host/src/mobile-editor-tap-to-edit.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/EditorMarqueeSelection.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/ArticleEditorChrome.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/slash-commands.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/use-article-editor-sync.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/useArticleEditorInstance.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/extensions/callout.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/menus/EditorContextMenu.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/menus/LinkBubblePopover.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/menus/TriggerCommandMenu.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/article/menus/block-turn-into.ts": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/article/menus/trigger-menu-row.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/article/node-views/CodeBlockNodeView.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/node-views/MathBlockNodeView.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/node-views/ToggleNodeView.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/node-views/WikilinkNodeView.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/composer/ComposerTriggerMenu.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/composer/DocMentionNode.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/composer/useComposerTriggers.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/AdeThreadChip.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/core/DocumentFindBar.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/FloatingTriggerMenu.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/MarginaliaReplyComposer.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/core/MarginaliaReplyParts.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/editor/src/core/SelectionActionBar.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/blocks/ArtifactDialogs.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/core/blocks/InkadeArtifactBlock.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/blocks/InkadeViewBlock.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/blocks/useArtifactSandboxFrame.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/blocks/useInkadeViewQuery.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/blocks/view-block-viewmodel.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/document-export-elements.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/document-export.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/extensions/atom-node-view-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/marginalia-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/core/marginalia-surfaces.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/markdown-pipeline.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/markdown/ragged-table-tokenizer.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/core/track-changes/InlineTrackChangesViewer.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/core/track-changes/SuggestionHunkCard.tsx": {
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "packages/editor/src/markdown/syntax-containers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/ProseMirrorOutlineEditor.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-diff-ops.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/OutlineToolbarHeader.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/outline-commands.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/outline-item-dnd.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/outline-reconcile-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/outline-reconcile.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/useOutlineEditorView.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/useOutlineNodeActions.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-editor/useOutlineSyncCoordinator.ts": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/outline/outline-schema.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/reader/ArticleReader.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/reader/article-reader/MarkdownComponents.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/reader/article-reader/reader-dom-helpers.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/reader/article-reader/reader-utils.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/reader/article-reader/useHighlightDomSync.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/render/DocumentHoverPreviewCard.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/task-embed/TaskBlockParts.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/template/LiquidTemplateEditor.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/template/TemplatePropertiesBuilder.tsx": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/template/TriggerRuleInput.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/composites/KbdChordGroup.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/composites/SelectPopoverList.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/ui/src/composites/SettingRow.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/composites/TagChipsInput.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/composites/notifier.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "packages/ui/src/control-ui/adapters/inkade-empty.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/control-ui/adapters/inkade-scroll-area.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/lib/overlay-scope.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/lib/shortcuts.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/primitives/domain-badges.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/primitives/drop-indicator.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "packages/ui/src/primitives/segmented-control.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/primitives/space-icon.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/ui/src/primitives/tag-pill.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  }
+}

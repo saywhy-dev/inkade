@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type * as ts from "typescript";
 
 export interface AstNodeLike {
   readonly type: string;
@@ -36,17 +37,25 @@ export interface ScopeLike {
   readonly references: readonly ScopeReferenceLike[];
 }
 
+interface ParserServicesLike {
+  readonly program?: ts.Program | null | undefined;
+  readonly esTreeNodeToTSNodeMap?: { get(key: object): ts.Node | undefined } | undefined;
+}
+
 export interface SourceCodeLike {
   getText(node?: unknown): string;
   getAllComments?(): readonly AstNodeLike[];
   getCommentsInside?(node: unknown): readonly AstNodeLike[];
   getCommentsBefore?(node: unknown): readonly AstNodeLike[];
   getScope?(node: unknown): ScopeLike;
+  readonly parserServices?: ParserServicesLike | undefined;
 }
 
 export interface EslintRuleContext {
   readonly filename?: string;
   readonly sourceCode?: SourceCodeLike;
+  readonly parserServices?: ParserServicesLike | undefined;
+  readonly cwd?: string | undefined;
   getFilename?(): string;
   getSourceCode?(): SourceCodeLike;
   report(descriptor: EslintReportDescriptor): void;
@@ -70,6 +79,27 @@ export function getContextFilename(context: EslintRuleContext): string {
 
 export function getContextSourceCode(context: EslintRuleContext): SourceCodeLike | undefined {
   return context.sourceCode ?? context.getSourceCode?.();
+}
+
+function getParserServices(context: EslintRuleContext): ParserServicesLike | null {
+  return context.sourceCode?.parserServices ?? context.parserServices ?? null;
+}
+
+export function getTsNodeForEslintNode(
+  context: EslintRuleContext,
+  node: object,
+): ts.Node | null {
+  const nodeMap = getParserServices(context)?.esTreeNodeToTSNodeMap;
+  if (!nodeMap) return null;
+  return nodeMap.get(node) ?? null;
+}
+
+export function getRepoRelativePath(context: EslintRuleContext): string {
+  const raw = normalizePath(getContextFilename(context));
+  if (!raw || raw === "<input>" || raw === "<text>") return raw;
+  const cwd = context.cwd ?? process.cwd();
+  const absolute = path.isAbsolute(raw) ? raw : path.resolve(cwd, raw);
+  return normalizePath(path.relative(cwd, absolute));
 }
 
 export function normalizePath(filePath: string): string {

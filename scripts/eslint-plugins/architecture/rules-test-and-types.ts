@@ -1,3 +1,5 @@
+import * as ts from "typescript";
+import { isParenAsUnknownAsAssertion } from "../../lib/code-health-report.ts";
 import type {
   AstNodeLike,
   EslintRuleContext,
@@ -8,6 +10,7 @@ import type {
 import {
   getContextFilename,
   getContextSourceCode,
+  getTsNodeForEslintNode,
   isTestFilePath,
   normalizePath,
   unwrapExpr,
@@ -907,6 +910,34 @@ export const testAndTypeRules: Record<string, EslintRuleModule> = {
       return {
         TSAsExpression: checkNeverAssertion,
         TSTypeAssertion: checkNeverAssertion,
+      };
+    },
+  },
+
+  "no-wrapped-double-cast": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow parenthesized `(x as unknown) as T` double casts using the shared code-health-report helper.",
+      },
+      schema: [],
+      messages: {
+        wrappedDoubleCast:
+          "Avoid `(x as unknown) as T`: it erases type safety through an intermediate unknown assertion. Use an explicit type guard, schema parser, or typed adapter instead.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const checkCast = (node: AstNodeLike): void => {
+        const tsNode = getTsNodeForEslintNode(context, node);
+        if (!tsNode || (!ts.isAsExpression(tsNode) && !ts.isTypeAssertionExpression(tsNode))) return;
+        if (isParenAsUnknownAsAssertion(tsNode)) {
+          context.report({ node, messageId: "wrappedDoubleCast" });
+        }
+      };
+      return {
+        TSAsExpression: checkCast,
+        TSTypeAssertion: checkCast,
       };
     },
   },
