@@ -8,6 +8,8 @@ import {
   type UserPreferences,
   type UserPreferencesPatch,
   type UserPreferencesRecord,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { userPreferences } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
@@ -71,10 +73,10 @@ export function createPreferencesOps(ctx: SqliteRepoContext) {
         .run();
       recordSyncChangeSync(ctx.sqlite, workspaceId, [
         {
-          entityType: "user_preferences",
+          entityType: CORE_ENTITY_TYPES.byKey.UserPreferences,
           entityId: principalKey,
-          op: "put",
-          scopeRootType: "user_preferences",
+          op: SYNC_CHANGELOG_OPS.byKey.Put,
+          scopeRootType: CORE_ENTITY_TYPES.byKey.UserPreferences,
           scopeRootId: principalKey,
           occurredAt: ts,
         },

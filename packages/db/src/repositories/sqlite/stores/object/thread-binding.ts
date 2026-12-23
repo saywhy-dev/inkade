@@ -13,10 +13,10 @@ function resolveSyncScopeRootSync(
   targetType: OpenEntityType,
   targetId: string,
 ): { readonly scopeRootType: SyncEntityType; readonly scopeRootId: string } {
-  if (targetType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return { scopeRootType: "document", scopeRootId: targetId };
+  if (targetType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return { scopeRootType: CORE_ENTITY_TYPES.byKey.Document, scopeRootId: targetId };
   if (targetType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
     const node = ctx.db.select({ documentId: outlineNodes.documentId }).from(outlineNodes).where(eq(outlineNodes.id, targetId)).get();
-    if (node) return { scopeRootType: "document", scopeRootId: node.documentId };
+    if (node) return { scopeRootType: CORE_ENTITY_TYPES.byKey.Document, scopeRootId: node.documentId };
   }
   return { scopeRootType: targetType as SyncEntityType, scopeRootId: targetId };
 }
@@ -28,7 +28,7 @@ function emitBindingSync(
 ): void {
   const scopeRoot = resolveSyncScopeRootSync(ctx, row.targetType, row.targetId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-    entityType: "thread_binding",
+    entityType: CORE_ENTITY_TYPES.byKey.ThreadBinding,
     entityId: row.id,
     op,
     scopeRootType: scopeRoot.scopeRootType,

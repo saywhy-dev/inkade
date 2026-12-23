@@ -1,4 +1,4 @@
-import { asSpaceId, createId, DOCUMENT_KINDS, DOCUMENT_VISIBILITIES, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
+import { asSpaceId, createId, DOCUMENT_KINDS, DOCUMENT_VISIBILITIES, ID_PREFIXES, type UpdateDocumentInput, CORE_ENTITY_TYPES, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { documentRevisions } from "../../../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "./types.ts";
 import { syncDocumentOutgoingLinksSync } from "./document-helpers.ts";
@@ -111,7 +111,7 @@ function syncUpdateFtsSync(
     upsertSearchIndexOnlySync(ctx.sqlite, {
       entityKey,
       workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: plan.current.kind,
       entityId: documentId,
       scopeRootId: documentId,
@@ -123,7 +123,7 @@ function syncUpdateFtsSync(
     enqueuePendingIndexJobSync(ctx.sqlite, {
       entityKey,
       workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
       scopeRootId: documentId,
       spaceId: plan.nextSpaceId,
@@ -137,7 +137,7 @@ function syncUpdateFtsSync(
   upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey,
     workspaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: plan.current.kind,
     entityId: documentId,
     scopeRootId: documentId,
@@ -159,10 +159,10 @@ function recordUpdateSyncChangeSync(
   if (plan.current.trashedAt !== null) return;
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
       spaceId: asSpaceId(plan.nextSpaceId),
       entitySubtype: plan.current.kind,

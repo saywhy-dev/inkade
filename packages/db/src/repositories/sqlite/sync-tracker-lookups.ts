@@ -9,6 +9,7 @@ import {
   type OpenEntityType,
   type SpaceId,
   type SyncEntityType,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import type { SyncChangeRecordInput } from "./stores/sync-audit/types.ts";
 
@@ -173,7 +174,7 @@ function makeChildEntry(
   return {
     entityType,
     entityId,
-    op: "put",
+    op: SYNC_CHANGELOG_OPS.byKey.Put,
     scopeRootType: root.entityType,
     scopeRootId: root.entityId,
     spaceId: overrides?.spaceId !== undefined ? overrides.spaceId : root.spaceId,

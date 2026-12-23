@@ -103,7 +103,7 @@ function emptyCapabilities(): SessionCapabilities {
     isUserPrincipal: false,
     isTokenPrincipal: false,
     workspaceRole: null,
-    effectiveWorkspaceRole: "viewer",
+    effectiveWorkspaceRole: WORKSPACE_ROLES.byKey.Viewer,
     isWorkspaceOwner: false,
     isWorkspaceAdmin: false,
     canManageWorkspaceAsUser: false,

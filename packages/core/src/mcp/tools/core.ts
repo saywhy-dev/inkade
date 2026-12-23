@@ -2,8 +2,9 @@ import { z } from "zod";
 import { ID_PREFIXES, documentIdSchema } from "../../ids.ts";
 import { DOCUMENT_KINDS, documentKindSchema } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 
@@ -15,8 +16,8 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
     description:
       "Return the caller's effective TokenScope, visible space IDs, and active MCP toolsets.",
     whenToUse: "Check permissions and visible Spaces before reading or mutating.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {},
@@ -36,8 +37,8 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Core,
     description: "List authorized Spaces with IDs, slugs, and slash paths (`path`).",
     whenToUse: "Discover Space hierarchy before browsing or creating documents.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -56,8 +57,8 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
     description:
       "Idempotently ensure a 1-to-N level Space path exists (creating missing segments). Root requires '*' write scope.",
     whenToUse: "Create or resolve nested Spaces (e.g. ['Research', '01-Board']) in one call.",
-    requiredPermission: "write",
-    actionCategory: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -118,8 +119,8 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Core,
     description: "Rename, reparent, reorder, or update metadata of an existing authorized Space.",
     whenToUse: "Reorganize or rename an existing Space without touching its documents.",
-    requiredPermission: "write",
-    actionCategory: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,

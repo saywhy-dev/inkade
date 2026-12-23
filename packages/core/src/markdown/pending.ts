@@ -50,7 +50,7 @@ function normalizePendingStatus(raw: unknown): InkadePendingStatus {
   if (normalized === "queued" || normalized === "error" || normalized === "generating") {
     return normalized;
   }
-  return "generating";
+  return INKADE_PENDING_STATUSES.byKey.Generating;
 }
 
 /**

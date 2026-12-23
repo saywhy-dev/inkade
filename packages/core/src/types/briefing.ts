@@ -222,9 +222,9 @@ export interface BriefingPresetTemplate {
 
 export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
   {
-    id: "morning_clips_rss",
+    id: BRIEFING_PRESET_IDS.byKey.MorningClipsRss,
     cronExpr: "30 7 * * *",
-    executionPath: "builtin_rag",
+    executionPath: BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag,
     promptTemplate:
       "Synthesize yesterday's captured web clips, RSS articles, and open tasks due today into a concise morning briefing with inline citations [1], [2] and clear action items.",
     sources: {
@@ -237,7 +237,7 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
       maxItemsPerSource: 10,
     },
     target: {
-      mode: "daily_section",
+      mode: BRIEFING_TARGET_MODES.byKey.DailySection,
       sectionHeading: "## Morning Clips & RSS Briefing",
       targetSpaceId: null,
       titleTemplate: "Morning Briefing · {{date}}",
@@ -245,9 +245,9 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
     },
   },
   {
-    id: "daily_tasks_focus",
+    id: BRIEFING_PRESET_IDS.byKey.DailyTasksFocus,
     cronExpr: "0 18 * * *",
-    executionPath: "builtin_rag",
+    executionPath: BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag,
     promptTemplate:
       "Compile today's task progress, blockers, and newly captured material into a concise end-of-day focus briefing with inline citations [1], [2] and a short next-action list.",
     sources: {
@@ -260,7 +260,7 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
       maxItemsPerSource: 12,
     },
     target: {
-      mode: "daily_section",
+      mode: BRIEFING_TARGET_MODES.byKey.DailySection,
       sectionHeading: "## Daily Focus Briefing",
       targetSpaceId: null,
       titleTemplate: "Daily Focus Briefing · {{date}}",
@@ -268,9 +268,9 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
     },
   },
   {
-    id: "weekly_review",
+    id: BRIEFING_PRESET_IDS.byKey.WeeklyReview,
     cronExpr: "0 17 * * 5",
-    executionPath: "builtin_rag",
+    executionPath: BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag,
     promptTemplate:
       "Compile a weekly knowledge synthesis across recent notes, clips, RSS feeds, and remaining open tasks with inline citations [1], [2] and next-week priorities.",
     sources: {
@@ -283,7 +283,7 @@ export const BRIEFING_PRESET_TEMPLATES: readonly BriefingPresetTemplate[] = [
       maxItemsPerSource: 15,
     },
     target: {
-      mode: "space_article",
+      mode: BRIEFING_TARGET_MODES.byKey.SpaceArticle,
       sectionHeading: "## Weekly Knowledge Review",
       targetSpaceId: null,
       titleTemplate: "Weekly Knowledge Review · {{date}}",

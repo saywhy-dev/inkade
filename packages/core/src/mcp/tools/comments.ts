@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ID_PREFIXES, bridgeSessionIdSchema, entityCommentIdSchema, threadBindingIdSchema } from "../../ids.ts";
-import { COMMENT_STATUS_FILTERS } from "../../domain-constants-pure.ts";
+import { COMMENT_STATUS_FILTERS, TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 import {
   COMMENT_ANCHOR_KINDS,
   COMMENT_COLORS,
@@ -10,7 +10,7 @@ import {
 } from "../../types/index.ts";
 import { openEntityTypeSchema } from "../../open-objects/types.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.values.map((k) => `'${k}'`).join("|");
@@ -124,9 +124,9 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
       "List, create, reply, update, resolve, or delete entity comments and quote/PDF marginalia (`cmt_*`), with optional @agent binding mention.",
     whenToUse:
       "Read or annotate documents, tasks, or projects with threaded comments and text_quote/pdf_region marginalia.",
-    requiredPermission: "append",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
     requiredEntityTypes: ["entity_comment"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -252,9 +252,9 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Comments,
     description: "Post an agent reply to an entity comment thread (`cmt_*`), optionally resolving it.",
     whenToUse: "Answer human marginalia or comment feedback after inspecting or patching the target.",
-    requiredPermission: "append",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
     requiredEntityTypes: ["entity_comment"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {

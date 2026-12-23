@@ -182,7 +182,7 @@ export interface QuietGovernanceSummary {
 }
 
 export const ADMIN_USER_SCOPE: TokenScope = {
-  permission: "admin",
+  permission: TOKEN_PERMISSIONS.byKey.Admin,
   spaceIds: "*",
   includeDescendants: true,
   denyHardDelete: false,
@@ -197,7 +197,7 @@ export const WORKSPACE_ROLE_RANK: Readonly<Record<WorkspaceRole, number>> = {
 };
 
 const EDITOR_WORKSPACE_SCOPE: TokenScope = {
-  permission: "write",
+  permission: TOKEN_PERMISSIONS.byKey.Write,
   spaceIds: "*",
   includeDescendants: true,
   denyHardDelete: true,
@@ -205,7 +205,7 @@ const EDITOR_WORKSPACE_SCOPE: TokenScope = {
 };
 
 const VIEWER_WORKSPACE_SCOPE: TokenScope = {
-  permission: "read",
+  permission: TOKEN_PERMISSIONS.byKey.Read,
   spaceIds: "*",
   includeDescendants: true,
   denyHardDelete: true,
@@ -632,11 +632,11 @@ export function quietModeToScopePatch(
 ): Pick<TokenScope, "permission" | "denyHardDelete"> {
   switch (mode) {
     case EXECUTION_MODES.byKey.Autonomous:
-      return { permission: "write", denyHardDelete: true };
+      return { permission: TOKEN_PERMISSIONS.byKey.Write, denyHardDelete: true };
     case EXECUTION_MODES.byKey.SandboxOnly:
-      return { permission: "append", denyHardDelete: true };
+      return { permission: TOKEN_PERMISSIONS.byKey.Append, denyHardDelete: true };
     case EXECUTION_MODES.byKey.ReadOnly:
-      return { permission: "read", denyHardDelete: true };
+      return { permission: TOKEN_PERMISSIONS.byKey.Read, denyHardDelete: true };
     default:
       return assertNever(mode, "ExecutionMode");
   }
@@ -651,28 +651,28 @@ export function deriveQuietGovernanceSummary(scope: TokenScope): QuietGovernance
   switch (scope.permission) {
     case TOKEN_PERMISSIONS.byKey.Admin:
       return {
-        mode: "autonomous",
+        mode: EXECUTION_MODES.byKey.Autonomous,
         allowedActions: ["read", "append", "write", "soft_delete", "admin"],
         blockedActions: scope.denyHardDelete ? ["hard_delete"] : [],
         rollbackGuaranteed: true,
       };
     case TOKEN_PERMISSIONS.byKey.Write:
       return {
-        mode: "autonomous",
+        mode: EXECUTION_MODES.byKey.Autonomous,
         allowedActions: ["read", "append", "write", "soft_delete"],
         blockedActions: ["hard_delete", "admin"],
         rollbackGuaranteed: true,
       };
     case TOKEN_PERMISSIONS.byKey.Append:
       return {
-        mode: "sandbox_only",
+        mode: EXECUTION_MODES.byKey.SandboxOnly,
         allowedActions: ["read", "append"],
         blockedActions: ["write", "soft_delete", "hard_delete", "admin"],
         rollbackGuaranteed: true,
       };
     case TOKEN_PERMISSIONS.byKey.Read:
       return {
-        mode: "read_only",
+        mode: EXECUTION_MODES.byKey.ReadOnly,
         allowedActions: ["read"],
         blockedActions: ["append", "write", "soft_delete", "hard_delete", "admin"],
         rollbackGuaranteed: true,

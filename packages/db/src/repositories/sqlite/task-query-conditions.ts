@@ -9,6 +9,7 @@ import {
   type ObjectQueryFilterLeaf,
   type TaskQuerySpec,
   type TaskScheduledState,
+  QUERY_FILTER_OPERATORS,
 } from "@inkade/core";
 import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
 
@@ -40,22 +41,22 @@ function fetchTerminalWorkflowStatusIdsSync(
 
 function completedBranchLeaves(terminalStatusIds: readonly string[]): ObjectQueryFilterLeaf[] {
   const branches: ObjectQueryFilterLeaf[] = [
-    { field: "completed_at", op: "neq", value: null },
-    { field: "canceled_at", op: "neq", value: null },
+    { field: "completed_at", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+    { field: "canceled_at", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
   ];
   if (terminalStatusIds.length > 0) {
-    branches.push({ field: "status_id", op: "in", value: [...terminalStatusIds] });
+    branches.push({ field: "status_id", op: QUERY_FILTER_OPERATORS.byKey.In, value: [...terminalStatusIds] });
   }
   return branches;
 }
 
 function buildOpenFilters(terminalStatusIds: readonly string[]): ObjectQueryFilterLeaf[] {
   const out: ObjectQueryFilterLeaf[] = [
-    { field: "completed_at", op: "eq", value: null },
-    { field: "canceled_at", op: "eq", value: null },
+    { field: "completed_at", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+    { field: "canceled_at", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
   ];
   for (const tid of terminalStatusIds) {
-    out.push({ field: "status_id", op: "neq", value: tid });
+    out.push({ field: "status_id", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: tid });
   }
   return out;
 }
@@ -89,7 +90,7 @@ function buildNullableColumnInClause(
   exclude: boolean,
 ): ObjectQueryFilterClause {
   if (!exclude) {
-    return { field, op: "in", value: [...values] };
+    return { field, op: QUERY_FILTER_OPERATORS.byKey.In, value: [...values] };
   }
   const neqLeaves: ObjectQueryFilterLeaf[] = values.map((v) => ({
     field,
@@ -98,7 +99,7 @@ function buildNullableColumnInClause(
   }));
   return {
     or: [
-      { field, op: "eq", value: null },
+      { field, op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
       neqLeaves.length === 1 && neqLeaves[0] ? neqLeaves[0] : { and: neqLeaves },
     ],
   };
@@ -110,7 +111,7 @@ function buildNonNullColumnInClauses(
   exclude: boolean,
 ): ObjectQueryFilterClause[] {
   if (!exclude) {
-    return [{ field, op: "in", value: [...values] }];
+    return [{ field, op: QUERY_FILTER_OPERATORS.byKey.In, value: [...values] }];
   }
   return values.map((v) => ({ field, op: "neq", value: v }));
 }
@@ -118,11 +119,11 @@ function buildNonNullColumnInClauses(
 function positiveDateBranchesForValue(value: string, today: string | null): ObjectQueryFilterBranch[] {
   if (!DATE_BUCKET_SET.has(value)) {
     return [
-      { field: "scheduled_date", op: "eq", value },
+      { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value },
       {
         and: [
-          { field: "scheduled_date", op: "eq", value: null },
-          { field: "due_date", op: "eq", value },
+          { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+          { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value },
         ],
       },
     ];
@@ -131,32 +132,32 @@ function positiveDateBranchesForValue(value: string, today: string | null): Obje
   switch (value) {
     case "today":
       return [
-        { field: "scheduled_date", op: "eq", value: today },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: today },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "eq", value: today },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: today },
           ],
         },
       ];
     case "overdue":
       return [
-        { field: "scheduled_date", op: "lt", value: today },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Lt, value: today },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "lt", value: today },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Lt, value: today },
           ],
         },
       ];
     case "tomorrow": {
       const p1 = addIsoDays(today, 1);
       return [
-        { field: "scheduled_date", op: "eq", value: p1 },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: p1 },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "eq", value: p1 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: p1 },
           ],
         },
       ];
@@ -167,15 +168,15 @@ function positiveDateBranchesForValue(value: string, today: string | null): Obje
       return [
         {
           and: [
-            { field: "scheduled_date", op: "gt", value: p1 },
-            { field: "scheduled_date", op: "lte", value: p7 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p1 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p7 },
           ],
         },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "gt", value: p1 },
-            { field: "due_date", op: "lte", value: p7 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p1 },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p7 },
           ],
         },
       ];
@@ -183,11 +184,11 @@ function positiveDateBranchesForValue(value: string, today: string | null): Obje
     case "upcoming": {
       const p7 = addIsoDays(today, 7);
       return [
-        { field: "scheduled_date", op: "gt", value: p7 },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p7 },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "gt", value: p7 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p7 },
           ],
         },
       ];
@@ -196,8 +197,8 @@ function positiveDateBranchesForValue(value: string, today: string | null): Obje
       return [
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "eq", value: null },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
           ],
         },
       ];
@@ -209,8 +210,8 @@ function positiveDateBranchesForValue(value: string, today: string | null): Obje
 function negatedTargetDateBranches(value: string, today: string | null): ObjectQueryFilterBranch[] | null {
   const bothNull: ObjectQueryFilterBranch = {
     and: [
-      { field: "scheduled_date", op: "eq", value: null },
-      { field: "due_date", op: "eq", value: null },
+      { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+      { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
     ],
   };
   if (!DATE_BUCKET_SET.has(value)) {
@@ -218,15 +219,15 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
       bothNull,
       {
         and: [
-          { field: "scheduled_date", op: "neq", value: null },
-          { field: "scheduled_date", op: "neq", value },
+          { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+          { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value },
         ],
       },
       {
         and: [
-          { field: "scheduled_date", op: "eq", value: null },
-          { field: "due_date", op: "neq", value: null },
-          { field: "due_date", op: "neq", value },
+          { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+          { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+          { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value },
         ],
       },
     ];
@@ -240,15 +241,15 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
         bothNull,
         {
           and: [
-            { field: "scheduled_date", op: "neq", value: null },
-            { field: "scheduled_date", op: "neq", value: d },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: d },
           ],
         },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "neq", value: null },
-            { field: "due_date", op: "neq", value: d },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: d },
           ],
         },
       ];
@@ -256,11 +257,11 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
     case "overdue":
       return [
         bothNull,
-        { field: "scheduled_date", op: "gte", value: today },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Gte, value: today },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "gte", value: today },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Gte, value: today },
           ],
         },
       ];
@@ -268,11 +269,11 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
       const p7 = addIsoDays(today, 7);
       return [
         bothNull,
-        { field: "scheduled_date", op: "lte", value: p7 },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p7 },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
-            { field: "due_date", op: "lte", value: p7 },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
+            { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p7 },
           ],
         },
       ];
@@ -282,15 +283,15 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
       const p7 = addIsoDays(today, 7);
       return [
         bothNull,
-        { field: "scheduled_date", op: "lte", value: p1 },
-        { field: "scheduled_date", op: "gt", value: p7 },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p1 },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p7 },
         {
           and: [
-            { field: "scheduled_date", op: "eq", value: null },
+            { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
             {
               or: [
-                { field: "due_date", op: "lte", value: p1 },
-                { field: "due_date", op: "gt", value: p7 },
+                { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Lte, value: p1 },
+                { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Gt, value: p7 },
               ],
             },
           ],
@@ -299,8 +300,8 @@ function negatedTargetDateBranches(value: string, today: string | null): ObjectQ
     }
     case "anytime":
       return [
-        { field: "scheduled_date", op: "neq", value: null },
-        { field: "due_date", op: "neq", value: null },
+        { field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
+        { field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
       ];
     default:
       return null;
@@ -379,9 +380,9 @@ function buildKeywordFilterClauseSync(
 ): ObjectQueryFilterClause {
   const pattern = `%${escapeSqlLike(trimmedQ.toLowerCase())}%`;
   const branches: ObjectQueryFilterLeaf[] = [
-    { field: "task_key", op: "contains", value: trimmedQ },
-    { field: "title", op: "contains", value: trimmedQ },
-    { field: "description_text", op: "contains", value: trimmedQ },
+    { field: "task_key", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+    { field: "title", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+    { field: "description_text", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
   ];
 
   const matchedProjRows = ctx.sqlite
@@ -392,7 +393,7 @@ function buildKeywordFilterClauseSync(
   if (matchedProjRows.length > 0) {
     branches.push({
       field: "project_id",
-      op: "in",
+      op: QUERY_FILTER_OPERATORS.byKey.In,
       value: matchedProjRows.map((r) => r.id),
     });
   }
@@ -409,7 +410,7 @@ function buildKeywordFilterClauseSync(
   if (matchedExtraRows.length > 0) {
     branches.push({
       field: "id",
-      op: "in",
+      op: QUERY_FILTER_OPERATORS.byKey.In,
       value: matchedExtraRows.map((r) => r.id),
     });
   }
@@ -433,9 +434,9 @@ export function appendScheduledStateFilter(
   scheduledState: TaskScheduledState | undefined,
 ): void {
   if (scheduledState === TASK_SCHEDULED_STATES.byKey.Unscheduled) {
-    filters.push({ field: "scheduled_date", op: "eq", value: null });
+    filters.push({ field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null });
   } else if (scheduledState === TASK_SCHEDULED_STATES.byKey.Scheduled) {
-    filters.push({ field: "scheduled_date", op: "neq", value: null });
+    filters.push({ field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null });
   }
 }
 
@@ -503,7 +504,7 @@ export function translateTaskSpecToAstPartsSync(
           } else {
             const ids = findTaskIdsWithTagKeysSync(ctx, workspaceId, matchedKeys);
             if (ids.length === 0) return { failClosed: true, filters: [] };
-            filters.push({ field: "id", op: "in", value: ids.slice(0, 500) });
+            filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: ids.slice(0, 500) });
           }
         }
         break;
@@ -516,13 +517,13 @@ export function translateTaskSpecToAstPartsSync(
           .all(workspaceId);
         const boundIds = boundRows.map((r) => r.target_id);
         const posBranches: ObjectQueryFilterLeaf[] = [
-          { field: "delegated_binding_id", op: "neq", value: null },
+          { field: "delegated_binding_id", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
         ];
         if (boundIds.length > 0) {
-          posBranches.push({ field: "id", op: "in", value: boundIds });
+          posBranches.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: boundIds });
         }
         const negLeaves: ObjectQueryFilterLeaf[] = [
-          { field: "delegated_binding_id", op: "eq", value: null },
+          { field: "delegated_binding_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null },
           ...boundIds.map((id) => ({ field: "id" as const, op: "neq" as const, value: id })),
         ];
         const res = appendBooleanFilters(

@@ -9,6 +9,8 @@ import {
   type DocumentTemplate,
   type TemplateId,
   type UpdateDocumentTemplateInput,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documentTemplates } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
@@ -102,10 +104,10 @@ export function createDocumentTemplateOp(
     ctx.db.insert(documentTemplates).values(row).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
       {
-        entityType: "document_template",
+        entityType: CORE_ENTITY_TYPES.byKey.DocumentTemplate,
         entityId: row.id,
-        op: "put",
-        scopeRootType: "workspace",
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace,
         scopeRootId: workspaceId,
         occurredAt: ts,
       },
@@ -166,10 +168,10 @@ export function updateDocumentTemplateOp(
     }
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
       {
-        entityType: "document_template",
+        entityType: CORE_ENTITY_TYPES.byKey.DocumentTemplate,
         entityId: updated.id,
-        op: "put",
-        scopeRootType: "workspace",
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace,
         scopeRootId: workspaceId,
         occurredAt: ts,
       },
@@ -197,10 +199,10 @@ export function deleteDocumentTemplateOp(
     ctx.db.delete(documentTemplates).where(eq(documentTemplates.id, templateId)).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
       {
-        entityType: "document_template",
+        entityType: CORE_ENTITY_TYPES.byKey.DocumentTemplate,
         entityId: templateId,
-        op: "del",
-        scopeRootType: "workspace",
+        op: SYNC_CHANGELOG_OPS.byKey.Del,
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace,
         scopeRootId: workspaceId,
       },
     ]);

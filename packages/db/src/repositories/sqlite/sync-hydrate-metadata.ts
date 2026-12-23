@@ -10,6 +10,7 @@ import {
   PROPERTY_SCHEMA_SCOPE_TYPES,
   type ContextPack,
   type OpenEntityType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   calendarEventsCache,
@@ -102,10 +103,10 @@ export function hydrateSavedViewEntities(
     const syncSeq = viewMap.get(row.id);
     if (syncSeq === undefined) continue;
     results.push({
-      entityType: "saved_view",
+      entityType: CORE_ENTITY_TYPES.byKey.SavedView,
       entityId: row.id,
       syncSeq,
-      scopeRootType: "saved_view",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
       scopeRootId: row.id,
       spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
       data: mapped,
@@ -155,7 +156,7 @@ export function hydrateEntityPropertySchemaEntities(
           : "entity_property_schema";
     const scopeRootId = row.scopeId ?? row.id;
     results.push({
-      entityType: "entity_property_schema",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
       entityId: row.id,
       syncSeq,
       scopeRootType,
@@ -189,10 +190,10 @@ export function hydrateUserPreferencesEntity(
   const parsed = parseJsonWithSchema(row.prefsJson, jsonRecordSchema, null);
   return [
     {
-      entityType: "user_preferences",
+      entityType: CORE_ENTITY_TYPES.byKey.UserPreferences,
       entityId: row.principalKey,
       syncSeq,
-      scopeRootType: "user_preferences",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.UserPreferences,
       scopeRootId: row.principalKey,
       spaceId: null,
       data: {

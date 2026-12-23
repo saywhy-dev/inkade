@@ -12,6 +12,7 @@ import {
   type EntityType,
   type StorageBucketsResponse,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
@@ -197,7 +198,7 @@ export function createStorageStatsOps(ctx: SqliteRepoContext) {
           workspaceIdExpr: "d.workspace_id",
           entityIdExpr: "d.id",
           spaceIdCol: "d.space_id",
-          fixedEntityType: "document",
+          fixedEntityType: CORE_ENTITY_TYPES.byKey.Document,
           entitySubtypeCol: "d.kind",
           visibilityCol: "d.visibility",
           trustTierCol: "d.trust_tier",
@@ -348,7 +349,7 @@ export function createStorageStatsOps(ctx: SqliteRepoContext) {
           workspaceIdExpr: "t.workspace_id",
           entityIdExpr: "t.id",
           spaceIdCol: "t.space_id",
-          fixedEntityType: "task",
+          fixedEntityType: CORE_ENTITY_TYPES.byKey.Task,
           trustTierCol: "t.trust_tier",
         },
       );

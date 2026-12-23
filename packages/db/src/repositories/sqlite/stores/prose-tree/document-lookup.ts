@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { asDocumentId, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { asDocumentId, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary, CORE_ENTITY_TYPES } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type {
   FindDocumentBySourceUrlOptions,
@@ -144,7 +144,7 @@ function buildInboxScopeConditions(
       workspaceCol: documents.workspaceId,
       spaceIdCol: documents.spaceId,
       entityIdCol: documents.id,
-      fixedEntityType: "document",
+      fixedEntityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtypeCol: documents.kind,
       trashedAtCol: documents.trashedAt,
       visibilityCol: documents.visibility,

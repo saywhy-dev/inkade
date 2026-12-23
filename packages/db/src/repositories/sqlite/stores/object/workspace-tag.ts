@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { normalizeTagKey, type EntityTypePattern, type WorkspaceId, type WorkspaceTagEntry, type WorkspaceTagMeta } from "@inkade/core";
+import { normalizeTagKey, type EntityTypePattern, type WorkspaceId, type WorkspaceTagEntry, type WorkspaceTagMeta, CORE_ENTITY_TYPES, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { workspaceTags } from "../../../../schema/sqlite.ts";
 import type { WorkspaceTagDeleteResult, WorkspaceTagMetaPatchInput, WorkspaceTagMutationResult } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -148,7 +148,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
         recordSyncChangeSync(
           ctx.sqlite,
           workspaceId,
-          [{ entityType: "workspace_tag", entityId: storedTagKey, op: "put", scopeRootType: "workspace_tag", scopeRootId: storedTagKey, occurredAt: ts }],
+          [{ entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, entityId: storedTagKey, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, scopeRootId: storedTagKey, occurredAt: ts }],
           ts,
         );
         return mapWorkspaceTagRow(row);
@@ -224,9 +224,9 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
             .delete(workspaceTags)
             .where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, srcRow.tagKey)))
             .run();
-          syncEntries.push({ entityType: "workspace_tag", entityId: srcRow.tagKey, op: "del", scopeRootType: "workspace_tag", scopeRootId: srcRow.tagKey, occurredAt: ts });
+          syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, entityId: srcRow.tagKey, op: SYNC_CHANGELOG_OPS.byKey.Del, scopeRootType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, scopeRootId: srcRow.tagKey, occurredAt: ts });
         }
-        syncEntries.push({ entityType: "workspace_tag", entityId: targetTag, op: "put", scopeRootType: "workspace_tag", scopeRootId: targetTag, occurredAt: ts });
+        syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, entityId: targetTag, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, scopeRootId: targetTag, occurredAt: ts });
 
         const rewriteResult =
           targetTag !== sourceTag || existingSourceRows.some((r) => r.tagKey !== targetTag)
@@ -257,7 +257,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
 
         for (const existingMeta of existingMetas) {
           ctx.db.delete(workspaceTags).where(and(eq(workspaceTags.workspaceId, workspaceId), eq(workspaceTags.tagKey, existingMeta.tagKey))).run();
-          syncEntries.push({ entityType: "workspace_tag", entityId: existingMeta.tagKey, op: "del", scopeRootType: "workspace_tag", scopeRootId: existingMeta.tagKey, occurredAt: ts });
+          syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, entityId: existingMeta.tagKey, op: SYNC_CHANGELOG_OPS.byKey.Del, scopeRootType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, scopeRootId: existingMeta.tagKey, occurredAt: ts });
         }
 
         const { affectedEntities, updatedSavedViewIds } = rewriteAllTagReferenceSitesSync(ctx, workspaceId, tagKey, null, ts, syncEntries);

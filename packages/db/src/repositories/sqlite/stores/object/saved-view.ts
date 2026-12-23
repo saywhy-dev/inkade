@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { asSpaceId, createId, ID_PREFIXES, InkadeError, LIBRARY_VIEW_MODES, SAVED_VIEW_TARGETS, type CreateSavedViewInput, type OpenEntityType, type SavedView, type SavedViewDisplayMode, type SavedViewId, type UpdateSavedViewInput, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, createId, ID_PREFIXES, InkadeError, LIBRARY_VIEW_MODES, SAVED_VIEW_DISPLAY_MODES, SAVED_VIEW_TARGETS, type CreateSavedViewInput, type OpenEntityType, type SavedView, type SavedViewDisplayMode, type SavedViewId, type UpdateSavedViewInput, type WorkspaceId, CORE_ENTITY_TYPES, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { savedViews } from "../../../../schema/sqlite.ts";
 import type { ListSavedViewsOptions } from "../object.store.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
@@ -17,9 +17,9 @@ function encodeNullableJsonPatch<T>(
 function resolveTargetEntityType(input: CreateSavedViewInput): OpenEntityType {
   if (input.targetEntityType) return input.targetEntityType;
   if (input.filter?.targetEntityType) return input.filter.targetEntityType;
-  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Tasks) return "task";
-  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Projects) return "project";
-  return "document";
+  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Tasks) return CORE_ENTITY_TYPES.byKey.Task;
+  if (input.filter?.target === SAVED_VIEW_TARGETS.byKey.Projects) return CORE_ENTITY_TYPES.byKey.Project;
+  return CORE_ENTITY_TYPES.byKey.Document;
 }
 
 function resolveDisplayMode(input: CreateSavedViewInput): SavedViewDisplayMode {
@@ -27,7 +27,7 @@ function resolveDisplayMode(input: CreateSavedViewInput): SavedViewDisplayMode {
   if (input.filter?.viewMode === LIBRARY_VIEW_MODES.byKey.Table || input.filter?.viewMode === LIBRARY_VIEW_MODES.byKey.Board) {
     return input.filter.viewMode;
   }
-  return "grid";
+  return SAVED_VIEW_DISPLAY_MODES.byKey.Grid;
 }
 
 export function createSavedViewStore(ctx: SqliteRepoContext) {
@@ -106,10 +106,10 @@ export function createSavedViewStore(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "saved_view",
+              entityType: CORE_ENTITY_TYPES.byKey.SavedView,
               entityId: row.id,
-              op: "put",
-              scopeRootType: "saved_view",
+              op: SYNC_CHANGELOG_OPS.byKey.Put,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
               scopeRootId: row.id,
               spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
               occurredAt: ts,
@@ -181,10 +181,10 @@ export function createSavedViewStore(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "saved_view",
+              entityType: CORE_ENTITY_TYPES.byKey.SavedView,
               entityId: mapped.id,
-              op: "put",
-              scopeRootType: "saved_view",
+              op: SYNC_CHANGELOG_OPS.byKey.Put,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
               scopeRootId: mapped.id,
               spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
               occurredAt: ts,
@@ -216,10 +216,10 @@ export function createSavedViewStore(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "saved_view",
+              entityType: CORE_ENTITY_TYPES.byKey.SavedView,
               entityId: viewId,
-              op: "del",
-              scopeRootType: "saved_view",
+              op: SYNC_CHANGELOG_OPS.byKey.Del,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
               scopeRootId: viewId,
               occurredAt: ts,
             },

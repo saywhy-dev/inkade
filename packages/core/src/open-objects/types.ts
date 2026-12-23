@@ -28,10 +28,20 @@ import {
   isCustomEntityType,
   type CustomEntityType,
 } from "./custom-entity-type-pure.ts";
-import { OBJECT_DEFAULT_LAYOUTS, type ObjectDefaultLayout } from "../domain-constants-pure.ts";
+import {
+  OBJECT_BLOB_SOURCES,
+  OBJECT_DEFAULT_LAYOUTS,
+  type ObjectBlobSource,
+  type ObjectDefaultLayout,
+} from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
-export { OBJECT_DEFAULT_LAYOUTS, type ObjectDefaultLayout };
+export {
+  OBJECT_BLOB_SOURCES,
+  OBJECT_DEFAULT_LAYOUTS,
+  type ObjectBlobSource,
+  type ObjectDefaultLayout,
+};
 
 export {
   CUSTOM_ENTITY_TYPE_RE,
@@ -461,8 +471,6 @@ export const OBJECT_BLOB_ROLES = /*#__PURE__*/ defineLiteralSet([
 export type ObjectBlobRole = (typeof OBJECT_BLOB_ROLES.values)[number];
 export const objectBlobRoleSchema = z.enum(OBJECT_BLOB_ROLES.values);
 
-export const OBJECT_BLOB_SOURCES = /*#__PURE__*/ defineLiteralSet(["explicit", "inline_ref"]);
-export type ObjectBlobSource = (typeof OBJECT_BLOB_SOURCES.values)[number];
 export const objectBlobSourceSchema = z.enum(OBJECT_BLOB_SOURCES.values);
 
 export interface ObjectBlobRecord {

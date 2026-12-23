@@ -8,6 +8,8 @@ import {
   type EntityLinkRelationKind,
   type OpenEntityType,
   type ExtractedWikilink,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_REANCHOR_STATUSES,
 } from "@inkade/core";
 import type { InkadeSqliteDb } from "../../../client.ts";
 import { entityLinks } from "../../../schema/sqlite.ts";
@@ -310,13 +312,13 @@ export function replaceOutgoingEntityLinksSync(
       srcType: params.srcType,
       srcId: params.srcId,
       srcSpaceId: params.srcSpaceId,
-      dstType: "document",
+      dstType: CORE_ENTITY_TYPES.byKey.Document,
       dstId: preparedLink.dstId,
       dstSpaceId: preparedLink.dstSpaceId,
       dstUnresolvedKey: preparedLink.dstUnresolvedKey,
       relationKind,
       anchorJson: preparedLink.anchorJson,
-      reanchorStatus: "anchored",
+      reanchorStatus: ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored,
       version: 1,
       createdAt: ts,
       updatedAt: ts,

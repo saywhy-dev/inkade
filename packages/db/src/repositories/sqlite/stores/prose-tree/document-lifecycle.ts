@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, CORE_ENTITY_TYPES, DOCUMENT_KINDS, InkadeError, type DocumentRecord, type EntityType, type SyncEntityType, type UserId } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, computeGuidanceContentHash, CORE_ENTITY_TYPES, DOCUMENT_KINDS, InkadeError, type DocumentRecord, type EntityType, type SyncEntityType, type UserId, CONTENT_TRUST_TIERS, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { documents, entityLinks, objects, outlineNodes } from "../../../../schema/sqlite.ts";
 import {
   requireDocumentSync,
@@ -65,10 +65,10 @@ export function trashDocumentSync(
   deleteSearchIndexByScopeRootSync(ctx.sqlite, documentId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
-      op: "del",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Del,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
       spaceId: asSpaceId(current.spaceId),
       entitySubtype: current.kind,
@@ -120,10 +120,10 @@ export function restoreDocumentSync(
   const spaceId = asSpaceId(current.spaceId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
       spaceId,
       entitySubtype: current.kind,
@@ -132,7 +132,7 @@ export function restoreDocumentSync(
     },
   ]);
   recordRestoredEntityChildrenSync(ctx.sqlite, workspaceId, {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: documentId,
     spaceId,
     entitySubtype: current.kind,
@@ -185,7 +185,7 @@ export function attestDocumentOwnerSync(
 
   const updatedRow: typeof documents.$inferSelect = {
     ...current,
-    trustTier: "owner_authored",
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     ownerAttestedAt: attestedAt,
     ownerAttestedBy: input.attestedBy,
     ownerAttestedHash: canonicalHash,
@@ -195,10 +195,10 @@ export function attestDocumentOwnerSync(
   upsertDocumentSearchIndexSync(ctx.sqlite, updatedRow, ts);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
       spaceId: asSpaceId(current.spaceId),
       entitySubtype: current.kind,
@@ -292,10 +292,10 @@ export function hardDeleteDocumentSync(
   orphanIncomingEntityLinksSync(ctx, workspaceId, "document", [documentId], ts);
   orphanIncomingEntityLinksSync(ctx, workspaceId, "outline_node", childNodeIds, ts);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: documentId,
-    op: "del",
-    scopeRootType: "document",
+    op: SYNC_CHANGELOG_OPS.byKey.Del,
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
     scopeRootId: documentId,
     spaceId: asSpaceId(current.spaceId),
     entitySubtype: current.kind,
@@ -339,10 +339,10 @@ export function setDocumentUnreadAgentUpdateSync(
   if (current.trashedAt === null) {
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: documentId,
-        op: "put",
-        scopeRootType: "document",
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: documentId,
         spaceId: asSpaceId(current.spaceId),
         entitySubtype: current.kind,
@@ -364,17 +364,17 @@ export function addDocumentTagsToDocSync(
   const tags = addEntityTagsSync(ctx, {
     workspaceId,
     spaceId: doc.spaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: documentId,
     tags: extraTags,
   });
   if (doc.trashedAt === null) {
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: documentId,
-        op: "put",
-        scopeRootType: "document",
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: documentId,
         spaceId: asSpaceId(doc.spaceId),
         entitySubtype: doc.kind,

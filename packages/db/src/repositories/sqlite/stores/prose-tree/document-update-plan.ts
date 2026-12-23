@@ -12,6 +12,7 @@ import {
   type DocumentStatus,
   type ParsedMarkdownDocument,
   type UpdateDocumentInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { documentTriage, documents } from "../../../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "./types.ts";
@@ -366,7 +367,7 @@ export function resolveSavedTagsSync(
     return replaceEntityTagsSync(ctx, {
       workspaceId,
       spaceId: plan.nextSpaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
       tags: [...input.tags, ...inlineTags],
     });
@@ -375,7 +376,7 @@ export function resolveSavedTagsSync(
     return addEntityTagsSync(ctx, {
       workspaceId,
       spaceId: plan.nextSpaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
       tags: inlineTags,
     });

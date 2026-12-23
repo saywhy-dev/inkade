@@ -9,8 +9,9 @@ import {
   semanticSearchModeSchema,
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.values.map((m) => `'${m}'`).join("|");
@@ -23,9 +24,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description:
       "Search authorized documents, outline nodes, tasks, projects, and comments (`mode`: 'hybrid' default, 'keyword' FTS5, or 'semantic').",
     whenToUse: "Find knowledge by keyword or concept across Spaces, Projects, entity types, or tags.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document", "outline_node", "task", "project", "entity_comment"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -65,9 +66,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Docs,
     description: "List paginated document summaries filtered by Space, kind, tag, or pinned flag.",
     whenToUse: "Browse documents with `total`/`hasMore`/`nextCursor` keyset pagination.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -96,9 +97,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description:
       "Read a document by `documentId` or `spaceSlug/docSlug` with Markdown, heading TOC, outline nodes, and `maxChars` guard.",
     whenToUse: "Inspect latest `version`, headings, and content before patching or summarizing.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -130,9 +131,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description:
       "List revision history for a document, or compute unified diff when `fromVersion` and `toVersion` are given.",
     whenToUse: "Inspect change history or diff exact edits between two versions.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -166,9 +167,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     description:
       "Validate upload permission and return HTTP endpoint instructions for binary attachments.",
     whenToUse: "Get upload endpoint metadata before posting an image or PDF.",
-    requiredPermission: "append",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
     requiredEntityTypes: ["document"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -208,8 +209,8 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
       "List Context Packs when `slug` is omitted, or render a BPE-budgeted Context Pack by `slug`.",
     whenToUse:
       "Discover packs (omit `slug`) or fetch curated multi-entity project context in one call (pass `slug`).",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -248,9 +249,9 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Docs,
     description: "List reusable document and daily outline templates.",
     whenToUse: "Discover template IDs before calling `create_from_template`.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document", "document_template"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {

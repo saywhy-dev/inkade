@@ -20,6 +20,8 @@ import {
   type DocumentRevisionSummary,
   type PaginatedDocumentRevisionsResponse,
   type RevisionId,
+  BOUND_CURSOR_DOMAINS,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 import { documentRevisions } from "../../../../schema/sqlite.ts";
 import {
@@ -37,7 +39,7 @@ import {
   recordOutlinePostMutationRevisionSync,
 } from "./revision-helpers.ts";
 
-const REVISION_SORT: readonly BoundCursorSortEntry[] = [{ field: "version", dir: "desc" }];
+const REVISION_SORT: readonly BoundCursorSortEntry[] = [{ field: "version", dir: SORT_DIRECTIONS.byKey.Desc }];
 
 function buildRevisionFingerprint(documentId: string, scopeHash?: string): string {
   return computeBoundCursorFingerprint({
@@ -54,7 +56,7 @@ function decodeRevisionCursorVersion(
   scopeHash?: string,
 ): number {
   const payload = decodeBoundCursor(cursor, {
-    domain: "revisions",
+    domain: BOUND_CURSOR_DOMAINS.byKey.Revisions,
     fingerprint: buildRevisionFingerprint(documentId, scopeHash),
     sort: REVISION_SORT,
     keyLength: 1,
@@ -134,7 +136,7 @@ export class RevisionOps {
       const nextCursor =
         hasMore && lastRow
           ? encodeBoundCursor({
-              domain: "revisions",
+              domain: BOUND_CURSOR_DOMAINS.byKey.Revisions,
               fingerprint,
               sort: REVISION_SORT,
               key: [lastRow.version],
@@ -342,7 +344,7 @@ export function listRevisionSummariesPage(
     const nextCursor =
       hasMore && lastRow
         ? encodeBoundCursor({
-            domain: "revisions",
+            domain: BOUND_CURSOR_DOMAINS.byKey.Revisions,
             fingerprint,
             sort: REVISION_SORT,
             key: [lastRow.version],

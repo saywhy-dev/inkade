@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { asContextPackId, contextPackRulesSchema, createId, ID_PREFIXES, InkadeError, parseJsonWithSchema, slugifyContextPackName, type ContextPack, type ContextPackId, type CreateContextPackInput, type UpdateContextPackInput, type WorkspaceId } from "@inkade/core";
+import { asContextPackId, contextPackRulesSchema, createId, ID_PREFIXES, InkadeError, parseJsonWithSchema, slugifyContextPackName, type ContextPack, type ContextPackId, type CreateContextPackInput, type UpdateContextPackInput, type WorkspaceId, CORE_ENTITY_TYPES, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { contextPacks } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapContextPackRow } from "../../mappers/workspace.ts";
@@ -82,10 +82,10 @@ export function createContextPackStore(ctx: SqliteRepoContext) {
         ctx.db.insert(contextPacks).values(row).run();
         recordSyncChangeSync(ctx.sqlite, workspaceId, [
           {
-            entityType: "context_pack",
+            entityType: CORE_ENTITY_TYPES.byKey.ContextPack,
             entityId: row.id,
-            op: "put",
-            scopeRootType: "context_pack",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.ContextPack,
             scopeRootId: row.id,
             occurredAt: ts,
           },
@@ -148,10 +148,10 @@ export function createContextPackStore(ctx: SqliteRepoContext) {
       if (!updated) throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
         recordSyncChangeSync(ctx.sqlite, workspaceId, [
           {
-            entityType: "context_pack",
+            entityType: CORE_ENTITY_TYPES.byKey.ContextPack,
             entityId: updated.id,
-            op: "put",
-            scopeRootType: "context_pack",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.ContextPack,
             scopeRootId: updated.id,
             occurredAt: ts,
           },
@@ -171,10 +171,10 @@ export function createContextPackStore(ctx: SqliteRepoContext) {
         ctx.db.delete(contextPacks).where(eq(contextPacks.id, existing.id)).run();
         recordSyncChangeSync(ctx.sqlite, workspaceId, [
           {
-            entityType: "context_pack",
+            entityType: CORE_ENTITY_TYPES.byKey.ContextPack,
             entityId: existing.id,
-            op: "del",
-            scopeRootType: "context_pack",
+            op: SYNC_CHANGELOG_OPS.byKey.Del,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.ContextPack,
             scopeRootId: existing.id,
           },
         ]);

@@ -14,6 +14,9 @@ import {
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
+  WORKFLOW_STATE_CATEGORIES,
 } from "@inkade/core";
 import { projectMilestones, projects, spaces, tasks, workflowStates } from "../../schema/sqlite.ts";
 import { orphanIncomingEntityLinksSync } from "./stores/prose-tree/document-lifecycle.ts";
@@ -83,8 +86,8 @@ export function resolveDefaultWorkflowStateForTaskSync(
   ctx: SqliteRepoContext, workspaceId: WorkspaceId, spaceId: string, projectId: string | null,
 ): WorkflowStateId {
   const scopes: { scopeType: WorkflowScopeType; scopeId: string | null }[] = [];
-  if (projectId) scopes.push({ scopeType: "project", scopeId: projectId });
-  scopes.push({ scopeType: "space", scopeId: spaceId }, { scopeType: "workspace", scopeId: null });
+  if (projectId) scopes.push({ scopeType: WORKFLOW_SCOPE_TYPES.byKey.Project, scopeId: projectId });
+  scopes.push({ scopeType: WORKFLOW_SCOPE_TYPES.byKey.Space, scopeId: spaceId }, { scopeType: WORKFLOW_SCOPE_TYPES.byKey.Workspace, scopeId: null });
   for (const s of scopes) {
     const row = ctx.db.select({ id: workflowStates.id }).from(workflowStates)
       .where(and(
@@ -112,11 +115,11 @@ export function resolveTaskStatusTransitionSync(
   }
   if (flags.completed === true) {
     const id = findWorkflowStateByCategorySync(ctx, workspaceId, spaceId, projectId, "completed");
-    if (id) return { statusId: id, category: "completed" };
+    if (id) return { statusId: id, category: WORKFLOW_STATE_CATEGORIES.byKey.Completed };
   }
   if (flags.canceled === true) {
     const id = findWorkflowStateByCategorySync(ctx, workspaceId, spaceId, projectId, "canceled");
-    if (id) return { statusId: id, category: "canceled" };
+    if (id) return { statusId: id, category: WORKFLOW_STATE_CATEGORIES.byKey.Canceled };
   }
   if (flags.completed === false || flags.canceled === false) {
     const id = findWorkflowStateByCategorySync(ctx, workspaceId, spaceId, projectId, "unstarted")
@@ -209,26 +212,26 @@ export function syncTaskIndexAndChangeSync(
   const spaceId = asSpaceId(input.spaceId);
   if (input.ensureRoot) {
     upsertObjectRootSync(ctx.db, {
-      workspaceId: asWorkspaceId(input.workspaceId), entityType: "task", entityId: input.taskId, spaceId, trashedAt: input.trashedAt,
+      workspaceId: asWorkspaceId(input.workspaceId), entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.taskId, spaceId, trashedAt: input.trashedAt,
     });
   }
   if (input.trashedAt !== null) {
     deleteEntitySearchIndexSync(ctx.sqlite, "task", input.taskId);
     recordSyncChangeSync(ctx.sqlite, input.workspaceId, [{
-      entityType: "task", entityId: input.taskId, op: "del", scopeRootType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.taskId, op: SYNC_CHANGELOG_OPS.byKey.Del, scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
       scopeRootId: input.taskId, spaceId, entitySubtype: input.sourceKind, occurredAt: input.occurredAt,
     }], input.occurredAt);
     return;
   }
   const body = [input.taskKey ?? "", input.descriptionText, ...input.tags].filter(Boolean).join("\n");
   upsertSearchIndexAndFtsSync(ctx.sqlite, {
-    entityKey: `tsk:${input.taskId}`, workspaceId: input.workspaceId, entityType: "task",
+    entityKey: `tsk:${input.taskId}`, workspaceId: input.workspaceId, entityType: CORE_ENTITY_TYPES.byKey.Task,
     entitySubtype: input.sourceKind, entityId: input.taskId, scopeRootId: input.taskId,
     projectId: input.projectId, spaceId: input.spaceId, trustTier: input.trustTier,
     trashedAt: null, updatedAt: input.occurredAt, title: input.title, body,
   });
   recordSyncChangeSync(ctx.sqlite, input.workspaceId, [{
-    entityType: "task", entityId: input.taskId, op: "put", scopeRootType: "task",
+    entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.taskId, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
     scopeRootId: input.taskId, spaceId, entitySubtype: input.sourceKind, occurredAt: input.occurredAt,
   }], input.occurredAt);
 }
@@ -278,7 +281,7 @@ export function restoreTaskSync(
     taskKey: row.taskKey, tags: tagsMap.get(taskId) ?? [], trashedAt: null, occurredAt: ts,
   });
   recordRestoredEntityChildrenSync(ctx.sqlite, workspaceId, {
-    entityType: "task", entityId: taskId, spaceId: asSpaceId(row.spaceId), entitySubtype: row.sourceKind,
+    entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: taskId, spaceId: asSpaceId(row.spaceId), entitySubtype: row.sourceKind,
   });
 }
 
@@ -301,7 +304,7 @@ export function hardDeleteTaskTreeSync(
   const deletedIds: TaskId[] = [];
   for (const node of leafToRoot) {
     recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-      entityType: "task", entityId: node.id, op: "del", scopeRootType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: node.id, op: SYNC_CHANGELOG_OPS.byKey.Del, scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
       scopeRootId: node.id, spaceId: asSpaceId(node.spaceId), entitySubtype: node.sourceKind, occurredAt: ts,
     }], ts);
     deleteScopeRootChildChecksumsSync(ctx.sqlite, workspaceId, "task", node.id);

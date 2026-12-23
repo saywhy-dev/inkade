@@ -8,8 +8,9 @@ import {
   artifactSourcesArraySchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 /**
  * Strict handler-boundary schema for `upsert_document_artifact` separating create vs. optimistic-locked update
@@ -50,9 +51,9 @@ export const ARTIFACTS_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Artifacts,
     description: "Pre-flight check artifact HTML against 512 KiB cap, CSP, `<title>`, and capabilities.",
     whenToUse: "Validate single-file HTML before calling `upsert_document_artifact`.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document_artifact", "document"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -77,9 +78,9 @@ export const ARTIFACTS_MCP_TOOL_DEFINITIONS = {
     description:
       "Create an interactive HTML artifact on `documentId`, or update `artifactId` with optimistic `ifMatchSha256`.",
     whenToUse: "Embed or revise an interactive calculator, chart, or visual widget in an article.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document_artifact", "document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,

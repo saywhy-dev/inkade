@@ -14,6 +14,7 @@ import {
   type DocumentArtifact,
   type DocumentArtifactSummary,
   type DocumentAsset,
+  ATTACHMENT_EXTRACTION_STATUSES,
 } from "@inkade/core";
 import type { blobDerivatives, blobs, documentArtifacts, documentAssets } from "../../../schema/sqlite.ts";
 
@@ -30,7 +31,7 @@ function extractedProjection(
   derivative: BlobDerivativeRow | null,
 ): Pick<AttachmentRecord, "extractedText" | "extractionStatus"> & { extractionError: string | null } {
   if (!derivative) {
-    return { extractedText: null, extractionStatus: "none", extractionError: null };
+    return { extractedText: null, extractionStatus: ATTACHMENT_EXTRACTION_STATUSES.byKey.None, extractionError: null };
   }
   const status: AttachmentExtractionStatus =
     derivative.payloadJson !== null ? "ready" : derivative.errorCode ? "failed" : "pending";

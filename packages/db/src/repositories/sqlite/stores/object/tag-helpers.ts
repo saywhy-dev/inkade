@@ -76,7 +76,7 @@ function toSyncEntry(
   const scopeRootType = toTagSyncScopeRootType(row.entityType);
   if (!scopeRootType) return null;
   return {
-    entityType: "entity_tag",
+    entityType: CORE_ENTITY_TYPES.byKey.EntityTag,
     entityId: row.id,
     op,
     scopeRootType,

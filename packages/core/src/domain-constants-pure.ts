@@ -327,3 +327,49 @@ export const SPACE_HUB_TABS = /*#__PURE__*/ defineLiteralSet([
   "collab",
 ]);
 export type SpaceHubTab = (typeof SPACE_HUB_TABS.values)[number];
+
+export const AI_REWRITE_ACTIONS = /*#__PURE__*/ defineLiteralSet([
+  "polish",
+  "concise",
+  "expand",
+  "translate",
+  "summarize",
+  "custom",
+]);
+export type AiRewriteAction = (typeof AI_REWRITE_ACTIONS.values)[number];
+
+export const ENTITY_LINK_REANCHOR_STATUSES = /*#__PURE__*/ defineLiteralSet([
+  "anchored",
+  "reanchored",
+  "orphaned",
+]);
+export type EntityLinkReanchorStatus = (typeof ENTITY_LINK_REANCHOR_STATUSES.values)[number];
+
+export const OBJECT_BLOB_SOURCES = /*#__PURE__*/ defineLiteralSet(["explicit", "inline_ref"]);
+export type ObjectBlobSource = (typeof OBJECT_BLOB_SOURCES.values)[number];
+
+export const SUPPORTED_LOCALES = /*#__PURE__*/ defineLiteralSet(["zh-CN", "en-US"]);
+export type SupportedLocale = (typeof SUPPORTED_LOCALES.values)[number];
+
+export const QUERY_FILTER_OPERATORS = /*#__PURE__*/ defineLiteralSet([
+  "eq",
+  "neq",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "in",
+  "contains",
+]);
+export type QueryFilterOperator = (typeof QUERY_FILTER_OPERATORS.values)[number];
+
+export const TASK_BUCKETS = /*#__PURE__*/ defineLiteralSet([
+  "overdue",
+  "today",
+  "tomorrow",
+  "week",
+  "upcoming",
+  "anytime",
+  "completed",
+]);
+export type TaskBucket = (typeof TASK_BUCKETS.values)[number];

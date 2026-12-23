@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { asSpaceId, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type SyncChangelogOp, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type SyncChangelogOp, type WorkspaceId, ENTITY_LINK_REANCHOR_STATUSES, ENTITY_LINK_RELATION_KINDS, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { entityLinks, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityLinkRepoInput, EntityLinkEdge, ListEntityLinksOptions, UpdateEntityLinkRepoInput } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -94,7 +94,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
           dstUnresolvedKey: input.dstUnresolvedKey ?? null,
           relationKind: input.relationKind ?? "relates_to",
           anchorJson: input.anchor ? JSON.stringify(input.anchor) : null,
-          reanchorStatus: "anchored",
+          reanchorStatus: ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored,
           version: 1,
           createdAt: ts,
           updatedAt: ts,
@@ -166,7 +166,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
           srcType: src.entityType,
           srcId: src.entityId,
           srcSpaceId,
-          relationKind: "wikilink",
+          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.Wikilink,
           markdown,
           allowCrossSpace: options?.allowCrossSpace,
         });
@@ -181,7 +181,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
 
         const ts = nowIso();
         const toEntry = (op: SyncChangelogOp, row: { readonly id: string; readonly srcSpaceId: string }): SyncChangeRecordInput => ({
-          entityType: "entity_link",
+          entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
           entityId: row.id,
           op,
           scopeRootType,
@@ -224,7 +224,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
         for (const item of updatedMeta) {
           const scopeRootType = toSyncScopeRootType(item.srcType);
           if (!scopeRootType) continue;
-          syncEntries.push({ entityType: "entity_link", entityId: item.id, op: "put", scopeRootType, scopeRootId: item.srcId, spaceId: asSpaceId(item.srcSpaceId), occurredAt: ts });
+          syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.EntityLink, entityId: item.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType, scopeRootId: item.srcId, spaceId: asSpaceId(item.srcSpaceId), occurredAt: ts });
         }
         if (syncEntries.length > 0) recordSyncChangeSync(ctx.sqlite, workspaceId, syncEntries, ts);
         return rows.map(mapEntityLinkRow);
@@ -262,7 +262,7 @@ function emitLinkSync(
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
-    [{ entityType: "entity_link", entityId: row.id, op, scopeRootType, scopeRootId: row.srcId, spaceId: asSpaceId(row.srcSpaceId), entitySubtype: row.relationKind, occurredAt: ts }],
+    [{ entityType: CORE_ENTITY_TYPES.byKey.EntityLink, entityId: row.id, op, scopeRootType, scopeRootId: row.srcId, spaceId: asSpaceId(row.srcSpaceId), entitySubtype: row.relationKind, occurredAt: ts }],
     ts,
 );
 }

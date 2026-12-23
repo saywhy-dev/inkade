@@ -33,9 +33,9 @@ export function getSavedViewTarget(view: SavedViewTargetInput): SavedViewTarget 
     return filterTarget;
   }
   const entityType = view.filter?.targetEntityType ?? view.targetEntityType;
-  if (entityType === CORE_ENTITY_TYPES.byKey.Task) return "tasks";
-  if (entityType === CORE_ENTITY_TYPES.byKey.Project) return "projects";
-  return "documents";
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task) return SAVED_VIEW_TARGETS.byKey.Tasks;
+  if (entityType === CORE_ENTITY_TYPES.byKey.Project) return SAVED_VIEW_TARGETS.byKey.Projects;
+  return SAVED_VIEW_TARGETS.byKey.Documents;
 }
 
 export function isDocumentSavedView(view: SavedViewTargetInput): boolean {
@@ -306,7 +306,7 @@ export function normalizeSortRules(
   sortRules?: readonly InkadeViewSortRule[] | null,
 ): readonly InkadeViewSortRule[] {
   if (sortRules && sortRules.length > 0) return sortRules;
-  if (!sort) return [{ field: "updatedAt", dir: "desc" }];
+  if (!sort) return [{ field: "updatedAt", dir: SORT_DIRECTIONS.byKey.Desc }];
   return isSortRuleArray(sort) ? sort : [sort];
 }
 

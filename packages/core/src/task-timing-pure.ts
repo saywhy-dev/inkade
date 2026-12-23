@@ -1,6 +1,6 @@
 import { formatUtcIsoDate, parseIsoCalendarDate } from "./dates.ts";
+import { TASK_BUCKETS, type TaskBucket } from "./domain-constants-pure.ts";
 import type {
-  TaskBucket,
   TaskDeadlineStatus,
   TaskScheduleQuadrant,
 } from "./task-schemas.ts";
@@ -98,28 +98,28 @@ export function analyzeTaskTiming(
  */
 export function classifyTaskBucket(task: TaskTimingInput, todayIso: string): TaskBucket {
   if (isTaskCompleted(task)) {
-    return "completed";
+    return TASK_BUCKETS.byKey.Completed;
   }
   const effectiveTarget = task.scheduledDate ?? task.dueDate ?? null;
   if (!effectiveTarget) {
-    return "anytime";
+    return TASK_BUCKETS.byKey.Anytime;
   }
   if (effectiveTarget < todayIso) {
-    return "overdue";
+    return TASK_BUCKETS.byKey.Overdue;
   }
   if (effectiveTarget === todayIso) {
-    return "today";
+    return TASK_BUCKETS.byKey.Today;
   }
   const todayDate = parseIsoCalendarDate(todayIso);
   if (todayDate) {
     const tomorrowIso = addUtcCalendarDays(todayDate, 1);
     if (effectiveTarget === tomorrowIso) {
-      return "tomorrow";
+      return TASK_BUCKETS.byKey.Tomorrow;
     }
     const endOfWeekIso = addUtcCalendarDays(todayDate, 7);
     if (effectiveTarget <= endOfWeekIso) {
-      return "week";
+      return TASK_BUCKETS.byKey.Week;
     }
   }
-  return "upcoming";
+  return TASK_BUCKETS.byKey.Upcoming;
 }

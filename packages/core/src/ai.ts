@@ -25,10 +25,15 @@ import {
   type EntityRef,
 } from "./types/index.ts";
 import type { AgentStepItem } from "./types/thread.ts";
-import { AI_REWRITE_MODES, type AiRewriteMode } from "./domain-constants-pure.ts";
+import {
+  AI_REWRITE_ACTIONS,
+  AI_REWRITE_MODES,
+  type AiRewriteAction,
+  type AiRewriteMode,
+} from "./domain-constants-pure.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
 
-export type { AiRewriteMode };
+export { AI_REWRITE_ACTIONS, type AiRewriteAction, type AiRewriteMode };
 
 export const AI_PROVIDER_PRESETS = /*#__PURE__*/ defineLiteralSet([
   "openai",
@@ -118,15 +123,6 @@ export function buildEmbeddingModelKey(
   return `${cleanProvider}:${cleanModel}`;
 }
 
-export const AI_REWRITE_ACTIONS = /*#__PURE__*/ defineLiteralSet([
-  "polish",
-  "concise",
-  "expand",
-  "translate",
-  "summarize",
-  "custom",
-]);
-export type AiRewriteAction = (typeof AI_REWRITE_ACTIONS.values)[number];
 export const aiRewriteActionSchema = z.enum(AI_REWRITE_ACTIONS.values);
 export const aiRewriteModeSchema = z.enum(AI_REWRITE_MODES.values);
 

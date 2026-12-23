@@ -172,7 +172,7 @@ export function mergeLegacyScalarParams(
       continue;
     }
     explicitDims.add(dimId);
-    merged.push({ dimId, operator: "is", values: [trimmed] });
+    merged.push({ dimId, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [trimmed] });
   }
 
   return normalizeFilterRules(merged);

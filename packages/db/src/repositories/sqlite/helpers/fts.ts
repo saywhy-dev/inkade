@@ -3,6 +3,7 @@ import {
   tokenizeForFtsIndex,
   type ContentTrustTier,
   type OpenEntityType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { escapeSqlLike } from "./common.ts";
 
@@ -296,7 +297,7 @@ export function upsertDocumentSearchIndexEntrySync(
     upsertSearchIndexOnlySync(sqlite, {
       entityKey: params.entityKey,
       workspaceId: params.workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: params.entitySubtype,
       entityId: params.entityId,
       scopeRootId: params.scopeRootId,
@@ -308,7 +309,7 @@ export function upsertDocumentSearchIndexEntrySync(
     enqueuePendingIndexJobSync(sqlite, {
       entityKey: params.entityKey,
       workspaceId: params.workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: params.entityId,
       scopeRootId: params.scopeRootId,
       spaceId: params.spaceId,
@@ -322,7 +323,7 @@ export function upsertDocumentSearchIndexEntrySync(
   upsertSearchIndexAndFtsSync(sqlite, {
     entityKey: params.entityKey,
     workspaceId: params.workspaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: params.entitySubtype,
     entityId: params.entityId,
     scopeRootId: params.scopeRootId,

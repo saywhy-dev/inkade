@@ -21,6 +21,7 @@ import {
   type TokenScope,
 } from "./types/index.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
+import { TOKEN_PERMISSIONS } from "./domain-constants-pure.ts";
 
 export const DEFAULT_CONTEXT_PACK_MAX_TOKENS = 12_000;
 export const DEFAULT_ADHOC_CONTEXT_MAX_TOKENS = 16_000;
@@ -282,11 +283,11 @@ export interface ConnectPresetTemplate {
 
 export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
   {
-    id: "daily_partner",
+    id: CONNECT_PRESET_IDS.byKey.DailyPartner,
     defaultTokenName: "Daily & Tasks Partner",
     defaultSpaceSlugs: ["daily", "inbox"],
     scopeTemplate: {
-      permission: "write",
+      permission: TOKEN_PERMISSIONS.byKey.Write,
       spaceIds: [],
       includeDescendants: true,
       allowedEntityTypes: ["document", "outline_node", "task"],
@@ -302,11 +303,11 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     ],
   },
   {
-    id: "research_assistant",
+    id: CONNECT_PRESET_IDS.byKey.ResearchAssistant,
     defaultTokenName: "Space Research Assistant",
     defaultSpaceSlugs: ["research"],
     scopeTemplate: {
-      permission: "write",
+      permission: TOKEN_PERMISSIONS.byKey.Write,
       spaceIds: [],
       includeDescendants: true,
       denyHardDelete: true,
@@ -321,11 +322,11 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     ],
   },
   {
-    id: "silent_triage",
+    id: CONNECT_PRESET_IDS.byKey.SilentTriage,
     defaultTokenName: "Silent Inbox & Tag Triage",
     defaultSpaceSlugs: ["inbox"],
     scopeTemplate: {
-      permission: "append",
+      permission: TOKEN_PERMISSIONS.byKey.Append,
       spaceIds: [],
       includeDescendants: true,
       allowedEntityTypes: ["document", "entity_tag", "entity_comment"],
@@ -341,11 +342,11 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     ],
   },
   {
-    id: "readonly_oracle",
+    id: CONNECT_PRESET_IDS.byKey.ReadonlyOracle,
     defaultTokenName: "Read-Only Workspace Oracle",
     defaultSpaceSlugs: "*",
     scopeTemplate: {
-      permission: "read",
+      permission: TOKEN_PERMISSIONS.byKey.Read,
       spaceIds: "*",
       includeDescendants: true,
       denyHardDelete: true,

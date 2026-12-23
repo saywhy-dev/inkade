@@ -5,6 +5,7 @@ import {
   type DocumentTriageState,
   type EntityRef,
   type SyncEntityType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   blobs,
@@ -109,10 +110,10 @@ export function hydrateDocumentEntities(hydrate: SyncHydrateContext, docMap: Syn
       const tags = tagsMap.get(row.id) ?? [];
       if (!isDocAllowedByScope(row, tags, hydrate.scope)) continue;
       results.push({
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: row.id,
         syncSeq,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: row.id,
         spaceId: asSpaceId(row.spaceId),
         data: mapDocumentSyncRow(row, tags, triageMap.get(row.id) ?? null),
@@ -133,10 +134,10 @@ export function hydrateOutlineNodeEntities(hydrate: SyncHydrateContext, nodeMap:
     const syncSeq = nodeMap.get(row.id);
     if (!docMeta || syncSeq === undefined) return [];
     return [{
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: row.id,
       syncSeq,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: row.documentId,
       spaceId: asSpaceId(docMeta.spaceId),
       data: mapOutlineNodeRow(row),
@@ -202,7 +203,7 @@ export function hydrateEntityLinkEntities(hydrate: SyncHydrateContext, linkMap: 
     const srcRoot = allowed.get(`${row.srcType}:${row.srcId}`);
     if (!srcRoot || (row.dstId && !allowed.has(`${row.dstType}:${row.dstId}`))) continue;
     results.push({
-      entityType: "entity_link",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
       entityId: row.id,
       syncSeq,
       scopeRootType: srcRoot.scopeRootType,
@@ -244,7 +245,7 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
     const attBindings = bindingsByBlob.get(row.id) ?? [];
     if (attBindings.length === 0) {
       if (hydrate.scope.allowedSpaceIds !== "*") continue;
-      results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: "attachment_meta", scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row, derivative) });
+      results.push({ entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, entityId: row.id, syncSeq, scopeRootType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row, derivative) });
       continue;
     }
     let root: AllowedTargetRootInfo | undefined;
@@ -256,7 +257,7 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
       }
     }
     if (!root) continue;
-    results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row, derivative) });
+    results.push({ entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row, derivative) });
   }
   return results;
 }
@@ -280,7 +281,7 @@ export function hydrateDocumentAssetEntities(hydrate: SyncHydrateContext, assetM
     const docMeta = row.companionDocumentId ? allowedDocs.get(row.companionDocumentId) : null;
     if ((row.companionDocumentId && !docMeta) || (!row.companionDocumentId && !isEntitySpaceAllowed(null, hydrate.scope))) continue;
     results.push({
-      entityType: "document_asset",
+      entityType: CORE_ENTITY_TYPES.byKey.DocumentAsset,
       entityId: row.id,
       syncSeq,
       scopeRootType: docMeta ? "document" : "document_asset",
@@ -303,10 +304,10 @@ export function hydrateDocumentArtifactEntities(hydrate: SyncHydrateContext, art
     const syncSeq = artMap.get(row.id);
     if (!docMeta || syncSeq === undefined) return [];
     return [{
-      entityType: "document_artifact",
+      entityType: CORE_ENTITY_TYPES.byKey.DocumentArtifact,
       entityId: row.id,
       syncSeq,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: row.documentId,
       spaceId: asSpaceId(docMeta.spaceId),
       data: mapDocumentArtifactRow(row),

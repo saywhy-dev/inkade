@@ -15,8 +15,9 @@ import {
   outlineBatchUpdateOpSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 // MCP calls are immediate server-side writes; a local replica baseline does not apply, so the
 // field-baseline envelope is excluded to keep the tool contract compact.
@@ -36,9 +37,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
       "Read the Daily outline and nodes for `YYYY-MM-DD` (defaults to today); never creates a document.",
     whenToUse:
       "Read Daily outline node IDs before appending bullets or notes. `document` is null when the date has no Daily yet.",
-    requiredPermission: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     requiredEntityTypes: ["document", "outline_node"],
-    actionCategory: "read",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -60,9 +61,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
       "Append a bullet, checklist item, embedded entity card, or child reply (`parentNodeId`) into an outline without overwriting siblings.",
     whenToUse:
       "Add a bullet, checklist item, or reply under `parentNodeId` (allowed on `append` tokens). Use `manage_task` for first-class Tasks.",
-    requiredPermission: "append",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
     requiredEntityTypes: ["outline_node"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {
@@ -108,9 +109,9 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
       "Atomically apply 1–500 create (with tempId), update, move, or delete ops on an outline document.",
     whenToUse:
       "Edit, check off, reorganize, or bulk-create outline nodes without breaking thread anchors.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["outline_node"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {

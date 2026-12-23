@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { asEntityCommentId, asSpaceId, COMMENT_AUTHOR_TYPES, COMMENT_STATUS_FILTERS, COMMENT_STATUSES, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type InboxFeedCommentReplyItem, type OpenEntityType, type PaginatedEntityCommentsResponse, type SyncChangelogOp, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
+import { asEntityCommentId, asSpaceId, COMMENT_AUTHOR_TYPES, COMMENT_STATUS_FILTERS, COMMENT_STATUSES, CONTENT_TRUST_TIERS, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type InboxFeedCommentReplyItem, type OpenEntityType, type PaginatedEntityCommentsResponse, type SyncChangelogOp, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, entityComments, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityCommentRepoInput, ListEntityCommentsOptions, ListInboxCommentRepliesOptions } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -63,7 +63,7 @@ function applyCommentScopePushdown(
       workspaceIdExpr: "ec.workspace_id",
       entityIdExpr: "ec.target_id",
       spaceIdCol: "ec.space_id",
-      fixedEntityType: "entity_comment",
+      fixedEntityType: CORE_ENTITY_TYPES.byKey.EntityComment,
       trustTierCol: "ec.trust_tier",
     },
   );
@@ -114,14 +114,14 @@ function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null 
 }
 
 function defaultTrustTierForAuthor(authorType: EntityCommentRecord["authorType"]): ContentTrustTier {
-  if (authorType === COMMENT_AUTHOR_TYPES.byKey.Agent) return "agent_authored";
+  if (authorType === COMMENT_AUTHOR_TYPES.byKey.Agent) return CONTENT_TRUST_TIERS.byKey.AgentAuthored;
   return authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator ? "collaborator_input" : "owner_authored";
 }
 
 function toCommentSyncEntry(row: typeof entityComments.$inferSelect, op: SyncChangelogOp, ts: string): SyncChangeRecordInput | null {
   const scopeRootType = toSyncScopeRootType(row.targetType);
   if (!scopeRootType) return null;
-  return { entityType: "entity_comment", entityId: row.id, op, scopeRootType, scopeRootId: row.targetId, spaceId: asSpaceId(row.spaceId), entitySubtype: row.anchorKind, occurredAt: ts };
+  return { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, entityId: row.id, op, scopeRootType, scopeRootId: row.targetId, spaceId: asSpaceId(row.spaceId), entitySubtype: row.anchorKind, occurredAt: ts };
 }
 
 export function createEntityCommentStore(ctx: SqliteRepoContext) {
@@ -254,7 +254,7 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
           color: input.color ?? "amber",
           anchorJson: input.anchor ? JSON.stringify(input.anchor) : null,
           bodyMarkdown: input.bodyMarkdown,
-          status: "open",
+          status: COMMENT_STATUSES.byKey.Open,
           trustTier: input.trustTier ?? defaultTrustTierForAuthor(input.authorType),
           authorType: input.authorType,
           authorId: input.authorId ?? null,

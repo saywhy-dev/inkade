@@ -74,7 +74,7 @@ export function hydrateWorkflowStateEntities(hydrate: SyncHydrateContext, wsMap:
     const projInfo = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && row.scopeId ? allowedProjects.get(`project:${row.scopeId}`) : undefined;
     const scopeRootType = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space || row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project ? row.scopeType : "workflow_state";
     const spaceId = row.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && row.scopeId ? asSpaceId(row.scopeId) : projInfo ? projInfo.spaceId : null;
-    results.push({ entityType: "workflow_state", entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateRow(row) });
+    results.push({ entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateRow(row) });
   }
   return results;
 }
@@ -90,7 +90,7 @@ export function hydrateProjectEntities(hydrate: SyncHydrateContext, projMap: Syn
     const syncSeq = projMap.get(row.id);
     if (syncSeq === undefined) continue;
     if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tagsMap.get(row.id) ?? [], hydrate.scope)) continue;
-    results.push({ entityType: "project", entityId: row.id, syncSeq, scopeRootType: "project", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectRow(row) });
+    results.push({ entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: row.id, syncSeq, scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectRow(row) });
   }
   return results;
 }
@@ -119,7 +119,7 @@ export function hydrateTaskEntities(hydrate: SyncHydrateContext, taskMap: SyncSe
     if (syncSeq === undefined) continue;
     const tags = tagsMap.get(row.id) ?? [];
     if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tags, hydrate.scope) || !isTrustTierAllowed("task", row.trustTier, hydrate.scope)) continue;
-    results.push({ entityType: "task", entityId: row.id, syncSeq, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskRow(row, tags) });
+    results.push({ entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: row.id, syncSeq, scopeRootType: CORE_ENTITY_TYPES.byKey.Task, scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskRow(row, tags) });
   }
   return results;
 }
@@ -164,6 +164,6 @@ export function hydrateThreadBindingEntities(hydrate: SyncHydrateContext, bndMap
     const root = allowedTargets.get(`${row.targetType}:${row.targetId}`);
     const syncSeq = bndMap.get(row.id);
     if (!root || syncSeq === undefined) return [];
-    return [{ entityType: "thread_binding", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row, tokenScopeSummaries) }];
+    return [{ entityType: CORE_ENTITY_TYPES.byKey.ThreadBinding, entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row, tokenScopeSummaries) }];
   });
 }

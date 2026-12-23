@@ -26,9 +26,10 @@ import {
 } from "../../open-objects/types.ts";
 import { contentTrustTierSchema } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const LINK_RELATIONS_LABEL = ENTITY_LINK_RELATION_KINDS.values.map((k) => `'${k}'`).join("|");
 const LINK_REANCHOR_LABEL = ENTITY_LINK_REANCHOR_STATUSES.values.map((s) => `'${s}'`).join("|");
@@ -211,8 +212,8 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
       "Return visible spaces, entity registry descriptors, workflow states, custom property schemas, and attested guidance metadata (never guidance body text).",
     whenToUse:
       "Inspect entity capabilities, valid workflow state IDs, property fields, and guidanceDocId pointers before querying or mutating.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -255,8 +256,8 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
       "Unified cursor-paginated query across document, task, project, entity_comment, and entity_link entities.",
     whenToUse:
       "Filter and list structured workspace records by space, project, workflow state, tags, or custom property filters.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -296,9 +297,9 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
     description:
       "List, create, update, or delete directed entity links across documents, tasks, projects, and outline nodes.",
     whenToUse: "Inspect or mutate knowledge/dependency links (`wikilink`, `embeds`, `blocks`, `relates_to`, `governs`).",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["entity_link"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -389,9 +390,9 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
       "List, get, create, update, or soft-delete workspace object types (built-in types plus `custom:<slug>`). Type mutations require owner/admin governance scope.",
     whenToUse:
       "Register or inspect a custom object type before defining its property schema or creating objects of that type.",
-    requiredPermission: "admin",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Admin,
     requiredEntityTypes: ["object_type"],
-    actionCategory: "governance",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Governance,
     mutating: true,
     destructiveHint: true,
     openWorldHint: true,
@@ -452,8 +453,8 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
       "List, get, create, update, trash, restore, or hard-delete open objects, including `custom:<slug>` instances with typed data and authorized blob covers.",
     whenToUse:
       "Manage generic open objects after discovering their type schema; use dedicated document/task tools for built-in specialized bodies.",
-    requiredPermission: "write",
-    actionCategory: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     destructiveHint: true,
     idempotentHint: true,

@@ -6,6 +6,7 @@ import {
   buildEntityScopeConditions,
   type EntityScopePushdownFilter,
 } from "./scope-pushdown.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface ListProjectTaskStatsOptions {
   readonly projectIds?: readonly ProjectId[] | undefined;
@@ -36,7 +37,7 @@ function listProjectTaskStatsSync(
     {
       workspaceCol: tasks.workspaceId,
       spaceIdCol: tasks.spaceId,
-      fixedEntityType: "task",
+      fixedEntityType: CORE_ENTITY_TYPES.byKey.Task,
       entityIdCol: tasks.id,
       trashedAtCol: tasks.trashedAt,
       trustTierCol: tasks.trustTier,

@@ -15,6 +15,7 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
   type WorkspaceId,
+  WORKFLOW_STATE_CATEGORIES,
 } from "@inkade/core";
 import { projects, spaces, tasks, workflowStates } from "../../../../schema/sqlite.ts";
 import type { ListWorkflowStatesOptions } from "../work.store.ts";
@@ -26,12 +27,12 @@ const DEFAULT_WORKSPACE_STATES: readonly {
   readonly name: string; readonly category: WorkflowStateCategory;
   readonly color: string; readonly position: number; readonly isDefault: boolean;
 }[] = [
-  { name: "Triage", category: "triage", color: "slate", position: 0, isDefault: false },
-  { name: "Backlog", category: "backlog", color: "slate", position: 10, isDefault: false },
-  { name: "Todo", category: "unstarted", color: "indigo", position: 20, isDefault: true },
-  { name: "In Progress", category: "started", color: "amber", position: 30, isDefault: false },
-  { name: "Done", category: "completed", color: "emerald", position: 40, isDefault: false },
-  { name: "Canceled", category: "canceled", color: "rose", position: 50, isDefault: false },
+  { name: "Triage", category: WORKFLOW_STATE_CATEGORIES.byKey.Triage, color: "slate", position: 0, isDefault: false },
+  { name: "Backlog", category: WORKFLOW_STATE_CATEGORIES.byKey.Backlog, color: "slate", position: 10, isDefault: false },
+  { name: "Todo", category: WORKFLOW_STATE_CATEGORIES.byKey.Unstarted, color: "indigo", position: 20, isDefault: true },
+  { name: "In Progress", category: WORKFLOW_STATE_CATEGORIES.byKey.Started, color: "amber", position: 30, isDefault: false },
+  { name: "Done", category: WORKFLOW_STATE_CATEGORIES.byKey.Completed, color: "emerald", position: 40, isDefault: false },
+  { name: "Canceled", category: WORKFLOW_STATE_CATEGORIES.byKey.Canceled, color: "rose", position: 50, isDefault: false },
 ];
 
 function buildScopeConds(workspaceId: string, scopeType: WorkflowScopeType, scopeId: string | null) {

@@ -84,14 +84,14 @@ function pushScalarRule(
   value: string | null | undefined,
 ): void {
   const trimmed = typeof value === "string" ? value.trim() : "";
-  if (trimmed) rules.push({ dimId, operator: "is", values: [trimmed] });
+  if (trimmed) rules.push({ dimId, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [trimmed] });
 }
 
 function resolveStatusCategoryRule(
   statusCategory: WorkflowStateCategory | null | undefined,
 ): CanonicalFilterRule | null {
   if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed || statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
-    return { dimId: "status", operator: "is", values: ["completed"] };
+    return { dimId: "status", operator: FILTER_RULE_OPERATORS.byKey.Is, values: ["completed"] };
   }
   return null;
 }

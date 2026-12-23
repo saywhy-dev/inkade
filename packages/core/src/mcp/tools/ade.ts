@@ -13,8 +13,9 @@ import {
   isoTimestampSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const URGENCY_LABEL = HUMAN_DECISION_URGENCIES.values.map((u) => `'${u}'`).join("|");
 
@@ -85,8 +86,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Ade,
     description: "List ADE thread bindings visible under TokenScope.",
     whenToUse: "Inspect queued, running, waiting-input, or canceled bindings dispatched from Inkade.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -113,8 +114,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Read a bound thread's approval state and steering notes, optionally marking steering delivered.",
     whenToUse: "Poll human decisions or steering queue for an active binding.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
@@ -133,8 +134,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     description:
       "Bind a session (`action:'bind'`), claim a queued binding (`action:'claim'`), sync progress (`action:'update'`), or request/ack cancel (`action:'cancel'`).",
     whenToUse: "Manage entity-agnostic ADE thread binding lifecycle, steps, activities, and approvals.",
-    requiredPermission: "append",
-    actionCategory: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -187,8 +188,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Escalate an irreversible blocking ambiguity to the human's Inbox Exceptions queue.",
     whenToUse: "Use sparingly only when blocked; normal edits run quietly with batch rollback.",
-    requiredPermission: "append",
-    actionCategory: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {
@@ -227,8 +228,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Poll or long-poll pending wake events (`inkade.wake.v2`) for the current session, binding, or entity.",
     whenToUse: "Fetch steering notes, approvals, or @agent comment wakes without hooks/watch.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     idempotentHint: false,
     openWorldHint: false,
@@ -262,8 +263,8 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Read the human's live reading focus (doc, heading, selection) if shared and in scope.",
     whenToUse: "Check what the human is actively reading right now.",
-    requiredPermission: "read",
-    actionCategory: "read",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {},

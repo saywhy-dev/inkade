@@ -23,6 +23,9 @@ import {
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkspaceId,
+  QUERY_FILTER_OPERATORS,
+  SORT_DIRECTIONS,
+  WORKFLOW_SCOPE_TYPES,
 } from "@inkade/core";
 import { tasks, workflowStates } from "../../schema/sqlite.ts";
 import type { ListTasksOptions } from "./stores/work.store.ts";
@@ -201,16 +204,16 @@ function buildCompiledTaskQuery(
   const spec = buildTaskQuerySpec(options ?? {});
   const filters: ObjectQueryFilterClause[] = [];
 
-  if (options?.spaceId) filters.push({ field: "space_id", op: "eq", value: options.spaceId });
-  if (options?.projectId) filters.push({ field: "project_id", op: "eq", value: options.projectId });
-  if (options?.milestoneId) filters.push({ field: "milestone_id", op: "eq", value: options.milestoneId });
-  if (options?.parentTaskId) filters.push({ field: "parent_task_id", op: "eq", value: options.parentTaskId });
-  if (options?.statusId) filters.push({ field: "status_id", op: "eq", value: options.statusId });
+  if (options?.spaceId) filters.push({ field: "space_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.spaceId });
+  if (options?.projectId) filters.push({ field: "project_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.projectId });
+  if (options?.milestoneId) filters.push({ field: "milestone_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.milestoneId });
+  if (options?.parentTaskId) filters.push({ field: "parent_task_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.parentTaskId });
+  if (options?.statusId) filters.push({ field: "status_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.statusId });
   if (options?.delegatedBindingId) {
-    filters.push({ field: "delegated_binding_id", op: "eq", value: options.delegatedBindingId });
+    filters.push({ field: "delegated_binding_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.delegatedBindingId });
   }
-  if (options?.scheduledDate) filters.push({ field: "scheduled_date", op: "eq", value: options.scheduledDate });
-  if (options?.dueDate) filters.push({ field: "due_date", op: "eq", value: options.dueDate });
+  if (options?.scheduledDate) filters.push({ field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.scheduledDate });
+  if (options?.dueDate) filters.push({ field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.dueDate });
   appendScheduledStateFilter(filters, options?.scheduledState);
 
   if (options?.statusCategory) {
@@ -222,7 +225,7 @@ function buildCompiledTaskQuery(
     if (statusRows.length === 0) return null;
     filters.push({
       field: "status_id",
-      op: "in",
+      op: QUERY_FILTER_OPERATORS.byKey.In,
       value: statusRows.map((r) => r.id),
     });
   }
@@ -235,7 +238,7 @@ function buildCompiledTaskQuery(
   filters.push(...translated.filters);
 
   if (scopeFilterOpt?.spaceId) {
-    filters.push({ field: "space_id", op: "eq", value: scopeFilterOpt.spaceId });
+    filters.push({ field: "space_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: scopeFilterOpt.spaceId });
   }
   if (scopeFilterOpt?.tag) {
     const tagMatched = ctx.sqlite
@@ -244,7 +247,7 @@ function buildCompiledTaskQuery(
       )
       .all(workspaceId, scopeFilterOpt.tag);
     if (tagMatched.length === 0) return null;
-    filters.push({ field: "id", op: "in", value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
+    filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
   }
   if (scopeFilterOpt?.tags !== undefined) {
     if (scopeFilterOpt.tags.length === 0) return null;
@@ -255,7 +258,7 @@ function buildCompiledTaskQuery(
       )
       .all(workspaceId, ...scopeFilterOpt.tags);
     if (tagMatched.length === 0) return null;
-    filters.push({ field: "id", op: "in", value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
+    filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
   }
 
   const includeTrashed = scopeFilterOpt?.includeTrashed ?? options?.includeTrashed ?? false;
@@ -268,7 +271,7 @@ function buildCompiledTaskQuery(
     ...(scopeFilterOpt?.trashedOnly ? { trashedOnly: true } : {}),
     ...(scopeFilterOpt?.includeSystem ? { includeSystem: true } : {}),
     filters,
-    sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" }],
+    sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: SORT_DIRECTIONS.byKey.Asc }],
     limit,
     ...(cursorToken ? { cursor: cursorToken } : {}),
   };
@@ -312,7 +315,7 @@ export function listTasksSync(
     const decoded = decodeTaskCursor(options.cursor);
     cursorToken = encodeObjectQueryCursor({
       v: 1,
-      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" }],
+      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: SORT_DIRECTIONS.byKey.Asc }],
       values: [decoded.orderKey],
       id: decoded.id,
     });
@@ -462,9 +465,9 @@ export function findWorkflowStateByCategorySync(
 ): WorkflowStateId | null {
   const scopeCandidates: { scopeType: WorkflowScopeType; scopeId: string | null }[] =
     [];
-  if (projectId) scopeCandidates.push({ scopeType: "project", scopeId: projectId });
-  scopeCandidates.push({ scopeType: "space", scopeId: spaceId });
-  scopeCandidates.push({ scopeType: "workspace", scopeId: null });
+  if (projectId) scopeCandidates.push({ scopeType: WORKFLOW_SCOPE_TYPES.byKey.Project, scopeId: projectId });
+  scopeCandidates.push({ scopeType: WORKFLOW_SCOPE_TYPES.byKey.Space, scopeId: spaceId });
+  scopeCandidates.push({ scopeType: WORKFLOW_SCOPE_TYPES.byKey.Workspace, scopeId: null });
 
   for (const candidate of scopeCandidates) {
     const row = ctx.db

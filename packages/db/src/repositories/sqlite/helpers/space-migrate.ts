@@ -5,6 +5,7 @@ import {
   type DocumentVisibility,
   type OpenEntityType,
   type SpaceId,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import type { SyncChangeRecordInput } from "../stores/sync-audit/types.ts";
 import { recordSyncChangeSync } from "../sync-tracker.ts";
@@ -104,9 +105,9 @@ function collectLinkSpaceMoveEntriesSync(
   for (const r of outLinks) {
     emittedLinkIds.add(r.id);
     entries.push({
-      entityType: "entity_link",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
       entityId: r.id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: entityType,
       scopeRootId: r.src_id,
       spaceId: nextSpaceId,
@@ -132,9 +133,9 @@ function collectLinkSpaceMoveEntriesSync(
   for (const r of inLinks) {
     if (emittedLinkIds.has(r.id)) continue;
     entries.push({
-      entityType: "entity_link",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
       entityId: r.id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: r.src_type,
       scopeRootId: r.src_id,
       spaceId: asSpaceId(r.src_space_id),
@@ -167,9 +168,9 @@ function collectClassASpaceMoveEntriesSync(
     .all(workspaceId, entityType, ...chunk);
   for (const r of tagRows) {
     entries.push({
-      entityType: "entity_tag",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityTag,
       entityId: r.id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: entityType,
       scopeRootId: r.entity_id,
       spaceId: nextSpaceId,
@@ -190,9 +191,9 @@ function collectClassASpaceMoveEntriesSync(
     .all(workspaceId, entityType, ...chunk);
   for (const r of cmtRows) {
     entries.push({
-      entityType: "entity_comment",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
       entityId: r.id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: entityType,
       scopeRootId: r.target_id,
       spaceId: nextSpaceId,
@@ -214,9 +215,9 @@ function collectClassASpaceMoveEntriesSync(
     .all(workspaceId, entityType, ...chunk);
   for (const r of attRows) {
     entries.push({
-      entityType: "object_blob",
+      entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob,
       entityId: r.id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: entityType,
       scopeRootId: r.entity_id,
       spaceId: nextSpaceId,

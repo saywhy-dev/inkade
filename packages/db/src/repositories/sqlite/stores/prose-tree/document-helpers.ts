@@ -23,6 +23,10 @@ import {
   type DocumentSummary,
   type ExecutionMode,
   type ExtractedWikilink,
+  BOUND_CURSOR_DOMAINS,
+  CORE_ENTITY_TYPES,
+  SORT_DIRECTIONS,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documentRevisions, documents, projects, spaces } from "../../../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "./types.ts";
@@ -128,7 +132,7 @@ export function buildDocumentListConditions(
       workspaceCol: documents.workspaceId,
       spaceIdCol: documents.spaceId,
       entityIdCol: documents.id,
-      fixedEntityType: "document",
+      fixedEntityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtypeCol: documents.kind,
       trashedAtCol: documents.trashedAt,
       visibilityCol: documents.visibility,
@@ -167,13 +171,13 @@ export function buildDocumentListConditions(
 }
 
 const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: "desc" },
-  { field: "updated_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
@@ -214,7 +218,7 @@ export function resolveDocumentCursorPredicate(
     sort,
   });
   const payload = decodeBoundCursor(options.cursor, {
-    domain: "documents",
+    domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
     keyLength: isTrash ? 2 : 3,
@@ -308,7 +312,7 @@ export function upsertDocumentSearchIndexSync(
     upsertSearchIndexOnlySync(sqlite, {
       entityKey,
       workspaceId: doc.workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: doc.kind,
       entityId: doc.id,
       scopeRootId: doc.id,
@@ -320,7 +324,7 @@ export function upsertDocumentSearchIndexSync(
     enqueuePendingIndexJobSync(sqlite, {
       entityKey,
       workspaceId: doc.workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: doc.id,
       scopeRootId: doc.id,
       spaceId: doc.spaceId,
@@ -334,7 +338,7 @@ export function upsertDocumentSearchIndexSync(
   upsertSearchIndexAndFtsSync(sqlite, {
     entityKey,
     workspaceId: doc.workspaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: doc.kind,
     entityId: doc.id,
     scopeRootId: doc.id,
@@ -362,7 +366,7 @@ export function restoreActiveOutlineNodesFtsSync(
     upsertSearchIndexAndFtsSync(ctx.sqlite, {
       entityKey: `nod:${node.id}`,
       workspaceId,
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entitySubtype: doc.kind,
       entityId: node.id,
       scopeRootId: doc.id,
@@ -411,7 +415,7 @@ export function finalizeCreatedDocumentSync(
   const { workspaceId, row } = params;
   upsertObjectRootSync(ctx.db, {
     workspaceId: asWorkspaceId(workspaceId),
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: row.id,
     spaceId: asSpaceId(row.spaceId),
     trashedAt: row.trashedAt,
@@ -438,7 +442,7 @@ export function finalizeCreatedDocumentSync(
   } else {
     syncOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
       workspaceId,
-      srcType: "document",
+      srcType: CORE_ENTITY_TYPES.byKey.Document,
       srcId: row.id,
       srcSpaceId: row.spaceId,
       markdown: row.contentMarkdown,
@@ -453,10 +457,10 @@ export function finalizeCreatedDocumentSync(
   upsertDocumentSearchIndexSync(ctx.sqlite, row, row.updatedAt);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: row.id,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: row.id,
       spaceId: asSpaceId(row.spaceId),
       entitySubtype: row.kind,

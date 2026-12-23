@@ -9,9 +9,9 @@ export const TASK_DURATION_MINUTES = [15, 30, 45, 60, 90, 120] as const;
 export type TaskDurationMinutes = (typeof TASK_DURATION_MINUTES)[number];
 
 export function slotForScheduledStartMin(startMin: number): TaskScheduleSlot {
-  if (startMin < 12 * 60) return "morning";
-  if (startMin < 18 * 60) return "afternoon";
-  return "evening";
+  if (startMin < 12 * 60) return TASK_SCHEDULE_SLOTS.byKey.Morning;
+  if (startMin < 18 * 60) return TASK_SCHEDULE_SLOTS.byKey.Afternoon;
+  return TASK_SCHEDULE_SLOTS.byKey.Evening;
 }
 
 export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {

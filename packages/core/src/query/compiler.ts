@@ -468,7 +468,7 @@ function buildOrderAndKeysetSql(
     keySpecs.push({
       expr: ctx.idCol,
       field: OBJECT_QUERY_SORT_FIELDS.byKey.Id,
-      dir: "asc",
+      dir: SORT_DIRECTIONS.byKey.Asc,
       nullable: false,
     });
   }
@@ -607,7 +607,7 @@ function prepareCompileScope(
   const effectiveSort: readonly ObjectQuerySortClause[] =
     ast.sort && ast.sort.length > 0
       ? ast.sort
-      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }];
+      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }];
   validateCursorMatchesSort(ast.cursor, effectiveSort);
   if (hasEmptyScopeOrAstAllowSlice(ast, scopeFilter)) {
     return { failClosed: true, ast, scopeFilter, effectiveSort, effectiveTypes: [], effectiveSpaceIds: undefined };

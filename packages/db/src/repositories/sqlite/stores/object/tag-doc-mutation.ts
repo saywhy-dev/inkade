@@ -11,6 +11,7 @@ import {
   type OpenEntityType,
   type SavedViewId,
   type SyncChangelogOp,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -71,7 +72,7 @@ function rewriteEntityTagRowsSync(
     const pushSync = (op: SyncChangelogOp): void => {
       if (scopeRootType) {
         syncEntries.push({
-          entityType: "entity_tag",
+          entityType: CORE_ENTITY_TYPES.byKey.EntityTag,
           entityId: row.id,
           op,
           scopeRootType,
@@ -145,7 +146,7 @@ function rewriteOutlineNodesForDocSync(
       upsertSearchIndexAndFtsSync(ctx.sqlite, {
         entityKey: `nod:${node.id}`,
         workspaceId,
-        entityType: "outline_node",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
         entitySubtype: doc.kind,
         entityId: node.id,
         scopeRootId: doc.id,
@@ -158,10 +159,10 @@ function rewriteOutlineNodesForDocSync(
       });
     }
     syncEntries.push({
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: node.id,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: doc.id,
       spaceId: asSpaceId(doc.spaceId),
       entitySubtype: doc.kind,
@@ -221,10 +222,10 @@ function rewriteTaggedDocumentBodiesSync(
       deletePendingIndexJobSync(ctx.sqlite, `doc:${doc.id}`);
     }
     syncEntries.push({
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: doc.id,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: doc.id,
       spaceId: asSpaceId(doc.spaceId),
       entitySubtype: doc.kind,
@@ -258,7 +259,7 @@ function rewriteTaggedTasksAndProjectsSync(
         upsertSearchIndexAndFtsSync(ctx.sqlite, {
           entityKey: `tsk:${task.id}`,
           workspaceId,
-          entityType: "task",
+          entityType: CORE_ENTITY_TYPES.byKey.Task,
           entitySubtype: null,
           entityId: task.id,
           scopeRootId: task.id,
@@ -273,7 +274,7 @@ function rewriteTaggedTasksAndProjectsSync(
       }
     }
     if (task.trashedAt === null) {
-      syncEntries.push({ entityType: "task", entityId: task.id, op: "put", scopeRootType: "task", scopeRootId: task.id, spaceId: asSpaceId(task.spaceId), occurredAt: ts });
+      syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Task, scopeRootId: task.id, spaceId: asSpaceId(task.spaceId), occurredAt: ts });
     }
   }
 
@@ -284,7 +285,7 @@ function rewriteTaggedTasksAndProjectsSync(
       .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, projId)))
       .get();
     if (proj && proj.archivedAt === null) {
-      syncEntries.push({ entityType: "project", entityId: proj.id, op: "put", scopeRootType: "project", scopeRootId: proj.id, spaceId: asSpaceId(proj.spaceId), occurredAt: ts });
+      syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: proj.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: proj.id, spaceId: asSpaceId(proj.spaceId), occurredAt: ts });
     }
   }
 }

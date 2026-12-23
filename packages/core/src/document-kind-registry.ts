@@ -1,4 +1,5 @@
 import type { DocumentKind } from "./types/common.ts";
+import { DOCUMENT_KINDS } from "./domain-constants-pure.ts";
 
 export type DocumentContentEngine = "outline_nodes" | "markdown";
 export type DocumentExportFormat = "markdown" | "html" | "docx";
@@ -19,7 +20,7 @@ export const DOCUMENT_KIND_CAPABILITIES: Readonly<
   Record<DocumentKind, DocumentKindCapabilities>
 > = {
   outline: {
-    kind: "outline",
+    kind: DOCUMENT_KINDS.byKey.Outline,
     contentEngine: "outline_nodes",
     supportsOutlineNodes: true,
     supportsYjs: true,
@@ -30,7 +31,7 @@ export const DOCUMENT_KIND_CAPABILITIES: Readonly<
     exportFormats: ["markdown", "html", "docx"],
   },
   article: {
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     contentEngine: "markdown",
     supportsOutlineNodes: false,
     supportsYjs: true,
@@ -41,7 +42,7 @@ export const DOCUMENT_KIND_CAPABILITIES: Readonly<
     exportFormats: ["markdown", "html", "docx"],
   },
   clip: {
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     contentEngine: "markdown",
     supportsOutlineNodes: false,
     supportsYjs: false,

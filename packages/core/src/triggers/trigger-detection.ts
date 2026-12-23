@@ -20,7 +20,7 @@ export function detectEditorTrigger(
   const wikiMatch = /\[\[([^[\]]*)$/.exec(textBefore);
   if (wikiMatch) {
     return {
-      kind: "wikilink",
+      kind: TRIGGER_KINDS.byKey.Wikilink,
       query: wikiMatch[1] ?? "",
       rangeFrom: cursorPos - wikiMatch[0].length,
       rangeTo: cursorPos,
@@ -30,7 +30,7 @@ export function detectEditorTrigger(
   const blockRefMatch = /\(\(([^()]*)$/.exec(textBefore);
   if (blockRefMatch) {
     return {
-      kind: "blockref",
+      kind: TRIGGER_KINDS.byKey.Blockref,
       query: blockRefMatch[1] ?? "",
       rangeFrom: cursorPos - blockRefMatch[0].length,
       rangeTo: cursorPos,
@@ -40,7 +40,7 @@ export function detectEditorTrigger(
   const slashMatch = /(?:^|\s)(\/([^\s]*))$/.exec(textBefore);
   if (slashMatch?.[1]) {
     return {
-      kind: "slash",
+      kind: TRIGGER_KINDS.byKey.Slash,
       query: slashMatch[2] ?? "",
       rangeFrom: cursorPos - slashMatch[1].length,
       rangeTo: cursorPos,
@@ -50,7 +50,7 @@ export function detectEditorTrigger(
   const mentionMatch = /(?:^|\s)(@([^\s@]*))$/.exec(textBefore);
   if (mentionMatch?.[1]) {
     return {
-      kind: "mention",
+      kind: TRIGGER_KINDS.byKey.Mention,
       query: mentionMatch[2] ?? "",
       rangeFrom: cursorPos - mentionMatch[1].length,
       rangeTo: cursorPos,

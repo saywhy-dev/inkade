@@ -206,9 +206,11 @@ export {
 } from "./task-query-spec.ts";
 export { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 export {
+  BOUND_CURSOR_DOMAINS,
   computeDocumentListFingerprint,
   decodeBoundCursor,
   encodeBoundCursor,
+  type BoundCursorDomain,
 } from "./query/bound-cursor.ts";
 export {
   extractEntityPropertyIndexRows,

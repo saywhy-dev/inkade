@@ -10,6 +10,8 @@ import {
   type BoundCursorSortEntry,
   type DocumentId,
   type OutlineNode,
+  BOUND_CURSOR_DOMAINS,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 import { documents, outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
@@ -139,8 +141,8 @@ export function listMirrorNodesOfSync(
 }
 
 const OUTLINE_SEARCH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "updated_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 export function searchOutlineNodesSync(
@@ -173,7 +175,7 @@ export function searchOutlineNodesPageSync(
   });
   const cursorPayload = options?.cursor
     ? decodeBoundCursor(options.cursor, {
-        domain: "outline_search",
+        domain: BOUND_CURSOR_DOMAINS.byKey.OutlineSearch,
         fingerprint,
         sort: OUTLINE_SEARCH_SORT,
         keyLength: 2,
@@ -250,7 +252,7 @@ export function searchOutlineNodesPageSync(
   const nextCursor =
     hasMore && lastRow
       ? encodeBoundCursor({
-          domain: "outline_search",
+          domain: BOUND_CURSOR_DOMAINS.byKey.OutlineSearch,
           fingerprint,
           sort: OUTLINE_SEARCH_SORT,
           key: [lastRow.updatedAt, lastRow.node.id],

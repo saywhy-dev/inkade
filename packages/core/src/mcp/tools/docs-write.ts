@@ -12,8 +12,9 @@ import {
   sectionPatchModeSchema,
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 const DOCUMENT_STATUSES_LABEL = DOCUMENT_STATUSES.values.map((s) => `'${s}'`).join("|");
@@ -28,9 +29,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
       "Idempotently create or update a document by `documentId` or `(spaceId, slug)`; returns a compact receipt.",
     whenToUse:
       "Create a doc, update by ID, or idempotently sync by `(spaceId, slug)`. Prefer `patch_document_section` for partial edits.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -78,9 +79,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     description:
       "Create an article skeleton with `inkade-pending` placeholders for progressive section authoring.",
     whenToUse: "Publish report outline first, then fill each block via `patch_document_section(targetPendingId)`.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {
@@ -111,9 +112,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     description:
       "Surgically patch one heading (`headingPath`) or replace an `inkade-pending` block (`targetPendingId`); returns compact receipt.",
     whenToUse: "Preferred edit tool for long articles and scaffolded pending blocks.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {
@@ -151,9 +152,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Move an authorized document to trash (reversible soft delete).",
     whenToUse: "Soft-delete an obsolete document without permanent loss.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "remove",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Remove,
     mutating: true,
     destructiveHint: true,
     idempotentHint: true,
@@ -172,9 +173,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Fetch and extract a public HTTP(S) URL into a clean Markdown clip document.",
     whenToUse: "Save a web reference URL cleanly with optional image mirroring.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: true,
     inputShape: {
@@ -199,9 +200,9 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Instantiate a document or populate a Daily outline from a saved template.",
     whenToUse: `Create standardized specs, reports, or daily structures from a \`${ID_PREFIXES.template}_*\` template.`,
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["document"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     openWorldHint: false,
     inputShape: {

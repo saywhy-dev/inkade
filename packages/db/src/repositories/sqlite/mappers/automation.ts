@@ -25,6 +25,7 @@ import {
   type MutationBatchRecord,
   type ProjectScopeRule,
   type TokenScope,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import type {
   adeThreadBindings,
@@ -36,7 +37,7 @@ import type {
 import type { ThreadTokenScopeSummaryMap } from "../helpers/thread-tokens.ts";
 
 const EMPTY_TOKEN_SCOPE_FALLBACK: TokenScope = {
-  permission: "read",
+  permission: TOKEN_PERMISSIONS.byKey.Read,
   spaceIds: [],
   includeDescendants: true,
   denyHardDelete: true,

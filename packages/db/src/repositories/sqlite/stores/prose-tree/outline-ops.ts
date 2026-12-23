@@ -13,6 +13,8 @@ import {
   type OutlineNodeId,
   type UpdateOutlineNodeInput,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { outlineNodes } from "../../../../schema/sqlite.ts";
 import type {
@@ -101,7 +103,7 @@ export class OutlineOps {
         );
       }
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [{
-        entityType: "outline_node", entityId: node.id, op: "put", scopeRootType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: node.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: doc.id, spaceId: asSpaceId(doc.spaceId), entitySubtype: doc.kind,
         visibility: doc.visibility, occurredAt: ts,
       }]);
@@ -151,7 +153,7 @@ export class OutlineOps {
         );
       }
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [{
-        entityType: "outline_node", entityId: updated.id, op: "put", scopeRootType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: updated.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: doc.id, spaceId: asSpaceId(doc.spaceId), entitySubtype: doc.kind,
         visibility: doc.visibility, occurredAt: ts,
       }]);
@@ -183,7 +185,7 @@ export class OutlineOps {
         );
       }
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [{
-        entityType: "outline_node", entityId: nodeId, op: "put", scopeRootType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: nodeId, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: doc.id, spaceId: asSpaceId(doc.spaceId), entitySubtype: doc.kind,
         visibility: doc.visibility, occurredAt: ts,
       }]);
@@ -214,7 +216,7 @@ export class OutlineOps {
         ).all(...chunk);
         for (const r of rows) {
           recordSyncChangeSync(this.ctx.sqlite, r.workspace_id, [{
-            entityType: "outline_node", entityId: r.id, op: "put", scopeRootType: "document",
+            entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: r.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
             scopeRootId: r.document_id, spaceId: asSpaceId(r.space_id), entitySubtype: r.kind,
             visibility: r.visibility, occurredAt: updatedAt,
           }]);

@@ -255,9 +255,9 @@ function loadBatchTagMapSync(
 
 function toDocumentTarget(document: DocumentRecord): BatchLoadedEntityTarget {
   return {
-    target: { entityType: "document", entityId: document.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: document.id },
     spaceId: document.spaceId,
-    scopeEntityType: "document",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: document.kind,
     tags: document.tags,
     trustTier: document.trustTier,
@@ -272,9 +272,9 @@ function toOutlineNodeTarget(
   document: DocumentRecord,
 ): BatchLoadedEntityTarget {
   return {
-    target: { entityType: "outline_node", entityId: node.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: node.id },
     spaceId: document.spaceId,
-    scopeEntityType: "document",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: document.kind,
     tags: document.tags,
     trustTier: document.trustTier,
@@ -286,9 +286,9 @@ function toOutlineNodeTarget(
 
 function toTaskTarget(task: TaskRecord): BatchLoadedEntityTarget {
   return {
-    target: { entityType: "task", entityId: task.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
     spaceId: task.spaceId,
-    scopeEntityType: "task",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Task,
     tags: task.tags,
     trustTier: task.trustTier,
     title: task.title,
@@ -336,9 +336,9 @@ function toCustomObjectTarget(
 
 function toProjectTarget(project: ProjectRecord, tags: readonly string[]): BatchLoadedEntityTarget {
   return {
-    target: { entityType: "project", entityId: project.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
     spaceId: project.spaceId,
-    scopeEntityType: "project",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Project,
     tags,
     title: project.name,
     trashed: false,

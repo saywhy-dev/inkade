@@ -25,6 +25,8 @@ import {
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
 import { adeThreadBindings, tasks } from "../../../../schema/sqlite.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
@@ -167,7 +169,7 @@ function applySingleTaskUpdateSync(
   }
 
   const tags = input.tags !== undefined
-    ? replaceEntityTagsSync(ctx, { workspaceId, spaceId, entityType: "task", entityId: existing.id, tags: input.tags })
+    ? replaceEntityTagsSync(ctx, { workspaceId, spaceId, entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: existing.id, tags: input.tags })
     : (loadTagsForEntitiesSync(ctx.db, workspaceId, "task", [existing.id]).get(existing.id) ?? []);
   if (trashedNow) {
     trashTaskTreeSync(ctx, workspaceId, existing.id as TaskId, ts);
@@ -239,8 +241,8 @@ export class TaskOps {
       const trustTier = options?.trustTier ?? "owner_authored";
 
       upsertObjectRootSync(this.ctx.db, {
-        entityType: "task", entityId: id, workspaceId, spaceId: asSpaceId(parsed.spaceId),
-        trashedAt: null, title: resolved.title, trustTier, visibility: "user", createdAt: ts, updatedAt: ts,
+        entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: id, workspaceId, spaceId: asSpaceId(parsed.spaceId),
+        trashedAt: null, title: resolved.title, trustTier, visibility: DOCUMENT_VISIBILITIES.byKey.User, createdAt: ts, updatedAt: ts,
       });
       this.ctx.db.insert(tasks).values({
         id, workspaceId, spaceId: parsed.spaceId, projectId, milestoneId, parentTaskId, treeDepth,
@@ -264,7 +266,7 @@ export class TaskOps {
         tags: mergedTags, trashedAt: null, occurredAt: ts, ensureRoot: true,
       });
       if (mergedTags.length > 0) {
-        replaceEntityTagsSync(this.ctx, { workspaceId, spaceId: parsed.spaceId, entityType: "task", entityId: id, tags: mergedTags });
+        replaceEntityTagsSync(this.ctx, { workspaceId, spaceId: parsed.spaceId, entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: id, tags: mergedTags });
       }
       const created = getTaskByIdSync(this.ctx, workspaceId, id);
       if (!created) throw new InkadeError("NOT_FOUND", `Task "${id}" not found after creation`);
@@ -288,7 +290,7 @@ export class TaskOps {
     return this.ctx.tx.runAtomic(() => {
       const scopeConds = buildEntityScopeConditions(
         workspaceId, ["task"], { ...scope, includeTrashed: scope?.includeTrashed ?? false },
-        { workspaceCol: tasks.workspaceId, spaceIdCol: tasks.spaceId, fixedEntityType: "task", entitySubtypeCol: tasks.sourceKind, entityIdCol: tasks.id, trashedAtCol: tasks.trashedAt, trustTierCol: tasks.trustTier },
+        { workspaceCol: tasks.workspaceId, spaceIdCol: tasks.spaceId, fixedEntityType: CORE_ENTITY_TYPES.byKey.Task, entitySubtypeCol: tasks.sourceKind, entityIdCol: tasks.id, trashedAtCol: tasks.trashedAt, trustTierCol: tasks.trustTier },
       );
       if (scopeConds === null) throw new InkadeError("FORBIDDEN", "Token scope denies batch task mutation");
       const rows = this.ctx.db.select().from(tasks)

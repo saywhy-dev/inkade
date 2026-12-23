@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, DOCUMENT_KINDS, InkadeError, type OutlineNode } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, DOCUMENT_KINDS, InkadeError, type OutlineNode, CORE_ENTITY_TYPES, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import {
   adeThreadBindings,
   documents,
@@ -276,7 +276,7 @@ export function upsertOutlineNodeFromSnapshotSync(
   if (docRow) {
     upsertObjectRootSync(ctx.db, {
       workspaceId: asWorkspaceId(docRow.workspaceId),
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: snap.id,
       spaceId: asSpaceId(docRow.spaceId),
       trashedAt: docRow.trashedAt,
@@ -305,10 +305,10 @@ export function upsertOutlineNodeFromSnapshotSync(
     if (docRow.trashedAt === null) {
       recordSyncChangeSync(ctx.sqlite, docRow.workspaceId, [
         {
-          entityType: "outline_node",
+          entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
           entityId: snap.id,
-          op: "put",
-          scopeRootType: "document",
+          op: SYNC_CHANGELOG_OPS.byKey.Put,
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
           scopeRootId: docRow.id,
           spaceId: asSpaceId(docRow.spaceId),
           entitySubtype: docRow.kind,

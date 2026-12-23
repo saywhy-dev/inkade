@@ -10,6 +10,8 @@ import {
   type WorkspaceMember,
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import { workspaceMembers, workspaces } from "../../../../schema/sqlite.ts";
@@ -108,7 +110,7 @@ export function ensureWorkspaceOp(
     seedBuiltInObjectTypesSync(ctx.db, row.id, ts);
     ensureOwnerMembershipSync(ctx, row.id, row.ownerUserId, ts);
     recordSyncChangeSync(ctx.sqlite, row.id, [
-      { entityType: "workspace", entityId: row.id, op: "put", scopeRootType: "workspace", scopeRootId: row.id, occurredAt: ts },
+      { entityType: CORE_ENTITY_TYPES.byKey.Workspace, entityId: row.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace, scopeRootId: row.id, occurredAt: ts },
     ]);
     return mapWorkspaceRow(row);
   });
@@ -141,7 +143,7 @@ export function createWorkspaceOp(
     seedBuiltInObjectTypesSync(ctx.db, row.id, ts);
     ensureOwnerMembershipSync(ctx, row.id, row.ownerUserId, ts);
     recordSyncChangeSync(ctx.sqlite, row.id, [
-      { entityType: "workspace", entityId: row.id, op: "put", scopeRootType: "workspace", scopeRootId: row.id, occurredAt: ts },
+      { entityType: CORE_ENTITY_TYPES.byKey.Workspace, entityId: row.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace, scopeRootId: row.id, occurredAt: ts },
     ]);
     return mapWorkspaceRow(row);
   });
@@ -165,7 +167,7 @@ export function updateWorkspaceOp(
       .where(eq(workspaces.id, workspaceId))
       .run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "workspace", entityId: workspaceId, op: "put", scopeRootType: "workspace", scopeRootId: workspaceId, occurredAt: ts },
+      { entityType: CORE_ENTITY_TYPES.byKey.Workspace, entityId: workspaceId, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace, scopeRootId: workspaceId, occurredAt: ts },
     ]);
     return mapWorkspaceRow({ ...current, name: nextName, updatedAt: ts });
   });
@@ -228,7 +230,7 @@ export function claimWorkspaceOwnerIfUnsetOp(
         )
         .run(workspaceId, ownerUserId, ts, ts);
       recordSyncChangeSync(ctx.sqlite, workspaceId, [
-        { entityType: "workspace", entityId: workspaceId, op: "put", scopeRootType: "workspace", scopeRootId: workspaceId, occurredAt: ts },
+        { entityType: CORE_ENTITY_TYPES.byKey.Workspace, entityId: workspaceId, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace, scopeRootId: workspaceId, occurredAt: ts },
       ]);
       return mapWorkspaceRow({ ...current, ownerUserId, updatedAt: ts });
     }

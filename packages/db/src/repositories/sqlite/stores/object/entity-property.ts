@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
-import { asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES, createId, CUSTOM_TYPE_RANGE_LOWER, CUSTOM_TYPE_RANGE_UPPER, extractEntityPropertyIndexRows, ID_PREFIXES, InkadeError, isCustomEntityType, jsonRecordSchema, parseJsonWithSchema, PROPERTY_SCHEMA_SCOPE_TYPES, resolveEffectivePropertySchema, type EntityPropertyIndexRow, type EntityPropertySchema, type OpenEntityType, type PropertyFieldDefinition, type PropertySchemaScopeType, type SpaceId, type SyncEntityType, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES, createId, CUSTOM_TYPE_RANGE_LOWER, CUSTOM_TYPE_RANGE_UPPER, extractEntityPropertyIndexRows, ID_PREFIXES, InkadeError, isCustomEntityType, jsonRecordSchema, parseJsonWithSchema, PROPERTY_SCHEMA_SCOPE_TYPES, resolveEffectivePropertySchema, type EntityPropertyIndexRow, type EntityPropertySchema, type OpenEntityType, type PropertyFieldDefinition, type PropertySchemaScopeType, type SpaceId, type SyncEntityType, type WorkspaceId, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { documents, entityPropertyIndex, entityPropertySchemas, objects, projects, spaces, tasks, workspaces } from "../../../../schema/sqlite.ts";
 import type { QueryEntityPropertyFilter, UpsertEntityPropertySchemaRepoInput } from "../object.store.ts";
 
@@ -29,9 +29,9 @@ function resolveSchemaSyncScopeRoot(
   scopeType: PropertySchemaScopeType,
   scopeId: string | null,
 ): { readonly scopeRootType: SyncEntityType; readonly scopeRootId: string } {
-  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && scopeId) return { scopeRootType: "space", scopeRootId: scopeId };
-  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && scopeId) return { scopeRootType: "project", scopeRootId: scopeId };
-  return { scopeRootType: "entity_property_schema", scopeRootId: id };
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && scopeId) return { scopeRootType: CORE_ENTITY_TYPES.byKey.Space, scopeRootId: scopeId };
+  if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && scopeId) return { scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: scopeId };
+  return { scopeRootType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, scopeRootId: id };
 }
 
 function resolveEntitySchemaFields(
@@ -178,7 +178,7 @@ export function createEntityPropertyStore(ctx: SqliteRepoContext) {
         recordSyncChangeSync(
           ctx.sqlite,
           workspaceId,
-          [{ entityType: "entity_property_schema", entityId: persisted.id, op: "put", scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: resolvedSpaceId, entitySubtype: input.entityType, occurredAt: ts }],
+          [{ entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, entityId: persisted.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: resolvedSpaceId, entitySubtype: input.entityType, occurredAt: ts }],
           ts,
         );
         return mapEntityPropertySchemaRow(persisted);

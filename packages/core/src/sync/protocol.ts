@@ -2,6 +2,7 @@ import {
   ERROR_METADATA,
   type InkadeErrorCategory,
   type InkadeErrorCode,
+  INKADE_ERROR_CATEGORIES,
 } from "../errors.ts";
 import {
   SYNC_MAX_PROTOCOL_VERSION,
@@ -67,18 +68,18 @@ export interface SyncPushErrorMetadata {
  */
 export const SYNC_ONLY_ERROR_METADATA = {
   BLOB_NOT_FOUND: {
-    category: "not_found",
+    category: INKADE_ERROR_CATEGORIES.byKey.NotFound,
     retryable: false,
     permanentSyncRejection: true,
   },
   PAYLOAD_TOO_LARGE: {
-    category: "permanent",
+    category: INKADE_ERROR_CATEGORIES.byKey.Permanent,
     retryable: false,
     permanentSyncRejection: true,
   },
   // Sibling abort inside an atomic group may succeed once isolated or retried.
   GROUP_ABORTED: {
-    category: "retryable",
+    category: INKADE_ERROR_CATEGORIES.byKey.Retryable,
     retryable: true,
     permanentSyncRejection: false,
   },

@@ -22,6 +22,7 @@ import {
   type WakeEventId,
   type WakeSourcePayload,
   type WorkspaceId,
+  WAKE_DELIVERY_STATUSES,
 } from "@inkade/core";
 import { objects, threadWakeEvents } from "../../../../schema/sqlite.ts";
 import type {
@@ -163,7 +164,7 @@ export function enqueueOrCoalesceWakeEventSync(
       summary: input.summary,
       formattedPromptText: input.formattedPromptText,
       sourcePayloadJson: JSON.stringify(normalizedPayload),
-      deliveryStatus: "pending",
+      deliveryStatus: WAKE_DELIVERY_STATUSES.byKey.Pending,
       dedupeKey: input.dedupeKey,
       attemptCount: 0,
       lastError: null,

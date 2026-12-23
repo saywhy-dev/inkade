@@ -13,8 +13,9 @@ import {
   taskPrioritySchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const TASK_PRIORITIES_LABEL = TASK_PRIORITIES.values.map((p) => `'${p}'`).join("|");
 
@@ -77,9 +78,9 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
       "Get, create, update, complete, reorder, or delete a first-class Task (`tsk_*`) with Space, Project, status, schedule, and assignee fields.",
     whenToUse:
       "Create or mutate structured tasks (`get`, `create`, `update`, `delete`, `complete`, `reorder`).",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["task"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,
@@ -162,9 +163,9 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
       "Delegate a first-class Task (`tsk_*`) to an ADE thread binding (`bnd_*`), recording assignment handoff and lease.",
     whenToUse:
       "Assign an AI agent session to execute a task while keeping human `assigneeId` accountability separate.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["task", "thread_binding"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: false,
     openWorldHint: false,
@@ -220,9 +221,9 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
     description:
       "Gracefully stop an active task delegation (respecting harness cancel timeout) or cancel the task and revert status.",
     whenToUse: "Interrupt a delegated ADE run or mark a task canceled cleanly.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["task"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,

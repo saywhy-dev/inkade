@@ -26,6 +26,8 @@ export const HOST_BADGE_TONES = /*#__PURE__*/ defineLiteralSet([
 
 export type HostBadgeTone = (typeof HOST_BADGE_TONES.values)[number] | "slate";
 
+const NEUTRAL_HOST_BADGE_TONE = "slate" as const;
+
 /**
  * Normalize an arbitrary host input into a valid lowercase slug,
  * falling back to `DEFAULT_HOST_KIND` (`"any"`) when invalid or empty.
@@ -96,7 +98,7 @@ export function getHostInitials(kind: string | null | undefined): string {
 /** Deterministically assign a visual badge tone for any host identifier. */
 export function getHostBadgeTone(kind: string | null | undefined): HostBadgeTone {
   if (isNeutralHostKind(kind)) {
-    return "slate";
+    return NEUTRAL_HOST_BADGE_TONE;
   }
   const normalized = (kind ?? "").trim().toLowerCase();
   let hash = 0;

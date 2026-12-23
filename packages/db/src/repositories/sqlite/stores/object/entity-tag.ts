@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, normalizeTagKey, stripTagPrefix, type EntityRef, type EntityTagRecord, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, normalizeTagKey, stripTagPrefix, type EntityRef, type EntityTagRecord, type OpenEntityType, type SpaceId, type WorkspaceId, SYNC_CHANGELOG_OPS } from "@inkade/core";
 import { objects, entityTags } from "../../../../schema/sqlite.ts";
 import type { ListEntityTagsOptions } from "../object.store.ts";
 import { ensureEntityTagIndexedSync, loadTagsForEntitiesSync, replaceEntityTagsSync } from "./tag-helpers.ts";
@@ -183,9 +183,9 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
             workspaceId,
             [
               {
-                entityType: "entity_tag",
+                entityType: CORE_ENTITY_TYPES.byKey.EntityTag,
                 entityId: inserted.id,
-                op: "put",
+                op: SYNC_CHANGELOG_OPS.byKey.Put,
                 scopeRootType,
                 scopeRootId: target.entityId,
                 spaceId,
@@ -233,9 +233,9 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
             workspaceId,
             [
               {
-                entityType: "entity_tag",
+                entityType: CORE_ENTITY_TYPES.byKey.EntityTag,
                 entityId: match.id,
-                op: "del",
+                op: SYNC_CHANGELOG_OPS.byKey.Del,
                 scopeRootType,
                 scopeRootId: target.entityId,
                 spaceId: match.spaceId as SpaceId,

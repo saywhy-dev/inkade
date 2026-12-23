@@ -15,6 +15,8 @@ import {
   type UpdateMilestoneInput,
   type UpdateProjectInput,
   type WorkspaceId,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { documents, projectMilestones, projects, spaces, tasks, workflowStates } from "../../../../schema/sqlite.ts";
 import type { ListProjectsOptions } from "../work.store.ts";
@@ -83,15 +85,15 @@ function syncProjectIndexAndChangeSync(
     deleteEntitySearchIndexSync(ctx.sqlite, "project", row.id);
   } else {
     upsertSearchIndexAndFtsSync(ctx.sqlite, {
-      entityKey: `prj:${row.id}`, workspaceId: row.workspaceId, entityType: "project",
+      entityKey: `prj:${row.id}`, workspaceId: row.workspaceId, entityType: CORE_ENTITY_TYPES.byKey.Project,
       entitySubtype: row.status, entityId: row.id, scopeRootId: row.id,
-      projectId: row.id, spaceId: row.spaceId, trustTier: "owner_authored",
+      projectId: row.id, spaceId: row.spaceId, trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
       trashedAt: row.archivedAt, updatedAt: row.updatedAt,
       title: `${row.keyPrefix} ${row.name}`, body: row.summary,
     });
   }
   recordSyncChangeSync(ctx.sqlite, row.workspaceId, [{
-    entityType: "project", entityId: row.id, op, scopeRootType: "project", scopeRootId: row.id,
+    entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: row.id, op, scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: row.id,
     spaceId: asSpaceId(row.spaceId), entitySubtype: row.status, occurredAt: ts,
   }], ts);
 }
@@ -101,8 +103,8 @@ function emitMilestoneSync(
   projectId: string, spaceId: string, op: SyncChangelogOp, ts: string,
 ): void {
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-    entityType: "project_milestone", entityId: milestoneId, op,
-    scopeRootType: "project", scopeRootId: projectId, spaceId: asSpaceId(spaceId), occurredAt: ts,
+    entityType: CORE_ENTITY_TYPES.byKey.ProjectMilestone, entityId: milestoneId, op,
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: projectId, spaceId: asSpaceId(spaceId), occurredAt: ts,
   }], ts);
 }
 
@@ -121,7 +123,7 @@ export class ProjectOps {
       const conds = buildEntityScopeConditions(
         workspaceId, ["project"],
         { ...options?.scope, ...(options?.spaceId ? { spaceId: options.spaceId } : {}) },
-        { workspaceCol: projects.workspaceId, spaceIdCol: projects.spaceId, entityIdCol: projects.id, fixedEntityType: "project" },
+        { workspaceCol: projects.workspaceId, spaceIdCol: projects.spaceId, entityIdCol: projects.id, fixedEntityType: CORE_ENTITY_TYPES.byKey.Project },
       );
       if (!conds) return [];
       if (options?.status) conds.push(eq(projects.status, options.status));
@@ -186,7 +188,7 @@ export class ProjectOps {
         sortOrder: input.sortOrder ?? 0, version: 1, archivedAt: null, createdAt: ts, updatedAt: ts,
       };
       upsertObjectRootSync(this.ctx.db, {
-        entityType: "project", entityId: row.id, workspaceId, spaceId: asSpaceId(row.spaceId),
+        entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: row.id, workspaceId, spaceId: asSpaceId(row.spaceId),
         trashedAt: null, title: row.name, createdAt: ts, updatedAt: ts,
       });
       this.ctx.db.insert(projects).values(row).run();

@@ -17,6 +17,9 @@ import {
   type DocumentRecord,
   type DocumentStatus,
   type DocumentVisibility,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type { CreateDocumentOptions } from "./types.ts";
@@ -152,7 +155,7 @@ export function getOrCreateDailyOutlineSync(
     workspaceId,
     docId,
     spaceId: dailySpaceId,
-    kind: "outline",
+    kind: DOCUMENT_KINDS.byKey.Outline,
     title: title ?? `Daily · ${dailyDate}`,
     slug: computeAutoDocumentSlugSync(
       ctx.sqlite,
@@ -162,8 +165,8 @@ export function getOrCreateDailyOutlineSync(
       docId,
     ),
     dailyDate,
-    visibility: "user",
-    trustTier: "owner_authored",
+    visibility: DOCUMENT_VISIBILITIES.byKey.User,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     contentMarkdown: "",
     contentText: "",
     excerpt: "",
@@ -172,11 +175,11 @@ export function getOrCreateDailyOutlineSync(
     propertiesJson: null,
     pinned: false,
     unreadAgentUpdate: false,
-    lastEditedByType: "system",
+    lastEditedByType: ACTOR_TYPES.byKey.System,
     ts,
   });
   upsertObjectRootSync(ctx.db, {
-    workspaceId: asWorkspaceId(workspaceId), entityType: "document", entityId: docId,
+    workspaceId: asWorkspaceId(workspaceId), entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId,
     spaceId: asSpaceId(dailySpaceId), trashedAt: null, title: row.title,
     trustTier: row.trustTier, visibility: row.visibility, createdAt: ts, updatedAt: ts,
   });
@@ -186,7 +189,7 @@ export function getOrCreateDailyOutlineSync(
     row,
     tags: [],
     changeSummary: "Initialized daily outline",
-    actorType: "system",
+    actorType: ACTOR_TYPES.byKey.System,
     actorId: null,
     outlineSnapshotJson: "[]",
   });
@@ -262,7 +265,7 @@ export function createDocumentSync(
   });
   upsertObjectRootSync(ctx.db, {
     workspaceId: asWorkspaceId(workspaceId),
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: docId,
     spaceId: asSpaceId(input.spaceId),
     trashedAt: null,
@@ -276,7 +279,7 @@ export function createDocumentSync(
   const savedTags = replaceEntityTagsSync(ctx, {
     workspaceId,
     spaceId: input.spaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: docId,
     tags: [...(input.tags ?? []), ...parsed.inlineTags],
   });

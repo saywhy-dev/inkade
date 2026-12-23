@@ -17,6 +17,7 @@ import {
   type OpenEntityType,
   type SearchHit,
   type WorkspaceId,
+  BOUND_CURSOR_DOMAINS,
 } from "@inkade/core";
 import {
   deleteEntitySearchIndexSync,
@@ -115,7 +116,7 @@ function resolveSearchFingerprint(
 
 function encodeSearchCursor(rank: number, entityKey: string, fingerprint: string): string {
   return encodeBoundCursor({
-    domain: "search_fts",
+    domain: BOUND_CURSOR_DOMAINS.byKey.SearchFts,
     fingerprint,
     sort: SEARCH_FTS_SORT,
     key: [rank, entityKey],
@@ -127,7 +128,7 @@ function decodeSearchCursor(
   fingerprint: string,
 ): { readonly rank: number; readonly entityKey: string } {
   const payload = decodeBoundCursor(raw, {
-    domain: "search_fts",
+    domain: BOUND_CURSOR_DOMAINS.byKey.SearchFts,
     fingerprint,
     sort: SEARCH_FTS_SORT,
     keyLength: 2,

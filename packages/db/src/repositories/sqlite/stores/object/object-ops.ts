@@ -335,7 +335,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
             {
               entityType: row.typeId,
               entityId: row.id,
-              op: "put",
+              op: SYNC_CHANGELOG_OPS.byKey.Put,
               scopeRootType: row.typeId,
               scopeRootId: row.id,
               spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
@@ -572,7 +572,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
               {
                 entityType: updated.typeId,
                 entityId: updated.id,
-                op: "put",
+                op: SYNC_CHANGELOG_OPS.byKey.Put,
                 scopeRootType: updated.typeId,
                 scopeRootId: updated.id,
                 spaceId: updated.spaceId ? asSpaceId(updated.spaceId) : null,
@@ -623,7 +623,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
               {
                 entityType: updated.typeId,
                 entityId: updated.id,
-                op: "put",
+                op: SYNC_CHANGELOG_OPS.byKey.Put,
                 scopeRootType: updated.typeId,
                 scopeRootId: updated.id,
                 spaceId: updated.spaceId ? asSpaceId(updated.spaceId) : null,
@@ -680,7 +680,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
             {
               entityType: row.typeId,
               entityId: row.id,
-              op: "del",
+              op: SYNC_CHANGELOG_OPS.byKey.Del,
               scopeRootType: row.typeId,
               scopeRootId: row.id,
               spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,

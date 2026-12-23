@@ -23,7 +23,7 @@ type ViewFieldError = { readonly ok: false; readonly error: string };
 type ViewFieldResult<T> = { readonly ok: true; readonly value: T } | ViewFieldError;
 
 const DEFAULT_VIEW_SPEC = (): InkadeViewSpec => ({
-  mode: "table",
+  mode: OBJECT_DEFAULT_LAYOUTS.byKey.Table,
   limit: 24,
   offset: 0,
 });
@@ -62,7 +62,7 @@ function parseSortRule(raw: unknown, path: string): ViewFieldResult<InkadeViewSo
   if (!isPlainObject(raw)) return { ok: false, error: `${path}: expected object` };
   const fieldRes = readTrimmedString(raw.field, `${path}.field`, 1, 64);
   if (!fieldRes.ok) return fieldRes;
-  let dir: SortDirection = "desc";
+  let dir: SortDirection = SORT_DIRECTIONS.byKey.Desc;
   if (raw.dir !== undefined) {
     if (!SORT_DIRECTIONS.is(raw.dir)) return { ok: false, error: `${path}.dir: invalid sort direction` };
     dir = raw.dir;
@@ -190,7 +190,7 @@ export function parseInkadeViewSpecObject(raw: Record<string, unknown>): ParseIn
     sort?: InkadeViewSortRule | InkadeViewSortRule[];
     limit: number;
     offset: number;
-  } = { mode: "table", limit: 24, offset: 0 };
+  } = { mode: OBJECT_DEFAULT_LAYOUTS.byKey.Table, limit: 24, offset: 0 };
 
   const headerErr = validateOptionalEnumsAndIds(raw, spec);
   if (headerErr) return headerErr;

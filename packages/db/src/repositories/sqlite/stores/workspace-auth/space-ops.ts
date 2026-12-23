@@ -14,6 +14,7 @@ import {
   type SyncChangelogOp,
   type UpdateSpaceInput,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   adeThreadBindings, documents, entityComments, objects, projects, spaces, tasks, workflowStates,
@@ -83,7 +84,7 @@ function assertGuidanceDocValidSync(ctx: SqliteRepoContext, workspaceId: string,
 
 function emitSpaceSync(ctx: SqliteRepoContext, workspaceId: string, spaceId: SpaceId, op: SyncChangelogOp, ts?: string): void {
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-    entityType: "space", entityId: spaceId, op, scopeRootType: "space", scopeRootId: spaceId, spaceId,
+    entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId, op, scopeRootType: CORE_ENTITY_TYPES.byKey.Space, scopeRootId: spaceId, spaceId,
     ...(ts ? { occurredAt: ts } : {}),
   }]);
 }
@@ -139,7 +140,7 @@ function computeSpaceSummarySync(
   };
   const docConds = buildEntityScopeConditions(workspaceId, ["document"], subtreeDocFilter, {
     workspaceCol: documents.workspaceId, spaceIdCol: documents.spaceId, entityIdCol: documents.id,
-    fixedEntityType: "document", entitySubtypeCol: documents.kind, trashedAtCol: documents.trashedAt,
+    fixedEntityType: CORE_ENTITY_TYPES.byKey.Document, entitySubtypeCol: documents.kind, trashedAtCol: documents.trashedAt,
     visibilityCol: documents.visibility, trustTierCol: documents.trustTier, allowedVisibilities: ["user"],
   });
   const docCount = docConds
@@ -147,7 +148,7 @@ function computeSpaceSummarySync(
     : 0;
   const directDocConds = buildEntityScopeConditions(workspaceId, ["document"], { ...scope, spaceId }, {
     workspaceCol: documents.workspaceId, spaceIdCol: documents.spaceId, entityIdCol: documents.id,
-    fixedEntityType: "document", entitySubtypeCol: documents.kind, trashedAtCol: documents.trashedAt,
+    fixedEntityType: CORE_ENTITY_TYPES.byKey.Document, entitySubtypeCol: documents.kind, trashedAtCol: documents.trashedAt,
     visibilityCol: documents.visibility, trustTierCol: documents.trustTier, allowedVisibilities: ["user"],
   });
   const directDocumentCount = directDocConds
@@ -160,7 +161,7 @@ function computeSpaceSummarySync(
 
   const taskConds = buildEntityScopeConditions(workspaceId, ["task"], { ...scope, spaceId, includeTrashed: false }, {
     workspaceCol: tasks.workspaceId, spaceIdCol: tasks.spaceId, entityIdCol: tasks.id,
-    fixedEntityType: "task", entitySubtypeCol: tasks.sourceKind, trashedAtCol: tasks.trashedAt, trustTierCol: tasks.trustTier,
+    fixedEntityType: CORE_ENTITY_TYPES.byKey.Task, entitySubtypeCol: tasks.sourceKind, trashedAtCol: tasks.trashedAt, trustTierCol: tasks.trustTier,
   });
   let openTaskCount = 0;
   let completedTaskCount = 0;
@@ -306,7 +307,7 @@ export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorks
       };
       ctx.db.insert(spaces).values(row).run();
       const spaceId = asSpaceId(row.id);
-      upsertObjectRootSync(ctx.db, { workspaceId, entityType: "space", entityId: row.id, spaceId, trashedAt: null });
+      upsertObjectRootSync(ctx.db, { workspaceId, entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: row.id, spaceId, trashedAt: null });
       emitSpaceSync(ctx, workspaceId, spaceId, "put", ts);
       authOptions?.onSpacesMutated?.(workspaceId);
       return mapSpaceRow(row);

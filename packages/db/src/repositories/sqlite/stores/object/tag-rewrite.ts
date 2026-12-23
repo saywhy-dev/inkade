@@ -8,6 +8,8 @@ import {
   type CanonicalFilterRule,
   type SavedViewId,
   type SpaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { agentBriefingJobs, apiTokens, contextPacks, ingestWebhooks, savedViews } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -215,7 +217,7 @@ export function rewriteWorkspaceTagConfigSitesSync(
     const res = rewriteJsonObjectTagArrayField(pack.rulesJson, "tags", sourceTag, targetTag);
     if (res.changed) {
       ctx.db.update(contextPacks).set({ rulesJson: res.nextJson, updatedAt: ts }).where(eq(contextPacks.id, pack.id)).run();
-      syncEntries.push({ entityType: "context_pack", entityId: pack.id, op: "put", scopeRootType: "context_pack", scopeRootId: pack.id, occurredAt: ts });
+      syncEntries.push({ entityType: CORE_ENTITY_TYPES.byKey.ContextPack, entityId: pack.id, op: SYNC_CHANGELOG_OPS.byKey.Put, scopeRootType: CORE_ENTITY_TYPES.byKey.ContextPack, scopeRootId: pack.id, occurredAt: ts });
     }
   }
 
@@ -225,10 +227,10 @@ export function rewriteWorkspaceTagConfigSitesSync(
     if (!res.changed) continue;
     ctx.db.update(savedViews).set({ filterJson: res.nextJson, updatedAt: ts }).where(eq(savedViews.id, view.id)).run();
     syncEntries.push({
-      entityType: "saved_view",
+      entityType: CORE_ENTITY_TYPES.byKey.SavedView,
       entityId: view.id,
-      op: "put",
-      scopeRootType: "saved_view",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
       scopeRootId: view.id,
       spaceId: null as SpaceId | null,
       entitySubtype: view.targetEntityType,

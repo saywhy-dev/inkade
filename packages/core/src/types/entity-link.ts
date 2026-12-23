@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { outlineNodeIdSchema, type LinkId, type SpaceId, type WorkspaceId } from "../ids.ts";
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
+import {
+  ENTITY_LINK_REANCHOR_STATUSES,
+  type EntityLinkReanchorStatus,
+} from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+
+export { ENTITY_LINK_REANCHOR_STATUSES, type EntityLinkReanchorStatus };
 
 export const ENTITY_LINK_RELATION_KINDS = /*#__PURE__*/ defineLiteralSet([
   "wikilink",
@@ -16,8 +22,6 @@ export const ENTITY_LINK_RELATION_KINDS = /*#__PURE__*/ defineLiteralSet([
 export type EntityLinkRelationKind = (typeof ENTITY_LINK_RELATION_KINDS.values)[number];
 export const entityLinkRelationKindSchema = z.enum(ENTITY_LINK_RELATION_KINDS.values);
 
-export const ENTITY_LINK_REANCHOR_STATUSES = /*#__PURE__*/ defineLiteralSet(["anchored", "reanchored", "orphaned"]);
-export type EntityLinkReanchorStatus = (typeof ENTITY_LINK_REANCHOR_STATUSES.values)[number];
 export const entityLinkReanchorStatusSchema = z.enum(ENTITY_LINK_REANCHOR_STATUSES.values);
 
 export const entityLinkAnchorSchema = z.object({

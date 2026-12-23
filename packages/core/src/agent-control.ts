@@ -395,7 +395,7 @@ function classifyConflictScope(
   sortedBindings: readonly AdeThreadBinding[],
 ): { readonly scope: ThreadConflictScope; readonly nodeId: OutlineNodeId | null } {
   if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
-    return { scope: "delegate_race", nodeId: null };
+    return { scope: THREAD_CONFLICT_SCOPES.byKey.DelegateRace, nodeId: null };
   }
 
   const nodeCounts = new Map<OutlineNodeId, number>();
@@ -410,7 +410,7 @@ function classifyConflictScope(
     .map(([nodeId]) => nodeId)
     .sort();
   if (collidingNodeIds.length > 0) {
-    return { scope: "node", nodeId: collidingNodeIds[0] ?? null };
+    return { scope: THREAD_CONFLICT_SCOPES.byKey.Node, nodeId: collidingNodeIds[0] ?? null };
   }
 
   for (let i = 0; i < sortedBindings.length; i += 1) {
@@ -419,7 +419,7 @@ function classifyConflictScope(
     for (let j = i + 1; j < sortedBindings.length; j += 1) {
       const right = extractSelectionAnchor(sortedBindings[j]?.anchor);
       if (right && selectionsOverlap(left, right)) {
-        return { scope: "selection", nodeId: null };
+        return { scope: THREAD_CONFLICT_SCOPES.byKey.Selection, nodeId: null };
       }
     }
   }
@@ -593,17 +593,17 @@ export const REVERSIBLE_MUTATION_ACTIONS: ReadonlySet<string> = new Set([
 const REST_MUTATION_ACTION_RE = /^(?:POST|PATCH|PUT|DELETE)\s+\/api\/v1\//;
 
 const UNDO_KIND_ENTITY_TYPE_MAP: Readonly<Record<AuditUndoPayload["kind"], OpenEntityType>> = {
-  entity_property_schema_restore: "entity_property_schema",
-  task_restore: "task",
-  task_delete: "task",
-  project_restore: "project",
-  project_delete: "project",
-  workflow_state_restore: "workflow_state",
-  workflow_state_delete: "workflow_state",
-  entity_link_restore: "entity_link",
-  entity_link_delete: "entity_link",
-  entity_comment_restore: "entity_comment",
-  entity_comment_delete: "entity_comment",
+  entity_property_schema_restore: CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
+  task_restore: CORE_ENTITY_TYPES.byKey.Task,
+  task_delete: CORE_ENTITY_TYPES.byKey.Task,
+  project_restore: CORE_ENTITY_TYPES.byKey.Project,
+  project_delete: CORE_ENTITY_TYPES.byKey.Project,
+  workflow_state_restore: CORE_ENTITY_TYPES.byKey.WorkflowState,
+  workflow_state_delete: CORE_ENTITY_TYPES.byKey.WorkflowState,
+  entity_link_restore: CORE_ENTITY_TYPES.byKey.EntityLink,
+  entity_link_delete: CORE_ENTITY_TYPES.byKey.EntityLink,
+  entity_comment_restore: CORE_ENTITY_TYPES.byKey.EntityComment,
+  entity_comment_delete: CORE_ENTITY_TYPES.byKey.EntityComment,
 };
 
 function isExplicitMutationAction(action: string): boolean {

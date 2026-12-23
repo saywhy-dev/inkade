@@ -17,6 +17,8 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type ThreadBindingId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documents, outlineNodes } from "../../../../schema/sqlite.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
@@ -86,14 +88,14 @@ export function syncOutlineNodeContentEffectsSync(
   const combined = [params.contentMarkdown, params.noteMarkdown].filter(Boolean).join("\n");
   upsertObjectRootSync(ctx.db, {
     workspaceId: asWorkspaceId(params.workspaceId),
-    entityType: "outline_node",
+    entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
     entityId: params.nodeId,
     spaceId: asSpaceId(params.doc.spaceId),
     trashedAt: params.doc.trashedAt,
   });
   syncOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
     workspaceId: params.workspaceId,
-    srcType: "outline_node",
+    srcType: CORE_ENTITY_TYPES.byKey.OutlineNode,
     srcId: params.nodeId,
     srcSpaceId: params.doc.spaceId,
     markdown: combined,
@@ -103,7 +105,7 @@ export function syncOutlineNodeContentEffectsSync(
     addEntityTagsSync(ctx, {
       workspaceId: params.workspaceId,
       spaceId: params.doc.spaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: params.doc.id,
       tags,
     });
@@ -112,7 +114,7 @@ export function syncOutlineNodeContentEffectsSync(
   upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `nod:${params.nodeId}`,
     workspaceId: params.workspaceId,
-    entityType: "outline_node",
+    entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
     entitySubtype: params.doc.kind,
     entityId: params.nodeId,
     scopeRootId: params.doc.id,
@@ -312,7 +314,7 @@ export function insertOutlineNodeRowSync(
   if (docMeta) {
     upsertObjectRootSync(ctx.db, {
       workspaceId: asWorkspaceId(docMeta.workspaceId),
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: row.id,
       spaceId: asSpaceId(docMeta.spaceId),
       trashedAt: docMeta.trashedAt,
@@ -387,10 +389,10 @@ export function recordOutlineOrTouchDocSync(
   }
   recordSyncChangeSync(ctx.sqlite, doc.workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: doc.id,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: doc.id,
       spaceId: asSpaceId(doc.spaceId),
       entitySubtype: doc.kind,

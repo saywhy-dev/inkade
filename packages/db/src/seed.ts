@@ -1,4 +1,4 @@
-import { asSpaceId, asUserId, asWorkspaceId, todayLocalDateString, type Workspace } from "@inkade/core";
+import { asSpaceId, asUserId, asWorkspaceId, todayLocalDateString, type Workspace, ACTOR_TYPES, DOCUMENT_KINDS } from "@inkade/core";
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import type { InkadeDbKernel } from "./repositories/sqlite/kernel.ts";
 import { seedBuiltInObjectTypesSync } from "./repositories/sqlite/helpers/object-types-seed.ts";
@@ -165,14 +165,14 @@ export async function seedDefaultWorkspace(
       workspace.id,
       {
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
+        kind: DOCUMENT_KINDS.byKey.Article,
         title: "Welcome to Inkade",
         slug: SEED_KEY_WELCOME,
         contentMarkdown: WELCOME_ARTICLE_MARKDOWN,
         tags: ["guide", "inkade"],
         pinned: true,
       },
-      { actorType: "system", unreadAgentUpdate: false, changeSummary: "Default seed document" },
+      { actorType: ACTOR_TYPES.byKey.System, unreadAgentUpdate: false, changeSummary: "Default seed document" },
     );
     await kernel.proseTree.recordDocumentSeedIdentity(
       workspace.id,
@@ -186,7 +186,7 @@ export async function seedDefaultWorkspace(
     seeded = true;
     await kernel.workspaceAuth.createDocumentTemplate(workspace.id, {
       name: "Daily Focus",
-      kind: "outline",
+      kind: DOCUMENT_KINDS.byKey.Outline,
       description: "Structured daily standup and focus checklist",
       contentMarkdown: [
         "- Top Priorities ({{date}})",
@@ -198,7 +198,7 @@ export async function seedDefaultWorkspace(
     });
     await kernel.workspaceAuth.createDocumentTemplate(workspace.id, {
       name: "Research Brief",
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       description: "Long-form technical synthesis template",
       contentMarkdown: [
         "# {{title}}",

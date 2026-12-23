@@ -8,6 +8,8 @@ import {
   type ObjectTypeRecord,
   type OpenEntityType,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { objectTypes } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
@@ -113,10 +115,10 @@ export function createObjectTypeOps(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "object_type",
+              entityType: CORE_ENTITY_TYPES.byKey.ObjectType,
               entityId: row.typeId,
-              op: "put",
-              scopeRootType: "object_type",
+              op: SYNC_CHANGELOG_OPS.byKey.Put,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.ObjectType,
               scopeRootId: row.typeId,
               occurredAt: ts,
             },
@@ -171,10 +173,10 @@ export function createObjectTypeOps(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "object_type",
+              entityType: CORE_ENTITY_TYPES.byKey.ObjectType,
               entityId: updated.typeId,
-              op: "put",
-              scopeRootType: "object_type",
+              op: SYNC_CHANGELOG_OPS.byKey.Put,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.ObjectType,
               scopeRootId: updated.typeId,
               occurredAt: ts,
             },
@@ -223,10 +225,10 @@ export function createObjectTypeOps(ctx: SqliteRepoContext) {
           workspaceId,
           [
             {
-              entityType: "object_type",
+              entityType: CORE_ENTITY_TYPES.byKey.ObjectType,
               entityId: typeId,
-              op: "del",
-              scopeRootType: "object_type",
+              op: SYNC_CHANGELOG_OPS.byKey.Del,
+              scopeRootType: CORE_ENTITY_TYPES.byKey.ObjectType,
               scopeRootId: typeId,
               occurredAt: ts,
             },

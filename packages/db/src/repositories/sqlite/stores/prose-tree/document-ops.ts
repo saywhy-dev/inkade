@@ -12,6 +12,7 @@ import {
   type UpdateDocumentInput,
   type UserId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type {
@@ -258,7 +259,7 @@ export class DocumentOps {
         workspaceCol: documents.workspaceId,
         spaceIdCol: documents.spaceId,
         entityIdCol: documents.id,
-        fixedEntityType: "document",
+        fixedEntityType: CORE_ENTITY_TYPES.byKey.Document,
         entitySubtypeCol: documents.kind,
         trashedAtCol: documents.trashedAt,
         visibilityCol: documents.visibility,

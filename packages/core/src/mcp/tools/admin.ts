@@ -8,8 +8,9 @@ import {
   entityTypeSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const DECISIONS_LABEL = AUDIT_DECISIONS.values.map((d) => `'${d}'`).join("|");
 const TRANSPORTS_LABEL = AUDIT_TRANSPORTS.values.map((t) => `'${t}'`).join("|");
@@ -21,8 +22,8 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = {
     toolset: MCP_TOOLSETS.byKey.Admin,
     description: "Inspect agent/token audit logs, denials, and reversible batches across all entities (admin only).",
     whenToUse: "Audit activity or find `batchId` values for rollback.",
-    requiredPermission: "admin",
-    actionCategory: "governance",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Admin,
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Governance,
     mutating: false,
     openWorldHint: false,
     inputShape: {

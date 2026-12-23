@@ -23,6 +23,7 @@ import {
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
   SPACE_HUB_TABS,
+  SUPPORTED_LOCALES,
   TOKEN_PERMISSIONS,
   type ActorType,
   type AdeThreadStatus,
@@ -44,6 +45,7 @@ import {
   type SemanticSearchMode,
   type SortDirection,
   type SpaceHubTab,
+  type SupportedLocale,
   type TokenPermission,
 } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
@@ -71,6 +73,7 @@ export {
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
   SPACE_HUB_TABS,
+  SUPPORTED_LOCALES,
   TOKEN_PERMISSIONS,
   type ActorType,
   type AdeThreadStatus,
@@ -93,6 +96,7 @@ export {
   type SemanticSearchMode,
   type SortDirection,
   type SpaceHubTab,
+  type SupportedLocale,
   type TokenPermission,
 };
 
@@ -127,8 +131,6 @@ export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES.values);
 
 export const documentKindSchema = z.enum(DOCUMENT_KINDS.values);
 
-export const SUPPORTED_LOCALES = /*#__PURE__*/ defineLiteralSet(["zh-CN", "en-US"]);
-export type SupportedLocale = (typeof SUPPORTED_LOCALES.values)[number];
 export const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES.values);
 export const localeSchema = supportedLocaleSchema;
 

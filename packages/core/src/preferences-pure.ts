@@ -4,6 +4,7 @@
  */
 import type { LibrarySortField, LibraryViewMode, SortDirection } from "./domain-constants-pure.ts";
 import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
+import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "./domain-constants-pure.ts";
 
 export const SAVED_VIEW_BOARD_GROUPS = /*#__PURE__*/ defineLiteralSet([
   "schedule",
@@ -469,9 +470,9 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       showCompleted: true,
     },
     library: {
-      viewMode: "list",
+      viewMode: LIBRARY_VIEW_MODES.byKey.List,
       sortBy: "updatedAt",
-      sortDir: "desc",
+      sortDir: SORT_DIRECTIONS.byKey.Desc,
       displayOptions: {
         showExcerpt: true,
         showTags: false,

@@ -48,6 +48,7 @@
     "check:css-tokens": "bun run scripts/check-css-tokens.ts",
     "check:icons": "bun run scripts/check-icons.ts",
     "check:domain-literals": "bun run scripts/check-domain-literals.ts",
+    "codemod:domain-writes": "bun run scripts/codemods/replace-domain-literal-writes.ts",
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
     "check:protected-paths": "bun run scripts/check-protected-paths.ts",
     "check:diff-budget": "bun run scripts/check-diff-budget.ts",

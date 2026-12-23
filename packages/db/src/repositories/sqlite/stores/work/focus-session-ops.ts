@@ -12,6 +12,8 @@ import {
   type TaskId,
   type UserId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { focusSessions, tasks } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
@@ -108,10 +110,10 @@ export class FocusSessionOps {
         workspaceId,
         [
           {
-            entityType: "focus_session",
+            entityType: CORE_ENTITY_TYPES.byKey.FocusSession,
             entityId: id,
-            op: "put",
-            scopeRootType: "task",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
             scopeRootId: input.taskId,
             spaceId: asSpaceId(taskRow.spaceId),
             occurredAt: ts,
@@ -165,10 +167,10 @@ export class FocusSessionOps {
         workspaceId,
         [
           {
-            entityType: "focus_session",
+            entityType: CORE_ENTITY_TYPES.byKey.FocusSession,
             entityId: sessionId,
-            op: "put",
-            scopeRootType: "task",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
             scopeRootId: existing.taskId,
             spaceId: taskRow ? asSpaceId(taskRow.spaceId) : null,
             occurredAt: ts,

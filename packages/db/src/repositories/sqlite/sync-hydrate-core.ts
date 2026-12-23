@@ -12,6 +12,7 @@ import {
   type SpaceId,
   type SyncEntityType,
   type Workspace,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documents, objects, projects, spaces, tasks, workspaces } from "../../schema/sqlite.ts";
 import type { SyncChangeRecordInput, SyncHydratedEntityItem, SyncScopeFilter } from "./stores/sync-audit/types.ts";
@@ -102,7 +103,7 @@ function loadAllowedTaskRoots(
       isTagsAllowed(taskTags.get(row.id) ?? [], hydrate.scope) &&
       isTrustTierAllowed("task", row.trustTier, hydrate.scope)
     ) {
-      allowed.set(`task:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "task", scopeRootId: row.id });
+      allowed.set(`task:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: CORE_ENTITY_TYPES.byKey.Task, scopeRootId: row.id });
     }
   }
 }
@@ -130,7 +131,7 @@ function loadAllowedProjectRoots(
       isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
       isTagsAllowed(projTags.get(row.id) ?? [], hydrate.scope)
     ) {
-      allowed.set(`project:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "project", scopeRootId: row.id });
+      allowed.set(`project:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: row.id });
     }
   }
 }
@@ -155,7 +156,7 @@ function loadAllowedOutlineNodeRoots(
     if (parent) {
       allowed.set(`outline_node:${node.id}`, {
         spaceId: asSpaceId(parent.spaceId),
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: node.document_id,
       });
     }
@@ -225,7 +226,7 @@ export function loadAllowedTargetRoots(
   }
 
   for (const [id, meta] of loadAllowedDocumentMeta(hydrate, byType.get("document") ?? []).entries()) {
-    allowed.set(`document:${id}`, { spaceId: asSpaceId(meta.spaceId), scopeRootType: "document", scopeRootId: id });
+    allowed.set(`document:${id}`, { spaceId: asSpaceId(meta.spaceId), scopeRootType: CORE_ENTITY_TYPES.byKey.Document, scopeRootId: id });
   }
   loadAllowedTaskRoots(hydrate, byType.get("task") ?? [], allowed);
   loadAllowedProjectRoots(hydrate, byType.get("project") ?? [], allowed);
@@ -255,7 +256,7 @@ export function hydrateWorkspaceEntity(hydrate: SyncHydrateContext, wsMap: SyncS
   if (!wsMap?.has(hydrate.workspaceId) || !isEntityTypeAllowed("workspace", null, hydrate.scope)) return [];
   const row = hydrate.ctx.db.select().from(workspaces).where(eq(workspaces.id, hydrate.workspaceId)).get();
   if (!row) return [];
-  return [{ entityType: "workspace", entityId: row.id, syncSeq: wsMap.get(hydrate.workspaceId)!, scopeRootType: "workspace", scopeRootId: row.id, spaceId: null, data: mapWorkspaceToSyncData(row) }];
+  return [{ entityType: CORE_ENTITY_TYPES.byKey.Workspace, entityId: row.id, syncSeq: wsMap.get(hydrate.workspaceId)!, scopeRootType: CORE_ENTITY_TYPES.byKey.Workspace, scopeRootId: row.id, spaceId: null, data: mapWorkspaceToSyncData(row) }];
 }
 
 export function hydrateSpaceEntities(hydrate: SyncHydrateContext, spaceMap: SyncSeqMap | undefined): SyncHydratedEntityItem[] {
@@ -300,11 +301,11 @@ const BACKFILL_SOURCES: ReadonlyArray<{
   readonly sql: string;
   readonly params?: readonly string[] | undefined;
 }> = [
-  { entityType: "workspace", sql: `SELECT w.id AS entity_id, 'workspace' AS scope_root_type, w.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspaces w WHERE w.id = ?` },
-  { entityType: "object_type", sql: `SELECT ot.type_id AS entity_id, 'object_type' AS scope_root_type, ot.type_id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM object_types ot WHERE ot.workspace_id = ? AND ot.built_in = 0 AND ot.deleted_at IS NULL` },
-  { entityType: "space", sql: `SELECT s.id AS entity_id, 'space' AS scope_root_type, s.id AS scope_root_id, s.id AS space_id, NULL AS entity_subtype, NULL AS visibility FROM spaces s WHERE s.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.Workspace, sql: `SELECT w.id AS entity_id, 'workspace' AS scope_root_type, w.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspaces w WHERE w.id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.ObjectType, sql: `SELECT ot.type_id AS entity_id, 'object_type' AS scope_root_type, ot.type_id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM object_types ot WHERE ot.workspace_id = ? AND ot.built_in = 0 AND ot.deleted_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.Space, sql: `SELECT s.id AS entity_id, 'space' AS scope_root_type, s.id AS scope_root_id, s.id AS space_id, NULL AS entity_subtype, NULL AS visibility FROM spaces s WHERE s.workspace_id = ?` },
   {
-    entityType: "workflow_state",
+    entityType: CORE_ENTITY_TYPES.byKey.WorkflowState,
     sql: `SELECT ws.id AS entity_id, CASE WHEN ws.scope_type IN (${SPACE_OR_PROJECT_PH}) THEN ws.scope_type ELSE 'workflow_state' END AS scope_root_type,
                  COALESCE(ws.scope_id, ws.id) AS scope_root_id,
                  CASE WHEN ws.scope_type = 'space' THEN ws.scope_id WHEN ws.scope_type = 'project' THEN p.space_id ELSE NULL END AS space_id,
@@ -312,17 +313,17 @@ const BACKFILL_SOURCES: ReadonlyArray<{
           FROM workflow_states ws LEFT JOIN projects p ON ws.scope_type = 'project' AND p.id = ws.scope_id WHERE ws.workspace_id = ?`,
     params: SPACE_OR_PROJECT_TYPES,
   },
-  { entityType: "project", sql: `SELECT p.id AS entity_id, 'project' AS scope_root_type, p.id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM projects p WHERE p.workspace_id = ? AND p.archived_at IS NULL` },
-  { entityType: "project_milestone", sql: `SELECT pm.id AS entity_id, 'project' AS scope_root_type, pm.project_id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM project_milestones pm INNER JOIN projects p ON p.id = pm.project_id WHERE pm.workspace_id = ? AND p.archived_at IS NULL` },
-  { entityType: "document", sql: `SELECT d.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM documents d WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}'` },
-  { entityType: "outline_node", sql: `SELECT n.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}' AND n.deleted_at IS NULL` },
-  { entityType: "task", sql: `SELECT t.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM tasks t WHERE t.workspace_id = ? AND t.trashed_at IS NULL` },
-  { entityType: "entity_tag", sql: `SELECT et.id AS entity_id, et.entity_type AS scope_root_type, et.entity_id AS scope_root_id, et.space_id, NULL AS entity_subtype, NULL AS visibility FROM entity_tags et INNER JOIN objects er ON er.type_id = et.entity_type AND er.id = et.entity_id WHERE et.workspace_id = ? AND et.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
-  { entityType: "entity_comment", sql: `SELECT ec.id AS entity_id, ec.target_type AS scope_root_type, ec.target_id AS scope_root_id, ec.space_id, ec.anchor_kind AS entity_subtype, NULL AS visibility FROM entity_comments ec INNER JOIN objects er ON er.type_id = ec.target_type AND er.id = ec.target_id WHERE ec.workspace_id = ? AND ec.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
-  { entityType: "entity_link", sql: `SELECT el.id AS entity_id, el.src_type AS scope_root_type, el.src_id AS scope_root_id, el.src_space_id AS space_id, el.relation_kind AS entity_subtype, NULL AS visibility FROM entity_links el INNER JOIN objects er ON er.type_id = el.src_type AND er.id = el.src_id WHERE el.workspace_id = ? AND ${ACTIVE_OBJECT_ROOT_SQL}` },
-  { entityType: "object_blob", sql: `SELECT ea.id AS entity_id, ea.object_type AS scope_root_type, ea.object_id AS scope_root_id, ea.space_id, ea.role AS entity_subtype, NULL AS visibility FROM object_blobs ea INNER JOIN objects er ON er.type_id = ea.object_type AND er.id = ea.object_id WHERE ea.workspace_id = ? AND ea.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
+  { entityType: CORE_ENTITY_TYPES.byKey.Project, sql: `SELECT p.id AS entity_id, 'project' AS scope_root_type, p.id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM projects p WHERE p.workspace_id = ? AND p.archived_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.ProjectMilestone, sql: `SELECT pm.id AS entity_id, 'project' AS scope_root_type, pm.project_id AS scope_root_id, p.space_id, NULL AS entity_subtype, NULL AS visibility FROM project_milestones pm INNER JOIN projects p ON p.id = pm.project_id WHERE pm.workspace_id = ? AND p.archived_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.Document, sql: `SELECT d.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM documents d WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}'` },
+  { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, sql: `SELECT n.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND d.visibility = '${DOCUMENT_VISIBILITIES.byKey.User}' AND n.deleted_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.Task, sql: `SELECT t.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM tasks t WHERE t.workspace_id = ? AND t.trashed_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.EntityTag, sql: `SELECT et.id AS entity_id, et.entity_type AS scope_root_type, et.entity_id AS scope_root_id, et.space_id, NULL AS entity_subtype, NULL AS visibility FROM entity_tags et INNER JOIN objects er ON er.type_id = et.entity_type AND er.id = et.entity_id WHERE et.workspace_id = ? AND et.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
+  { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, sql: `SELECT ec.id AS entity_id, ec.target_type AS scope_root_type, ec.target_id AS scope_root_id, ec.space_id, ec.anchor_kind AS entity_subtype, NULL AS visibility FROM entity_comments ec INNER JOIN objects er ON er.type_id = ec.target_type AND er.id = ec.target_id WHERE ec.workspace_id = ? AND ec.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
+  { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, sql: `SELECT el.id AS entity_id, el.src_type AS scope_root_type, el.src_id AS scope_root_id, el.src_space_id AS space_id, el.relation_kind AS entity_subtype, NULL AS visibility FROM entity_links el INNER JOIN objects er ON er.type_id = el.src_type AND er.id = el.src_id WHERE el.workspace_id = ? AND ${ACTIVE_OBJECT_ROOT_SQL}` },
+  { entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, sql: `SELECT ea.id AS entity_id, ea.object_type AS scope_root_type, ea.object_id AS scope_root_id, ea.space_id, ea.role AS entity_subtype, NULL AS visibility FROM object_blobs ea INNER JOIN objects er ON er.type_id = ea.object_type AND er.id = ea.object_id WHERE ea.workspace_id = ? AND ea.deleted_at IS NULL AND ${ACTIVE_OBJECT_ROOT_SQL}` },
   {
-    entityType: "entity_property_schema",
+    entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
     sql: `SELECT eps.id AS entity_id, CASE WHEN eps.scope_type IN (${SPACE_OR_PROJECT_PH}) THEN eps.scope_type ELSE 'entity_property_schema' END AS scope_root_type,
                  COALESCE(eps.scope_id, eps.id) AS scope_root_id,
                  COALESCE(eps.space_id, CASE WHEN eps.scope_type = 'space' THEN eps.scope_id WHEN eps.scope_type = 'project' THEN p.space_id ELSE NULL END) AS space_id,
@@ -330,9 +331,9 @@ const BACKFILL_SOURCES: ReadonlyArray<{
           FROM entity_property_schemas eps LEFT JOIN projects p ON eps.scope_type = 'project' AND p.id = eps.scope_id WHERE eps.workspace_id = ?`,
     params: SPACE_OR_PROJECT_TYPES,
   },
-  { entityType: "document_template", sql: `SELECT t.id AS entity_id, 'document_template' AS scope_root_type, t.id AS scope_root_id, NULL AS space_id, t.kind AS entity_subtype, NULL AS visibility FROM document_templates t WHERE t.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.DocumentTemplate, sql: `SELECT t.id AS entity_id, 'document_template' AS scope_root_type, t.id AS scope_root_id, NULL AS space_id, t.kind AS entity_subtype, NULL AS visibility FROM document_templates t WHERE t.workspace_id = ?` },
   {
-    entityType: "saved_view",
+    entityType: CORE_ENTITY_TYPES.byKey.SavedView,
     sql: `SELECT v.id AS entity_id, 'saved_view' AS scope_root_type, v.id AS scope_root_id,
                  CASE WHEN json_valid(v.filter_json) THEN COALESCE(
                    CASE WHEN json_type(v.filter_json, '$.spaceId') = 'text' THEN NULLIF(json_extract(v.filter_json, '$.spaceId'), '') ELSE NULL END,
@@ -341,21 +342,21 @@ const BACKFILL_SOURCES: ReadonlyArray<{
                  v.target_entity_type AS entity_subtype, NULL AS visibility
           FROM saved_views v WHERE v.workspace_id = ?`,
   },
-  { entityType: "workspace_tag", sql: `SELECT wt.tag_key AS entity_id, 'workspace_tag' AS scope_root_type, wt.tag_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspace_tags wt WHERE wt.workspace_id = ?` },
-  { entityType: "user_preferences", sql: `SELECT up.principal_key AS entity_id, 'user_preferences' AS scope_root_type, up.principal_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM user_preferences up WHERE up.workspace_id = ?` },
-  { entityType: "attachment_meta", sql: `SELECT a.id AS entity_id, 'attachment_meta' AS scope_root_type, a.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM blobs a WHERE a.workspace_id = ? AND a.deleted_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, sql: `SELECT wt.tag_key AS entity_id, 'workspace_tag' AS scope_root_type, wt.tag_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM workspace_tags wt WHERE wt.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.UserPreferences, sql: `SELECT up.principal_key AS entity_id, 'user_preferences' AS scope_root_type, up.principal_key AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM user_preferences up WHERE up.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, sql: `SELECT a.id AS entity_id, 'attachment_meta' AS scope_root_type, a.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM blobs a WHERE a.workspace_id = ? AND a.deleted_at IS NULL` },
   {
-    entityType: "document_asset",
+    entityType: CORE_ENTITY_TYPES.byKey.DocumentAsset,
     sql: `SELECT da.id AS entity_id, CASE WHEN d.id IS NOT NULL THEN 'document' ELSE 'document_asset' END AS scope_root_type,
                  COALESCE(d.id, da.id) AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility
           FROM document_assets da LEFT JOIN documents d ON d.id = da.companion_document_id AND d.trashed_at IS NULL WHERE da.workspace_id = ?`,
   },
-  { entityType: "document_artifact", sql: `SELECT art.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM document_artifacts art INNER JOIN documents d ON d.id = art.document_id WHERE art.workspace_id = ? AND art.deleted_at IS NULL AND d.trashed_at IS NULL AND d.visibility = 'user'` },
-  { entityType: "thread_binding", sql: `SELECT tb.id AS entity_id, tb.target_type AS scope_root_type, tb.target_id AS scope_root_id, tb.space_id, NULL AS entity_subtype, NULL AS visibility FROM ade_thread_bindings tb INNER JOIN objects er ON er.type_id = tb.target_type AND er.id = tb.target_id WHERE tb.workspace_id = ? AND ${ACTIVE_OBJECT_ROOT_SQL}` },
-  { entityType: "calendar_event", sql: `SELECT ce.id AS entity_id, 'calendar_event' AS scope_root_type, ce.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM calendar_events_cache ce WHERE ce.workspace_id = ?` },
-  { entityType: "context_pack", sql: `SELECT cp.id AS entity_id, 'context_pack' AS scope_root_type, cp.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM context_packs cp WHERE cp.workspace_id = ?` },
-  { entityType: "task_reminder", sql: `SELECT tr.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM task_reminders tr INNER JOIN tasks t ON t.id = tr.task_id WHERE tr.workspace_id = ? AND t.trashed_at IS NULL` },
-  { entityType: "focus_session", sql: `SELECT fs.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM focus_sessions fs INNER JOIN tasks t ON t.id = fs.task_id WHERE fs.workspace_id = ? AND t.trashed_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.DocumentArtifact, sql: `SELECT art.id AS entity_id, 'document' AS scope_root_type, d.id AS scope_root_id, d.space_id, d.kind AS entity_subtype, d.visibility FROM document_artifacts art INNER JOIN documents d ON d.id = art.document_id WHERE art.workspace_id = ? AND art.deleted_at IS NULL AND d.trashed_at IS NULL AND d.visibility = 'user'` },
+  { entityType: CORE_ENTITY_TYPES.byKey.ThreadBinding, sql: `SELECT tb.id AS entity_id, tb.target_type AS scope_root_type, tb.target_id AS scope_root_id, tb.space_id, NULL AS entity_subtype, NULL AS visibility FROM ade_thread_bindings tb INNER JOIN objects er ON er.type_id = tb.target_type AND er.id = tb.target_id WHERE tb.workspace_id = ? AND ${ACTIVE_OBJECT_ROOT_SQL}` },
+  { entityType: CORE_ENTITY_TYPES.byKey.CalendarEvent, sql: `SELECT ce.id AS entity_id, 'calendar_event' AS scope_root_type, ce.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM calendar_events_cache ce WHERE ce.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.ContextPack, sql: `SELECT cp.id AS entity_id, 'context_pack' AS scope_root_type, cp.id AS scope_root_id, NULL AS space_id, NULL AS entity_subtype, NULL AS visibility FROM context_packs cp WHERE cp.workspace_id = ?` },
+  { entityType: CORE_ENTITY_TYPES.byKey.TaskReminder, sql: `SELECT tr.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM task_reminders tr INNER JOIN tasks t ON t.id = tr.task_id WHERE tr.workspace_id = ? AND t.trashed_at IS NULL` },
+  { entityType: CORE_ENTITY_TYPES.byKey.FocusSession, sql: `SELECT fs.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM focus_sessions fs INNER JOIN tasks t ON t.id = fs.task_id WHERE fs.workspace_id = ? AND t.trashed_at IS NULL` },
 ];
 
 export interface SyncChecksumReconcileResult {
@@ -391,7 +392,7 @@ export function reconcileSyncChecksumsSync(
       entries.push({
         entityType: spec.entityType,
         entityId: row.entity_id,
-        op: "put",
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
         scopeRootType: row.scope_root_type ?? spec.entityType,
         scopeRootId: row.scope_root_id ?? row.entity_id,
         spaceId: row.space_id ? asSpaceId(row.space_id) : null,
@@ -444,7 +445,7 @@ export function reconcileSyncChecksumsSync(
     entries.push({
       entityType: row.entity_type,
       entityId: row.entity_id,
-      op: "put",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
       scopeRootType: row.scope_root_type,
       scopeRootId: row.scope_root_id,
       spaceId: row.space_id ? asSpaceId(row.space_id) : null,

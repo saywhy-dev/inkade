@@ -1,21 +1,14 @@
+import {
+  QUERY_FILTER_OPERATORS,
+  type QueryFilterOperator,
+} from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 export const MAX_IN_OPERATOR_PARAMS = 500;
 
 export const CUSTOM_TYPE_RANGE_LOWER = "custom:";
 export const CUSTOM_TYPE_RANGE_UPPER = "custom;";
 
-export const QUERY_FILTER_OPERATORS = /*#__PURE__*/ defineLiteralSet([
-  "eq",
-  "neq",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "in",
-  "contains",
-]);
-
-export type QueryFilterOperator = (typeof QUERY_FILTER_OPERATORS.values)[number];
+export { QUERY_FILTER_OPERATORS, type QueryFilterOperator };
 
 export const ALL_QUERY_MATRIX_OPERATORS = /*#__PURE__*/ defineLiteralSet([
   ...QUERY_FILTER_OPERATORS.values,
@@ -42,7 +35,7 @@ export interface OperatorIndexSpec {
 
 export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, OperatorIndexSpec>> = {
   eq: {
-    operator: "eq",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Eq,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col = ?",
@@ -53,7 +46,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Exact equality using leading/covering B-Tree index lookup.",
   },
   neq: {
-    operator: "neq",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Neq,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col != ? (NULL-safe branch when checking nullable columns)",
@@ -64,7 +57,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Inequality over indexed prefix narrowed by workspace/type/space scope.",
   },
   gt: {
-    operator: "gt",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Gt,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col > ?",
@@ -75,7 +68,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Lower-bounded range seek on B-Tree index.",
   },
   gte: {
-    operator: "gte",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Gte,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col >= ?",
@@ -86,7 +79,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Inclusive lower-bounded range seek on B-Tree index.",
   },
   lt: {
-    operator: "lt",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Lt,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col < ?",
@@ -97,7 +90,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Upper-bounded range seek on B-Tree index.",
   },
   lte: {
-    operator: "lte",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Lte,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col <= ?",
@@ -108,7 +101,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Inclusive upper-bounded range seek on B-Tree index.",
   },
   in: {
-    operator: "in",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.In,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "col IN (?, ... <= 500)",
@@ -120,7 +113,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Bounded multi-value index probe capped at 500 bound parameters.",
   },
   custom_prefix: {
-    operator: "custom_prefix",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.CustomPrefix,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "type_id >= 'custom:' AND type_id < 'custom;'",
@@ -131,7 +124,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "ASCII-ordered closed-open B-Tree range replacing LIKE 'custom:%'.",
   },
   fts: {
-    operator: "fts",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Fts,
     complexityClass: "index",
     asymptoticCost: "O(log N)",
     sqlTemplate: "fts_table MATCH ?",
@@ -142,7 +135,7 @@ export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, Operato
     description: "Full-text inverted index probe via FTS5 MATCH.",
   },
   contains: {
-    operator: "contains",
+    operator: ALL_QUERY_MATRIX_OPERATORS.byKey.Contains,
     complexityClass: "bounded_scan",
     asymptoticCost: "O(K) bounded",
     sqlTemplate: "LOWER(col) LIKE ? ESCAPE '\\'",

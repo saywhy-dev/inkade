@@ -70,7 +70,7 @@ function hydrateDocumentAssetRowSync(ctx: SqliteRepoContext, row: typeof documen
 }
 
 function emitAttachmentMetaSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, attachmentId: string, op: SyncChangelogOp, ts: string): void {
-  recordSyncChangeSync(ctx.sqlite, workspaceId, [{ entityType: "attachment_meta", entityId: attachmentId, op, scopeRootType: "attachment_meta", scopeRootId: attachmentId, occurredAt: ts }], ts);
+  recordSyncChangeSync(ctx.sqlite, workspaceId, [{ entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, entityId: attachmentId, op, scopeRootType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, scopeRootId: attachmentId, occurredAt: ts }], ts);
 }
 
 function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, assetId: string, companionDocumentId: string | null, op: SyncChangelogOp, ts: string): void {
@@ -79,7 +79,7 @@ function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId,
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
-    [{ entityType: "document_asset", entityId: assetId, op, scopeRootType: companionDocumentId ? "document" : "document_asset", scopeRootId: companionDocumentId ?? assetId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
+    [{ entityType: CORE_ENTITY_TYPES.byKey.DocumentAsset, entityId: assetId, op, scopeRootType: companionDocumentId ? "document" : "document_asset", scopeRootId: companionDocumentId ?? assetId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
     ts,
   );
 }
@@ -90,7 +90,7 @@ function emitDocumentArtifactSync(ctx: SqliteRepoContext, workspaceId: Workspace
   recordSyncChangeSync(
     ctx.sqlite,
     workspaceId,
-    [{ entityType: "document_artifact", entityId: artifactId, op, scopeRootType: "document", scopeRootId: documentId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
+    [{ entityType: CORE_ENTITY_TYPES.byKey.DocumentArtifact, entityId: artifactId, op, scopeRootType: CORE_ENTITY_TYPES.byKey.Document, scopeRootId: documentId, spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null, entitySubtype: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.kind ?? null) : null, visibility: op === SYNC_CHANGELOG_OPS.byKey.Put ? (docMeta?.visibility ?? null) : null, occurredAt: ts }],
     ts,
   );
 }

@@ -12,6 +12,8 @@ import {
   type TaskReminderId,
   type TaskReminderRecord,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { taskReminders, tasks } from "../../../../schema/sqlite.ts";
 import type { ClaimedDueReminderRecord } from "../work.store.ts";
@@ -191,10 +193,10 @@ export class TaskReminderOps {
         workspaceId,
         [
           {
-            entityType: "task_reminder",
+            entityType: CORE_ENTITY_TYPES.byKey.TaskReminder,
             entityId: id,
-            op: "put",
-            scopeRootType: "task",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
             scopeRootId: taskId,
             spaceId: asSpaceId(taskRow.spaceId),
             occurredAt: ts,
@@ -242,10 +244,10 @@ export class TaskReminderOps {
         workspaceId,
         [
           {
-            entityType: "task_reminder",
+            entityType: CORE_ENTITY_TYPES.byKey.TaskReminder,
             entityId: reminderId,
-            op: "put",
-            scopeRootType: "task",
+            op: SYNC_CHANGELOG_OPS.byKey.Put,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
             scopeRootId: existing.taskId,
             spaceId: taskRow ? asSpaceId(taskRow.spaceId) : null,
             occurredAt: ts,
@@ -288,10 +290,10 @@ export class TaskReminderOps {
         workspaceId,
         [
           {
-            entityType: "task_reminder",
+            entityType: CORE_ENTITY_TYPES.byKey.TaskReminder,
             entityId: reminderId,
-            op: "del",
-            scopeRootType: "task",
+            op: SYNC_CHANGELOG_OPS.byKey.Del,
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
             scopeRootId: existing.taskId,
             spaceId: taskRow ? asSpaceId(taskRow.spaceId) : null,
             occurredAt: ts,

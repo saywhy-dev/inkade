@@ -12,8 +12,9 @@ import {
   projectStatusSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
-import { defineToolDefinition } from "../tool-builder.ts";
+import { defineToolDefinition, INKADE_TOOL_ACTION_CATEGORIES } from "../tool-builder.ts";
 import { MCP_TOOLSETS } from "../toolsets.ts";
+import { TOKEN_PERMISSIONS } from "../../domain-constants-pure.ts";
 
 const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.values.map((s) => `'${s}'`).join("|");
 
@@ -89,9 +90,9 @@ export const PROJECTS_MCP_TOOL_DEFINITIONS = {
       "Get, create, update, or archive a Project (`prj_*`), or upsert/delete its Milestones (`mls_*`).",
     whenToUse:
       "Manage project containers, frozen task key prefixes, attested guidanceDocId links, and project milestones.",
-    requiredPermission: "write",
+    requiredPermission: TOKEN_PERMISSIONS.byKey.Write,
     requiredEntityTypes: ["project", "project_milestone"],
-    actionCategory: "write",
+    actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
     idempotentHint: true,
     openWorldHint: false,

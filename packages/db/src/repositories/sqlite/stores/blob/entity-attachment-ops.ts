@@ -106,7 +106,7 @@ function emitBindingChange(
   const scopeRootType = toSyncScopeRootType(row.objectType);
   if (!scopeRootType) return;
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
-    entityType: "object_blob",
+    entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob,
     entityId: row.id,
     op,
     scopeRootType,
@@ -183,7 +183,7 @@ export function createEntityAttachmentOps(ctx: SqliteRepoContext) {
       }
       return mapLegacyBindingRow(insertObjectBlobSync(ctx, workspaceId, {
         id: input.id, spaceId: input.spaceId, objectType: target.objectType, objectId: target.objectId,
-        blobId: input.attachmentId, role: input.role, source: "explicit", sourceRefId: "",
+        blobId: input.attachmentId, role: input.role, source: OBJECT_BLOB_SOURCES.byKey.Explicit, sourceRefId: "",
       }));
     });
   },

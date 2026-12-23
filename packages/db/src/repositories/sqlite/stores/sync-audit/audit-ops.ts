@@ -10,6 +10,7 @@ import {
   type MutationBatchRecord,
   type MutationBatchStatus,
   type WorkspaceId,
+  MUTATION_BATCH_STATUSES,
 } from "@inkade/core";
 import { auditLogs, mutationBatches } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
@@ -36,7 +37,7 @@ function ensureMutationBatchSync(
     transport: input.transport,
     executionMode: input.executionMode ?? "autonomous",
     summary: input.summary ?? null,
-    status: "active",
+    status: MUTATION_BATCH_STATUSES.byKey.Active,
     reversedByAuditId: null,
     createdAt: ts,
     updatedAt: ts,
@@ -290,7 +291,7 @@ export function createAuditOps(ctx: SqliteRepoContext) {
     workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
     reversedByAuditId: AuditLogId | string,
-    status: MutationBatchStatus = "rolled_back",
+    status: MutationBatchStatus = MUTATION_BATCH_STATUSES.byKey.RolledBack,
   ): Promise<void> {
     return ctx.tx.runAtomic(() => {
       ctx.db

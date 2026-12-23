@@ -2,6 +2,7 @@ import { decodeUtf8Base64Url, encodeUtf8Base64Url } from "../base64.ts";
 import { InkadeError } from "../errors.ts";
 import { sha256Hex } from "../sync/hash.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import { SORT_DIRECTIONS } from "../domain-constants-pure.ts";
 
 export const BOUND_CURSOR_MAX_LENGTH = 1024;
 const BOUND_CURSOR_VERSION = 2;
@@ -117,8 +118,8 @@ export function computeDocumentListFingerprint(input: {
   readonly sort?: readonly BoundCursorSortEntry[] | undefined;
 }): string {
   const defaultSort: readonly BoundCursorSortEntry[] = input.trashedOnly
-    ? [{ field: "trashed_at", dir: "desc" }, { field: "id", dir: "asc" }]
-    : [{ field: "pinned", dir: "desc" }, { field: "updated_at", dir: "desc" }, { field: "id", dir: "asc" }];
+    ? [{ field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc }, { field: "id", dir: SORT_DIRECTIONS.byKey.Asc }]
+    : [{ field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc }, { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc }, { field: "id", dir: SORT_DIRECTIONS.byKey.Asc }];
   return computeBoundCursorFingerprint({
     domain: "documents",
     scopeHash: input.scopeHash,
