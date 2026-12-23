@@ -26,6 +26,7 @@ export interface GateConfigSnapshot {
   readonly domainLiteralOpenStrings?: string | undefined;
   readonly domainLiterals?: string | undefined;
   readonly domainLiteralExtended?: string | undefined;
+  readonly mutationRunner?: string | undefined;
 }
 
 export const GATE_CONFIG_FILES = {
@@ -41,6 +42,7 @@ export const GATE_CONFIG_FILES = {
   domainLiteralOpenStrings: "scripts/lib/domain-literal-open-strings.ts",
   domainLiterals: "scripts/check-domain-literals.ts",
   domainLiteralExtended: "scripts/lib/domain-literal-extended.ts",
+  mutationRunner: "scripts/lib/mutation-runner.ts",
 } as const;
 
 function readStringArray(source: string, name: string): readonly string[] | undefined {
@@ -491,6 +493,21 @@ function lockDomainLiteralExtendedConfig(
   );
 }
 
+function lockMutationRunnerProtectedPrefixes(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.mutationRunner;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockStringListSuperset(file, "PROTECTED_MUTATION_PREFIXES", baseSrc, curSrc, label, violations);
+}
+
 export function auditGateConfigFileRegistry(
   baseSrc: string | undefined,
   curSrc: string | undefined,
@@ -610,4 +627,5 @@ export function lockGateConfigConstants(
     label,
     violations,
   );
+  lockMutationRunnerProtectedPrefixes(base.mutationRunner, current.mutationRunner, label, violations);
 }

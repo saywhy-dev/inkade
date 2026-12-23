@@ -72,18 +72,12 @@ function rangeContainsInlineAtom(
   from: number,
   to: number,
 ): boolean {
-  if (to <= from) return false;
   let found = false;
-  doc.nodesBetween(from, to, (node, pos) => {
-    if (found) return false;
+  doc.nodesBetween(from, to, (node) => {
     if (node.isAtom && !node.isText && node.type.name !== "hardBreak") {
-      const nodeEnd = pos + node.nodeSize;
-      if (pos < to && nodeEnd > from) {
-        found = true;
-        return false;
-      }
+      found = true;
     }
-    return true;
+    return !found;
   });
   return found;
 }

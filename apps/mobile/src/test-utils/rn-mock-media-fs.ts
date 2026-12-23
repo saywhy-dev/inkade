@@ -97,6 +97,13 @@ export function installExpoMediaAndFsMocks(): void {
       delete(): void {
         mockVirtualFiles.delete(this.uri);
       }
+      write(bytes: Uint8Array): Promise<void> {
+        mockVirtualFiles.set(this.uri, new Uint8Array(bytes));
+        return Promise.resolve();
+      }
+      bytes(): Promise<Uint8Array> {
+        return Promise.resolve(new Uint8Array(mockVirtualFiles.get(this.uri) ?? []));
+      }
       copy(dest: MockFile): Promise<void> {
         const existing = mockVirtualFiles.get(this.uri) ?? new Uint8Array([5, 6, 7, 8]);
         mockVirtualFiles.set(dest.uri, existing.slice());

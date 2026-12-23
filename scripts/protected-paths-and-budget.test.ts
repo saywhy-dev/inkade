@@ -767,5 +767,45 @@ describe("protected paths and diff budget", () => {
         "base",
       ),
     ).toEqual([]);
+
+    // PROTECTED_MUTATION_PREFIXES must be monotonically locked: additions pass, any removal or unparseable change fails.
+    const runnerBase = [
+      "const PROTECTED_MUTATION_PREFIXES = [",
+      '  "apps/server/src/auth/",',
+      '  "apps/clipper/src/core/clip-sync.ts",',
+      "] as const;",
+      "",
+    ].join("\n");
+    const runnerExpanded = runnerBase.replace(
+      "] as const;",
+      '  "apps/mobile/src/storage/local-vault-sqlite-ops.ts",\n] as const;',
+    );
+    const runnerRemoved = runnerBase.replace('  "apps/clipper/src/core/clip-sync.ts",\n', "");
+    expect(
+      auditRatchetLockSnapshots(
+        { mutationRunner: runnerBase },
+        { mutationRunner: runnerExpanded },
+      ).passed,
+    ).toBe(true);
+    const removedPrefix = auditRatchetLockSnapshots(
+      { mutationRunner: runnerBase },
+      { mutationRunner: runnerRemoved },
+    );
+    expect(removedPrefix.passed).toBe(false);
+    expect(
+      removedPrefix.violations.some((v) =>
+        v.includes('PROTECTED_MUTATION_PREFIXES removed required entry "apps/clipper/src/core/clip-sync.ts"'),
+      ),
+    ).toBe(true);
+    const unparseablePrefix = auditRatchetLockSnapshots(
+      { mutationRunner: runnerBase },
+      { mutationRunner: "const PROTECTED_MUTATION_PREFIXES = getDynamic();\n" },
+    );
+    expect(unparseablePrefix.passed).toBe(false);
+    expect(
+      unparseablePrefix.violations.some((v) =>
+        v.includes("PROTECTED_MUTATION_PREFIXES was removed or made unparseable"),
+      ),
+    ).toBe(true);
   });
 });

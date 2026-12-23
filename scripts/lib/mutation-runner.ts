@@ -221,6 +221,10 @@ const PROTECTED_MUTATION_PREFIXES = [
   "apps/server/src/lib/ssrf-fetch.ts",
   "apps/server/src/lib/safe-unzip.ts",
   "apps/server/src/lib/docx/url-safety.ts",
+  "apps/mobile/src/api/first-bind-migration-adapter.ts",
+  "apps/mobile/src/storage/local-vault-sqlite-ops.ts",
+  "apps/clipper/src/core/clip-sync.ts",
+  "packages/editor/src/article/menus/inline-rewrite-transaction.ts",
 ] as const;
 
 const MUTATION_SOURCE_RE = /\.[cm]?tsx?$/;

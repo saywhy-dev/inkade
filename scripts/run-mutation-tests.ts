@@ -1,20 +1,10 @@
+import { runMutationCli } from "./lib/mutation-cli.ts";
 import type {
   MutationAuditOptions,
   MutationAuditResult,
   MutationTargetConfig,
 } from "./lib/mutation-runner.ts";
-import {
-  collectAstMutants,
-  isProtectedMutationSource,
-  parseMutationCli,
-  runMutationAudit as runMutationAuditEngine,
-} from "./lib/mutation-runner.ts";
-import { REPO_ROOT } from "./lib/exec-parallel.ts";
-import {
-  auditAllProtectedMutationCoverage,
-  auditMutationTargetCoverage,
-  formatMutationCoverageReport,
-} from "./lib/mutation-target-coverage.ts";
+import { runMutationAudit as runMutationAuditEngine } from "./lib/mutation-runner.ts";
 
 export type {
   MutationTargetConfig,
@@ -111,207 +101,33 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/db/src/repositories/sqlite/stores/work/task-ops.ts", tests: ["packages/db/src/tasks-repository.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 60 },
   { file: "apps/server/src/application/command-pipeline.ts", tests: ["apps/server/src/application/command-pipeline.test.ts", "apps/server/src/application/command-pipeline-domain-commands.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   { file: "apps/server/src/application/audit-runner.ts", tests: ["apps/server/src/application/audit-runner.test.ts", "apps/server/src/application/command-pipeline.test.ts", "apps/server/src/mcp/tool-command.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
-  {
-    file: "packages/sync-engine/src/core/namespace.ts",
-    tests: ["packages/sync-engine/src/core/engine.test.ts"],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 30,
-  },
-  {
-    file: "packages/sync-engine/src/core/partitioner.ts",
-    tests: [
-      "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
-      "packages/sync-engine/src/core/wave0-sync.test.ts",
-      "packages/sync-engine/src/core/settlement-budgets.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/sync-engine/src/core/dependency-graph.ts",
-    tests: [
-      "packages/sync-engine/src/core/partitioner-depgraph.test.ts",
-      "packages/sync-engine/src/core/wave0-sync.test.ts",
-      "packages/sync-engine/src/core/settlement-budgets.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/sync-engine/src/core/replica-consistency.ts",
-    tests: [
-      "packages/sync-engine/src/core/replica-consistency.test.ts",
-      "packages/sync-engine/src/core/replica-cascade-candidates.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
-  {
-    file: "apps/server/src/lib/ssrf-fetch.ts",
-    tests: [
-      "apps/server/src/lib/ssrf-fetch.test.ts",
-      "apps/server/src/security/ssrf-and-egress.test.ts",
-      "apps/server/src/security/security-boundaries.property.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/core/src/base64.ts",
-    tests: ["packages/core/src/base64.test.ts"],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "apps/server/src/lib/safe-unzip.ts",
-    tests: [
-      "apps/server/src/lib/safe-unzip.test.ts",
-      "apps/server/src/security/security-boundaries.property.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "apps/server/src/auth/principal.ts",
-    tests: [
-      "apps/server/src/auth/embed-ticket.test.ts",
-      "apps/server/src/permission-matrix.test.ts",
-      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 40,
-  },
-  {
-    file: "packages/sdk/src/offline-queue.ts",
-    tests: [
-      "packages/sdk/src/offline-queue.test.ts",
-      "packages/sdk/src/offline-queue.property.test.ts",
-    ],
-    retired: true,
-    // Retired in V3.4a Wave 3 (D3): @inkade/sdk/offline removed; retry policy migrated to Clipper.
-    minKillRatePct: 85,
-    sampleLimit: 50,
-  },
-  {
-    file: "apps/clipper/src/core/offline-queue.ts",
-    tests: [
-      "apps/clipper/src/core/offline-queue.test.ts",
-      "apps/clipper/src/core/offline-queue-single-writer.test.ts",
-      "apps/clipper/src/core/clip-sync-protocol.test.ts",
-      "apps/clipper/src/core/offline-fallback.test.ts",
-    ],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 40,
-  },
-  {
-    file: "apps/clipper/src/core/offline-queue-policy.ts",
-    tests: [
-      "apps/clipper/src/core/offline-queue.test.ts",
-      "apps/clipper/src/core/offline-queue-policy.property.test.ts",
-      "apps/clipper/src/core/clipper-security.property.test.ts",
-    ],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 40,
-  },
-  {
-    file: "apps/server/src/auth/embed-ticket.ts",
-    tests: ["apps/server/src/auth/embed-ticket.test.ts"],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 40,
-  },
-  {
-    file: "apps/server/src/auth/embed-session-guard.ts",
-    tests: [
-      "apps/server/src/auth/embed-ticket.test.ts",
-      "apps/server/src/security/pre-launch-regression-gates.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/core/src/sync/scope-hash.ts",
-    tests: [
-      "packages/core/src/sync/sync-core.test.ts",
-      "apps/server/src/routes/v1/sync.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "packages/core/src/sync/deterministic-ids.ts",
-    tests: [
-      "packages/core/src/sync/sync-core.test.ts",
-      "apps/server/src/routes/v1/sync.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/core/src/sync/outline-baseline.ts",
-    tests: ["packages/core/src/sync/outline-baseline.test.ts"],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "packages/core/src/view-query.ts",
-    tests: ["packages/core/src/property-schema.test.ts"],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/core/src/property-validation.ts",
-    tests: ["packages/core/src/property-schema.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/ade-kit/src/steering.ts",
-    tests: ["packages/ade-kit/src/ade-kit.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 40,
-  },
+  { file: "packages/sync-engine/src/core/namespace.ts", tests: ["packages/sync-engine/src/core/engine.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 30 },
+  { file: "packages/sync-engine/src/core/partitioner.ts", tests: ["packages/sync-engine/src/core/partitioner-depgraph.test.ts", "packages/sync-engine/src/core/wave0-sync.test.ts", "packages/sync-engine/src/core/settlement-budgets.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  { file: "packages/sync-engine/src/core/dependency-graph.ts", tests: ["packages/sync-engine/src/core/partitioner-depgraph.test.ts", "packages/sync-engine/src/core/wave0-sync.test.ts", "packages/sync-engine/src/core/settlement-budgets.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  { file: "packages/sync-engine/src/core/replica-consistency.ts", tests: ["packages/sync-engine/src/core/replica-consistency.test.ts", "packages/sync-engine/src/core/replica-cascade-candidates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  { file: "apps/server/src/lib/ssrf-fetch.ts", tests: ["apps/server/src/lib/ssrf-fetch.test.ts", "apps/server/src/security/ssrf-and-egress.test.ts", "apps/server/src/security/security-boundaries.property.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 50 },
+  { file: "packages/core/src/base64.ts", tests: ["packages/core/src/base64.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/lib/safe-unzip.ts", tests: ["apps/server/src/lib/safe-unzip.test.ts", "apps/server/src/security/security-boundaries.property.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/auth/principal.ts", tests: ["apps/server/src/auth/embed-ticket.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/realtime-sse-yjs-security.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 40 },
+  // Retired in V3.4a Wave 3 (D3): @inkade/sdk/offline removed; retry policy migrated to Clipper.
+  { file: "packages/sdk/src/offline-queue.ts", tests: ["packages/sdk/src/offline-queue.test.ts", "packages/sdk/src/offline-queue.property.test.ts"], retired: true, minKillRatePct: 85, sampleLimit: 50 },
+  { file: "apps/clipper/src/core/offline-queue.ts", tests: ["apps/clipper/src/core/offline-queue.test.ts", "apps/clipper/src/core/offline-queue-single-writer.test.ts", "apps/clipper/src/core/clip-sync-protocol.test.ts", "apps/clipper/src/core/offline-fallback.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 40 },
+  { file: "apps/clipper/src/core/offline-queue-policy.ts", tests: ["apps/clipper/src/core/offline-queue.test.ts", "apps/clipper/src/core/offline-queue-policy.property.test.ts", "apps/clipper/src/core/clipper-security.property.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 40 },
+  { file: "apps/server/src/auth/embed-ticket.ts", tests: ["apps/server/src/auth/embed-ticket.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 40 },
+  { file: "apps/server/src/auth/embed-session-guard.ts", tests: ["apps/server/src/auth/embed-ticket.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 50 },
+  { file: "packages/core/src/sync/scope-hash.ts", tests: ["packages/core/src/sync/sync-core.test.ts", "apps/server/src/routes/v1/sync.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/sync/deterministic-ids.ts", tests: ["packages/core/src/sync/sync-core.test.ts", "apps/server/src/routes/v1/sync.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 50 },
+  { file: "packages/core/src/sync/outline-baseline.ts", tests: ["packages/core/src/sync/outline-baseline.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/view-query.ts", tests: ["packages/core/src/property-schema.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 50 },
+  { file: "packages/core/src/property-validation.ts", tests: ["packages/core/src/property-schema.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 50 },
+  { file: "packages/ade-kit/src/steering.ts", tests: ["packages/ade-kit/src/ade-kit.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 40 },
   // Frontend / Mobile state-machine targets: hardened to the standard >= 85% mutation kill floor.
-  {
-    file: "packages/core/src/projections/inbox-rules.ts",
-    tests: [
-      "packages/core/src/projections/projections.test.ts",
-      "apps/mobile/src/__tests__/mobile-native-screens-w1.test.ts",
-    ],
-    minKillRatePct: 85, tier: "advisory",
-  },
-  {
-    file: "apps/mobile/src/storage/credentials.ts",
-    tests: ["apps/mobile/src/storage/credentials.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-  },
-  {
-    file: "apps/mobile/src/api/mobile-http-transport.ts",
-    tests: [
-      "apps/mobile/src/api/mobile-http-transport.test.ts",
-      "apps/mobile/src/__tests__/mobile-security-workspace.test.ts",
-      "apps/mobile/src/storage/runtime-polyfills.test.ts",
-      "apps/mobile/src/__tests__/mobile-core.test.ts",
-      "apps/mobile/src/__tests__/mobile-offline-sync.test.ts",
-    ],
-    minKillRatePct: 85, tier: "advisory",
-  },
-  {
-    file: "apps/web/src/features/mobile-editor/mobile-editor-protocol.ts",
-    tests: [
-      "apps/web/src/features/mobile-editor/mobile-editor-bridge.test.ts",
-      "apps/web/src/features/mobile-editor/useMobileEditorListeners.test.ts",
-    ],
-    retired: true,
-    // Relocated in V3.5 to packages/editor-host/src/bridge-contract.ts; floor stays 85%.
-    replacedBy: ["packages/editor-host/src/bridge-contract.ts"],
-    minKillRatePct: 85,
-  },
-  {
-    file: "packages/editor-host/src/bridge-contract.ts",
-    tests: [
-      "packages/editor-host/src/bridge-contract.test.ts",
-      "packages/editor-host/src/mobile-editor-bridge.test.ts",
-      "packages/editor-host/src/mobile-editor-handshake.test.ts",
-      "packages/editor-host/src/useMobileEditorListeners.test.ts",
-    ],
-    minKillRatePct: 85, tier: "advisory",
-  },
+  { file: "packages/core/src/projections/inbox-rules.ts", tests: ["packages/core/src/projections/projections.test.ts", "apps/mobile/src/__tests__/mobile-native-screens-w1.test.ts"], minKillRatePct: 85, tier: "advisory" },
+  { file: "apps/mobile/src/storage/credentials.ts", tests: ["apps/mobile/src/storage/credentials.test.ts"], minKillRatePct: 85, tier: "advisory" },
+  { file: "apps/mobile/src/api/mobile-http-transport.ts", tests: ["apps/mobile/src/api/mobile-http-transport.test.ts", "apps/mobile/src/__tests__/mobile-security-workspace.test.ts", "apps/mobile/src/storage/runtime-polyfills.test.ts", "apps/mobile/src/__tests__/mobile-core.test.ts", "apps/mobile/src/__tests__/mobile-offline-sync.test.ts"], minKillRatePct: 85, tier: "advisory" },
+  // Relocated in V3.5 to packages/editor-host/src/bridge-contract.ts; floor stays 85%.
+  { file: "apps/web/src/features/mobile-editor/mobile-editor-protocol.ts", tests: ["apps/web/src/features/mobile-editor/mobile-editor-bridge.test.ts", "apps/web/src/features/mobile-editor/useMobileEditorListeners.test.ts"], retired: true, replacedBy: ["packages/editor-host/src/bridge-contract.ts"], minKillRatePct: 85 },
+  { file: "packages/editor-host/src/bridge-contract.ts", tests: ["packages/editor-host/src/bridge-contract.test.ts", "packages/editor-host/src/mobile-editor-bridge.test.ts", "packages/editor-host/src/mobile-editor-handshake.test.ts", "packages/editor-host/src/useMobileEditorListeners.test.ts"], minKillRatePct: 85, tier: "advisory" },
   // Server route/service targets. `apps/server/src/{routes,services}` carried 189 production
   // files with zero mutation coverage (DEF-04), so a PR touching them could run zero mutants and
   // still exit 0. Each floor below is the *measured* kill rate of the current suite rounded down:
@@ -508,7 +324,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   // the standard >= 85% floor; floors below are the measured kill rate of the paired suite, never
   // a blanket exemption.
   { file: "apps/server/src/mcp/handlers/objects.ts", tests: ["apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/open-object-zero-kernel-proof.test.ts", "apps/server/src/mcp/objects.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
-  { file: "apps/server/src/services/public-view-renderer.ts", tests: ["apps/server/src/security/public-share-attachment.test.ts", "apps/server/src/services/v32-w3a-security.test.ts"], minKillRatePct: 25, tier: "advisory", sampleLimit: 8 },
+  { file: "apps/server/src/services/public-view-renderer.ts", tests: ["apps/server/src/services/public-view-renderer.test.ts", "apps/server/src/services/public-site/public-boundary.test.ts", "apps/server/src/security/public-share-attachment.test.ts", "apps/server/src/services/v32-w3a-security.test.ts"], minKillRatePct: 85, tier: "core" },
   { file: "apps/server/src/services/attachment-binding-auth.ts", tests: ["apps/server/src/services/attachment-binding-auth.test.ts", "apps/server/src/security/public-share-attachment.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/blob-workspace-lock.ts", tests: ["apps/server/src/services/blob-workspace-lock.test.ts", "apps/server/src/open-object-zero-kernel-proof.test.ts", "apps/server/src/services/export-workspace-attachments.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/blob/derivative-commands.ts", tests: ["apps/server/src/services/blob/processor-registry.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
@@ -716,7 +532,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sync-engine/src/core/engine-checksum-phase.ts", tests: V33_SE_ENGINE_TESTS, minKillRatePct: 62, tier: "core", sampleLimit: 8 },
   { file: "packages/sync-engine/src/core/engine-conflict-resolver.ts", tests: V33_SE_CONFLICT_TESTS, minKillRatePct: 12, tier: "core", sampleLimit: 8 },
   { file: "packages/sync-engine/src/core/engine-dead-letters.ts", tests: ["packages/sync-engine/src/core/dead-letter-recovery.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 62, tier: "core", sampleLimit: 8 },
-  { file: "packages/sync-engine/src/core/engine-drafts.ts", tests: ["packages/sync-engine/src/core/engine-unit.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 80, tier: "core" },
+  { file: "packages/sync-engine/src/core/engine-drafts.ts", tests: ["packages/sync-engine/src/core/engine-drafts.test.ts", "packages/sync-engine/src/core/engine-unit.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 90, tier: "core" },
   { file: "packages/sync-engine/src/core/engine-helpers.ts", tests: ["packages/sync-engine/src/core/engine-helpers-unit.test.ts", "packages/sync-engine/src/core/projection-parity.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 80, tier: "core", sampleLimit: 40 },
   { file: "packages/sync-engine/src/core/engine-lifecycle.ts", tests: ["packages/sync-engine/src/core/engine-lifecycle-unit.test.ts", ...V33_SE_ENGINE_TESTS], minKillRatePct: 80, tier: "core", sampleLimit: 40 },
   { file: "packages/sync-engine/src/core/engine-pull-apply.ts", tests: V33_SE_ENGINE_TESTS, minKillRatePct: 37, tier: "core", sampleLimit: 8 },
@@ -879,13 +695,18 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/core/src/mcp/instructions.ts", tests: ["packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
   { file: "packages/core/src/mcp/schemas.ts", tests: ["packages/core/src/mcp/strict-action-unions.test.ts", "packages/core/src/wave0-contracts.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
   { file: "packages/core/src/mcp/tools/outline.ts", tests: ["packages/core/src/mcp/domain-drift.test.ts", "packages/core/src/mcp/strict-action-unions.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
+  // Wave P2: 4 newly registered high-risk core targets (>= 85% floor, locked in PROTECTED_MUTATION_PREFIXES).
+  { file: "apps/mobile/src/api/first-bind-migration-adapter.ts", tests: ["apps/mobile/src/api/first-bind-migration-adapter-boundaries.test.ts", "apps/mobile/src/api/first-bind-migration-adapter.test.ts", "apps/mobile/src/api/first-bind-migration-adapter-diagnostics.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/mobile/src/storage/local-vault-sqlite-ops.ts", tests: ["apps/mobile/src/storage/local-vault-sqlite-ops.test.ts", "apps/mobile/src/storage/local-vault-store.test.ts", "apps/mobile/src/storage/__tests__/local-vault-roundtrip.pbt.test.ts"], minKillRatePct: 86, tier: "core" },
+  { file: "apps/clipper/src/core/clip-sync.ts", tests: ["apps/clipper/src/core/clip-sync.test.ts", "apps/clipper/src/core/clip-sync-protocol.test.ts", "apps/clipper/src/core/clipper.test.ts", "apps/clipper/src/core/image-mirror-and-sync.test.ts", "apps/clipper/src/core/offline-fallback.test.ts", "apps/clipper/src/core/remediation-wave2.test.ts", "apps/clipper/src/core/remediation-wave3.test.ts"], minKillRatePct: 87, tier: "core" },
+  { file: "packages/editor/src/article/menus/inline-rewrite-transaction.ts", tests: ["packages/editor/src/article/menus/inline-rewrite-transaction-branches.test.ts", "packages/editor/src/article/menus/inline-rewrite-transaction.test.tsx"], minKillRatePct: 85, tier: "core" },
 ];
 
 /**
- * Runs the mutation audit against the repo's locked default targets. The AST/execution engine and
- * CLI parsing live in `./lib/mutation-runner.ts`, which never imports back here: the dependency is
- * strictly 1-way (entry point -> lib) and `DEFAULT_MUTATION_TARGETS` stays a static literal in this
- * file so `scripts/check-ratchet-lock.ts` can keep parsing it.
+ * Runs the mutation audit against the repo's locked default targets. The AST/execution engine lives
+ * in `./lib/mutation-runner.ts` and CLI orchestration lives in `./lib/mutation-cli.ts`, neither of
+ * which imports back here: the dependency is strictly 1-way (entry point -> lib) and
+ * `DEFAULT_MUTATION_TARGETS` stays a static literal in this file for `scripts/check-ratchet-lock.ts`.
  */
 export async function runMutationAudit(
   options?: MutationAuditOptions & {
@@ -899,59 +720,9 @@ export async function runMutationAudit(
 }
 
 if (import.meta.main) {
-  const parsed = parseMutationCli(process.argv.slice(2));
-  if ("error" in parsed) {
-    console.error(parsed.error);
-    process.exit(2);
-  }
-  if (parsed.auditTargetCoverage || parsed.auditAllProtected) {
-    const inputs = {
-      targets: DEFAULT_MUTATION_TARGETS,
-      repoRoot: REPO_ROOT,
-      isProtected: isProtectedMutationSource,
-      collectMutantCount: (file: string, source: string) => collectAstMutants(file, source, 1).length,
-    };
-    const coverage = parsed.auditAllProtected
-      ? auditAllProtectedMutationCoverage(inputs)
-      : auditMutationTargetCoverage({ ...inputs, mutateFiles: parsed.mutateFiles });
-    if (parsed.auditAllProtected && coverage.checked.length === 0) {
-      console.error("[mutation:coverage] FAIL: repository scan matched no protected sources.");
-      process.exit(1);
-    }
-    if (parsed.json) {
-      const status = coverage.passed ? "covered" : "failed";
-      const result = coverage.checked.length > 0
-        ? { ...coverage, status }
-        : { ...coverage, status: "not-applicable", passed: null };
-      console.log(JSON.stringify(result, null, 2));
-    } else {
-      console.log(
-        formatMutationCoverageReport(coverage, parsed.auditAllProtected ? "all" : "changed"),
-      );
-    }
-    if (!coverage.passed) process.exit(1);
-    process.exit(0);
-  }
-  const { summaries, passed, failure } = await runMutationAudit({
-    mutateFiles: parsed.mutateFiles.length > 0 ? parsed.mutateFiles : undefined,
-    thresholdOverride: Number.isFinite(parsed.thresholdOverride) ? parsed.thresholdOverride : undefined,
+  const exitCode = await runMutationCli({
+    targets: DEFAULT_MUTATION_TARGETS,
+    argv: process.argv.slice(2),
   });
-  const totalMutants = summaries.reduce((sum, s) => sum + s.total, 0);
-  const totalKilled = summaries.reduce((sum, s) => sum + s.killed, 0);
-  const totalTimeouts = summaries.reduce((sum, s) => sum + s.timeouts, 0);
-  const totalEvaluated = totalMutants - totalTimeouts;
-  const overall = totalEvaluated > 0 ? ((totalKilled / totalEvaluated) * 100).toFixed(2) : "100.00";
-  console.log(
-    `[mutation] Overall: ${totalKilled}/${totalEvaluated} killed (${overall}%) across ${summaries.length} security/core target(s)` +
-      (totalTimeouts > 0 ? `; ${totalTimeouts} timeout(s) excluded from the kill rate` : "") +
-      ". Report: coverage/mutation-report.json",
-  );
-  if (failure) {
-    console.error(
-      `[mutation] FAIL-CLOSED: ${failure.reason} (${failure.files.length} file(s): ${failure.files.join(", ")}).`,
-    );
-  }
-  if (!passed) {
-    process.exit(1);
-  }
+  process.exit(exitCode);
 }
