@@ -1,15 +1,8 @@
-import {
-  asWorkspaceId,
-  ignoreExpectedError,
-  type ProjectRecord,
-  type ProjectStatus,
-  type SpaceId,
-} from "@inkade/core";
+import { ignoreExpectedError, type ProjectRecord } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type { useOptionalSyncEngine } from "@inkade/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 import { getActiveMobileSyncStores } from "../../api/client.ts";
-import { LOCAL_VAULT_WORKSPACE_PLACEHOLDER } from "../../shell/local-vault-normalizers.ts";
 import { SPACE_COLOR_HEX } from "../../theme/tokens.ts";
 
 export const PROJECT_FORM_COLOR_KEYS = Object.keys(SPACE_COLOR_HEX);
@@ -41,45 +34,6 @@ const SPACE_COLOR_LABEL_KEYS: Readonly<Record<string, SpaceColorLabelKey>> = {
 
 export function resolveSpaceColorLabelKey(colorKey: string): SpaceColorLabelKey {
   return SPACE_COLOR_LABEL_KEYS[colorKey] ?? "mobile.projects.colorIndigo";
-}
-
-export function buildLocalProjectRecordSnapshot(params: {
-  readonly id: ProjectRecord["id"];
-  readonly spaceId: SpaceId;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly status: ProjectStatus;
-  readonly color: string;
-  readonly summary: string;
-  readonly targetDate: string | null;
-  readonly archivedAt: string | null;
-  readonly previous?: ProjectRecord | undefined;
-  readonly nowIso: string;
-}): ProjectRecord {
-  const prev = params.previous;
-  return {
-    id: params.id,
-    workspaceId: prev?.workspaceId ?? asWorkspaceId(LOCAL_VAULT_WORKSPACE_PLACEHOLDER),
-    spaceId: params.spaceId,
-    name: params.name,
-    slug: prev?.slug ?? params.id,
-    keyPrefix: params.keyPrefix,
-    summary: params.summary,
-    status: params.status,
-    leadId: prev?.leadId ?? null,
-    descriptionDocId: prev?.descriptionDocId ?? null,
-    guidanceDocId: prev?.guidanceDocId ?? null,
-    startDate: prev?.startDate ?? null,
-    targetDate: params.targetDate,
-    properties: prev?.properties ?? null,
-    icon: prev?.icon ?? null,
-    color: params.color,
-    sortOrder: prev?.sortOrder ?? 0,
-    version: (prev?.version ?? 0) + 1,
-    archivedAt: params.archivedAt,
-    createdAt: prev?.createdAt ?? params.nowIso,
-    updatedAt: params.nowIso,
-  };
 }
 
 export async function cleanupDeletedProjectReplica(params: {

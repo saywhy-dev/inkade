@@ -179,8 +179,9 @@ export function createConnectedWrites(ctx: ConnectedWriteContext) {
         const prev = ctx.replicaStore ? await readReplicaTask(ctx.replicaStore, taskId) : null;
         if (!prev) return null;
         const now = new Date().toISOString();
+        const { expectedVersion, ...patch } = input;
         const next = applyOptimisticTaskUpdate(prev, input, now);
-        await enqueue(ctx, { op: "object.patch", entityType: E.Task, entityId: taskId, expectedVersion: input.expectedVersion ?? prev.version, patch: input }, [putRec(E.Task, taskId, next, next.spaceId, E.Task, taskId, now, prevEnt, next.version)]);
+        await enqueue(ctx, { op: "object.patch", entityType: E.Task, entityId: taskId, expectedVersion: expectedVersion ?? prev.version, patch }, [putRec(E.Task, taskId, next, next.spaceId, E.Task, taskId, now, prevEnt, next.version)]);
         return next;
       },
       async complete(taskId: TaskId, completed = true): Promise<TaskRecord | null> {
@@ -210,10 +211,15 @@ export function createConnectedWrites(ctx: ConnectedWriteContext) {
         if (!ctx.engine) return { ...(await needClient(ctx).projects.update(projectId, input)), taskStats: await projectStats(projectId) };
         const prevEnt = ctx.replicaStore ? await ctx.replicaStore.getEntity(E.Project, projectId) : null;
         const prev = ctx.replicaStore ? await readReplicaProjectWithTaskStats(ctx.replicaStore, projectId) : null;
-        if (!prev) return null;
+        const { expectedVersion, ...patch } = input;
+        if (!prev) {
+          if (expectedVersion === undefined) return null;
+          await enqueue(ctx, { op: "object.patch", entityType: E.Project, entityId: projectId, expectedVersion, patch });
+          return null;
+        }
         const now = new Date().toISOString();
         const next = applyOptimisticProjectUpdate(prev, input, now);
-        await enqueue(ctx, { op: "object.patch", entityType: E.Project, entityId: projectId, expectedVersion: input.expectedVersion ?? prev.version, patch: input }, [putRec(E.Project, projectId, next, next.spaceId, E.Space, next.spaceId, now, prevEnt, next.version)]);
+        await enqueue(ctx, { op: "object.patch", entityType: E.Project, entityId: projectId, expectedVersion: expectedVersion ?? prev.version, patch }, [putRec(E.Project, projectId, next, next.spaceId, E.Space, next.spaceId, now, prevEnt, next.version)]);
         return { ...next, taskStats: prev.taskStats };
       },
       async archive(projectId: ProjectId, archived = true): Promise<ProjectWithTaskStats | null> {

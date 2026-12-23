@@ -1,25 +1,34 @@
+import { asSpaceId, CORE_ENTITY_TYPES, mergeUnifiedSearchHits, type DocumentSummary, type Space, type SpaceId, type UnifiedSearchHitInput } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { asSpaceId, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
-import { useInkadeDocuments, useInkadeSpaces } from "@inkade/client-runtime";
+import { useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getActiveMobileSyncStores } from "../src/api/client.ts";
 import { MobileScreen } from "../src/components/native/index.ts";
 import {
   clearRecentSearches,
   loadRecentSearches,
   recordRecentSearch,
 } from "../src/features/search/recent-searches.ts";
-import { parseSearchQueryParam, type SearchKindFilter } from "../src/features/search/search-helpers.ts";
+import {
+  parseSearchQueryParam,
+  resolveSearchFilterTarget,
+  toMobileSearchResultItem,
+  type MobileSearchResultItem,
+  type SearchKindFilter,
+} from "../src/features/search/search-helpers.ts";
 import { SearchBarHeader, type SearchInputRefProp } from "../src/features/search/SearchBarHeader.tsx";
 import { SearchResultsBody } from "../src/features/search/SearchResultsBody.tsx";
-import { useMobileUnifiedSearch } from "../src/features/search/useMobileUnifiedSearch.ts";
+import { formatErrorMessage } from "../src/lib/errors.ts";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
-import { useLocalSearchParams } from "expo-router";
 import { useMobileBackAction } from "../src/navigation/mobile-navigation.ts";
-import { useOptionalLocalVaultSession } from "../src/providers/MobileSdkSyncProvider.tsx";
-import { useLocalVaultSearchData } from "../src/shell/local-vault-queries.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../src/providers/workspace-data-adapter-context.ts";
+import { useIsLocalVaultMode } from "../src/shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../src/shell/mobile-session-mode.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnection.tsx";
@@ -28,6 +37,7 @@ import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 const EMPTY_SPACES: readonly Space[] = [];
 const EMPTY_DOCS: readonly DocumentSummary[] = [];
+const EMPTY_SEARCH_DATA: { readonly items: readonly MobileSearchResultItem[]; readonly hasOtherEntities: boolean } = { items: [], hasOtherEntities: false };
 
 export default function MobileSearchScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -35,11 +45,9 @@ export default function MobileSearchScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const params = useLocalSearchParams<{ q?: string | string[]; spaceId?: string | string[]; tag?: string | string[] }>();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const connectionGate = useRequireMobileConnection();
@@ -78,44 +86,60 @@ export default function MobileSearchScreen(): React.ReactElement {
   }, [params.q, params.spaceId, params.tag]);
 
   const trimmedQuery = query.trim();
-  const localData = useLocalVaultSearchData(localVaultSession, {
-    enabled: isLocalOnly && isQueryEnabled,
-    query: trimmedQuery,
-    kindFilter,
-    spaceId: selectedSpaceId,
-    tag: selectedTag,
-    pinnedOnly,
-  });
-  const recentDocumentsQuery = useInkadeDocuments({ limit: 40 }, { enabled: remoteEnabled });
-  const recentDocuments = isLocalOnly ? localData.recentDocuments : (recentDocumentsQuery.data ?? EMPTY_DOCS);
-  const pinnedDocsQuery = useInkadeDocuments({ pinnedOnly: true, limit: 200 }, { enabled: remoteEnabled && pinnedOnly });
-  const pinnedDocIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const d of pinnedDocsQuery.data ?? EMPTY_DOCS) ids.add(d.id);
-    for (const d of recentDocuments) if (d.pinned) ids.add(d.id);
-    return ids;
-  }, [pinnedDocsQuery.data, recentDocuments]);
-  const remoteSearch = useMobileUnifiedSearch({
-    query: isLocalOnly ? "" : trimmedQuery,
-    kindFilter,
-    spaceId: selectedSpaceId,
-    tag: selectedTag,
-    pinnedOnly,
-    pinnedDocIds,
-    isConnected: remoteEnabled,
-    isOnline: remoteEnabled && isOnline,
-  });
-  const { results, isSearching, hasSyncedDocs, errorMessage } = isLocalOnly ? localData : remoteSearch;
+  const filterTarget = resolveSearchFilterTarget(kindFilter);
+  const recentDocumentsQuery = useWorkspaceAdapterValue(adapter, isQueryEnabled, (a) => a.documents.list({ limit: 40 }), EMPTY_DOCS, "search-recent-docs");
+  const spacesQuery = useWorkspaceAdapterValue(adapter, isQueryEnabled, (a) => a.spaces.list({ includeArchived: false }), EMPTY_SPACES, "search-spaces");
+  const searchKey = JSON.stringify([trimmedQuery, kindFilter, selectedSpaceId, selectedTag, pinnedOnly]);
+  const searchQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && trimmedQuery.length > 0,
+    async (a) => {
+      const kind = filterTarget.kind ?? "all";
+      const baseHits = await a.searchEnriched({
+        query: trimmedQuery,
+        ...(filterTarget.entityType ? { entityType: filterTarget.entityType } : {}),
+        kind,
+        ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
+        ...(selectedTag ? { tag: selectedTag } : {}),
+        ...(pinnedOnly ? { pinnedOnly: true } : {}),
+        limit: 30,
+      });
+      let merged = baseHits;
+      if (a.mode === "connected" && !pinnedOnly && (!filterTarget.entityType || filterTarget.entityType === CORE_ENTITY_TYPES.byKey.Document)) {
+        const stores = await getActiveMobileSyncStores();
+        const fts = await stores.searchIndex.searchEnriched(trimmedQuery, {
+          limit: 30,
+          ...(selectedSpaceId ? { spaceIds: [selectedSpaceId] } : {}),
+          ...(kind !== "all" ? { kind } : {}),
+          ...(selectedTag ? { tag: selectedTag } : {}),
+        });
+        if (fts.length > 0) {
+          const localHits: UnifiedSearchHitInput[] = fts.map((h) => ({ entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: h.id, id: h.id, documentId: h.id, title: h.title, kind: h.kind, excerpt: h.excerpt, spaceId: h.spaceId, tags: h.tags, updatedAt: h.updatedAt, score: h.score }));
+          const remoteHits: UnifiedSearchHitInput[] = baseHits.map((h) => ({ entityType: h.entityType, entityId: h.entityId, id: h.id, documentId: h.documentId, projectId: h.projectId, nodeId: h.nodeId, title: h.title, kind: h.kind, excerpt: h.excerpt, spaceId: h.spaceId, tags: h.tags, updatedAt: h.updatedAt, score: h.score }));
+          merged = mergeUnifiedSearchHits({ localHits, remoteHits, query: trimmedQuery, entityTypeFilter: filterTarget.entityType ?? "all", kindFilter: kind, spaceIdFilter: selectedSpaceId, limit: 30 });
+        }
+      }
+      if (merged.length > 0) return { items: merged.map(toMobileSearchResultItem), hasOtherEntities: true };
+      const [tasks, projects] = await Promise.all([a.tasks.list({ limit: 1, includeCompleted: true }), a.projects.list({ includeArchived: false })]);
+      return { items: EMPTY_SEARCH_DATA.items, hasOtherEntities: tasks.length > 0 || projects.length > 0 };
+    },
+    EMPTY_SEARCH_DATA,
+    `search:${searchKey}`,
+  );
+  const recentDocuments = recentDocumentsQuery.data;
+  const results = trimmedQuery.length > 0 ? searchQuery.data.items : EMPTY_SEARCH_DATA.items;
+  const isSearching = trimmedQuery.length > 0 && searchQuery.isPending;
+  const hasSyncedDocs =
+    recentDocuments.length > 0 || results.length > 0 || searchQuery.data.hasOtherEntities;
+  const errorMessage = searchQuery.error ? formatErrorMessage(searchQuery.error, t) : null;
 
-  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
   const fallbackVisibleSpaces = useAppStore((s) =>
     s.connection.status === "connected" ? s.connection.whoami.visibleSpaces : EMPTY_SPACES,
   );
-  const activeSpaces = useMemo(() => {
-    if (isLocalOnly) return selectActiveSpaces(localData.spaces);
-    const remoteSpaces = spacesQuery.data ?? [];
-    return selectActiveSpaces(remoteSpaces.length > 0 ? remoteSpaces : fallbackVisibleSpaces);
-  }, [fallbackVisibleSpaces, isLocalOnly, localData.spaces, spacesQuery.data]);
+  const activeSpaces = useMemo(
+    () => selectActiveSpaces(spacesQuery.data.length > 0 ? spacesQuery.data : fallbackVisibleSpaces),
+    [fallbackVisibleSpaces, spacesQuery.data],
+  );
   const spaceById = useMemo(
     () => new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp])),
     [activeSpaces],
@@ -136,10 +160,7 @@ export default function MobileSearchScreen(): React.ReactElement {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={[
           styles.container,
-          {
-            paddingTop: Math.max(insets.top + 6, 12),
-            paddingBottom: keyboardInset,
-          },
+          { paddingTop: Math.max(insets.top + 6, 12), paddingBottom: keyboardInset },
         ]}
       >
         <SearchBarHeader
@@ -150,7 +171,7 @@ export default function MobileSearchScreen(): React.ReactElement {
           onSubmit={handleSubmit}
           inputRef={inputRef}
         />
-        {isLocalOnly ? (
+        {isLocalVaultMode ? (
           <Text testID="search-local-only-scope-banner" style={{ color: theme.colors.mutedForeground, fontSize: 12.5, paddingHorizontal: 18, paddingBottom: 4 }}>
             {t("mobile.search.localOnlyHint")}
           </Text>
@@ -181,17 +202,10 @@ export default function MobileSearchScreen(): React.ReactElement {
           onRecordQuery={handleRecordQuery}
         />
 
-        {keyboardInset === 0 && insets.bottom > 0 ? (
-          <View
-            testID="search-bottom-safe-shield"
-            style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }}
-          />
-        ) : null}
+        {keyboardInset === 0 && insets.bottom > 0 ? <View testID="search-bottom-safe-shield" style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }} /> : null}
       </KeyboardAvoidingView>
     </MobileScreen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-});
+const styles = StyleSheet.create({ container: { flex: 1 } });

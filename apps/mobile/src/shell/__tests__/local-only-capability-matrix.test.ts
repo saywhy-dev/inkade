@@ -32,6 +32,7 @@ import {
   shareMarkdownAsText,
 } from "../../editor/export-markdown-file.ts";
 import { applyLocalVaultOutlineBatch } from "../../editor/local-vault-outline-batch.ts";
+import { createLocalVaultAdapter } from "../../storage/local-vault-adapter.ts";
 import type { LocalVaultFileSystem } from "../../storage/local-vault-blobs.ts";
 import { createLocalVaultId } from "../../storage/local-vault-id.ts";
 import {
@@ -47,13 +48,6 @@ import {
   LocalOnlyCapabilityError,
   type LocalOnlyRestrictedCapability,
 } from "../local-vault-flag.ts";
-import {
-  readLocalVaultDocuments,
-  readLocalVaultProjects,
-  readLocalVaultSpaceHubData,
-  readLocalVaultSpaces,
-  readLocalVaultTasks,
-} from "../local-vault-queries.ts";
 
 type CapabilityStatus = "persisted_local" | "explicitly_guarded" | "adapter_honest";
 
@@ -312,26 +306,27 @@ describe("Oracle 4: mobile local_only capability matrix", () => {
 
     const second = await openDiskSession();
     try {
-      const spaces = await readLocalVaultSpaces(second.session.observedReplicaStore);
+      const adapter = createLocalVaultAdapter({
+        handle: second.session.handle,
+        writer: second.session.writer,
+      });
+      const spaces = await adapter.spaces.list();
       expect(spaces.map((s) => s.id)).toEqual([spaceId]);
 
-      const docs = await readLocalVaultDocuments(second.session.observedReplicaStore, { spaceId });
+      const docs = await adapter.documents.list({ spaceId });
       expect(docs.map((d) => d.id).sort()).toEqual([docId, outlineDocId].sort());
 
-      const nodes = await second.session.observedReplicaStore.listEntities(
-        CORE_ENTITY_TYPES.byKey.OutlineNode,
-        { scopeRootType: CORE_ENTITY_TYPES.byKey.Document, scopeRootId: outlineDocId },
-      );
+      const nodes = await adapter.outlineNodes.list(outlineDocId);
       expect(nodes).toHaveLength(2);
 
-      const tasks = await readLocalVaultTasks(second.session.observedReplicaStore, {
+      const tasks = await adapter.tasks.list({
         spaceId,
         includeCompleted: true,
       });
       expect(tasks).toHaveLength(1);
       expect(tasks[0]?.completedAt).not.toBeNull();
 
-      const activeProjects = await readLocalVaultProjects(second.session.observedReplicaStore, { spaceId });
+      const activeProjects = await adapter.projects.list({ spaceId });
       expect(activeProjects).toEqual([]);
       const rawProject = await second.session.observedReplicaStore.getEntity<{ readonly archivedAt: string | null }>(
         CORE_ENTITY_TYPES.byKey.Project,
@@ -339,10 +334,12 @@ describe("Oracle 4: mobile local_only capability matrix", () => {
       );
       expect(rawProject?.data.archivedAt).toBe("2026-12-23T01:00:00.000Z");
 
-      const hub = await readLocalVaultSpaceHubData(second.session.observedReplicaStore, spaceId);
-      expect(hub.space?.id).toBe(spaceId);
-      expect(hub.documents).toHaveLength(2);
-      expect(hub.tasks).toHaveLength(1);
+      const hubSpace = await adapter.spaces.get(spaceId);
+      const hubDocs = await adapter.documents.list({ spaceId, trashedOnly: false });
+      const hubTasks = await adapter.tasks.list({ spaceId, includeCompleted: true });
+      expect(hubSpace?.id).toBe(spaceId);
+      expect(hubDocs).toHaveLength(2);
+      expect(hubTasks).toHaveLength(1);
 
       expect((await second.session.blobs.readVerifiedBlob("att_cap_doc")).record.sha256).toBe(
         sha256Hex(attDocBytes),

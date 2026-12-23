@@ -13,12 +13,11 @@ import {
   normalizeLocalVaultLink,
   normalizeLocalVaultProject,
   normalizeLocalVaultTask,
-  readLocalVaultSavedViews,
-  readLocalVaultSpaceHubData,
 } from "../shell/local-vault-queries.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 import { MOBILE_KV_KEYS } from "./keys.ts";
 import { removeKvKey, writeKvString } from "./kv.ts";
+import { createLocalVaultAdapter } from "./local-vault-adapter.ts";
 import { createLocalVaultId } from "./local-vault-id.ts";
 import { LocalVaultCorruptEntityError } from "./local-vault-sqlite-ops.ts";
 import { LocalVaultWriter, openLocalVaultStore } from "./local-vault-store.ts";
@@ -437,8 +436,8 @@ describe("local vault writer storage contracts", () => {
     await executor.run(
       `INSERT INTO local_replica_entities (
         entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
-        sync_seq, version, updated_at, data_json, oversize
-      ) VALUES ('saved_view:vw_1', 'saved_view', 'vw_1', NULL, 'saved_view', 'vw_1', 50, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+        sync_seq, version, updated_at, visibility, data_json, oversize
+      ) VALUES ('saved_view:vw_1', 'saved_view', 'vw_1', NULL, 'saved_view', 'vw_1', 50, 1, '2026-12-23T00:00:00.000Z', 'user', ?, 0)`,
       [
         JSON.stringify({
           id: "vw_1",
@@ -451,7 +450,8 @@ describe("local vault writer storage contracts", () => {
       ],
     );
     const handle2 = await openLocalVaultStore(createLocalVaultId(), { executor });
-    const views = await readLocalVaultSavedViews(handle2.stores.replicaStore);
+    const adapter2 = createLocalVaultAdapter({ handle: handle2 });
+    const views = await adapter2.savedViews.list();
     expect(views[0]?.filter).toEqual({ pinnedOnly: true });
     expect(views[0]?.visibleColumns).toEqual(["title", "tags"]);
     expect(views[0]?.columnWidths).toEqual({ title: 240 });
@@ -489,9 +489,13 @@ describe("local vault writer storage contracts", () => {
       await executor.get("SELECT 1 FROM local_replica_tags WHERE source_entity_key = 'document:doc_del'"),
     ).toBeNull();
 
-    const hub = await readLocalVaultSpaceHubData(handle2.stores.replicaStore, asSpaceId("spc_hub"));
-    expect(hub.space?.id).toBe(asSpaceId("spc_hub"));
-    expect(hub.tasks.some((t) => t.id === "tsk_full")).toBe(true);
-    expect(hub.projects.some((p) => p.id === "prj_canon")).toBe(true);
+    const [hubSpace, hubTasks, hubProjects] = await Promise.all([
+      adapter2.spaces.get(asSpaceId("spc_hub")),
+      adapter2.tasks.list({ spaceId: asSpaceId("spc_hub"), includeCompleted: true }),
+      adapter2.projects.list({ spaceId: asSpaceId("spc_hub") }),
+    ]);
+    expect(hubSpace?.id).toBe(asSpaceId("spc_hub"));
+    expect(hubTasks.some((t) => t.id === "tsk_full")).toBe(true);
+    expect(hubProjects.some((p) => p.id === "prj_canon")).toBe(true);
   });
 });

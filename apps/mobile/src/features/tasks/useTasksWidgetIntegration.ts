@@ -5,20 +5,20 @@ import {
   isTaskCompleted,
   type TaskId,
   type TaskRecord,
-  TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
-import { useLocalFirstTaskMutations } from "@inkade/client-runtime";
-import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { purgeStagedShareIntentsOnSessionChange } from "../../lib/staged-share-intent.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { readLocalVaultTasks, useLocalVaultReplicaValue } from "../../shell/local-vault-queries.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import {
   applyWidgetTaskToggleAction,
@@ -30,8 +30,9 @@ import {
   type WidgetSnapshotTaskInput,
 } from "../../shell/widget-snapshot.ts";
 import { useAppStore } from "../../store/app-store.ts";
-import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 import { useTodayLocalIso } from "./useTodayLocalIso.ts";
+
+const EMPTY_TASKS: readonly TaskRecord[] = [];
 
 export interface UseTasksWidgetIntegrationParams {
   readonly widgetAction?: string | undefined;
@@ -133,13 +134,13 @@ function projectWidgetTaskInputs(tasks: readonly TaskRecord[]): WidgetSnapshotTa
 }
 
 function resolveWorkspaceDisplay(params: {
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly activeLocalVaultId: string | null;
   readonly storeActiveWorkspaceId: string | null;
   readonly connection: ReturnType<typeof useAppStore.getState>["connection"];
   readonly localVaultTitle: string;
 }): { readonly workspaceId: string | null; readonly workspaceName: string } {
-  if (params.isLocalOnly) {
+  if (params.isLocalVaultMode) {
     const localId = params.activeLocalVaultId;
     return {
       workspaceId: localId && localId.length > 0 ? localId : "local_vault",
@@ -202,9 +203,9 @@ export function useMobileWidgetSnapshotSync(): {
 } {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
   const connection = useAppStore((s) => s.connection);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
   const activeLocalVaultId = useAppStore((s) => s.activeLocalVaultId);
@@ -214,29 +215,15 @@ export function useMobileWidgetSnapshotSync(): {
   const isConnected = connection.status === "connected";
   const todayIso = useTodayLocalIso();
 
-  const todayTasksQuery = useInfiniteMobileTasks(
-    {
-      scheduledDate: todayIso,
-      includeCompleted: true,
-    },
-    { enabled: !isLocalOnly && isConnected },
-  );
-
-  const localTodayReader = useCallback(
-    async (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) => {
-      const scheduled = await readLocalVaultTasks(replica, {
-        scheduledState: TASK_SCHEDULED_STATES.byKey.Scheduled,
+  const todayTasksQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) =>
+      activeAdapter.tasks.list({
+        scheduledDate: todayIso,
         includeCompleted: true,
-      });
-      return scheduled.filter((task) => task.scheduledDate === todayIso);
-    },
-    [todayIso],
-  );
-  const localTodayTasks = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localTodayReader,
-    [],
+      }),
+    EMPTY_TASKS,
     `widget-today:${todayIso}`,
   );
 
@@ -265,23 +252,23 @@ export function useMobileWidgetSnapshotSync(): {
   }, [sessionMode]);
 
   const workspaceInfo = resolveWorkspaceDisplay({
-    isLocalOnly,
+    isLocalVaultMode,
     activeLocalVaultId,
     storeActiveWorkspaceId,
     connection,
     localVaultTitle: t("mobile.localVault.title"),
   });
 
-  const liveTodayTasks = isLocalOnly
-    ? localTodayTasks.data
+  const liveTodayTasks = isLocalVaultMode
+    ? todayTasksQuery.data
     : mergeTasksByVersion(
-        todayTasksQuery.tasks,
+        todayTasksQuery.data,
         readCachedTodayTasksFromQueryClient(queryClient, todayIso).tasks,
       );
   useEffect(() => {
     if (!workspaceInfo.workspaceId) return;
-    if (!isLocalOnly && (!isConnected || sessionExpired || todayTasksQuery.isPending)) return;
-    if (isLocalOnly && localTodayTasks.isPending) return;
+    if (!isLocalVaultMode && (!isConnected || sessionExpired || todayTasksQuery.isPending)) return;
+    if (isLocalVaultMode && todayTasksQuery.isPending) return;
     publishWidgetSnapshotIfChanged({
       workspaceId: workspaceInfo.workspaceId,
       workspaceName: workspaceInfo.workspaceName,
@@ -290,9 +277,8 @@ export function useMobileWidgetSnapshotSync(): {
     });
   }, [
     isConnected,
-    isLocalOnly,
+    isLocalVaultMode,
     liveTodayTasks,
-    localTodayTasks.isPending,
     sessionExpired,
     todayTasksQuery.isPending,
     workspaceInfo.workspaceId,
@@ -314,7 +300,11 @@ function isTaskRecordLike(value: unknown): value is TaskRecord {
 }
 
 function isWidgetTodaySourceQueryKey(queryKey: unknown, todayIso: string): boolean {
-  if (!Array.isArray(queryKey) || queryKey[0] !== "inkade" || queryKey[1] !== "tasks") {
+  if (!Array.isArray(queryKey)) return false;
+  if (queryKey[0] === "workspace-adapter-tasks-list") {
+    return queryKey[3] === "all" && queryKey[4] === "all";
+  }
+  if (queryKey[0] !== "inkade" || queryKey[1] !== "tasks") {
     return false;
   }
   const last: unknown = queryKey[queryKey.length - 1];
@@ -366,7 +356,10 @@ function readCachedTodayTasksFromQueryClient(
   queryClient: ReturnType<typeof useQueryClient>,
   todayIso: string,
 ): { readonly hasLoaded: boolean; readonly tasks: TaskRecord[] } {
-  const entries = queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] });
+  const entries = [
+    ...queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] }),
+    ...queryClient.getQueriesData<unknown>({ queryKey: ["workspace-adapter-tasks-list"] }),
+  ];
   const byId = new Map<string, TaskRecord>();
   let hasLoaded = false;
   for (const [queryKey, data] of entries) {
@@ -383,7 +376,10 @@ function readCachedTaskByIdFromQueryClient(
   queryClient: ReturnType<typeof useQueryClient>,
   taskId: TaskId,
 ): TaskRecord | null {
-  const entries = queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] });
+  const entries = [
+    ...queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] }),
+    ...queryClient.getQueriesData<unknown>({ queryKey: ["workspace-adapter-tasks-list"] }),
+  ];
   const byId = new Map<string, TaskRecord>();
   for (const [, data] of entries) {
     if (data === undefined || data === null || typeof data !== "object") continue;
@@ -405,17 +401,14 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   const routeParams = useLocalSearchParams<{ readonly proof?: string | string[] }>();
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const taskMutations = useLocalFirstTaskMutations();
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const hasPrimaryWriter = useSyncExternalStore(
     subscribePrimaryWidgetSync,
     hasPrimaryWidgetSync,
     hasPrimaryWidgetSync,
   );
 
-  const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
   const connection = useAppStore((s) => s.connection);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
   const activeLocalVaultId = useAppStore((s) => s.activeLocalVaultId);
@@ -426,30 +419,22 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   const isConnected = connection.status === "connected";
   const todayIso = useTodayLocalIso();
   const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
-  const canWriteTasks = isLocalOnly
-    ? Boolean(localVaultSession?.principal.canWrite)
-    : taskWriteAccess.canWrite;
+  const canWriteTasks = taskWriteAccess.canWrite;
 
-  const localTodayReader = useCallback(
-    async (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) => {
-      const scheduled = await readLocalVaultTasks(replica, {
-        scheduledState: TASK_SCHEDULED_STATES.byKey.Scheduled,
+  const localTodayTasks = useWorkspaceAdapterValue(
+    adapter,
+    isLocalVaultMode && isQueryEnabled && !hasPrimaryWriter,
+    (activeAdapter) =>
+      activeAdapter.tasks.list({
+        scheduledDate: todayIso,
         includeCompleted: true,
-      });
-      return scheduled.filter((task) => task.scheduledDate === todayIso);
-    },
-    [todayIso],
-  );
-  const localTodayTasks = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && !hasPrimaryWriter,
-    localTodayReader,
-    [],
+      }),
+    EMPTY_TASKS,
     `widget-today:${todayIso}`,
   );
 
   const workspaceInfo = resolveWorkspaceDisplay({
-    isLocalOnly,
+    isLocalVaultMode,
     activeLocalVaultId,
     storeActiveWorkspaceId,
     connection,
@@ -457,7 +442,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   });
 
   useEffect(() => {
-    if (hasPrimaryWriter || !isLocalOnly || localTodayTasks.isPending || !workspaceInfo.workspaceId) {
+    if (hasPrimaryWriter || !isLocalVaultMode || localTodayTasks.isPending || !workspaceInfo.workspaceId) {
       return;
     }
     publishWidgetSnapshotIfChanged({
@@ -468,7 +453,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     });
   }, [
     hasPrimaryWriter,
-    isLocalOnly,
+    isLocalVaultMode,
     localTodayTasks.data,
     localTodayTasks.isPending,
     workspaceInfo.workspaceId,
@@ -476,7 +461,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   ]);
 
   useEffect(() => {
-    if (hasPrimaryWriter || isLocalOnly || !isConnected || sessionExpired || !workspaceInfo.workspaceId) {
+    if (hasPrimaryWriter || isLocalVaultMode || !isConnected || sessionExpired || !workspaceInfo.workspaceId) {
       return;
     }
     const workspaceId = workspaceInfo.workspaceId;
@@ -501,7 +486,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   }, [
     hasPrimaryWriter,
     isConnected,
-    isLocalOnly,
+    isLocalVaultMode,
     queryClient,
     sessionExpired,
     todayIso,
@@ -562,25 +547,19 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
 
     const taskId: TaskId = asTaskId(rawTaskId);
     const expectedCompleted = rawExpected === "true";
-    const isAuthenticated = isLocalOnly || (isConnected && !sessionExpired);
+    const isAuthenticated = isLocalVaultMode || (isConnected && !sessionExpired);
 
     const resolveTargetTask = async (): Promise<TaskRecord | null> => {
-      if (isLocalOnly) {
+      if (isLocalVaultMode) {
         const cachedLocal = localTodayTasks.data.find((item) => item.id === taskId);
         if (cachedLocal) return cachedLocal;
-        if (!localVaultSession) return null;
-        const allLocal = await readLocalVaultTasks(localVaultSession.observedReplicaStore, {
-          includeCompleted: true,
-        });
-        const matchedLocal = allLocal.find((item) => item.id === taskId);
-        if (matchedLocal) return matchedLocal;
-        return null;
+      } else {
+        const cached = readCachedTaskByIdFromQueryClient(queryClient, taskId);
+        if (cached) return cached;
       }
-      const cached = readCachedTaskByIdFromQueryClient(queryClient, taskId);
-      if (cached) return cached;
-      if (!sdkCtx?.client) return null;
+      if (!adapter) return null;
       try {
-        return await sdkCtx.client.tasks.get(taskId);
+        return await adapter.tasks.get(taskId);
       } catch (err) {
         if (isTaskNotFoundError(err)) {
           ignoreExpectedError(err, "not_found");
@@ -611,20 +590,13 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
               return isTaskCompleted(resolvedTask);
             },
             setTaskCompleted: async (targetTaskId, completed) => {
-              if (isLocalOnly && localVaultSession) {
-                await localVaultSession.writer.toggleTaskCompleted(targetTaskId, completed);
-                return;
+              if (!adapter) return;
+              await adapter.tasks.complete(asTaskId(targetTaskId), completed);
+              if (!isLocalVaultMode) {
+                void Promise.allSettled(
+                  inkadeInvalidations.taskChanged(queryClient, asTaskId(targetTaskId)),
+                );
               }
-              await taskMutations.complete.mutateAsync({
-                taskId: asTaskId(targetTaskId),
-                completed,
-                ...(resolvedTask ? { baseVersion: resolvedTask.version } : {}),
-              });
-              void Promise.all(inkadeInvalidations.taskChanged(queryClient, asTaskId(targetTaskId))).catch(
-                (invErr) => {
-                  ignoreExpectedError(invErr, "optimistic_secondary");
-                },
-              );
             },
           },
         );
@@ -646,11 +618,11 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
       }
     })();
   }, [
+    adapter,
     canWriteTasks,
     isConnected,
-    isLocalOnly,
+    isLocalVaultMode,
     localTodayTasks.data,
-    localVaultSession,
     params.expectedCompleted,
     params.taskId,
     params.widgetAction,
@@ -659,11 +631,9 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     queryClient,
     rawProof,
     router,
-    sdkCtx?.client,
     sessionExpired,
     showToast,
     t,
-    taskMutations.complete,
     workspaceInfo.workspaceId,
   ]);
 }

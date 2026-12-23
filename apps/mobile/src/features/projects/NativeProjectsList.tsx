@@ -1,6 +1,5 @@
-import type { ProjectRecord, Space, SpaceId } from "@inkade/core";
+import { PROJECT_STATUSES, type ProjectRecord, type ProjectWithTaskStats, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces } from "@inkade/client-runtime";
 import { LegendList } from "@legendapp/list/react-native";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
@@ -21,13 +20,11 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
 import {
-  readLocalVaultProjects,
-  readLocalVaultSpaces,
-  useLocalVaultReplicaValue,
-} from "../../shell/local-vault-queries.ts";
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
+import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -38,7 +35,9 @@ import {
   type ProjectSummaryCardModel,
 } from "./project-helpers.ts";
 import { ProjectFormSheet } from "./ProjectFormSheet.tsx";
-import { PROJECT_STATUSES } from "@inkade/core";
+
+const EMPTY_PROJECTS: readonly ProjectWithTaskStats[] = [];
+const EMPTY_SPACES: readonly Space[] = [];
 
 export interface NativeProjectsListProps {
   readonly spaceId?: SpaceId | null | undefined;
@@ -165,11 +164,8 @@ export function NativeProjectsList({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const adapter = useMobileWorkspaceDataAdapter();
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [refreshing, setRefreshing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -180,50 +176,33 @@ export function NativeProjectsList({
     setRefreshing(false);
   }, [spaceId]);
 
-  const projectsQuery = useInkadeProjects(
-    { ...(spaceId ? { spaceId } : {}), includeArchived: false },
-    { enabled: remoteEnabled },
-  );
-  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
-  const localProjectsReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultProjects(replica, { ...(spaceId ? { spaceId } : {}) }),
-    [spaceId],
-  );
-  const localSpacesReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultSpaces(replica, { includeArchived: false }),
-    [],
-  );
-  const localProjects = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localProjectsReader,
-    [],
+  const projectsQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) =>
+      activeAdapter.projects.list({ ...(spaceId ? { spaceId } : {}), includeArchived: false }),
+    EMPTY_PROJECTS,
     `projects-list:${spaceId ? spaceId : "all"}`,
   );
-  const localSpaces = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localSpacesReader,
-    [],
+  const spacesQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.spaces.list({ includeArchived: false }),
+    EMPTY_SPACES,
     "projects-spaces",
   );
 
   const activeSpaces = useMemo(() => {
-    const fromQuery = selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? []));
+    const fromQuery = selectActiveSpaces(spacesQuery.data);
     if (fromQuery.length > 0) return fromQuery;
     return spaceById ? [...spaceById.values()] : [];
-  }, [isLocalOnly, localSpaces.data, spaceById, spacesQuery.data]);
+  }, [spaceById, spacesQuery.data]);
 
   const canCreateProject = spaceId
     ? writeAccess.canWriteInSpace(spaceId)
     : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
 
-  const models = useMemo(
-    () => buildProjectSummaryModels(isLocalOnly ? localProjects.data : (projectsQuery.data ?? [])),
-    [isLocalOnly, localProjects.data, projectsQuery.data],
-  );
+  const models = useMemo(() => buildProjectSummaryModels(projectsQuery.data), [projectsQuery.data]);
 
   const handlePressProject = useCallback(
     (project: ProjectRecord) => {
@@ -239,18 +218,15 @@ export function NativeProjectsList({
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    const task = isLocalOnly ? localProjects.refetch() : projectsQuery.refetch();
-    void task.finally(() => {
+    void projectsQuery.refetch().finally(() => {
       setRefreshing(false);
     });
-  }, [isLocalOnly, localProjects, projectsQuery]);
+  }, [projectsQuery]);
 
-  const effectivePending = isLocalOnly ? localProjects.isPending : projectsQuery.isPending;
-  const effectiveError = isLocalOnly ? false : projectsQuery.isError;
-  if (effectivePending && models.length === 0) {
+  if (projectsQuery.isPending && models.length === 0) {
     return <MobileEmptyState variant="loading" />;
   }
-  if (effectiveError && models.length === 0) {
+  if (projectsQuery.error !== null && models.length === 0) {
     return <MobileEmptyState variant="error" onAction={() => void projectsQuery.refetch()} />;
   }
 

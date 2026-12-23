@@ -15,7 +15,7 @@ import type { ReadReplicaDocumentsParams } from "@inkade/client-runtime";
 import type { ListTasksParams } from "@inkade/sdk";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { buildSqliteFtsQueryPlan, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
-import { normalizeLocalVaultDocument, normalizeLocalVaultOutlineNode, normalizeLocalVaultProject, normalizeLocalVaultTask } from "../shell/local-vault-normalizers.ts";
+import { normalizeLocalVaultDocument, normalizeLocalVaultOutlineNode, normalizeLocalVaultProject, normalizeLocalVaultSavedView, normalizeLocalVaultTask } from "../shell/local-vault-normalizers.ts";
 import { readStr } from "./local-vault-record-readers.ts";
 
 interface ReplicaRow { readonly entity_id: string; readonly version: number | null; readonly updated_at: string; readonly data_json: string; }
@@ -278,6 +278,7 @@ function normalizeReplicaEntity(entity: StoredSyncEntity): StoredSyncEntity {
   if (entity.entityType === E.Task) { const t = normalizeLocalVaultTask(entity.data, entity.version ?? 1); return t ? { ...entity, data: t } : entity; }
   if (entity.entityType === E.Document) { const d = normalizeLocalVaultDocument(entity.data, entity.version ?? 1); return d ? { ...entity, data: d } : entity; }
   if (entity.entityType === E.OutlineNode) { const n = normalizeLocalVaultOutlineNode(entity.data); return n ? { ...entity, data: n } : entity; }
+  if (entity.entityType === E.SavedView) { const v = normalizeLocalVaultSavedView(entity.data); return v ? { ...entity, data: v } : entity; }
   return entity;
 }
 

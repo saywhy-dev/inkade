@@ -1,13 +1,13 @@
 import {
   useDeleteProjectMutation,
-  useLocalFirstProjectMutations,
   useOptionalSyncEngine,
+  type WorkspaceDataAdapter,
 } from "@inkade/client-runtime";
 import {
+  asSpaceId,
   canPerformHardDelete,
-  createClientDeterministicId,
   dailyDateSchema,
-  ID_PREFIXES,
+  DOCUMENT_KINDS,
   projectKeyPrefixSchema,
   type ProjectRecord,
   type ProjectStatus,
@@ -22,14 +22,11 @@ import { useSerialSheetTransition } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { ensureLocalVaultDefaultSpace } from "../../shell/local-vault-queries.ts";
+import { useMobileWorkspaceDataAdapter } from "../../providers/workspace-data-adapter-context.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { deriveProjectKeyPrefix } from "./project-helpers.ts";
-import {
-  buildLocalProjectRecordSnapshot,
-  cleanupDeletedProjectReplica,
-} from "./ProjectFormSheet.helpers.ts";
+import { cleanupDeletedProjectReplica } from "./ProjectFormSheet.helpers.ts";
 
 export interface UseProjectFormSheetControllerParams {
   readonly visible: boolean;
@@ -43,152 +40,31 @@ export interface UseProjectFormSheetControllerParams {
   readonly onDeleted?: (() => void) | undefined;
 }
 
-type LocalVaultSession = ReturnType<typeof useOptionalLocalVaultSession>;
 type ShowToast = ReturnType<typeof useAppStore.getState>["showToast"];
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
-interface PersistLocalProjectArgs {
-  readonly isCreate: boolean;
-  readonly id: ProjectRecord["id"];
-  readonly spaceId: SpaceId;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly status: ProjectStatus;
-  readonly color: string;
-  readonly summary: string;
-  readonly targetDate: string | null;
-  readonly archivedAt: string | null;
-  readonly previous?: ProjectRecord | undefined;
+async function ensureAdapterDefaultSpace(
+  adapter: WorkspaceDataAdapter,
+  defaultName: string,
+): Promise<SpaceId> {
+  const existing = await adapter.spaces.list({ includeArchived: false });
+  const preferred =
+    existing.find((sp) => sp.slug === "inbox") ??
+    existing.find((sp) => sp.id === "spc_local_inbox") ??
+    existing[0];
+  if (preferred) return preferred.id;
+  const created = await adapter.spaces.create({
+    id: asSpaceId("spc_local_inbox"),
+    slug: "inbox",
+    name: defaultName,
+    defaultKind: DOCUMENT_KINDS.byKey.Article,
+    sortOrder: 0,
+  });
+  return created.id;
 }
 
-async function persistLocalProjectRecord(params: {
-  readonly args: PersistLocalProjectArgs;
-  readonly localVaultSession: LocalVaultSession;
-  readonly hapticsEnabled: boolean;
-  readonly showToast: ShowToast;
-  readonly t: TranslateFn;
-  readonly setLocalSaving: (saving: boolean) => void;
-  readonly setErrorText: (msg: string | null) => void;
-  readonly onClose: () => void;
-  readonly onCreated?: ((project: ProjectRecord) => void) | undefined;
-  readonly onUpdated?: ((project: ProjectRecord) => void) | undefined;
-}): Promise<void> {
-  const { args, localVaultSession, hapticsEnabled, showToast, t, setLocalSaving, setErrorText } =
-    params;
-  if (!localVaultSession) {
-    const msg = t("mobile.offline.errorPermissionDenied");
-    setErrorText(msg);
-    showToast({ message: msg, tone: "error" });
-    return;
-  }
-  setLocalSaving(true);
-  try {
-    const nowIso = new Date().toISOString();
-    await localVaultSession.writer.upsertProject({
-      id: args.id,
-      spaceId: args.spaceId,
-      name: args.name,
-      keyPrefix: args.keyPrefix,
-      status: args.status,
-      color: args.color,
-      summary: args.summary,
-      targetDate: args.targetDate,
-      archivedAt: args.archivedAt,
-      ...(args.isCreate ? { createdAt: nowIso } : {}),
-      updatedAt: nowIso,
-    });
-    const snapshot = buildLocalProjectRecordSnapshot({ ...args, nowIso });
-    void triggerOutcomeHaptic(hapticsEnabled, "success");
-    showToast({
-      message: t(args.isCreate ? "mobile.projects.createdToast" : "mobile.projects.updatedToast"),
-      tone: "success",
-      haptic: "none",
-    });
-    params.onClose();
-    if (args.isCreate) params.onCreated?.(snapshot);
-    else params.onUpdated?.(snapshot);
-  } catch (err) {
-    const msg = formatErrorMessage(
-      err,
-      t,
-      args.isCreate ? "mobile.projects.createFailed" : "mobile.projects.updateFailed",
-    );
-    void triggerOutcomeHaptic(hapticsEnabled, "error");
-    showToast({ message: msg, tone: "error" });
-  } finally {
-    setLocalSaving(false);
-  }
-}
-
-async function runLocalArchiveToggle(params: {
-  readonly target: ProjectRecord;
-  readonly nextArchived: boolean;
-  readonly localVaultSession: LocalVaultSession;
-  readonly hapticsEnabled: boolean;
-  readonly showToast: ShowToast;
-  readonly t: TranslateFn;
-  readonly setLocalSaving: (saving: boolean) => void;
-  readonly setArchiveError: (msg: string | null) => void;
-  readonly setArchiveConfirmOpen: (open: boolean) => void;
-  readonly onClose: () => void;
-  readonly onUpdated?: ((project: ProjectRecord) => void) | undefined;
-}): Promise<void> {
-  const { target, nextArchived, localVaultSession, hapticsEnabled, showToast, t } = params;
-  if (!localVaultSession) {
-    const msg = t("mobile.offline.errorPermissionDenied");
-    params.setArchiveError(msg);
-    showToast({ message: msg, tone: "error" });
-    return;
-  }
-  params.setLocalSaving(true);
-  try {
-    const nowIso = new Date().toISOString();
-    const nextArchivedAt = nextArchived ? nowIso : null;
-    await localVaultSession.writer.upsertProject({
-      id: target.id,
-      spaceId: target.spaceId,
-      name: target.name,
-      keyPrefix: target.keyPrefix,
-      status: target.status,
-      color: target.color,
-      summary: target.summary,
-      targetDate: target.targetDate,
-      archivedAt: nextArchivedAt,
-      updatedAt: nowIso,
-    });
-    const updated = buildLocalProjectRecordSnapshot({
-      id: target.id,
-      spaceId: target.spaceId,
-      name: target.name,
-      keyPrefix: target.keyPrefix,
-      status: target.status,
-      color: target.color,
-      summary: target.summary,
-      targetDate: target.targetDate,
-      archivedAt: nextArchivedAt,
-      previous: target,
-      nowIso,
-    });
-    void triggerOutcomeHaptic(hapticsEnabled, "success");
-    showToast({
-      message: t(nextArchived ? "projects.archivedToast" : "projects.unarchivedToast"),
-      tone: "success",
-      haptic: "none",
-    });
-    params.setArchiveConfirmOpen(false);
-    params.onClose();
-    params.onUpdated?.(updated);
-  } catch (err) {
-    const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
-    void triggerOutcomeHaptic(hapticsEnabled, "error");
-    params.setArchiveError(msg);
-    showToast({ message: msg, tone: "error" });
-  } finally {
-    params.setLocalSaving(false);
-  }
-}
-
-async function runRemoteProjectCreate(params: {
+async function runProjectCreate(params: {
+  readonly adapter: WorkspaceDataAdapter;
   readonly spaceId: SpaceId;
   readonly name: string;
   readonly keyTouched: boolean;
@@ -197,79 +73,104 @@ async function runRemoteProjectCreate(params: {
   readonly color: string;
   readonly summary: string;
   readonly targetDate: string | null;
-  readonly createMutation: ReturnType<typeof useLocalFirstProjectMutations>["create"];
   readonly queryClient: QueryClient;
   readonly hapticsEnabled: boolean;
   readonly showToast: ShowToast;
   readonly t: TranslateFn;
+  readonly setSaving: (saving: boolean) => void;
   readonly onClose: () => void;
   readonly onCreated?: ((project: ProjectRecord) => void) | undefined;
 }): Promise<void> {
-  const { hapticsEnabled, showToast, t } = params;
+  const { adapter, hapticsEnabled, showToast, t } = params;
+  params.setSaving(true);
   try {
-    const res = await params.createMutation.mutateAsync({
-      input: {
-        spaceId: params.spaceId,
-        name: params.name,
-        ...(params.keyTouched ? { keyPrefix: params.keyPrefix } : {}),
-        status: params.status,
-        color: params.color,
-        summary: params.summary,
-        targetDate: params.targetDate,
-      },
+    const resolvedKeyPrefix = params.keyTouched
+      ? params.keyPrefix
+      : deriveProjectKeyPrefix(params.name);
+    const created = await adapter.projects.create({
+      spaceId: params.spaceId,
+      name: params.name,
+      keyPrefix: resolvedKeyPrefix,
+      status: params.status,
+      color: params.color,
+      summary: params.summary,
+      targetDate: params.targetDate,
     });
-    await params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
+    if (adapter.mode === "connected") {
+      await Promise.all([
+        params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
+        params.queryClient.invalidateQueries({
+          queryKey: ["workspace-adapter-value", "connected"],
+          predicate: (q) => {
+            const key = q.queryKey[3];
+            return typeof key === "string" && (key.startsWith("projects-list") || key.startsWith("tasks-projects") || key.startsWith("task-detail-projects") || key.startsWith("space-hub-projects"));
+          },
+        }),
+      ]);
+    }
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.projects.createdToast"), tone: "success", haptic: "none" });
     params.onClose();
-    if (res.project) params.onCreated?.(res.project);
+    params.onCreated?.(created);
   } catch (err) {
     const msg = formatErrorMessage(err, t, "mobile.projects.createFailed");
     void triggerOutcomeHaptic(hapticsEnabled, "error");
     showToast({ message: msg, tone: "error" });
+  } finally {
+    params.setSaving(false);
   }
 }
 
-async function runRemoteProjectUpdate(params: {
+async function runProjectUpdate(params: {
+  readonly adapter: WorkspaceDataAdapter;
   readonly project: ProjectRecord;
   readonly name: string;
   readonly status: ProjectStatus;
   readonly color: string;
   readonly summary: string;
   readonly targetDate: string | null;
-  readonly updateMutation: ReturnType<typeof useLocalFirstProjectMutations>["update"];
   readonly queryClient: QueryClient;
   readonly hapticsEnabled: boolean;
   readonly showToast: ShowToast;
   readonly t: TranslateFn;
+  readonly setSaving: (saving: boolean) => void;
   readonly onClose: () => void;
   readonly onUpdated?: ((project: ProjectRecord) => void) | undefined;
 }): Promise<void> {
-  const { project, hapticsEnabled, showToast, t } = params;
+  const { adapter, project, hapticsEnabled, showToast, t } = params;
+  params.setSaving(true);
   try {
-    const res = await params.updateMutation.mutateAsync({
-      projectId: project.id,
-      baseVersion: project.version,
-      patch: {
-        name: params.name,
-        status: params.status,
-        color: params.color,
-        summary: params.summary,
-        targetDate: params.targetDate,
-      },
+    const updated = await adapter.projects.update(project.id, {
+      expectedVersion: project.version,
+      name: params.name,
+      status: params.status,
+      color: params.color,
+      summary: params.summary,
+      targetDate: params.targetDate,
     });
-    await Promise.all([
-      params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
-      params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) }),
-    ]);
+    if (adapter.mode === "connected") {
+      await Promise.all([
+        params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
+        params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) }),
+        params.queryClient.invalidateQueries({
+          queryKey: ["workspace-adapter-value", "connected"],
+          predicate: (q) => {
+            const key = q.queryKey[3];
+            return typeof key === "string" && (key.startsWith("project-detail:") || key.startsWith("projects-list") || key.startsWith("tasks-projects") || key.startsWith("task-detail-projects") || key.startsWith("space-hub-projects"));
+          },
+        }),
+      ]);
+    }
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.projects.updatedToast"), tone: "success", haptic: "none" });
     params.onClose();
-    if (res.project) params.onUpdated?.(res.project);
+    if (updated) params.onUpdated?.(updated);
   } catch (err) {
     const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
     void triggerOutcomeHaptic(hapticsEnabled, "error");
     showToast({ message: msg, tone: "error" });
+  } finally {
+    params.setSaving(false);
   }
 }
 
@@ -361,30 +262,40 @@ function useProjectFormFieldsState(params: {
   };
 }
 
-async function runRemoteArchiveToggle(params: {
+async function runArchiveToggle(params: {
+  readonly adapter: WorkspaceDataAdapter;
   readonly project: ProjectRecord;
   readonly nextArchived: boolean;
-  readonly updateMutation: ReturnType<typeof useLocalFirstProjectMutations>["update"];
   readonly queryClient: QueryClient;
   readonly hapticsEnabled: boolean;
   readonly showToast: ShowToast;
   readonly t: TranslateFn;
+  readonly setArchivePending: (pending: boolean) => void;
   readonly setArchiveError: (msg: string | null) => void;
   readonly setArchiveConfirmOpen: (open: boolean) => void;
   readonly onClose: () => void;
   readonly onUpdated?: ((project: ProjectRecord) => void) | undefined;
 }): Promise<void> {
-  const { project, nextArchived, hapticsEnabled, showToast, t } = params;
+  const { adapter, project, nextArchived, hapticsEnabled, showToast, t } = params;
+  params.setArchivePending(true);
   try {
-    const res = await params.updateMutation.mutateAsync({
-      projectId: project.id,
-      baseVersion: project.version,
-      patch: { archived: nextArchived },
+    const updated = await adapter.projects.update(project.id, {
+      expectedVersion: project.version,
+      archived: nextArchived,
     });
-    await Promise.all([
-      params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
-      params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) }),
-    ]);
+    if (adapter.mode === "connected") {
+      await Promise.all([
+        params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
+        params.queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) }),
+        params.queryClient.invalidateQueries({
+          queryKey: ["workspace-adapter-value", "connected"],
+          predicate: (q) => {
+            const key = q.queryKey[3];
+            return typeof key === "string" && (key.startsWith("project-detail:") || key.startsWith("projects-list") || key.startsWith("tasks-projects") || key.startsWith("task-detail-projects") || key.startsWith("space-hub-projects"));
+          },
+        }),
+      ]);
+    }
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({
       message: t(nextArchived ? "projects.archivedToast" : "projects.unarchivedToast"),
@@ -393,12 +304,14 @@ async function runRemoteArchiveToggle(params: {
     });
     params.setArchiveConfirmOpen(false);
     params.onClose();
-    if (res.project) params.onUpdated?.(res.project);
+    if (updated) params.onUpdated?.(updated);
   } catch (err) {
     const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
     void triggerOutcomeHaptic(hapticsEnabled, "error");
     params.setArchiveError(msg);
     showToast({ message: msg, tone: "error" });
+  } finally {
+    params.setArchivePending(false);
   }
 }
 
@@ -440,22 +353,6 @@ async function executeDeleteProject(params: {
   }
 }
 
-function buildPersistLocalArgs(params: {
-  readonly isCreate: boolean;
-  readonly id: ProjectRecord["id"];
-  readonly spaceId: SpaceId;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly status: ProjectStatus;
-  readonly color: string;
-  readonly summary: string;
-  readonly targetDate: string | null;
-  readonly archivedAt: string | null;
-  readonly previous?: ProjectRecord | undefined;
-}): PersistLocalProjectArgs {
-  return params;
-}
-
 export function useProjectFormSheetController({
   visible,
   mode,
@@ -470,18 +367,17 @@ export function useProjectFormSheetController({
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const projectMutations = useLocalFirstProjectMutations();
   const deleteProjectMutation = useDeleteProjectMutation();
   const writeAccess = useMobileWriteAccess({
     spaceId: mode === "edit" ? project?.spaceId : defaultSpaceId,
     entityType: "project",
   });
   const allowHardDelete =
-    !isLocalOnly &&
+    !isLocalVaultMode &&
     mode === "edit" &&
     Boolean(project) &&
     writeAccess.canHardDelete &&
@@ -490,12 +386,9 @@ export function useProjectFormSheetController({
     });
 
   const fields = useProjectFormFieldsState({ visible, mode, project, spaces, defaultSpaceId });
-  const [localSaving, setLocalSaving] = useState(false);
-  const busy =
-    localSaving ||
-    projectMutations.create.isPending ||
-    projectMutations.update.isPending ||
-    deleteProjectMutation.isPending;
+  const [saving, setSaving] = useState(false);
+  const [archivePending, setArchivePending] = useState(false);
+  const busy = saving || archivePending || deleteProjectMutation.isPending;
 
   let desiredSheet: "form" | "archiveConfirm" | "deleteConfirm" | null = null;
   if (visible) {
@@ -511,13 +404,18 @@ export function useProjectFormSheetController({
       fields.setErrorText(t("projects.keyPrefixInvalid"));
       return;
     }
+    if (!adapter) {
+      const msg = t("mobile.offline.errorPermissionDenied");
+      fields.setErrorText(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
     let targetSpaceId = fields.spaceId ?? spaces[0]?.id;
-    if (!targetSpaceId && isLocalOnly && localVaultSession) {
-      const ensured = await ensureLocalVaultDefaultSpace(
-        localVaultSession,
+    if (!targetSpaceId && adapter.mode === "local_only") {
+      targetSpaceId = await ensureAdapterDefaultSpace(
+        adapter,
         t("mobile.localVault.defaultSpaceName"),
       );
-      targetSpaceId = ensured.id;
     }
     if (!targetSpaceId) {
       fields.setErrorText(t("validation.required"));
@@ -532,30 +430,11 @@ export function useProjectFormSheetController({
       return;
     }
     fields.setErrorText(null);
-    if (isLocalOnly) {
-      await persistLocalProjectRecord({
-        args: buildPersistLocalArgs({
-          isCreate: true,
-          id: createClientDeterministicId(ID_PREFIXES.project),
-          spaceId: targetSpaceId,
-          name: trimmedName,
-          keyPrefix: fields.keyTouched ? normalizedPrefix : deriveProjectKeyPrefix(trimmedName),
-          status: fields.status,
-          color: fields.color,
-          summary: fields.summary.trim(),
-          targetDate: nextTargetDate,
-          archivedAt: null,
-        }),
-        localVaultSession, hapticsEnabled, showToast, t,
-        setLocalSaving, setErrorText: fields.setErrorText, onClose, onCreated, onUpdated,
-      });
-      return;
-    }
-    await runRemoteProjectCreate({
-      spaceId: targetSpaceId, name: trimmedName, keyTouched: fields.keyTouched,
+    await runProjectCreate({
+      adapter, spaceId: targetSpaceId, name: trimmedName, keyTouched: fields.keyTouched,
       keyPrefix: normalizedPrefix, status: fields.status, color: fields.color,
       summary: fields.summary.trim(), targetDate: nextTargetDate,
-      createMutation: projectMutations.create, queryClient, hapticsEnabled, showToast, t, onClose, onCreated,
+      queryClient, hapticsEnabled, showToast, t, setSaving, onClose, onCreated,
     });
   };
 
@@ -577,7 +456,7 @@ export function useProjectFormSheetController({
       return;
     }
     if (!project) return;
-    if (!writeAccess.canWrite) {
+    if (!adapter || !writeAccess.canWrite) {
       const msg = writeAccess.sessionExpired
         ? t("mobile.offline.errorSessionExpired")
         : t("mobile.offline.errorPermissionDenied");
@@ -586,47 +465,19 @@ export function useProjectFormSheetController({
       return;
     }
     fields.setErrorText(null);
-    if (isLocalOnly) {
-      await persistLocalProjectRecord({
-        args: buildPersistLocalArgs({
-          isCreate: false,
-          id: project.id,
-          spaceId: project.spaceId,
-          name: trimmedName,
-          keyPrefix: project.keyPrefix,
-          status: fields.status,
-          color: fields.color,
-          summary: fields.summary.trim(),
-          targetDate: nextTargetDate,
-          archivedAt: project.archivedAt,
-          previous: project,
-        }),
-        localVaultSession, hapticsEnabled, showToast, t,
-        setLocalSaving, setErrorText: fields.setErrorText, onClose, onCreated, onUpdated,
-      });
-      return;
-    }
-    await runRemoteProjectUpdate({
-      project, name: trimmedName, status: fields.status, color: fields.color,
+    await runProjectUpdate({
+      adapter, project, name: trimmedName, status: fields.status, color: fields.color,
       summary: fields.summary.trim(), targetDate: nextTargetDate,
-      updateMutation: projectMutations.update, queryClient, hapticsEnabled, showToast, t, onClose, onUpdated,
+      queryClient, hapticsEnabled, showToast, t, setSaving, onClose, onUpdated,
     });
   };
 
   const executeArchiveToggle = async (nextArchived: boolean): Promise<void> => {
-    if (!project || !writeAccess.canWrite || busy) return;
+    if (!project || !adapter || !writeAccess.canWrite || busy) return;
     fields.setArchiveError(null);
-    if (isLocalOnly) {
-      await runLocalArchiveToggle({
-        target: project, nextArchived, localVaultSession, hapticsEnabled, showToast, t,
-        setLocalSaving, setArchiveError: fields.setArchiveError,
-        setArchiveConfirmOpen: fields.setArchiveConfirmOpen, onClose, onUpdated,
-      });
-      return;
-    }
-    await runRemoteArchiveToggle({
-      project, nextArchived, updateMutation: projectMutations.update, queryClient,
-      hapticsEnabled, showToast, t, setArchiveError: fields.setArchiveError,
+    await runArchiveToggle({
+      adapter, project, nextArchived, queryClient, hapticsEnabled, showToast, t,
+      setArchivePending, setArchiveError: fields.setArchiveError,
       setArchiveConfirmOpen: fields.setArchiveConfirmOpen, onClose, onUpdated,
     });
   };
@@ -658,7 +509,7 @@ export function useProjectFormSheetController({
     activeSheet,
     allowHardDelete,
     canWrite: writeAccess.canWrite,
-    archivePending: projectMutations.update.isPending,
+    archivePending,
     deletePending: deleteProjectMutation.isPending,
     executeArchiveToggle,
     handleConfirmDelete,

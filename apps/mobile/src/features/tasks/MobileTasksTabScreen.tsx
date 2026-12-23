@@ -7,6 +7,7 @@ import {
   type MobileTasksViewMode,
   type ProjectId,
   type TaskId,
+  type TaskRecord,
   TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -24,8 +25,10 @@ import {
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { buildMobileTaskRoutePath } from "../../shell/deep-link-mapper.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { readLocalVaultTasks, useLocalVaultReplicaValue } from "../../shell/local-vault-queries.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useRequireMobileConnection } from "../../shell/useRequireMobileConnection.tsx";
 import { useAppStore } from "../../store/app-store.ts";
@@ -33,8 +36,9 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MobileAgendaView } from "./agenda/MobileAgendaView.tsx";
 import { MobileTasksViewSwitch } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
-import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 import { useTasksWidgetIntegration } from "./useTasksWidgetIntegration.ts";
+
+const EMPTY_TASKS: readonly TaskRecord[] = [];
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -88,35 +92,21 @@ export function MobileTasksTabScreen(): React.ReactElement {
     setSelectedProjectId(paramProjectId);
   }, [paramProjectId]);
 
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const adapter = useMobileWorkspaceDataAdapter();
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const localVaultSession = useOptionalLocalVaultSession();
-  const unscheduledCountQuery = useInfiniteMobileTasks(
-    {
-      scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
-      includeCompleted: false,
-      ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
-    },
-    { enabled: !isLocalOnly && isConnected, pageSize: 1 },
-  );
-  const localUnscheduledReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultTasks(replica, {
+  const unscheduledQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) =>
+      activeAdapter.tasks.list({
         scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
         includeCompleted: false,
         ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
       }),
-    [selectedProjectId],
-  );
-  const localUnscheduled = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localUnscheduledReader,
-    [],
+    EMPTY_TASKS,
     `unscheduled:${selectedProjectId ? selectedProjectId : "all"}`,
   );
-  const unscheduledCount = isLocalOnly ? localUnscheduled.data.length : unscheduledCountQuery.total;
+  const unscheduledCount = unscheduledQuery.data.length;
 
   useEffect(() => {
     if (paramWidgetAction || paramWidgetError) {

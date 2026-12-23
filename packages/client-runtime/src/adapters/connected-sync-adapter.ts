@@ -169,7 +169,7 @@ export function createConnectedSyncAdapter(deps: ConnectedSyncAdapterDeps): Work
     },
     spaces: {
       list: (o: ReadReplicaSpacesOptions = {}) => execRead<readonly Space[]>(opts, (s) => readReplicaSpaces(s, o), (c) => c.spaces.list(o), []),
-      get: (id: SpaceId) => execRead<Space | null>(opts, async (s) => (await readReplicaSpaces(s, { includeArchived: true })).find((sp) => sp.id === id) ?? null, (c) => fetchOrNull(() => c.spaces.get(id)), null),
+      get: (id: SpaceId) => execRead<Space | null>(opts, async (s) => (await readReplicaSpaces(s, { includeArchived: true })).find((sp) => sp.id === id) ?? null, async (c) => (await fetchOrNull(() => c.spaces.get(id))) ?? null, null),
       ...writes.spaces,
     },
     outlineNodes: {

@@ -39,6 +39,7 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { exportAndPersistLocalVaultZip } from "./local-vault-export-helper.ts";
@@ -74,7 +75,7 @@ type ProtocolActionState =
   | { readonly kind: "clearing_cache" };
 
 function resolveSyncHeadline(input: {
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly protocolMismatchBlocked: boolean;
   readonly conflictCount: number;
   readonly deadLetterCount: number;
@@ -87,7 +88,7 @@ function resolveSyncHeadline(input: {
   readonly theme: ReturnType<typeof useMobileTheme>["theme"];
 }): { readonly title: string; readonly desc: string; readonly color: string } {
   const { t, theme } = input;
-  if (input.isLocalOnly) {
+  if (input.isLocalVaultMode) {
     return {
       title: t("mobile.settings.syncStateLocalOnlyTitle"),
       desc: t("mobile.settings.syncStateLocalOnlyDesc"),
@@ -195,8 +196,7 @@ export function SyncHealthContent(): React.ReactElement {
   const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
   const isOnline = useAppStore((s) => s.isOnline);
-  const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
+  const isLocalVaultMode = useIsLocalVaultMode();
   const localVaultSession = useOptionalLocalVaultSession();
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
@@ -395,7 +395,7 @@ export function SyncHealthContent(): React.ReactElement {
 
   const unsyncedTotal = effectivePending + conflictCount + deadLetterCount + blockedMutationCount;
   const { title: statusTitle, desc: statusDesc, color: statusColor } = resolveSyncHeadline({
-    isLocalOnly,
+    isLocalVaultMode,
     protocolMismatchBlocked,
     conflictCount,
     deadLetterCount,
@@ -418,7 +418,7 @@ export function SyncHealthContent(): React.ReactElement {
         <Text style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}>
           {statusDesc}
         </Text>
-        {isLocalOnly ? (
+        {isLocalVaultMode ? (
           <View style={styles.actionsColumn}>
             <MobileButton
               testID="settings-sync-connect-btn"
@@ -588,7 +588,7 @@ export function SyncHealthContent(): React.ReactElement {
         </MobileCard>
       </View>
 
-      {!isLocalOnly ? (
+      {!isLocalVaultMode ? (
         <View style={styles.section}>
           <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.localCacheSection")} />
           <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>

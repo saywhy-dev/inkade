@@ -1,10 +1,40 @@
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { useOptionalWorkspaceDataAdapter } from "../providers/workspace-data-adapter-context.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   isLocalOnlyRestrictedCapability,
   LocalOnlyCapabilityError,
   type LocalOnlyRestrictedCapability,
 } from "./local-vault-flag.ts";
+
+/**
+ * Single-source UI capability predicate for standalone on-device local vault mode.
+ * Prefers `WorkspaceDataAdapter.mode` when `<MobileSdkSyncProvider>` is mounted, falling back
+ * to `sessionMode === "local_only"` for bare unit tests rendered without the provider.
+ */
+const workspaceAdapterEpochs = new WeakMap<object, number>();
+let nextWorkspaceAdapterEpoch = 1;
+
+/**
+ * Returns a stable monotonic epoch for a `WorkspaceDataAdapter` instance without mutating refs
+ * during render so TanStack Query keys isolate vault/account switches on the very first frame.
+ */
+export function getWorkspaceAdapterEpoch(adapter: object | null): number {
+  if (!adapter) return 0;
+  let epoch = workspaceAdapterEpochs.get(adapter);
+  if (epoch === undefined) {
+    epoch = nextWorkspaceAdapterEpoch;
+    nextWorkspaceAdapterEpoch += 1;
+    workspaceAdapterEpochs.set(adapter, epoch);
+  }
+  return epoch;
+}
+
+export function useIsLocalVaultMode(): boolean {
+  const adapter = useOptionalWorkspaceDataAdapter();
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  return adapter ? adapter.mode === "local_only" : sessionMode === "local_only";
+}
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 

@@ -13,7 +13,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
-  useInkadeDocument,
   useInkadeEntityLinks,
   useInkadeProjectMilestones,
   useLocalFirstCreateDocument,
@@ -43,7 +42,13 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
 import { buildMobileDocumentRoutePath } from "../../shell/deep-link-mapper.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -66,15 +71,24 @@ export function ProjectOverviewTab({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const remoteEnabled = !isLocalOnly && isConnected;
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalVaultMode && isConnected;
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
-  const mainDocQuery = useInkadeDocument(project.descriptionDocId ?? undefined, {
-    enabled: remoteEnabled && Boolean(project.descriptionDocId),
-  });
+  const mainDocQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && Boolean(project.descriptionDocId),
+    (activeAdapter) =>
+      project.descriptionDocId
+        ? activeAdapter.documents.get(project.descriptionDocId)
+        : Promise.resolve(null),
+    null,
+    `project-main-doc:${project.descriptionDocId ?? "none"}`,
+  );
   const milestonesQuery = useInkadeProjectMilestones(project.id, {
     enabled: remoteEnabled,
   });
@@ -104,23 +118,23 @@ export function ProjectOverviewTab({
 
   const milestones = useMemo(
     () =>
-      isLocalOnly
+      isLocalVaultMode
         ? []
         : [...(milestonesQuery.data ?? [])].sort((a, b) =>
             a.sortOrder !== b.sortOrder
               ? a.sortOrder - b.sortOrder
               : a.createdAt.localeCompare(b.createdAt),
           ),
-    [isLocalOnly, milestonesQuery.data],
+    [isLocalVaultMode, milestonesQuery.data],
   );
 
   const { relatedLinks, relatedDocs, bindableDocs } = useMemo(
-    () => selectProjectRelatedDocuments(isLocalOnly ? [] : (linksQuery.data ?? []), spaceArticles),
-    [isLocalOnly, linksQuery.data, spaceArticles],
+    () => selectProjectRelatedDocuments(isLocalVaultMode ? [] : (linksQuery.data ?? []), spaceArticles),
+    [isLocalVaultMode, linksQuery.data, spaceArticles],
   );
 
   const handleCreateMainDoc = async (): Promise<void> => {
-    if (isLocalOnly || !writeAccess.canWrite) return;
+    if (isLocalVaultMode || !writeAccess.canWrite) return;
     setCreatingMainDoc(true);
     try {
       const { document: created } = await createDocumentMutation.mutateAsync({
@@ -157,7 +171,7 @@ export function ProjectOverviewTab({
 
   const handleAddMilestone = async (): Promise<void> => {
     const trimmed = newMilestoneName.trim();
-    if (isLocalOnly || !trimmed || !writeAccess.canWrite) return;
+    if (isLocalVaultMode || !trimmed || !writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -174,7 +188,7 @@ export function ProjectOverviewTab({
   };
 
   const handleToggleMilestone = async (milestone: ProjectMilestoneRecord): Promise<void> => {
-    if (isLocalOnly || !writeAccess.canWrite) return;
+    if (isLocalVaultMode || !writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -189,7 +203,7 @@ export function ProjectOverviewTab({
   };
 
   const handleConfirmRemoveMilestone = async (): Promise<void> => {
-    if (isLocalOnly || !pendingDeleteMilestone || !writeAccess.canDelete || deletingMilestone) return;
+    if (isLocalVaultMode || !pendingDeleteMilestone || !writeAccess.canDelete || deletingMilestone) return;
     const targetMilestone = pendingDeleteMilestone;
     setDeletingMilestone(true);
     setMilestoneDeleteError(null);
@@ -217,7 +231,7 @@ export function ProjectOverviewTab({
   };
 
   const handleLinkDoc = async (docId: DocumentId): Promise<void> => {
-    if (isLocalOnly || !writeAccess.canWrite) return;
+    if (isLocalVaultMode || !writeAccess.canWrite) return;
     try {
       await linkMutations.create.mutateAsync({
         input: {
@@ -237,7 +251,7 @@ export function ProjectOverviewTab({
   };
 
   const handleUnlinkDoc = async (linkId: LinkId): Promise<void> => {
-    if (isLocalOnly || !writeAccess.canWrite) return;
+    if (isLocalVaultMode || !writeAccess.canWrite) return;
     try {
       await linkMutations.remove.mutateAsync({ linkId });
       await linksQuery.refetch();
@@ -248,11 +262,10 @@ export function ProjectOverviewTab({
   };
 
   const milestoneTaskStatsById = useMemo(() => buildMilestoneTaskStatsMap(tasks), [tasks]);
-  const localMainDoc =
-    isLocalOnly && project.descriptionDocId
-      ? spaceArticles.find((doc) => doc.id === project.descriptionDocId)
-      : undefined;
-  const mainDoc = isLocalOnly ? localMainDoc : mainDocQuery.data;
+  const fallbackMainDoc = project.descriptionDocId
+    ? spaceArticles.find((doc) => doc.id === project.descriptionDocId)
+    : undefined;
+  const mainDoc = mainDocQuery.data ?? fallbackMainDoc;
 
   return (
     <>
@@ -292,9 +305,9 @@ export function ProjectOverviewTab({
               >
                 {t("mobile.projects.mainSpecEmpty")}
               </Text>
-              {isLocalOnly || writeAccess.canWrite ? (
+              {isLocalVaultMode || writeAccess.canWrite ? (
                 <>
-                  {isLocalOnly ? (
+                  {isLocalVaultMode ? (
                     <Text
                       testID="project-main-spec-local-only-hint"
                       style={{
@@ -310,7 +323,7 @@ export function ProjectOverviewTab({
                     testID="project-create-main-spec-btn"
                     variant="outline"
                     size="compact"
-                    disabled={isLocalOnly}
+                    disabled={isLocalVaultMode}
                     loading={creatingMainDoc}
                     icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
                     label={t("projects.mainDocumentCreate")}
@@ -335,14 +348,14 @@ export function ProjectOverviewTab({
           {milestones.length === 0 ? (
             <View style={styles.emptyBlock}>
               <Text
-                testID={isLocalOnly ? "project-milestones-local-only-hint" : undefined}
+                testID={isLocalVaultMode ? "project-milestones-local-only-hint" : undefined}
                 style={{
                   color: theme.colors.mutedForeground,
                   fontSize: theme.typography.bodySecondary.fontSize,
                   lineHeight: theme.typography.bodySecondary.lineHeight,
                 }}
               >
-                {isLocalOnly
+                {isLocalVaultMode
                   ? t("mobile.tasks.milestoneLocalUnavailable")
                   : t("mobile.projects.milestonesEmpty")}
               </Text>
@@ -374,7 +387,7 @@ export function ProjectOverviewTab({
                     <MobileTaskCheckbox
                       testID={`project-milestone-toggle-${m.id}`}
                       checked={m.completedAt !== null}
-                      disabled={isLocalOnly}
+                      disabled={isLocalVaultMode}
                       accessibilityLabel={m.name}
                       onPress={() => void handleToggleMilestone(m)}
                     />
@@ -390,11 +403,11 @@ export function ProjectOverviewTab({
                           variant="ghost"
                           size="compact"
                           iconOnly
-                          disabled={isLocalOnly}
+                          disabled={isLocalVaultMode}
                           accessibilityLabel={t("mobile.projects.milestoneDeleteAction")}
                           icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
                           onPress={() => {
-                            if (isLocalOnly) return;
+                            if (isLocalVaultMode) return;
                             setMilestoneDeleteError(null);
                             setPendingDeleteMilestone(m);
                           }}
@@ -406,7 +419,7 @@ export function ProjectOverviewTab({
               );
             })
           )}
-          {isLocalOnly || writeAccess.canWrite ? (
+          {isLocalVaultMode || writeAccess.canWrite ? (
             <View
               style={[
                 styles.addMilestoneRow,
@@ -417,7 +430,7 @@ export function ProjectOverviewTab({
                 testID="project-milestone-input"
                 placeholder={t("projects.milestoneAddPlaceholder")}
                 value={newMilestoneName}
-                editable={!isLocalOnly}
+                editable={!isLocalVaultMode}
                 onChangeText={setNewMilestoneName}
                 style={styles.milestoneInputFlex}
               />
@@ -425,7 +438,7 @@ export function ProjectOverviewTab({
                 testID="project-milestone-add-btn"
                 variant="tonal"
                 size="compact"
-                disabled={isLocalOnly || !newMilestoneName.trim()}
+                disabled={isLocalVaultMode || !newMilestoneName.trim()}
                 loading={projectMutations.upsertMilestone.isPending}
                 label={t("projects.milestoneAddBtn")}
                 onPress={() => void handleAddMilestone()}
@@ -475,7 +488,7 @@ export function ProjectOverviewTab({
                         variant="ghost"
                         size="compact"
                         iconOnly
-                        disabled={isLocalOnly}
+                        disabled={isLocalVaultMode}
                         accessibilityLabel={t("projects.relatedDocUnlink")}
                         icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.mutedForeground} />}
                         onPress={() => void handleUnlinkDoc(link.id)}
@@ -486,9 +499,9 @@ export function ProjectOverviewTab({
               );
             })
           )}
-          {bindableDocs.length > 0 && (isLocalOnly || writeAccess.canWrite) ? (
+          {bindableDocs.length > 0 && (isLocalVaultMode || writeAccess.canWrite) ? (
             <View style={[styles.bindRow, { borderTopColor: theme.colors.hairline }]}>
-              {isLocalOnly ? (
+              {isLocalVaultMode ? (
                 <Text
                   testID="project-related-docs-local-only-hint"
                   style={{
@@ -504,7 +517,7 @@ export function ProjectOverviewTab({
                 testID="project-related-doc-link-first-btn"
                 variant="outline"
                 size="compact"
-                disabled={isLocalOnly}
+                disabled={isLocalVaultMode}
                 icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
                 label={`${t("projects.relatedDocBindPlaceholder")} (${resolveDocumentDisplayTitle(bindableDocs[0]!, t("document.untitledPlaceholder"))})`}
                 onPress={() => void handleLinkDoc(bindableDocs[0]!.id)}

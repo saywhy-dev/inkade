@@ -537,4 +537,30 @@ describe("ConnectedSyncAdapter", () => {
     const docHit = fused.find((h) => h.entityId === DOC_1);
     expect(docHit?.source).toBe("both");
   });
+
+  test("enqueues pre-bootstrap project patch when caller provides expectedVersion", async () => {
+    const emptyReplica = new MemoryReplicaStore("empty");
+    const { engine, enqueuedOps } = createFakeEngine(emptyReplica, true);
+    const adapter = createConnectedSyncAdapter({
+      engine,
+      replicaStore: emptyReplica,
+      workspaceId: WS_ID,
+      defaultSpaceId: SPACE_1,
+      isReplicaFresh: () => false,
+    });
+    expect(await adapter.projects.update(PROJ_1, { name: "No Version" })).toBeNull();
+    expect(enqueuedOps).toHaveLength(0);
+    expect(
+      await adapter.projects.update(PROJ_1, { name: "Pre-bootstrap Rename", expectedVersion: 3 }),
+    ).toBeNull();
+    expect(enqueuedOps).toEqual([
+      {
+        op: "object.patch",
+        entityType: "project",
+        entityId: PROJ_1,
+        expectedVersion: 3,
+        patch: { name: "Pre-bootstrap Rename" },
+      },
+    ]);
+  });
 });

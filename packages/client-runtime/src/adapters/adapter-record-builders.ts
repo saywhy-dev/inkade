@@ -104,7 +104,7 @@ export function applyOptimisticTaskUpdate(existing: TaskRecord, input: UpdateTas
     ...(input.tags !== undefined ? { tags: deduplicateTags(input.tags) } : {}),
     descriptionMarkdown: desc, descriptionText: stripMarkdownToPlainText(desc), statusId: nextTaskStatus(existing.statusId, input),
     completedAt: nextTimeFlag(input.completed, existing.completedAt, nowIso), canceledAt: nextTimeFlag(input.canceled, existing.canceledAt, nowIso),
-    trashedAt: nextTimeFlag(input.trashed, existing.trashedAt, nowIso), version: existing.version + 1, updatedAt: nowIso,
+    trashedAt: nextTimeFlag(input.trashed, existing.trashedAt, nowIso), version: existing.version, updatedAt: nowIso,
   };
 }
 
