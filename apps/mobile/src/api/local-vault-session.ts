@@ -56,9 +56,6 @@ export function deriveMobileSessionMode(
     if (input.remoteBootSucceeded && input.isOnline) {
       return "bound_online";
     }
-    if (input.hasOfflineCachedWhoami || !input.isOnline) {
-      return "bound_offline";
-    }
     return "bound_offline";
   }
   if (input.hasActiveLocalVault) {
@@ -115,7 +112,15 @@ export async function createLocalVaultSession(
     if (disposed || handle.readOnlyDueToSchemaMismatch || handle.isFrozen()) {
       return false;
     }
-    return input.isWriteAllowed ? input.isWriteAllowed() : true;
+    if (!input.isWriteAllowed) {
+      return true;
+    }
+    try {
+      return input.isWriteAllowed() === true;
+    } catch (err) {
+      console.warn("[local-vault-session] isWriteAllowed threw; failing closed:", err);
+      return false;
+    }
   };
 
   const coordinator = createSyncRuntimeCoordinator({
@@ -152,13 +157,16 @@ export async function createLocalVaultSession(
 
   const blobs = new LocalVaultBlobStore({
     handle,
+    isWriteAllowed,
     ...(input.blobFs ? { fs: input.blobFs } : {}),
   });
 
   const principal: LocalVaultPrincipal = {
     kind: "local_vault",
     vaultId: input.vaultId,
-    canWrite: !handle.readOnlyDueToSchemaMismatch,
+    get canWrite(): boolean {
+      return !disposed && !handle.readOnlyDueToSchemaMismatch && !handle.isFrozen();
+    },
   };
 
   return {
@@ -177,6 +185,7 @@ export async function createLocalVaultSession(
       if (disposed) return;
       disposed = true;
       writer.markClosed();
+      blobs.markClosed();
       coordinator.dispose();
       await handle.close();
     },

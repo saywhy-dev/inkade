@@ -341,6 +341,82 @@ export async function performNativeHttpRequest(
   return nativeMod.performHttpRequest(input);
 }
 
+export type NativeBridgeFailureKind =
+  | "native_unavailable"
+  | "permission_denied"
+  | "storage_full"
+  | "io_error";
+
+export class NativeBridgeError extends Error {
+  readonly kind: NativeBridgeFailureKind;
+  readonly operation: string;
+
+  constructor(
+    operation: string,
+    kind: NativeBridgeFailureKind,
+    message: string,
+    options?: { readonly cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "NativeBridgeError";
+    this.operation = operation;
+    this.kind = kind;
+  }
+}
+
+export function classifyNativeBridgeError(err: unknown): NativeBridgeFailureKind {
+  if (err instanceof NativeBridgeError) {
+    return err.kind;
+  }
+  const parts: string[] = [];
+  if (err instanceof Error) {
+    parts.push(err.name, err.message);
+  } else if (typeof err === "string") {
+    parts.push(err);
+  }
+  if (err && typeof err === "object" && "code" in err && typeof err.code === "string") {
+    parts.push(err.code);
+  }
+  const lower = parts.join(" ").toLowerCase();
+  if (
+    /not implemented|not linked|unimplemented|unavailable|unsupported|method\b.*not found|no such method|missing native module/.test(
+      lower,
+    )
+  ) {
+    return "native_unavailable";
+  }
+  if (/permission|eacces|eperm|securityexception|denied|not permitted/.test(lower)) {
+    return "permission_denied";
+  }
+  if (/enospc|no space|disk full|quota|out of space|storage full/.test(lower)) {
+    return "storage_full";
+  }
+  return "io_error";
+}
+
+async function runClassifiedNativeCall<T>(params: {
+  readonly operation: string;
+  readonly fn: () => Promise<T>;
+  readonly fallbackValue: T;
+}): Promise<T> {
+  try {
+    return await params.fn();
+  } catch (err) {
+    const kind = classifyNativeBridgeError(err);
+    if (kind === "native_unavailable") {
+      ignoreExpectedError(err, "unsupported_platform");
+      return params.fallbackValue;
+    }
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new NativeBridgeError(
+      params.operation,
+      kind,
+      `${params.operation} failed (${kind}): ${detail}`,
+      { cause: err },
+    );
+  }
+}
+
 const SAFE_SHARE_HANDLE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export async function readStagedShareIntentNative(
@@ -355,13 +431,15 @@ export async function readStagedShareIntentNative(
   if (!nativeMod || typeof nativeMod.readStagedShareIntent !== "function") {
     return null;
   }
-  try {
-    const raw = await nativeMod.readStagedShareIntent(handle);
-    return typeof raw === "string" && raw.length > 0 ? raw : null;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return null;
-  }
+  const readFn = nativeMod.readStagedShareIntent.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "readStagedShareIntent",
+    fallbackValue: null,
+    fn: async () => {
+      const raw = await readFn(handle);
+      return typeof raw === "string" && raw.length > 0 ? raw : null;
+    },
+  });
 }
 
 const SAFE_ATTACHMENT_BASENAME_RE = /^[A-Za-z0-9._-]{1,255}$/;
@@ -383,13 +461,15 @@ export async function readStagedShareAttachmentBase64Native(
   if (!nativeMod || typeof nativeMod.readStagedShareAttachmentBase64 !== "function") {
     return null;
   }
-  try {
-    const raw = await nativeMod.readStagedShareAttachmentBase64(handle, name);
-    return typeof raw === "string" && raw.length > 0 ? raw : null;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return null;
-  }
+  const readAttachmentFn = nativeMod.readStagedShareAttachmentBase64.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "readStagedShareAttachmentBase64",
+    fallbackValue: null,
+    fn: async () => {
+      const raw = await readAttachmentFn(handle, name);
+      return typeof raw === "string" && raw.length > 0 ? raw : null;
+    },
+  });
 }
 
 export async function consumeStagedShareIntentNative(
@@ -404,12 +484,12 @@ export async function consumeStagedShareIntentNative(
   if (!nativeMod || typeof nativeMod.consumeStagedShareIntent !== "function") {
     return null;
   }
-  try {
-    return (await nativeMod.consumeStagedShareIntent(handle)) === true;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return false;
-  }
+  const consumeFn = nativeMod.consumeStagedShareIntent.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "consumeStagedShareIntent",
+    fallbackValue: null,
+    fn: async () => (await consumeFn(handle)) === true,
+  });
 }
 
 export async function clearStagedShareIntentsNative(
@@ -420,13 +500,15 @@ export async function clearStagedShareIntentsNative(
   if (!nativeMod || typeof nativeMod.purgeStagedShareIntents !== "function") {
     return 0;
   }
-  try {
-    const count = await nativeMod.purgeStagedShareIntents();
-    return typeof count === "number" && Number.isFinite(count) ? count : 0;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return 0;
-  }
+  const purgeFn = nativeMod.purgeStagedShareIntents.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "purgeStagedShareIntents",
+    fallbackValue: 0,
+    fn: async () => {
+      const count = await purgeFn();
+      return typeof count === "number" && Number.isFinite(count) ? count : 0;
+    },
+  });
 }
 
 export async function writeWidgetSnapshotNative(
@@ -438,12 +520,12 @@ export async function writeWidgetSnapshotNative(
   if (!nativeMod || typeof nativeMod.writeWidgetSnapshot !== "function") {
     return false;
   }
-  try {
-    return (await nativeMod.writeWidgetSnapshot(snapshotJson)) === true;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return false;
-  }
+  const writeFn = nativeMod.writeWidgetSnapshot.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "writeWidgetSnapshot",
+    fallbackValue: false,
+    fn: async () => (await writeFn(snapshotJson)) === true,
+  });
 }
 
 export async function clearWidgetSnapshotNative(
@@ -454,12 +536,12 @@ export async function clearWidgetSnapshotNative(
   if (!nativeMod || typeof nativeMod.clearWidgetSnapshot !== "function") {
     return false;
   }
-  try {
-    return (await nativeMod.clearWidgetSnapshot()) === true;
-  } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
-    return false;
-  }
+  const clearFn = nativeMod.clearWidgetSnapshot.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "clearWidgetSnapshot",
+    fallbackValue: false,
+    fn: async () => (await clearFn()) === true,
+  });
 }
 
 export async function reloadWidgetsNative(
@@ -470,10 +552,10 @@ export async function reloadWidgetsNative(
   if (!nativeMod || typeof nativeMod.reloadWidgets !== "function") {
     return false;
   }
-  try {
-    return (await nativeMod.reloadWidgets()) === true;
-  } catch (err) {
-    ignoreExpectedError(err, "unsupported_platform");
-    return false;
-  }
+  const reloadFn = nativeMod.reloadWidgets.bind(nativeMod);
+  return runClassifiedNativeCall({
+    operation: "reloadWidgets",
+    fallbackValue: false,
+    fn: async () => (await reloadFn()) === true,
+  });
 }

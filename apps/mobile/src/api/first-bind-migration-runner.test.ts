@@ -154,6 +154,7 @@ function countsFromRemote(remote: FakeRemoteState): MigrationEntityCounts {
   let projects = 0;
   let tasks = 0;
   let links = 0;
+  let customObjects = 0;
   for (const key of remote.entitiesByKey.keys()) {
     if (key.includes(":space:")) spaces += 1;
     else if (key.includes(":document:")) documents += 1;
@@ -161,6 +162,7 @@ function countsFromRemote(remote: FakeRemoteState): MigrationEntityCounts {
     else if (key.includes(":project:")) projects += 1;
     else if (key.includes(":task:")) tasks += 1;
     else if (key.includes(":entity_link:")) links += 1;
+    else if (key.includes(":custom:")) customObjects += 1;
   }
   return {
     spaces,
@@ -169,6 +171,7 @@ function countsFromRemote(remote: FakeRemoteState): MigrationEntityCounts {
     projects,
     tasks,
     links,
+    customObjects,
     blobs: remote.blobsByKey.size,
   };
 }
@@ -946,6 +949,7 @@ describe("first-bind 6-phase migration runner (S4.2 · K09)", () => {
 
     const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
     const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    registerLocalVault(vaultId);
     const remote = createFakeRemote();
     const commitOrder: string[] = [];
     try {
@@ -1044,6 +1048,266 @@ describe("first-bind 6-phase migration runner (S4.2 · K09)", () => {
       expect(res.errorCode).toBe("TARGET_NON_EMPTY");
       expect(remote.uploadCalls).toBe(0);
       expect(remote.commitCalls).toBe(0);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Wave 3A H5): cancel keeps handle frozen on abort error, and atomic_switch fails closed on corrupt/missing registry", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    const kv = new Map<string, string>();
+    const readKey = (k: string) => kv.get(k) ?? null;
+    const writeKey = (k: string, v: string) => {
+      kv.set(k, v);
+    };
+    try {
+      const paused = await runFirstBindMigration(
+        buildDeps("run_h5_cancel_order", vaultId, session, migrationStore, remote, {
+          readKey,
+          writeKey,
+          uploadBlob: () => Promise.reject(new Error("offline")),
+        }),
+      );
+      expect(paused.phase).toBe("paused_retryable");
+      expect(session.handle.isFrozen()).toBe(true);
+
+      const failingStore: FirstBindMigrationStore = {
+        ...migrationStore,
+        upsertRun: () => Promise.reject(new Error("sqlite write failed")),
+      };
+      let cancelErr: unknown = null;
+      try {
+        await cancelFirstBindMigration(vaultId, {
+          sourceHandle: session.handle,
+          migrationStore: failingStore,
+          readKey,
+          writeKey,
+        });
+      } catch (err) {
+        cancelErr = err;
+      }
+      expect(cancelErr instanceof Error ? cancelErr.message : "").toContain("sqlite write failed");
+      expect(session.handle.isFrozen()).toBe(true);
+
+      // Corrupt registry blocks atomic_switch before writing remote intent or completed.
+      kv.set(MOBILE_KV_KEYS.localVaultRegistry, "{corrupt");
+      await migrationStore.upsertRun({
+        runId: "run_h5_corrupt_reg",
+        sourceVaultId: vaultId,
+        binding: DEFAULT_BINDING,
+        phase: "atomic_switch",
+        resumeFromPhase: "atomic_switch",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: null,
+        errorMessage: null,
+        updatedAt: "2026-12-23T02:00:00.000Z",
+      });
+      const corruptRes = await resumeFirstBindMigration(
+        buildDeps("run_h5_corrupt_reg", vaultId, session, migrationStore, remote, {
+          readKey,
+          writeKey,
+        }),
+      );
+      expect(corruptRes.phase).toBe("atomic_switch");
+      expect(corruptRes.errorMessage).toContain("corrupt");
+      expect(kv.get(MOBILE_KV_KEYS.activeSessionMode)).toBeUndefined();
+      expect(remote.switched).toBe(false);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Wave 3A L6-P1-4/P2-19/P2-20/P3-34/P3-35/P3-36/M7): bind checkpoints, in_flight resume, preserved binding on mismatch, count overflow, and succeeded-only counts", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    const bindCalls: string[] = [];
+    let failSecondBind = true;
+    try {
+      const bindPaused = await runFirstBindMigration(
+        buildDeps("run_bind_resume", vaultId, session, migrationStore, remote, {
+          bindBlob: ({ localBlobId }) => {
+            bindCalls.push(localBlobId);
+            if (failSecondBind && bindCalls.length === 2) {
+              failSecondBind = false;
+              return Promise.reject(new Error("bind timeout"));
+            }
+            return Promise.resolve();
+          },
+        }),
+      );
+      expect(bindPaused.phase).toBe("paused_retryable");
+      expect(bindPaused.migratedBlobs).toBe(2);
+      expect(bindPaused.migratedEntities).toBe(5);
+      const blobRowsAfterFail = await migrationStore.listBlobMaps("run_bind_resume");
+      expect(blobRowsAfterFail.filter((r) => r.status === "bound" && r.boundAt)).toHaveLength(1);
+
+      const bindResumed = await resumeFirstBindMigration(
+        buildDeps("run_bind_resume", vaultId, session, migrationStore, remote, {
+          bindBlob: ({ localBlobId }) => {
+            bindCalls.push(localBlobId);
+            return Promise.resolve();
+          },
+        }),
+      );
+      expect(bindResumed.phase).toBe("completed");
+      // att_1 was already bound on attempt 1, so attempt 2 only binds att_2 (total 3 calls, not 4).
+      expect(bindCalls).toEqual(["att_1", "att_2", "att_2"]);
+
+      // in_flight entity row prevents false blocked_non_empty on crash resume and is excluded from migratedEntities.
+      const inFlightVaultId = createLocalVaultId();
+      const inFlightFixture = await seedSampleVault(
+        inFlightVaultId,
+        join(tmpDir, resolveLocalVaultDbName(inFlightVaultId)),
+        fs,
+      );
+      try {
+        await migrationStore.upsertRun({
+          runId: "run_in_flight",
+          sourceVaultId: inFlightVaultId,
+          binding: DEFAULT_BINDING,
+          phase: "paused_retryable",
+          resumeFromPhase: "commit_entities",
+          backupZipPath: null,
+          backupSha256: null,
+          nonEmptyDecision: null,
+          errorCode: "CRASH",
+          errorMessage: "dropped during POST",
+          updatedAt: "2026-12-23T02:00:00.000Z",
+        });
+        await migrationStore.upsertEntityMap({
+          runId: "run_in_flight",
+          entityType: "space",
+          localId: "spc_1",
+          remoteId: "",
+          idempotencyKey: "mig:run_in_flight:space:spc_1",
+          status: "in_flight",
+        });
+        const inFlightRemote = createFakeRemote();
+        const inFlightRes = await resumeFirstBindMigration(
+          buildDeps("run_in_flight", inFlightVaultId, inFlightFixture.session, migrationStore, inFlightRemote, {
+            preflight: () =>
+              Promise.resolve({
+                state: "has_user_content",
+                binding: DEFAULT_BINDING,
+                canWrite: true,
+              }),
+            uploadBlob: () => Promise.reject(new Error("stop early")),
+          }),
+        );
+        expect(inFlightRes.phase).toBe("paused_retryable");
+        expect(inFlightRes.migratedEntities).toBe(0);
+        expect(inFlightRes.migratedBlobs).toBe(0);
+      } finally {
+        await inFlightFixture.session.dispose();
+        inFlightFixture.disk.close();
+      }
+
+      // Mismatch in runPreflightGate MUST NOT overwrite stored binding with wrong target binding.
+      const mismatchVaultId = createLocalVaultId();
+      const mismatchFixture = await seedSampleVault(
+        mismatchVaultId,
+        join(tmpDir, resolveLocalVaultDbName(mismatchVaultId)),
+        fs,
+      );
+      try {
+        const wrongTargetBinding = { ...DEFAULT_BINDING, principalKey: "user:usr_wrong" };
+        const kv = new Map<string, string>();
+        const readKey = (k: string) => kv.get(k) ?? null;
+        const writeKey = (k: string, v: string) => {
+          kv.set(k, v);
+        };
+        const mismatchRes = await runFirstBindMigration(
+          buildDeps("run_mismatch_preserve", mismatchVaultId, mismatchFixture.session, migrationStore, createFakeRemote(), {
+            readKey,
+            writeKey,
+            preflight: () =>
+              Promise.resolve({
+                state: "empty",
+                binding: wrongTargetBinding,
+                canWrite: true,
+              }),
+          }),
+        );
+        expect(mismatchRes.phase).toBe("blocked_auth");
+        expect(mismatchRes.errorCode).toBe("BINDING_TUPLE_MISMATCH");
+        expect(mismatchRes.binding).toEqual(DEFAULT_BINDING);
+        expect((await migrationStore.getRun("run_mismatch_preserve"))?.binding).toEqual(DEFAULT_BINDING);
+        const mismatchCp = readFirstBindMigrationCheckpoint(readKey);
+        expect(mismatchCp.status).toBe("ok");
+        if (mismatchCp.status === "ok") {
+          expect(mismatchCp.value.binding).toEqual(DEFAULT_BINDING);
+        }
+
+        // persistMigrationPhase never writes binding: null when expectedBinding exists.
+        const { persistMigrationPhase, findCountMismatch, resolveMigrationProjectStatus } =
+          await import("./first-bind-migration-helpers.ts");
+        await persistMigrationPhase({
+          runId: "run_binding_sync",
+          sourceVaultId: mismatchVaultId,
+          migrationStore,
+          expectedBinding: DEFAULT_BINDING,
+          binding: null,
+          phase: "paused_retryable",
+          readKey,
+          writeKey,
+        });
+        const syncedCp = readFirstBindMigrationCheckpoint(readKey);
+        expect(syncedCp.status).toBe("ok");
+        if (syncedCp.status === "ok") {
+          expect(syncedCp.value.binding).toEqual(DEFAULT_BINDING);
+        }
+
+        // findCountMismatch allows up to +4 default server spaces and rejects extra documents/spaces.
+        const baseCounts: MigrationEntityCounts = {
+          spaces: 2,
+          documents: 3,
+          outlineNodes: 1,
+          projects: 1,
+          tasks: 1,
+          links: 1,
+          customObjects: 1,
+          blobs: 1,
+        };
+        expect(findCountMismatch(baseCounts, { ...baseCounts, spaces: 6 })).toBeNull();
+        expect(findCountMismatch(baseCounts, { ...baseCounts, spaces: 7 })).toContain("spaces");
+        expect(findCountMismatch(baseCounts, { ...baseCounts, documents: 4 })).toContain("documents");
+        expect(findCountMismatch(baseCounts, { ...baseCounts, customObjects: 0 })).toContain(
+          "customObjects",
+        );
+
+        // resolveMigrationProjectStatus never maps "archived" to "completed".
+        expect(resolveMigrationProjectStatus("archived")).toBeUndefined();
+        expect(resolveMigrationProjectStatus("done")).toBe("completed");
+        expect(resolveMigrationProjectStatus("active")).toBe("in_progress");
+      } finally {
+        await mismatchFixture.session.dispose();
+        mismatchFixture.disk.close();
+      }
     } finally {
       await migrationStore.close();
       migDisk.close();

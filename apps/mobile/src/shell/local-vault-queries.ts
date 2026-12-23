@@ -1,352 +1,52 @@
 import {
-  asDocumentId,
-  asOutlineNodeId,
-  asProjectId,
-  asSavedViewId,
   asSpaceId,
-  asTaskId,
-  asUserId,
-  asWorkflowStateId,
   asWorkspaceId,
-  CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
-  deduplicateTags,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   ignoreExpectedError,
   isPlainRecord,
   normalizeTagKey,
-  PROJECT_STATUSES,
-  stripMarkdownToExcerpt,
-  stripMarkdownToPlainText,
-  TASK_PRIORITIES,
   TASK_SCHEDULED_STATES,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
-  type DocumentTriageState,
   type OpenEntityType,
   type OutlineNode,
   type ProjectId,
-  type ProjectStatus,
   type ProjectWithTaskStats,
   type SavedView,
   type Space,
   type SpaceId,
-  type TaskPriority,
   type TaskRecord,
-  type WorkspaceId,
 } from "@inkade/core";
 import { inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalVaultSession } from "../api/local-vault-session.ts";
+import { readStr } from "../storage/local-vault-record-readers.ts";
+import {
+  LOCAL_VAULT_WORKSPACE_PLACEHOLDER,
+  normalizeLocalVaultDocument,
+  normalizeLocalVaultLink,
+  normalizeLocalVaultOutlineNode,
+  normalizeLocalVaultProject,
+  normalizeLocalVaultSavedView,
+  normalizeLocalVaultSpace,
+  normalizeLocalVaultTask,
+} from "./local-vault-normalizers.ts";
+
+export {
+  normalizeLocalVaultDocument,
+  normalizeLocalVaultLink,
+  normalizeLocalVaultOutlineNode,
+  normalizeLocalVaultProject,
+  normalizeLocalVaultTask,
+};
 
 const LOCAL_VAULT_DEFAULT_SPACE_ID = "spc_local_inbox";
-const LOCAL_VAULT_WORKSPACE_PLACEHOLDER = "ws_local_vault";
-
-function strOr(rec: Record<string, unknown>, key: string, fallback: string): string {
-  const val = rec[key];
-  return typeof val === "string" ? val : fallback;
-}
-
-function strOrNull(rec: Record<string, unknown>, key: string): string | null {
-  const val = rec[key];
-  return typeof val === "string" ? val : null;
-}
-
-function numOr(rec: Record<string, unknown>, key: string, fallback: number): number {
-  const val = rec[key];
-  return typeof val === "number" && Number.isFinite(val) ? val : fallback;
-}
-
-function strArray(rec: Record<string, unknown>, key: string): string[] {
-  const val = rec[key];
-  return Array.isArray(val) ? val.filter((item): item is string => typeof item === "string") : [];
-}
-
-function resolveWorkspaceId(rec: Record<string, unknown>): WorkspaceId {
-  return asWorkspaceId(strOr(rec, "workspaceId", LOCAL_VAULT_WORKSPACE_PLACEHOLDER));
-}
-
-function toLocalVaultDefaultKind(raw: string | null): DocumentKind | null {
-  if (
-    raw === DOCUMENT_KINDS.byKey.Article ||
-    raw === DOCUMENT_KINDS.byKey.Outline ||
-    raw === DOCUMENT_KINDS.byKey.Clip
-  ) {
-    return raw;
-  }
-  return null;
-}
-
-function normalizeLocalVaultSpace(raw: unknown): Space | null {
-  if (!isPlainRecord(raw)) return null;
-  const id = strOrNull(raw, "id");
-  const name = strOrNull(raw, "name");
-  if (!id || !name) return null;
-  const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-  const parentRaw = strOrNull(raw, "parentId");
-  const guidanceRaw = strOrNull(raw, "guidanceDocId");
-  return {
-    id: asSpaceId(id),
-    workspaceId: resolveWorkspaceId(raw),
-    parentId: parentRaw ? asSpaceId(parentRaw) : null,
-    slug: strOr(raw, "slug", id),
-    name,
-    sortOrder: numOr(raw, "sortOrder", 0),
-    archivedAt: strOrNull(raw, "archivedAt"),
-    createdAt: strOr(raw, "createdAt", now),
-    updatedAt: now,
-    icon: strOrNull(raw, "icon"),
-    color: strOrNull(raw, "color"),
-    defaultKind: toLocalVaultDefaultKind(strOrNull(raw, "defaultKind")),
-    guidanceDocId: guidanceRaw ? asDocumentId(guidanceRaw) : null,
-  };
-}
-
-function toTrustTier(raw: string): DocumentRecord["trustTier"] {
-  if (
-    raw === CONTENT_TRUST_TIERS.byKey.AgentAuthored ||
-    raw === CONTENT_TRUST_TIERS.byKey.ExternalClip ||
-    raw === CONTENT_TRUST_TIERS.byKey.ExternalIngest ||
-    raw === CONTENT_TRUST_TIERS.byKey.CollaboratorInput
-  ) {
-    return raw;
-  }
-  return CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
-}
-
-function parseTriageState(raw: unknown): DocumentTriageState | null {
-  if (!isPlainRecord(raw)) return null;
-  return {
-    archived: raw["archived"] === true,
-    snoozedUntil: strOrNull(raw, "snoozedUntil"),
-    markedUnread: raw["markedUnread"] === true,
-    noteMarkdown: strOrNull(raw, "noteMarkdown"),
-  };
-}
-
-function parseEmbeddedEntity(raw: unknown): OutlineNode["embeddedEntity"] {
-  if (!isPlainRecord(raw)) return null;
-  const entityType = strOrNull(raw, "entityType");
-  const entityId = strOrNull(raw, "entityId");
-  if (!entityType || !entityId) return null;
-  return { entityType: entityType as OpenEntityType, entityId };
-}
-
-export function normalizeLocalVaultDocument(raw: unknown, fallbackVersion = 1): DocumentRecord | null {
-  if (!isPlainRecord(raw)) return null;
-  const id = strOrNull(raw, "id");
-  const spaceId = strOrNull(raw, "spaceId");
-  if (!id || !spaceId) return null;
-  const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-  const contentMarkdown = strOr(raw, "contentMarkdown", "");
-  const contentText = strOr(raw, "contentText", stripMarkdownToPlainText(contentMarkdown));
-  const rawExcerpt = strOrNull(raw, "excerpt");
-  const visibility =
-    strOr(raw, "visibility", DOCUMENT_VISIBILITIES.byKey.User) ===
-    DOCUMENT_VISIBILITIES.byKey.SystemHidden
-      ? DOCUMENT_VISIBILITIES.byKey.SystemHidden
-      : DOCUMENT_VISIBILITIES.byKey.User;
-  const properties = isPlainRecord(raw["properties"]) ? raw["properties"] : {};
-  const triage = parseTriageState(raw["triage"]);
-  const sourceMeta = isPlainRecord(raw["sourceMeta"])
-    ? (raw["sourceMeta"] as DocumentRecord["sourceMeta"])
-    : null;
-  const lastEditedBy = strOrNull(raw, "lastEditedByType");
-  const ownerAttestedByRaw = strOrNull(raw, "ownerAttestedBy");
-  return {
-    id: asDocumentId(id),
-    workspaceId: resolveWorkspaceId(raw),
-    spaceId: asSpaceId(spaceId),
-    kind: toLocalVaultDefaultKind(strOrNull(raw, "kind")) ?? DOCUMENT_KINDS.byKey.Article,
-    title: strOr(raw, "title", ""),
-    slug: strOr(raw, "slug", id),
-    contentMarkdown,
-    contentText,
-    excerpt: rawExcerpt && rawExcerpt.length > 0 ? rawExcerpt : stripMarkdownToExcerpt(contentMarkdown),
-    tags: deduplicateTags(strArray(raw, "tags")),
-    docStatus: strOrNull(raw, "docStatus") as DocumentRecord["docStatus"],
-    dailyDate: strOrNull(raw, "dailyDate"),
-    sourceUrl: strOrNull(raw, "sourceUrl"),
-    sourceMeta,
-    icon: strOrNull(raw, "icon"),
-    pinned: raw["pinned"] === true,
-    visibility,
-    trustTier: toTrustTier(strOr(raw, "trustTier", CONTENT_TRUST_TIERS.byKey.OwnerAuthored)),
-    ownerAttestedAt: strOrNull(raw, "ownerAttestedAt"),
-    ownerAttestedBy: ownerAttestedByRaw ? asUserId(ownerAttestedByRaw) : null,
-    ownerAttestedHash: strOrNull(raw, "ownerAttestedHash"),
-    unreadAgentUpdate: raw["unreadAgentUpdate"] === true,
-    triage,
-    properties,
-    version: Math.max(1, numOr(raw, "version", fallbackVersion)),
-    trashedAt: strOrNull(raw, "trashedAt"),
-    trashGeneration: strOrNull(raw, "trashGeneration"),
-    lastEditedByType: (lastEditedBy ?? "user") as DocumentRecord["lastEditedByType"],
-    createdAt: strOr(raw, "createdAt", now),
-    updatedAt: now,
-  };
-}
-
-export function normalizeLocalVaultOutlineNode(raw: unknown): OutlineNode | null {
-  if (!isPlainRecord(raw)) return null;
-  const id = strOrNull(raw, "id");
-  const documentId = strOrNull(raw, "documentId");
-  const orderKey = strOrNull(raw, "orderKey");
-  if (!id || !documentId || !orderKey) return null;
-  const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-  const contentMarkdown = strOr(raw, "contentMarkdown", "");
-  const noteMarkdown = strOr(raw, "noteMarkdown", "");
-  const parentRaw = strOrNull(raw, "parentNodeId");
-  const mirrorRaw = strOrNull(raw, "mirrorOfNodeId");
-  const rolledRaw = strOrNull(raw, "rolledOverToDocId");
-  return {
-    id: asOutlineNodeId(id),
-    documentId: asDocumentId(documentId),
-    parentNodeId: parentRaw ? asOutlineNodeId(parentRaw) : null,
-    orderKey,
-    contentMarkdown,
-    contentText: strOr(raw, "contentText", stripMarkdownToPlainText(contentMarkdown)),
-    noteMarkdown,
-    noteText: strOr(raw, "noteText", stripMarkdownToPlainText(noteMarkdown)),
-    checked: typeof raw["checked"] === "boolean" ? raw["checked"] : null,
-    collapsed: raw["collapsed"] === true,
-    mirrorOfNodeId: mirrorRaw ? asOutlineNodeId(mirrorRaw) : null,
-    mirrorCount: typeof raw["mirrorCount"] === "number" ? raw["mirrorCount"] : null,
-    rolledOverToDocId: rolledRaw ? asDocumentId(rolledRaw) : null,
-    embeddedEntity: parseEmbeddedEntity(raw["embeddedEntity"]),
-    authorType: (strOrNull(raw, "authorType") ?? "human") as OutlineNode["authorType"],
-    authorId: strOrNull(raw, "authorId") as OutlineNode["authorId"],
-    sourceBindingId: strOrNull(raw, "sourceBindingId") as OutlineNode["sourceBindingId"],
-    deletedAt: strOrNull(raw, "deletedAt"),
-    createdAt: strOr(raw, "createdAt", now),
-    updatedAt: now,
-  };
-}
-
-function toTaskPriority(raw: string): TaskPriority {
-  if (
-    raw === TASK_PRIORITIES.byKey.P1 ||
-    raw === TASK_PRIORITIES.byKey.P2 ||
-    raw === TASK_PRIORITIES.byKey.P3 ||
-    raw === TASK_PRIORITIES.byKey.P4
-  ) {
-    return raw;
-  }
-  return TASK_PRIORITIES.byKey.None;
-}
-
-export function normalizeLocalVaultTask(raw: unknown, fallbackVersion = 1): TaskRecord | null {
-  if (!isPlainRecord(raw)) return null;
-  const id = strOrNull(raw, "id");
-  const spaceId = strOrNull(raw, "spaceId");
-  const title = strOrNull(raw, "title");
-  if (!id || !spaceId || !title) return null;
-  const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-  const projectRaw = strOrNull(raw, "projectId");
-  const descMd = strOr(raw, "descriptionMarkdown", "");
-  const statusId = strOr(raw, "statusId", "todo");
-  return {
-    id: asTaskId(id),
-    workspaceId: resolveWorkspaceId(raw),
-    spaceId: asSpaceId(spaceId),
-    projectId: projectRaw ? asProjectId(projectRaw) : null,
-    milestoneId: null,
-    parentTaskId: null,
-    treeDepth: 0,
-    sequenceNumber: null,
-    taskKey: null,
-    title,
-    descriptionMarkdown: descMd,
-    descriptionText: strOr(raw, "descriptionText", stripMarkdownToPlainText(descMd)),
-    statusId: asWorkflowStateId(statusId),
-    cancelRevertStatusId: null,
-    priority: toTaskPriority(strOr(raw, "priority", TASK_PRIORITIES.byKey.None)),
-    orderKey: strOr(raw, "orderKey", "a0"),
-    dueDate: strOrNull(raw, "dueDate"),
-    dueTimeMin: typeof raw["dueTimeMin"] === "number" ? raw["dueTimeMin"] : null,
-    scheduledDate: strOrNull(raw, "scheduledDate"),
-    scheduledSlot: null,
-    scheduledStartMin: typeof raw["scheduledStartMin"] === "number" ? raw["scheduledStartMin"] : null,
-    durationMin: typeof raw["durationMin"] === "number" ? raw["durationMin"] : null,
-    timezone: strOr(raw, "timezone", "UTC"),
-    recurrenceRule: null,
-    recurrenceMode: "completion",
-    spawnedNextTaskId: null,
-    sourceKind: "native",
-    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
-    assigneeId: null,
-    delegatedBindingId: null,
-    reporterId: null,
-    estimate: null,
-    completedAt: strOrNull(raw, "completedAt") ?? (statusId === "done" ? now : null),
-    canceledAt: strOrNull(raw, "canceledAt"),
-    trashedAt: strOrNull(raw, "trashedAt"),
-    properties: isPlainRecord(raw["properties"]) ? raw["properties"] : null,
-    tags: deduplicateTags(strArray(raw, "tags")),
-    version: Math.max(1, numOr(raw, "version", fallbackVersion)),
-    createdAt: strOr(raw, "createdAt", now),
-    updatedAt: now,
-  };
-}
-
-function toProjectStatus(raw: string): ProjectStatus {
-  if (
-    raw === PROJECT_STATUSES.byKey.Planned ||
-    raw === PROJECT_STATUSES.byKey.InProgress ||
-    raw === PROJECT_STATUSES.byKey.Paused ||
-    raw === PROJECT_STATUSES.byKey.Completed ||
-    raw === PROJECT_STATUSES.byKey.Canceled
-  ) {
-    return raw;
-  }
-  return PROJECT_STATUSES.byKey.InProgress;
-}
-
-export function normalizeLocalVaultProject(
-  raw: unknown,
-  taskStats?: { readonly total: number; readonly completed: number },
-): ProjectWithTaskStats | null {
-  if (!isPlainRecord(raw)) return null;
-  const id = strOrNull(raw, "id");
-  const spaceId = strOrNull(raw, "spaceId");
-  const name = strOrNull(raw, "name") ?? strOrNull(raw, "title");
-  if (!id || !spaceId || !name) return null;
-  const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-  const rawPrefix =
-    strOrNull(raw, "keyPrefix") ?? name.slice(0, 4).toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return {
-    id: asProjectId(id),
-    workspaceId: resolveWorkspaceId(raw),
-    spaceId: asSpaceId(spaceId),
-    name,
-    slug: strOr(raw, "slug", id),
-    keyPrefix: rawPrefix.length > 0 ? rawPrefix : "LOC",
-    summary: strOr(raw, "summary", ""),
-    status: toProjectStatus(strOr(raw, "status", strOr(raw, "statusId", "in_progress"))),
-    leadId: null,
-    descriptionDocId: null,
-    guidanceDocId: null,
-    startDate: strOrNull(raw, "startDate"),
-    targetDate: strOrNull(raw, "targetDate"),
-    properties: isPlainRecord(raw["properties"]) ? raw["properties"] : null,
-    icon: strOrNull(raw, "icon"),
-    color: strOr(raw, "color", "neutral"),
-    sortOrder: numOr(raw, "sortOrder", 0),
-    version: Math.max(1, numOr(raw, "version", 1)),
-    archivedAt: strOrNull(raw, "archivedAt"),
-    createdAt: strOr(raw, "createdAt", now),
-    updatedAt: now,
-    taskStats: {
-      totalTaskCount: taskStats ? taskStats.total : 0,
-      completedTaskCount: taskStats ? taskStats.completed : 0,
-    },
-  };
-}
 
 export async function readLocalVaultSpaces(
   replicaStore: LocalReplicaStore,
@@ -373,34 +73,46 @@ export interface LocalVaultDocumentFilter {
   readonly trashedOnly?: boolean | undefined;
 }
 
-export async function readLocalVaultDocuments(
+function matchesDocumentFilter(
+  doc: DocumentRecord,
+  filter: LocalVaultDocumentFilter,
+  normalizedTag: string | null,
+  queryLower: string,
+): boolean {
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return false;
+  const isTrashed = Boolean(doc.trashedAt);
+  if (filter.trashedOnly ? !isTrashed : isTrashed) return false;
+  if (filter.spaceId && doc.spaceId !== filter.spaceId) return false;
+  if (filter.kind && doc.kind !== filter.kind) return false;
+  if (filter.pinnedOnly && !doc.pinned) return false;
+  if (filter.unreadOnly && !doc.unreadAgentUpdate && !doc.triage?.markedUnread) return false;
+  if (normalizedTag && !doc.tags.some((t) => normalizeTagKey(t) === normalizedTag)) return false;
+  if (
+    queryLower &&
+    !doc.title.toLowerCase().includes(queryLower) &&
+    !doc.contentText.toLowerCase().includes(queryLower) &&
+    !doc.tags.some((t) => t.toLowerCase().includes(queryLower))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function readLocalVaultDocumentRecords(
   replicaStore: LocalReplicaStore,
   filter: LocalVaultDocumentFilter = {},
-): Promise<DocumentSummary[]> {
-  const entities = await replicaStore.listEntities(CORE_ENTITY_TYPES.byKey.Document);
+): Promise<DocumentRecord[]> {
+  const entities = await replicaStore.listEntities(
+    CORE_ENTITY_TYPES.byKey.Document,
+    filter.spaceId ? { spaceId: filter.spaceId } : undefined,
+  );
   const normalizedTag = filter.tag ? normalizeTagKey(filter.tag) : null;
   const queryLower = filter.q ? filter.q.trim().toLowerCase() : "";
-  const results: DocumentSummary[] = [];
+  const results: DocumentRecord[] = [];
   for (const entity of entities) {
     const doc = normalizeLocalVaultDocument(entity.data, entity.version ?? 1);
-    if (!doc || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
-    const isTrashed = Boolean(doc.trashedAt);
-    if (filter.trashedOnly ? !isTrashed : isTrashed) continue;
-    if (filter.spaceId && doc.spaceId !== filter.spaceId) continue;
-    if (filter.kind && doc.kind !== filter.kind) continue;
-    if (filter.pinnedOnly && !doc.pinned) continue;
-    if (filter.unreadOnly && !doc.unreadAgentUpdate && !doc.triage?.markedUnread) continue;
-    if (normalizedTag && !doc.tags.some((t) => normalizeTagKey(t) === normalizedTag)) continue;
-    if (
-      queryLower &&
-      !doc.title.toLowerCase().includes(queryLower) &&
-      !doc.contentText.toLowerCase().includes(queryLower) &&
-      !doc.tags.some((t) => t.toLowerCase().includes(queryLower))
-    ) {
-      continue;
-    }
-    const { contentMarkdown: _md, contentText: _txt, ...summary } = doc;
-    results.push(summary);
+    if (!doc || !matchesDocumentFilter(doc, filter, normalizedTag, queryLower)) continue;
+    results.push(doc);
   }
   return results.sort((a, b) => {
     if (filter.trashedOnly) {
@@ -411,6 +123,14 @@ export async function readLocalVaultDocuments(
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     return b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
   });
+}
+
+export async function readLocalVaultDocuments(
+  replicaStore: LocalReplicaStore,
+  filter: LocalVaultDocumentFilter = {},
+): Promise<DocumentSummary[]> {
+  const docs = await readLocalVaultDocumentRecords(replicaStore, filter);
+  return docs.map(({ contentMarkdown: _md, contentText: _txt, ...summary }) => summary);
 }
 
 export async function readLocalVaultDailyOutline(
@@ -454,7 +174,10 @@ export async function readLocalVaultTasks(
       | undefined;
   },
 ): Promise<TaskRecord[]> {
-  const entities = await replicaStore.listEntities(CORE_ENTITY_TYPES.byKey.Task);
+  const entities = await replicaStore.listEntities(
+    CORE_ENTITY_TYPES.byKey.Task,
+    filter?.spaceId ? { spaceId: filter.spaceId } : undefined,
+  );
   const tasks: TaskRecord[] = [];
   for (const entity of entities) {
     const task = normalizeLocalVaultTask(entity.data, entity.version ?? 1);
@@ -489,8 +212,14 @@ export async function readLocalVaultProjects(
   filter?: { readonly spaceId?: SpaceId | null | undefined },
 ): Promise<ProjectWithTaskStats[]> {
   const [projectEntities, tasks] = await Promise.all([
-    replicaStore.listEntities(CORE_ENTITY_TYPES.byKey.Project),
-    readLocalVaultTasks(replicaStore, { includeCompleted: true }),
+    replicaStore.listEntities(
+      CORE_ENTITY_TYPES.byKey.Project,
+      filter?.spaceId ? { spaceId: filter.spaceId } : undefined,
+    ),
+    readLocalVaultTasks(replicaStore, {
+      ...(filter?.spaceId ? { spaceId: filter.spaceId } : {}),
+      includeCompleted: true,
+    }),
   ]);
   const counts = new Map<string, { total: number; completed: number }>();
   for (const task of tasks) {
@@ -502,7 +231,7 @@ export async function readLocalVaultProjects(
   }
   const projects: ProjectWithTaskStats[] = [];
   for (const entity of projectEntities) {
-    const rawId = isPlainRecord(entity.data) ? strOrNull(entity.data, "id") : null;
+    const rawId = isPlainRecord(entity.data) ? readStr(entity.data, "id") : null;
     const proj = normalizeLocalVaultProject(entity.data, rawId ? counts.get(rawId) : undefined);
     if (!proj || proj.archivedAt) continue;
     if (filter?.spaceId && proj.spaceId !== filter.spaceId) continue;
@@ -511,39 +240,39 @@ export async function readLocalVaultProjects(
   return projects.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 
+export interface LocalVaultSpaceHubData {
+  readonly space: Space | null;
+  readonly childSpaces: readonly Space[];
+  readonly documents: readonly DocumentSummary[];
+  readonly tasks: readonly TaskRecord[];
+  readonly projects: readonly ProjectWithTaskStats[];
+}
+
+/**
+ * Lightweight single-space aggregation helper shared with Wave 3B Space Hub views
+ * so screens avoid redundant full-vault scans and duplicated filter logic.
+ */
+export async function readLocalVaultSpaceHubData(
+  replicaStore: LocalReplicaStore,
+  spaceId: SpaceId,
+): Promise<LocalVaultSpaceHubData> {
+  const [allSpaces, documents, tasks, projects] = await Promise.all([
+    readLocalVaultSpaces(replicaStore, { includeArchived: true }),
+    readLocalVaultDocuments(replicaStore, { spaceId, trashedOnly: false }),
+    readLocalVaultTasks(replicaStore, { spaceId, includeCompleted: true }),
+    readLocalVaultProjects(replicaStore, { spaceId }),
+  ]);
+  const space = allSpaces.find((entry) => entry.id === spaceId) ?? null;
+  const childSpaces = allSpaces.filter((entry) => entry.parentId === spaceId && !entry.archivedAt);
+  return { space, childSpaces, documents, tasks, projects };
+}
+
 export async function readLocalVaultSavedViews(replicaStore: LocalReplicaStore): Promise<SavedView[]> {
   const entities = await replicaStore.listEntities(CORE_ENTITY_TYPES.byKey.SavedView);
   const views: SavedView[] = [];
   for (const entity of entities) {
-    if (!isPlainRecord(entity.data)) continue;
-    const raw = entity.data;
-    const id = strOrNull(raw, "id");
-    const name = strOrNull(raw, "name");
-    if (!id || !name) continue;
-    const now = strOr(raw, "updatedAt", new Date(0).toISOString());
-    const targetRaw = strOr(raw, "targetEntityType", CORE_ENTITY_TYPES.byKey.Document);
-    const iconRaw = strOrNull(raw, "icon");
-    const colorRaw = strOrNull(raw, "color");
-    const modeRaw = strOr(raw, "displayMode", "table");
-    const displayMode: SavedView["displayMode"] =
-      modeRaw === "board" || modeRaw === "grid" ? modeRaw : "table";
-    views.push({
-      id: asSavedViewId(id),
-      workspaceId: resolveWorkspaceId(raw),
-      targetEntityType: targetRaw as OpenEntityType,
-      name,
-      ...(iconRaw ? { icon: iconRaw } : {}),
-      ...(colorRaw ? { color: colorRaw } : {}),
-      filter: {},
-      displayMode,
-      groupByField: strOrNull(raw, "groupByField"),
-      visibleColumns: null,
-      columnWidths: null,
-      sortRules: null,
-      sortOrder: numOr(raw, "sortOrder", 0),
-      createdAt: strOr(raw, "createdAt", now),
-      updatedAt: now,
-    });
+    const view = normalizeLocalVaultSavedView(entity.data);
+    if (view) views.push(view);
   }
   return views;
 }
@@ -574,7 +303,7 @@ interface LocalVaultSearchOptions {
   readonly limit?: number | undefined;
 }
 
-function toDocSearchHit(doc: DocumentSummary, score: number, excerpt?: string): LocalVaultSearchHit {
+function toDocSearchHit(doc: DocumentRecord, score: number, excerpt?: string): LocalVaultSearchHit {
   const snippet = excerpt !== undefined && excerpt.length > 0 ? excerpt : doc.excerpt;
   return {
     entityType: "document",
@@ -594,16 +323,24 @@ function toDocSearchHit(doc: DocumentSummary, score: number, excerpt?: string): 
   };
 }
 
-function matchesDocKindFilter(doc: DocumentSummary, kindFilter: LocalVaultSearchOptions["kindFilter"]): boolean {
+function matchesDocKindFilter(
+  doc: DocumentRecord,
+  kindFilter: LocalVaultSearchOptions["kindFilter"],
+): boolean {
   if (kindFilter === "article" || kindFilter === "outline" || kindFilter === "clip") {
     return doc.kind === kindFilter;
   }
   return true;
 }
 
+function isExpectedFtsSyntaxError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /fts5|syntax error|no such column|unterminated|malformed match/i.test(message);
+}
+
 async function searchLocalVaultDocs(
   session: LocalVaultSession,
-  allDocs: readonly DocumentSummary[],
+  allDocs: readonly DocumentRecord[],
   options: LocalVaultSearchOptions,
   limit: number,
   normalizedTag: string | null,
@@ -634,6 +371,9 @@ async function searchLocalVaultDocs(
         hits.push(toDocSearchHit(doc, hit.score, hit.excerpt));
       }
     } catch (err) {
+      if (!isExpectedFtsSyntaxError(err)) {
+        throw err;
+      }
       ignoreExpectedError(err, "parse_invalid");
     }
   }
@@ -645,6 +385,7 @@ async function searchLocalVaultDocs(
     if (normalizedTag && !doc.tags.some((t) => normalizeTagKey(t) === normalizedTag)) continue;
     const hitText =
       doc.title.toLowerCase().includes(lower) ||
+      doc.contentText.toLowerCase().includes(lower) ||
       doc.excerpt.toLowerCase().includes(lower) ||
       doc.tags.some((t) => t.toLowerCase().includes(lower));
     if (hitText) hits.push(toDocSearchHit(doc, 1));
@@ -721,8 +462,9 @@ function searchLocalVaultProjects(
 }
 
 /**
- * Performs 100% on-device search across the active `LocalVaultSession` using SQLite FTS5
- * when indexed, supplemented by normalized local replica document/task/project matching.
+ * Performs 100% on-device search across the active `LocalVaultSession`, loading only the entity
+ * collections requested by `kindFilter`, using SQLite FTS5 when indexed, and falling back to
+ * full `contentText` matching only on expected FTS syntax errors (`L6-P2-16`, `L6-P3-31`).
  */
 export async function searchLocalVault(
   session: LocalVaultSession,
@@ -731,30 +473,70 @@ export async function searchLocalVault(
   const trimmed = options.query.trim();
   const limit = options.limit ?? 30;
   const replica = session.observedReplicaStore;
-  const [allDocs, allTasks, allProjects] = await Promise.all([
-    readLocalVaultDocuments(replica, { trashedOnly: false }),
-    readLocalVaultTasks(replica, { includeCompleted: true }),
-    readLocalVaultProjects(replica),
-  ]);
-  const hasSyncedDocs = allDocs.length > 0 || allTasks.length > 0 || allProjects.length > 0;
-  if (!trimmed) return { items: [], hasSyncedDocs };
-
-  const normalizedOptions = { ...options, query: trimmed };
-  const normalizedTag = options.tag ? normalizeTagKey(options.tag) : null;
-  const lower = trimmed.toLowerCase();
-  const hits: LocalVaultSearchHit[] = [];
   const wantDoc =
     options.kindFilter === "all" ||
     options.kindFilter === "article" ||
     options.kindFilter === "outline" ||
     options.kindFilter === "clip";
-  if (wantDoc) {
-    hits.push(...(await searchLocalVaultDocs(session, allDocs, normalizedOptions, limit, normalizedTag)));
+  const wantTask =
+    !options.pinnedOnly && (options.kindFilter === "all" || options.kindFilter === "task");
+  const wantProject =
+    !options.pinnedOnly && (options.kindFilter === "all" || options.kindFilter === "project");
+
+  if (!trimmed) {
+    const hasSyncedDocs =
+      typeof replica.hasAnyEntities === "function"
+        ? await replica.hasAnyEntities([
+            CORE_ENTITY_TYPES.byKey.Document,
+            CORE_ENTITY_TYPES.byKey.Task,
+            CORE_ENTITY_TYPES.byKey.Project,
+          ])
+        : (await readLocalVaultDocuments(replica, { trashedOnly: false })).length > 0;
+    return { items: [], hasSyncedDocs };
   }
-  if (!options.pinnedOnly && (options.kindFilter === "all" || options.kindFilter === "task")) {
+
+  const [allDocs, allTasks, allProjects] = await Promise.all([
+    wantDoc
+      ? readLocalVaultDocumentRecords(replica, {
+          trashedOnly: false,
+          ...(options.spaceId ? { spaceId: options.spaceId } : {}),
+        })
+      : Promise.resolve<DocumentRecord[]>([]),
+    wantTask
+      ? readLocalVaultTasks(replica, {
+          includeCompleted: true,
+          ...(options.spaceId ? { spaceId: options.spaceId } : {}),
+        })
+      : Promise.resolve<TaskRecord[]>([]),
+    wantProject
+      ? readLocalVaultProjects(replica, options.spaceId ? { spaceId: options.spaceId } : undefined)
+      : Promise.resolve<ProjectWithTaskStats[]>([]),
+  ]);
+  const hasSyncedDocs =
+    allDocs.length > 0 ||
+    allTasks.length > 0 ||
+    allProjects.length > 0 ||
+    (typeof replica.hasAnyEntities === "function"
+      ? await replica.hasAnyEntities([
+          CORE_ENTITY_TYPES.byKey.Document,
+          CORE_ENTITY_TYPES.byKey.Task,
+          CORE_ENTITY_TYPES.byKey.Project,
+        ])
+      : false);
+
+  const normalizedOptions = { ...options, query: trimmed };
+  const normalizedTag = options.tag ? normalizeTagKey(options.tag) : null;
+  const lower = trimmed.toLowerCase();
+  const hits: LocalVaultSearchHit[] = [];
+  if (wantDoc) {
+    hits.push(
+      ...(await searchLocalVaultDocs(session, allDocs, normalizedOptions, limit, normalizedTag)),
+    );
+  }
+  if (wantTask) {
     hits.push(...searchLocalVaultTasks(allTasks, lower, normalizedOptions, normalizedTag));
   }
-  if (!options.pinnedOnly && (options.kindFilter === "all" || options.kindFilter === "project")) {
+  if (wantProject) {
     hits.push(...searchLocalVaultProjects(allProjects, lower, options.spaceId));
   }
   return { items: hits.slice(0, limit), hasSyncedDocs };
@@ -788,7 +570,12 @@ function useLocalVaultSearch(
     void searchLocalVault(session, { query, kindFilter, spaceId, tag, pinnedOnly, limit })
       .then((res) => {
         if (!cancelled) {
-          setState({ items: res.items, hasSyncedDocs: res.hasSyncedDocs, loading: false, error: null });
+          setState({
+            items: res.items,
+            hasSyncedDocs: res.hasSyncedDocs,
+            loading: false,
+            error: null,
+          });
         }
       })
       .catch((err) => {
@@ -899,15 +686,16 @@ export async function hydrateQueryClientFromLocalVault(
   session: LocalVaultSession,
 ): Promise<void> {
   const replica = session.observedReplicaStore;
-  const [activeSpaces, allSpaces, docs, trashedDocs, tasks, projects, savedViews] = await Promise.all([
-    readLocalVaultSpaces(replica, { includeArchived: false }),
-    readLocalVaultSpaces(replica, { includeArchived: true }),
-    readLocalVaultDocuments(replica, { trashedOnly: false }),
-    readLocalVaultDocuments(replica, { trashedOnly: true }),
-    readLocalVaultTasks(replica, { includeCompleted: true }),
-    readLocalVaultProjects(replica),
-    readLocalVaultSavedViews(replica),
-  ]);
+  const [activeSpaces, allSpaces, docs, trashedDocs, tasks, projects, savedViews] =
+    await Promise.all([
+      readLocalVaultSpaces(replica, { includeArchived: false }),
+      readLocalVaultSpaces(replica, { includeArchived: true }),
+      readLocalVaultDocuments(replica, { trashedOnly: false }),
+      readLocalVaultDocuments(replica, { trashedOnly: true }),
+      readLocalVaultTasks(replica, { includeCompleted: true }),
+      readLocalVaultProjects(replica),
+      readLocalVaultSavedViews(replica),
+    ]);
   queryClient.setQueryData(inkadeQueryKeys.spaces(false), activeSpaces);
   queryClient.setQueryData(inkadeQueryKeys.spaces(true), allSpaces);
   queryClient.setQueryData(inkadeQueryKeys.documents({}), docs);
@@ -920,7 +708,8 @@ export async function hydrateQueryClientFromLocalVault(
 
 /**
  * Reactive hook reading normalized data from `LocalVaultSession` when active.
- * Automatically re-runs whenever `session.replicaController` emits a local mutation event.
+ * Automatically re-runs whenever `session.replicaController` emits a local mutation event,
+ * clears stale data on `refreshKey` / `session` changes, and surfaces read errors (`M5`).
  */
 export function useLocalVaultReplicaValue<T>(
   session: LocalVaultSession | null,
@@ -928,12 +717,23 @@ export function useLocalVaultReplicaValue<T>(
   reader: (replicaStore: LocalReplicaStore) => Promise<T>,
   initialValue: T,
   refreshKey: string,
-): { readonly data: T; readonly isPending: boolean; readonly refetch: () => Promise<T> } {
+): {
+  readonly data: T;
+  readonly isPending: boolean;
+  readonly error: Error | null;
+  readonly refetch: () => Promise<T>;
+} {
   const [data, setData] = useState<T>(initialValue);
   const [isPending, setIsPending] = useState(enabled && session !== null);
+  const [error, setError] = useState<Error | null>(null);
   const [revision, setRevision] = useState(0);
   const readerRef = useRef(reader);
   readerRef.current = reader;
+  const initialValueRef = useRef(initialValue);
+  initialValueRef.current = initialValue;
+  const activeVaultId = session !== null ? session.vaultId : "";
+  const activeContextKey = `${refreshKey}\0${activeVaultId}`;
+  const lastContextKeyRef = useRef(activeContextKey);
 
   useEffect(() => {
     if (!enabled || !session) return;
@@ -943,35 +743,57 @@ export function useLocalVaultReplicaValue<T>(
   }, [enabled, session]);
 
   useEffect(() => {
+    const contextChanged = lastContextKeyRef.current !== activeContextKey;
+    if (contextChanged) {
+      lastContextKeyRef.current = activeContextKey;
+      setData(initialValueRef.current);
+      setError(null);
+    }
     if (!enabled || !session) {
       setIsPending(false);
       return;
     }
     let cancelled = false;
     setIsPending(true);
+    setError(null);
     void readerRef.current(session.observedReplicaStore)
       .then((next) => {
         if (!cancelled) {
           setData(next);
+          setError(null);
           setIsPending(false);
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!cancelled) {
+          setError(err instanceof Error ? err : new Error(String(err)));
           setIsPending(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [enabled, refreshKey, revision, session]);
+  }, [activeContextKey, enabled, revision, session]);
 
   const refetch = async (): Promise<T> => {
-    if (!session) return initialValue;
-    const next = await readerRef.current(session.observedReplicaStore);
-    setData(next);
-    return next;
+    if (!session) return initialValueRef.current;
+    try {
+      const next = await readerRef.current(session.observedReplicaStore);
+      setData(next);
+      setError(null);
+      return next;
+    } catch (err: unknown) {
+      const normalized = err instanceof Error ? err : new Error(String(err));
+      setError(normalized);
+      throw normalized;
+    }
   };
 
-  return { data, isPending, refetch };
+  const isStaleContext = lastContextKeyRef.current !== activeContextKey;
+  return {
+    data: isStaleContext ? initialValue : data,
+    isPending: isStaleContext ? enabled && session !== null : isPending,
+    error: isStaleContext ? null : error,
+    refetch,
+  };
 }

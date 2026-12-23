@@ -16,12 +16,12 @@ import {
   taskScheduleSlotSchema,
   taskSourceKindSchema,
   WORKFLOW_STATE_CATEGORIES,
-  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   resolveMigrationProjectStatus,
   resolveMigrationWorkflowState,
+  type MigrationWorkflowState,
 } from "./first-bind-migration-helpers.ts";
 
 export interface MigrationHttpError extends Error {
@@ -222,7 +222,7 @@ export interface CommitRequestContext {
   readonly mappedSpaceId: string | null;
   readonly blobIdMap: ReadonlyMap<string, string>;
   readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly workflowStates: readonly MigrationWorkflowState[];
 }
 
 export type CommitPostCreateAction =
@@ -389,8 +389,9 @@ function mapOptionalDocumentId(
 }
 
 function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
+  const rawStatus = readNonEmptyStr(ctx.data, "status") ?? readNonEmptyStr(ctx.data, "statusId");
   const postCreate: CommitPostCreateAction[] = [];
-  if (readNonEmptyStr(ctx.data, "archivedAt")) {
+  if (readNonEmptyStr(ctx.data, "archivedAt") || rawStatus?.toLowerCase() === "archived") {
     postCreate.push({ kind: "archive_project" });
   }
   const body = compactRecord({
@@ -400,9 +401,7 @@ function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
       readNonEmptyStr(ctx.data, "title") ??
       ctx.entity.entityId,
     summary: readStrEmpty(ctx.data, "summary"),
-    status: parseProjectStatusValue(
-      readNonEmptyStr(ctx.data, "status") ?? readNonEmptyStr(ctx.data, "statusId"),
-    ),
+    status: parseProjectStatusValue(rawStatus),
     slug: parseProjectSlug(readNonEmptyStr(ctx.data, "slug")),
     keyPrefix: parseProjectKeyPrefix(readNonEmptyStr(ctx.data, "keyPrefix")),
     icon: readNonEmptyStr(ctx.data, "icon"),
@@ -664,15 +663,16 @@ export function resolveCommitRequest(input: {
   readonly entity: StoredSyncEntity;
   readonly blobIdMap: ReadonlyMap<string, string>;
   readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly workflowStates: readonly MigrationWorkflowState[];
 }): CommitRequestSpec {
   const data = isPlainRecord(input.entity.data) ? input.entity.data : {};
   const needsMappedSpace =
     input.entityType !== CORE_ENTITY_TYPES.byKey.Space &&
     input.entityType !== CORE_ENTITY_TYPES.byKey.EntityLink;
-  const rawSpaceId = needsMappedSpace
-    ? (input.entity.spaceId ?? readNonEmptyStr(data, "spaceId") ?? null)
-    : null;
+  let rawSpaceId: string | null = null;
+  if (needsMappedSpace) {
+    rawSpaceId = input.entity.spaceId ?? readNonEmptyStr(data, "spaceId") ?? null;
+  }
   const ctx: CommitRequestContext = {
     entityType: input.entityType,
     entity: input.entity,

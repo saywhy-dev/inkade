@@ -1,8 +1,24 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { CORE_ENTITY_TYPES, stripMarkdownToPlainText } from "@inkade/core";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  asTaskId,
+  asUserId,
+  CORE_ENTITY_TYPES,
+  stripMarkdownToPlainText,
+} from "@inkade/core";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+import {
+  normalizeLocalVaultLink,
+  normalizeLocalVaultProject,
+  normalizeLocalVaultTask,
+  readLocalVaultSavedViews,
+  readLocalVaultSpaceHubData,
+} from "../shell/local-vault-queries.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
+import { MOBILE_KV_KEYS } from "./keys.ts";
+import { removeKvKey, writeKvString } from "./kv.ts";
 import { createLocalVaultId } from "./local-vault-id.ts";
 import { LocalVaultCorruptEntityError } from "./local-vault-sqlite-ops.ts";
 import { LocalVaultWriter, openLocalVaultStore } from "./local-vault-store.ts";
@@ -67,7 +83,12 @@ beforeAll(async () => {
   await ensureRnModuleMocks();
 });
 
+beforeEach(() => {
+  removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
+});
+
 afterEach(() => {
+  removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
   for (const db of openDbs.splice(0)) db.close();
 });
 
@@ -268,5 +289,209 @@ describe("local vault writer storage contracts", () => {
     );
     const deleted = JSON.parse(deletedRow?.data_json ?? "{}") as Record<string, unknown>;
     expect(typeof deleted["deletedAt"]).toBe("string");
+  });
+
+  test("H5: freezes vault handle fail-closed when local vault registry is corrupt", async () => {
+    writeKvString(MOBILE_KV_KEYS.localVaultRegistry, "{corrupt-registry");
+    const db = new Database(":memory:");
+    openDbs.push(db);
+    const handle = await openLocalVaultStore(createLocalVaultId(), {
+      executor: createBunSqliteExecutor(db),
+    });
+    expect(handle.isFrozen()).toBe(true);
+  });
+
+  test("H7: expands task/project/space/customObject writes, cascades document deletes, preserves normalizer fields without fabricating completedAt", async () => {
+    const { executor, writer } = await openTestVault();
+    await writer.upsertSpace({
+      id: "spc_hub",
+      slug: "hub",
+      name: "Hub",
+      guidanceDocId: "doc_guide",
+      archivedAt: null,
+    });
+    await writer.upsertSpace({
+      id: "spc_hub",
+      slug: "hub",
+      name: "Hub Renamed",
+    });
+    const spaceRow = await executor.get<{ readonly data_json: string }>(
+      "SELECT data_json FROM local_replica_entities WHERE entity_key = 'space:spc_hub'",
+    );
+    expect(JSON.parse(spaceRow?.data_json ?? "{}")).toMatchObject({
+      name: "Hub Renamed",
+      guidanceDocId: "doc_guide",
+    });
+
+    await writer.upsertTask({
+      id: "tsk_full",
+      spaceId: "spc_hub",
+      title: "Full Task",
+      statusId: "done",
+      parentTaskId: "tsk_parent",
+      milestoneId: "mls_1",
+      scheduledEndDate: "2026-12-30",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      durationMin: 60,
+      dueTimeMin: 600,
+      timezone: "Asia/Shanghai",
+      recurrenceRule: "weekly",
+      recurrenceMode: "schedule",
+      estimate: 3,
+      assigneeId: "usr_1",
+      sourceKind: "markdown_mirror",
+      descriptionMarkdown: "**Bold** description",
+      properties: { energy: "high" },
+      completedAt: null,
+    });
+    // Omitting optional fields preserves prev; explicit null overwrites.
+    await writer.upsertTask({
+      id: "tsk_full",
+      spaceId: "spc_hub",
+      title: "Full Task v2",
+      milestoneId: null,
+    });
+    const taskRow = await executor.get<{ readonly data_json: string }>(
+      "SELECT data_json FROM local_replica_entities WHERE entity_key = 'task:tsk_full'",
+    );
+    const taskData = JSON.parse(taskRow?.data_json ?? "{}") as Record<string, unknown>;
+    expect(taskData["descriptionText"]).toBe("Bold description");
+    expect(taskData["milestoneId"]).toBeNull();
+    const normTask = normalizeLocalVaultTask(taskData);
+    expect(normTask?.completedAt).toBeNull();
+    expect(normTask?.parentTaskId).toBe(asTaskId("tsk_parent"));
+    expect(normTask?.scheduledSlot).toBe("morning");
+    expect(normTask?.scheduledEndDate).toBe("2026-12-30");
+    expect(normTask?.timezone).toBe("Asia/Shanghai");
+    expect(normTask?.recurrenceRule).toBe("weekly");
+    expect(normTask?.recurrenceMode).toBe("schedule");
+    expect(normTask?.estimate).toBe(3);
+    expect(normTask?.assigneeId).toBe(asUserId("usr_1"));
+    expect(normTask?.sourceKind).toBe("markdown_mirror");
+    expect(normTask?.properties).toEqual({ energy: "high" });
+
+    await writer.upsertProject({
+      id: "prj_canon",
+      spaceId: "spc_hub",
+      title: "Legacy Title Project",
+      status: "active",
+      leadId: "usr_lead",
+      descriptionDocId: "doc_desc",
+      guidanceDocId: "doc_guid",
+    });
+    const projRow = await executor.get<{ readonly data_json: string }>(
+      "SELECT data_json FROM local_replica_entities WHERE entity_key = 'project:prj_canon'",
+    );
+    const projData = JSON.parse(projRow?.data_json ?? "{}") as Record<string, unknown>;
+    expect(projData["name"]).toBe("Legacy Title Project");
+    expect(projData["status"]).toBe("in_progress");
+    const normProj = normalizeLocalVaultProject(projData);
+    expect(normProj?.leadId).toBe(asUserId("usr_lead"));
+    expect(normProj?.descriptionDocId).toBe(asDocumentId("doc_desc"));
+    expect(normProj?.guidanceDocId).toBe(asDocumentId("doc_guid"));
+    expect(normalizeLocalVaultProject({ id: "p2", spaceId: "s", name: "B", status: "backlog" })?.status).toBe("backlog");
+
+    await writer.upsertCustomObject({
+      entityType: "custom:item",
+      id: "obj_cover",
+      spaceId: "spc_hub",
+      title: "Item",
+      data: {},
+      coverBlobId: "att_cover",
+      visibility: "system_hidden",
+    });
+    await writer.upsertCustomObject({
+      entityType: "custom:item",
+      id: "obj_cover",
+      spaceId: "spc_hub",
+      title: "Item Cleared",
+      data: {},
+      coverBlobId: null,
+    });
+    const objRow = await executor.get<{ readonly data_json: string }>(
+      "SELECT data_json FROM local_replica_entities WHERE entity_key = 'custom:item:obj_cover'",
+    );
+    expect(JSON.parse(objRow?.data_json ?? "{}")).toMatchObject({
+      coverBlobId: null,
+      visibility: "system_hidden",
+    });
+
+    const normLink = normalizeLocalVaultLink({
+      id: "lnk_valid",
+      srcType: "task",
+      srcId: "tsk_full",
+      srcSpaceId: "spc_hub",
+      dstType: "document",
+      dstId: "doc_del",
+      relationKind: "derived_from",
+      anchor: { anchorText: "Quote" },
+      reanchorStatus: "reanchored",
+    });
+    expect(normLink?.anchor?.anchorText).toBe("Quote");
+    expect(normLink?.reanchorStatus).toBe("reanchored");
+    expect(
+      normalizeLocalVaultLink({ id: "bad", srcType: "INVALID!", srcId: "x", dstType: "document" }),
+    ).toBeNull();
+
+    await executor.run(
+      `INSERT INTO local_replica_entities (
+        entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+        sync_seq, version, updated_at, data_json, oversize
+      ) VALUES ('saved_view:vw_1', 'saved_view', 'vw_1', NULL, 'saved_view', 'vw_1', 50, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+      [
+        JSON.stringify({
+          id: "vw_1",
+          name: "My View",
+          filter: { pinnedOnly: true },
+          visibleColumns: ["title", "tags"],
+          columnWidths: { title: 240 },
+          sortRules: [{ field: "updatedAt", dir: "asc" }],
+        }),
+      ],
+    );
+    const handle2 = await openLocalVaultStore(createLocalVaultId(), { executor });
+    const views = await readLocalVaultSavedViews(handle2.stores.replicaStore);
+    expect(views[0]?.filter).toEqual({ pinnedOnly: true });
+    expect(views[0]?.visibleColumns).toEqual(["title", "tags"]);
+    expect(views[0]?.columnWidths).toEqual({ title: 240 });
+    expect(views[0]?.sortRules).toEqual([{ field: "updatedAt", dir: "asc" }]);
+
+    // deleteDocument cascades outline nodes, outgoing links, tags, and property index.
+    await writer.upsertDocument({
+      id: "doc_del",
+      spaceId: "spc_hub",
+      kind: "outline",
+      title: "Delete Me",
+      tags: ["cleanup"],
+      properties: { k: "v" },
+    });
+    await writer.patchOutlineNodes("doc_del", [
+      { op: "upsert", node: { id: "nod_del", orderKey: "a0", contentMarkdown: "Child" } },
+    ]);
+    await writer.upsertEntityLink({
+      id: "lnk_doc_del",
+      srcType: "document",
+      srcId: "doc_del",
+      srcSpaceId: "spc_hub",
+      dstType: "task",
+      dstId: "tsk_full",
+      relationKind: "relates_to",
+    });
+    await writer.deleteDocument("doc_del");
+    expect(
+      await executor.get("SELECT 1 FROM local_replica_entities WHERE entity_key = 'outline_node:nod_del'"),
+    ).toBeNull();
+    expect(
+      await executor.get("SELECT 1 FROM local_replica_entities WHERE entity_key = 'entity_link:lnk_doc_del'"),
+    ).toBeNull();
+    expect(
+      await executor.get("SELECT 1 FROM local_replica_tags WHERE source_entity_key = 'document:doc_del'"),
+    ).toBeNull();
+
+    const hub = await readLocalVaultSpaceHubData(handle2.stores.replicaStore, asSpaceId("spc_hub"));
+    expect(hub.space?.id).toBe(asSpaceId("spc_hub"));
+    expect(hub.tasks.some((t) => t.id === "tsk_full")).toBe(true);
+    expect(hub.projects.some((p) => p.id === "prj_canon")).toBe(true);
   });
 });

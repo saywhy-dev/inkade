@@ -1,9 +1,10 @@
-import { CORE_ENTITY_TYPES, sha256Hex } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ignoreExpectedError, sha256Hex } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   isSameMigrationBindingTuple,
   openFirstBindMigrationStore,
   type FirstBindMigrationStore,
+  type MigrationBlobMapRow,
   type MigrationRunRow,
 } from "../storage/first-bind-migration-store.ts";
 import type { LocalVaultBlobStore } from "../storage/local-vault-blobs.ts";
@@ -20,16 +21,21 @@ import type { LocalVaultStoreHandle } from "../storage/local-vault-store.ts";
 import { exportLocalVaultBackupZip } from "../storage/local-vault-zip-export.ts";
 import {
   abortDualSourceMigrationRuns,
+  countAttemptedMapRows,
   countExpectedEntities,
   errorCodeOf,
   errorMessageOf,
   evaluatePreflightDecision,
   findCountMismatch,
+  formatMigrationBlobIdempotencyKey,
+  formatMigrationEntityIdempotencyKey,
   hasAbortedRunInDualSources,
   hasIrreversibleSwitchInDualSources,
   hasPastPreflightProgress,
   isAuthError,
   isIrreversibleRunState,
+  isSucceededBlobMapRow,
+  isSucceededEntityMapRow,
   mapEntityKey,
   normalizeActiveStage,
   persistMigrationPhase,
@@ -137,6 +143,23 @@ function persistPhase(
   });
 }
 
+function assertRegistryReadyForAtomicSwitch(
+  vaultId: LocalVaultId,
+  readKey?: (key: string) => string | null,
+): void {
+  const registry = readLocalVaultRegistry(readKey);
+  if (registry.status !== "ok") {
+    throw new Error(
+      `Cannot complete atomic switch for vault "${vaultId}": registry is ${registry.status}`,
+    );
+  }
+  if (!registry.value.vaults.some((entry) => entry.vaultId === vaultId)) {
+    throw new Error(
+      `Cannot complete atomic switch: vault "${vaultId}" not found in registry`,
+    );
+  }
+}
+
 async function executeAtomicSwitchForward(
   deps: FirstBindMigrationDeps,
   backupZipPath: string | undefined,
@@ -152,22 +175,18 @@ async function executeAtomicSwitchForward(
     backupZipPath,
     backupSha256,
   });
+  assertRegistryReadyForAtomicSwitch(deps.sourceVaultId, deps.readKey);
   if (deps.onAtomicSwitch) {
     await deps.onAtomicSwitch(deps.expectedBinding);
   }
+  assertRegistryReadyForAtomicSwitch(deps.sourceVaultId, deps.readKey);
   const nowIso = deps.nowIso ? deps.nowIso() : new Date().toISOString();
-  const registry = readLocalVaultRegistry(deps.readKey);
-  if (
-    registry.status === "ok" &&
-    registry.value.vaults.some((entry) => entry.vaultId === deps.sourceVaultId)
-  ) {
-    updateLocalVaultStatus(deps.sourceVaultId, "migrated_snapshot", {
-      clearActiveIfMatches: true,
-      nowIso,
-      readKey: deps.readKey,
-      writeKey: deps.writeKey,
-    });
-  }
+  updateLocalVaultStatus(deps.sourceVaultId, "migrated_snapshot", {
+    clearActiveIfMatches: true,
+    nowIso,
+    readKey: deps.readKey,
+    writeKey: deps.writeKey,
+  });
   writeActiveSessionModeIntent("remote", deps.writeKey);
   await persistPhase(deps, {
     phase: "completed",
@@ -225,7 +244,7 @@ async function runStageUploadBlobs(
   const uploadedBySha = new Map<string, string>();
 
   for (const prev of await deps.migrationStore.listBlobMaps(deps.runId)) {
-    if (prev.status === "uploaded" && prev.remoteBlobId) {
+    if (isSucceededBlobMapRow(prev) && prev.remoteBlobId) {
       blobIdMap.set(prev.localBlobId, prev.remoteBlobId);
       uploadedBySha.set(prev.sha256, prev.remoteBlobId);
     }
@@ -246,13 +265,25 @@ async function runStageUploadBlobs(
         remoteBlobId: dedupRemote,
         status: "uploaded",
         lastError: null,
+        boundAt: null,
         updatedAt: nowIso,
       });
       continue;
     }
 
     const verified = await deps.blobs.readVerifiedBlob(record.attachmentId);
-    const idempotencyKey = `mig:${deps.runId}:blob:${record.sha256}`;
+    const idempotencyKey = formatMigrationBlobIdempotencyKey(deps.runId, record.sha256);
+    await deps.migrationStore.upsertBlobMap({
+      runId: deps.runId,
+      localBlobId: record.attachmentId,
+      sha256: verified.record.sha256,
+      byteSize: verified.record.byteSize,
+      remoteBlobId: null,
+      status: "in_flight",
+      lastError: null,
+      boundAt: null,
+      updatedAt: nowIso,
+    });
     const uploaded = await deps.uploadBlob({
       idempotencyKey,
       localBlobId: record.attachmentId,
@@ -262,6 +293,7 @@ async function runStageUploadBlobs(
       mimeType: verified.record.mimeType,
       bytes: verified.bytes,
     });
+    const uploadedAt = deps.nowIso ? deps.nowIso() : new Date().toISOString();
     blobIdMap.set(record.attachmentId, uploaded.remoteBlobId);
     uploadedBySha.set(record.sha256, uploaded.remoteBlobId);
     await deps.migrationStore.upsertBlobMap({
@@ -272,7 +304,8 @@ async function runStageUploadBlobs(
       remoteBlobId: uploaded.remoteBlobId,
       status: "uploaded",
       lastError: null,
-      updatedAt: nowIso,
+      boundAt: null,
+      updatedAt: uploadedAt,
     });
   }
 
@@ -292,7 +325,7 @@ async function runStageCommitEntities(
 
   const entityIdMap = new Map<string, string>();
   for (const prev of await deps.migrationStore.listEntityMaps(deps.runId)) {
-    if (prev.status === "committed") {
+    if (isSucceededEntityMapRow(prev)) {
       entityIdMap.set(mapEntityKey(prev.entityType, prev.localId), prev.remoteId);
     }
   }
@@ -301,7 +334,19 @@ async function runStageCommitEntities(
     const key = mapEntityKey(entity.entityType, entity.entityId);
     if (entityIdMap.has(key)) continue;
 
-    const idempotencyKey = `mig:${deps.runId}:${entity.entityType}:${entity.entityId}`;
+    const idempotencyKey = formatMigrationEntityIdempotencyKey(
+      deps.runId,
+      entity.entityType,
+      entity.entityId,
+    );
+    await deps.migrationStore.upsertEntityMap({
+      runId: deps.runId,
+      entityType: entity.entityType,
+      localId: entity.entityId,
+      remoteId: "",
+      idempotencyKey,
+      status: "in_flight",
+    });
     const committed = await deps.commitEntity({
       idempotencyKey,
       entityType: entity.entityType,
@@ -330,10 +375,19 @@ async function runStageBindBlobs(
   entityIdMap: ReadonlyMap<string, string>,
 ): Promise<void> {
   if (!deps.bindBlob) return;
-  const blobRecords = await deps.blobs.listBlobs();
+  const [blobRecords, persistedMaps] = await Promise.all([
+    deps.blobs.listBlobs(),
+    deps.migrationStore.listBlobMaps(deps.runId),
+  ]);
+  const mapByLocalId = new Map<string, MigrationBlobMapRow>();
+  for (const row of persistedMaps) {
+    mapByLocalId.set(row.localBlobId, row);
+  }
   const docType = CORE_ENTITY_TYPES.byKey.Document;
   for (const record of blobRecords) {
     if (!record.documentId) continue;
+    const prev = mapByLocalId.get(record.attachmentId);
+    if (prev?.status === "bound" && prev.remoteBlobId) continue;
     const remoteBlobId = blobIdMap.get(record.attachmentId);
     if (!remoteBlobId) {
       throw new Error(`Missing remote blob mapping for local blob "${record.attachmentId}"`);
@@ -348,6 +402,20 @@ async function runStageBindBlobs(
       localDocumentId: record.documentId,
       remoteDocumentId,
     });
+    const boundAt = deps.nowIso ? deps.nowIso() : new Date().toISOString();
+    const boundRow: MigrationBlobMapRow = {
+      runId: deps.runId,
+      localBlobId: record.attachmentId,
+      sha256: prev?.sha256 ?? record.sha256,
+      byteSize: prev?.byteSize ?? record.byteSize,
+      remoteBlobId,
+      status: "bound",
+      lastError: null,
+      boundAt,
+      updatedAt: boundAt,
+    };
+    await deps.migrationStore.upsertBlobMap(boundRow);
+    mapByLocalId.set(record.attachmentId, boundRow);
   }
 }
 
@@ -445,10 +513,11 @@ async function runPreflightGate(
     confirmPurgePristineSeeds: deps.confirmPurgePristineSeeds,
   });
   if ("phase" in decision) {
+    const preservedBinding = existingRun?.binding ?? deps.expectedBinding;
     await persistPhase(deps, {
       phase: decision.phase,
       resumeFromPhase: decision.resumeFromPhase,
-      binding: preflight.binding,
+      binding: preservedBinding,
       backupZipPath,
       backupSha256,
       errorCode: decision.errorCode,
@@ -460,7 +529,7 @@ async function runPreflightGate(
         runId: deps.runId,
         sourceVaultId: deps.sourceVaultId,
         phase: decision.phase,
-        binding: preflight.binding,
+        binding: preservedBinding,
         errorCode: decision.errorCode,
         errorMessage: decision.errorMessage,
         migratedEntities,
@@ -480,8 +549,9 @@ async function executeMigrationPipeline(
   const existingRun = await deps.migrationStore.getRun(deps.runId);
   const existingBlobMaps = await deps.migrationStore.listBlobMaps(deps.runId);
   const existingEntityMaps = await deps.migrationStore.listEntityMaps(deps.runId);
-  let migratedBlobs = existingBlobMaps.length;
-  let migratedEntities = existingEntityMaps.length;
+  let migratedBlobs = existingBlobMaps.filter(isSucceededBlobMapRow).length;
+  let migratedEntities = existingEntityMaps.filter(isSucceededEntityMapRow).length;
+  const attemptedMaps = countAttemptedMapRows(existingBlobMaps, existingEntityMaps);
 
   const preconditionBlocked = await checkPriorRunsPrecondition(
     deps,
@@ -531,8 +601,8 @@ async function executeMigrationPipeline(
 
   const resumingCommittedRun = hasPastPreflightProgress(
     existingRun,
-    migratedBlobs,
-    migratedEntities,
+    attemptedMaps.blobCount,
+    attemptedMaps.entityCount,
   );
   let currentStage: ActiveStage = "preflight";
   let backupZipPath = existingRun?.backupZipPath ?? undefined;
@@ -636,6 +706,16 @@ async function executeMigrationPipeline(
       migratedBlobs,
     );
   } catch (err) {
+    try {
+      const [latestBlobs, latestEntities] = await Promise.all([
+        deps.migrationStore.listBlobMaps(deps.runId),
+        deps.migrationStore.listEntityMaps(deps.runId),
+      ]);
+      migratedBlobs = latestBlobs.filter(isSucceededBlobMapRow).length;
+      migratedEntities = latestEntities.filter(isSucceededEntityMapRow).length;
+    } catch (refreshErr) {
+      ignoreExpectedError(refreshErr, "storage_unavailable");
+    }
     const authFailure = isAuthError(err);
     let nextPhase: FirstBindMigrationPhase = "paused_retryable";
     if (currentStage === "atomic_switch") nextPhase = "atomic_switch";
@@ -736,7 +816,6 @@ export async function runFirstBindMigration(
     if (irreversible) {
       throw new Error("Cannot keep local only after atomic_switch has started");
     }
-    deps.sourceHandle.setFrozen(false);
     await abortDualSourceMigrationRuns({
       vaultId: deps.sourceVaultId,
       store: deps.migrationStore,
@@ -747,6 +826,7 @@ export async function runFirstBindMigration(
       nowIso: deps.nowIso,
     });
     writeActiveSessionModeIntent("local_only", deps.writeKey);
+    deps.sourceHandle.setFrozen(false);
     return {
       runId: deps.runId,
       sourceVaultId: deps.sourceVaultId,
@@ -775,15 +855,25 @@ export async function resumeFirstBindMigration(
  * the source local vault so the user can continue working locally.
  * Writes companion SQLite FIRST then KV checkpoint for dual-source fail-closed consistency.
  */
+export interface CancelFirstBindMigrationOptions {
+  readonly sourceHandle?: LocalVaultStoreHandle | undefined;
+  readonly migrationStore?: FirstBindMigrationStore | undefined;
+  readonly readKey?: ((key: string) => string | null) | undefined;
+  readonly writeKey?: ((key: string, value: string) => void) | undefined;
+  readonly nowIso?: (() => string) | undefined;
+  readonly errorCode?: string | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly persistLocalOnlyIntent?: boolean | undefined;
+}
+
+/**
+ * Cancels an in-progress first-bind migration before `atomic_switch` and unfreezes
+ * the source local vault ONLY after dual-source persistence succeeds.
+ * Writes companion SQLite FIRST then KV checkpoint for dual-source fail-closed consistency.
+ */
 export async function cancelFirstBindMigration(
   vaultId: LocalVaultId,
-  options?: {
-    readonly sourceHandle?: LocalVaultStoreHandle | undefined;
-    readonly migrationStore?: FirstBindMigrationStore | undefined;
-    readonly readKey?: ((key: string) => string | null) | undefined;
-    readonly writeKey?: ((key: string, value: string) => void) | undefined;
-    readonly nowIso?: (() => string) | undefined;
-  },
+  options?: CancelFirstBindMigrationOptions,
 ): Promise<void> {
   const ownedStore = options?.migrationStore ? null : await openFirstBindMigrationStore(vaultId);
   const store = options?.migrationStore ?? ownedStore;
@@ -792,17 +882,36 @@ export async function cancelFirstBindMigration(
     if (irreversible) {
       throw new Error("Cannot cancel migration after atomic_switch has started");
     }
-    options?.sourceHandle?.setFrozen(false);
     await abortDualSourceMigrationRuns({
       vaultId,
       store,
-      errorCode: "USER_CANCELLED",
-      errorMessage: "Migration cancelled by user before atomic_switch",
+      errorCode: options?.errorCode ?? "USER_CANCELLED",
+      errorMessage: options?.errorMessage ?? "Migration cancelled by user before atomic_switch",
       readKey: options?.readKey,
       writeKey: options?.writeKey,
       nowIso: options?.nowIso,
     });
+    if (options?.persistLocalOnlyIntent) {
+      writeActiveSessionModeIntent("local_only", options.writeKey);
+    }
+    options?.sourceHandle?.setFrozen(false);
   } finally {
     await ownedStore?.close();
   }
+}
+
+/**
+ * Aborts any pre-switch migration runs for `vaultId`, persists `local_only` mode intent,
+ * and unfreezes the source vault handle only after persistence succeeds.
+ */
+export function keepLocalVaultLocalOnly(
+  vaultId: LocalVaultId,
+  options?: Omit<CancelFirstBindMigrationOptions, "errorCode" | "errorMessage" | "persistLocalOnlyIntent">,
+): Promise<void> {
+  return cancelFirstBindMigration(vaultId, {
+    ...options,
+    errorCode: "KEPT_LOCAL_ONLY",
+    errorMessage: "User chose to keep local vault without uploading",
+    persistLocalOnlyIntent: true,
+  });
 }

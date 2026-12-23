@@ -336,8 +336,15 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(providerKt).toContain("lockscreenRedacted");
     expect(providerKt).toContain("WIDGET_CATEGORY_KEYGUARD");
     expect(providerKt).toContain('if (hideTitles) "Inkade" else workspaceName');
+    expect(providerKt).toContain('task.optString("toggleProof", "").trim()');
+    expect(providerKt).toContain("PendingIntent.getActivity(");
+    expect(providerKt).not.toContain("PendingIntent.getBroadcast(");
+    expect(providerKt).toContain('.appendQueryParameter("proof", toggleProof)');
+    expect(providerKt).toContain("views.setOnClickPendingIntent(TASK_VIEW_IDS[i], null)");
     expect(receiverKt).toContain("expectedCompleted");
     expect(receiverKt).toContain("workspaceId");
+    expect(receiverKt).toContain('intent.getStringExtra("proof")');
+    expect(receiverKt).toContain('.appendQueryParameter("proof", proof)');
   });
 
   test("with-ios-share-and-widgets configures App Group, Share Extension staging, and privacy-sensitive WidgetKit", () => {
@@ -392,6 +399,10 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(widgetSwift).toContain('hideTitles ? "Inkade"');
     expect(widgetSwift).toContain("expectedCompleted");
     expect(widgetSwift).toContain("workspaceId");
+    expect(widgetSwift).toContain("let toggleProof: String?");
+    expect(widgetSwift).toContain('URLQueryItem(name: "proof", value: proof)');
+    expect(widgetSwift).toContain('^[0-9a-f]{32}$');
+    expect(widgetSwift).toContain("} else {");
     expect(widgetPlist).toContain("com.apple.widgetkit-extension");
   });
 

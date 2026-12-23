@@ -1,19 +1,15 @@
 import {
   CORE_ENTITY_TYPES,
-  DOCUMENT_VISIBILITIES,
   isOpenEntityType,
   isPlainRecord,
   stripMarkdownToPlainText,
   type OutlineNode,
 } from "@inkade/core";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+import { readNullableBool, readStr, readStrOrEmpty } from "./local-vault-record-readers.ts";
 import {
-  collectOutlineTextInTx,
   readExistingVersionInTx,
-  readStr,
-  readStrOrEmpty,
-  readTagsFromData,
-  upsertDocumentFtsInTx,
+  refreshDocumentFtsInTx,
   upsertLocalEntityRowInTx,
 } from "./local-vault-sqlite-ops.ts";
 
@@ -41,10 +37,6 @@ export interface LocalVaultOutlineNodeInput {
 export type LocalOutlineNodePatchOp =
   | { readonly op: "upsert"; readonly node: LocalVaultOutlineNodeInput }
   | { readonly op: "delete"; readonly nodeId: string };
-
-function readNullableBoolean(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
-}
 
 function readPreservedStringOrNull(
   provided: string | null | undefined,
@@ -91,7 +83,7 @@ function buildOutlineNodeData(
       ? node.noteMarkdown
       : readStrOrEmpty(existingData, "noteMarkdown");
   const checked =
-    node.checked !== undefined ? node.checked : readNullableBoolean(existingData["checked"]);
+    node.checked !== undefined ? node.checked : readNullableBool(existingData["checked"]);
   const collapsed =
     node.collapsed !== undefined ? node.collapsed : existingData["collapsed"] === true;
   const createdAt = node.createdAt ?? readStr(existingData, "createdAt") ?? nodeUpdatedAt;
@@ -179,19 +171,7 @@ export async function patchLocalVaultOutlineNodesInTx(
   }
 
   if (parentDoc) {
-    const outlineText = await collectOutlineTextInTx(tx, documentId);
-    const baseBody =
-      readStr(parentDoc.data, "contentText") ?? readStrOrEmpty(parentDoc.data, "contentMarkdown");
-    await upsertDocumentFtsInTx(tx, {
-      id: documentId,
-      spaceId: docSpaceId ?? "spc_unknown",
-      updatedAt: nowIso,
-      title: readStrOrEmpty(parentDoc.data, "title"),
-      tags: readTagsFromData(parentDoc.data),
-      body: outlineText ? `${baseBody}\n${outlineText}` : baseBody,
-      trashedAt: readStr(parentDoc.data, "trashedAt"),
-      visibility: readStr(parentDoc.data, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User,
-    });
+    await refreshDocumentFtsInTx(tx, documentId, parentDoc.data, docSpaceId, nowIso);
   }
   return { docSpaceId };
 }

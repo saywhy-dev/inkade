@@ -1,6 +1,7 @@
 import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
   INKADE_STANDALONE_BLOB_PATH_PREFIX,
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
@@ -28,6 +29,24 @@ import {
   type LocalVaultBlobStore,
 } from "./local-vault-blobs.ts";
 import type { LocalVaultId } from "./local-vault-id.ts";
+import {
+  readStr,
+  readStrArray,
+  readStrOrEmpty,
+} from "./local-vault-record-readers.ts";
+import {
+  buildDocumentAssetsExport,
+  buildSpacePathMap,
+  buildStandaloneObjectsExportData,
+  orderOutlineNodesDfs,
+  parseOutlineNodeData,
+  readConsistentExportSnapshot,
+  readCurrentCommitSeq,
+  renderOutlineMarkdown,
+  sanitizeFilename,
+  sanitizePathSegment,
+  type ZipOutlineNodeData,
+} from "./local-vault-zip-helpers.ts";
 import type { MobileSharedSyncStores } from "./sync-sqlite-store.ts";
 import {
   DEFAULT_MOBILE_ZIP_LIMITS,
@@ -35,7 +54,7 @@ import {
   type MobileZipUnzipLimits,
 } from "./zip-archive-codec.ts";
 
-/** Aligns with `INLINE_MIGRATION_JOURNAL` latest idx (`0003_worker_jobs_and_fts_leases`). */
+/** Aligns with `packages/db/drizzle/meta/_journal.json` latest idx (`0003_worker_jobs_and_fts_leases`). */
 export const LOCAL_VAULT_DB_SCHEMA_JOURNAL_IDX = 3 as const;
 
 export class LocalVaultArchiveBudgetError extends Error {
@@ -65,41 +84,21 @@ export interface ExportLocalVaultBackupZipResult {
 }
 
 const textEncoder = new TextEncoder();
-
-function readStr(record: Record<string, unknown>, key: string): string | null {
-  const val = record[key];
-  return typeof val === "string" ? val : null;
-}
-
-function readStrOrEmpty(record: Record<string, unknown>, key: string): string {
-  const val = record[key];
-  return typeof val === "string" ? val : "";
-}
+const FILESYSTEM_IO_ERROR_CODES = new Set([
+  "ENOENT",
+  "EACCES",
+  "EPERM",
+  "EISDIR",
+  "ENOSPC",
+  "EIO",
+  "EBADF",
+  "EMFILE",
+  "ENFILE",
+]);
 
 function getOrEmptyList<T>(map: ReadonlyMap<string, readonly T[]>, key: string): readonly T[] {
   const hit = map.get(key);
   return hit !== undefined ? hit : [];
-}
-
-function readStrArray(record: Record<string, unknown>, key: string): string[] {
-  const val = record[key];
-  if (!Array.isArray(val)) return [];
-  return val.filter((item): item is string => typeof item === "string");
-}
-
-function sanitizePathSegment(raw: string, fallback: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return cleaned.length > 0 ? cleaned.slice(0, 80) : fallback;
-}
-
-function sanitizeFilename(raw: string): string {
-  const base = raw.replace(/[\\/]/g, "_").replace(/\.\./g, "_").trim();
-  const safe = base.replace(/[^A-Za-z0-9._-]/g, "_");
-  return safe.length > 0 ? safe.slice(0, 120) : "attachment.bin";
 }
 
 function resolveBudgetLimits(overrides?: Partial<MobileZipUnzipLimits>): MobileZipUnzipLimits {
@@ -122,6 +121,9 @@ class ZipFileCollector {
   constructor(private readonly limits: MobileZipUnzipLimits) {}
 
   add(path: string, bytes: Uint8Array): void {
+    if (Object.prototype.hasOwnProperty.call(this.files, path)) {
+      throw new Error(`Duplicate ZIP archive entry path "${path}"`);
+    }
     if (bytes.byteLength > this.limits.maxEntryBytes) {
       throw new LocalVaultArchiveBudgetError(
         `Archive entry "${path}" (${bytes.byteLength} bytes) exceeds limit ${this.limits.maxEntryBytes}`,
@@ -158,140 +160,28 @@ class ZipFileCollector {
   }
 }
 
-interface OutlineNodeData {
-  readonly id: string;
-  readonly parentNodeId: string | null;
-  readonly orderKey: string;
-  readonly contentMarkdown: string;
-  readonly noteMarkdown: string;
-  readonly checked: boolean | null;
-  readonly deletedAt: string | null;
-}
-
-function parseOutlineNodeData(data: Record<string, unknown>, fallbackId: string): OutlineNodeData {
-  const checkedRaw = data["checked"];
-  return {
-    id: readStr(data, "id") ?? fallbackId,
-    parentNodeId: readStr(data, "parentNodeId"),
-    orderKey: readStr(data, "orderKey") ?? "a0",
-    contentMarkdown: readStrOrEmpty(data, "contentMarkdown"),
-    noteMarkdown: readStrOrEmpty(data, "noteMarkdown"),
-    checked: typeof checkedRaw === "boolean" ? checkedRaw : null,
-    deletedAt: readStr(data, "deletedAt"),
-  };
-}
-
-function orderOutlineNodesDfs(nodes: readonly OutlineNodeData[]): OutlineNodeData[] {
-  const active = nodes.filter((node) => node.deletedAt === null);
-  const byParent = new Map<string | null, OutlineNodeData[]>();
-  for (const node of active) {
-    const key = node.parentNodeId ?? null;
-    let list = byParent.get(key);
-    if (!list) {
-      list = [];
-      byParent.set(key, list);
-    }
-    list.push(node);
+function isExpectedFileIoError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err && typeof err.code === "string" ? err.code : "";
+  if (FILESYSTEM_IO_ERROR_CODES.has(code)) return true;
+  if (err instanceof Error && /^(ENOENT|EACCES|EPERM|EISDIR|ENOSPC|EIO)\b/.test(err.message)) {
+    return true;
   }
-  for (const list of byParent.values()) {
-    list.sort((a, b) => {
-      if (a.orderKey < b.orderKey) return -1;
-      if (a.orderKey > b.orderKey) return 1;
-      return a.id.localeCompare(b.id);
-    });
-  }
-  const ordered: OutlineNodeData[] = [];
-  const visited = new Set<string>();
-  const walk = (parentId: string | null): void => {
-    const children = byParent.get(parentId);
-    if (!children) return;
-    for (const node of children) {
-      if (visited.has(node.id)) continue;
-      visited.add(node.id);
-      ordered.push(node);
-      walk(node.id);
-    }
-  };
-  walk(null);
-  return ordered;
-}
-
-function renderOutlineMarkdown(nodes: readonly OutlineNodeData[]): string {
-  const childrenByParent = new Map<string | null, OutlineNodeData[]>();
-  for (const node of nodes) {
-    const key = node.parentNodeId ?? null;
-    let list = childrenByParent.get(key);
-    if (!list) {
-      list = [];
-      childrenByParent.set(key, list);
-    }
-    list.push(node);
-  }
-  const lines: string[] = [];
-  const visited = new Set<string>();
-  const walk = (parentId: string | null, depth: number): void => {
-    const children = childrenByParent.get(parentId);
-    if (!children) return;
-    for (const node of children) {
-      if (visited.has(node.id)) continue;
-      visited.add(node.id);
-      const indent = "  ".repeat(depth);
-      let prefix = "- ";
-      if (node.checked === true) prefix = "- [x] ";
-      else if (node.checked === false) prefix = "- [ ] ";
-      lines.push(`${indent}${prefix}${node.contentMarkdown}`);
-      if (node.noteMarkdown.trim().length > 0) {
-        lines.push(`${indent}  ${node.noteMarkdown.trim()}`);
-      }
-      walk(node.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  return lines.join("\n");
-}
-
-function buildSpacePathMap(spaces: readonly StoredSyncEntity[]): {
-  readonly manifestEntries: readonly Record<string, unknown>[];
-  readonly pathBySpaceId: ReadonlyMap<string, string>;
-} {
-  const byId = new Map<string, Record<string, unknown>>();
-  for (const entity of spaces) {
-    if (!isPlainRecord(entity.data)) continue;
-    byId.set(entity.entityId, entity.data);
-  }
-  const pathBySpaceId = new Map<string, string>();
-  const resolveSlugPath = (spaceId: string, seen: Set<string>): string => {
-    const cached = pathBySpaceId.get(spaceId);
-    if (cached) return cached;
-    const data = byId.get(spaceId);
-    if (!data || seen.has(spaceId)) return sanitizePathSegment(spaceId, "space");
-    seen.add(spaceId);
-    const slug = sanitizePathSegment(readStr(data, "slug") ?? readStr(data, "name") ?? spaceId, "space");
-    const parentId = readStr(data, "parentId");
-    const fullPath = parentId && byId.has(parentId) ? `${resolveSlugPath(parentId, seen)}/${slug}` : slug;
-    pathBySpaceId.set(spaceId, fullPath);
-    return fullPath;
-  };
-  const manifestEntries: Record<string, unknown>[] = [];
-  for (const [spaceId, data] of byId.entries()) {
-    const slugPath = resolveSlugPath(spaceId, new Set());
-    manifestEntries.push({
-      id: spaceId,
-      slugPath,
-      name: readStr(data, "name") ?? spaceId,
-      slug: readStr(data, "slug") ?? slugPath.split("/").pop() ?? spaceId,
-      ...(readStr(data, "icon") ? { icon: readStr(data, "icon") } : {}),
-      ...(readStr(data, "color") ? { color: readStr(data, "color") } : {}),
-      ...(readStr(data, "defaultKind") ? { defaultKind: readStr(data, "defaultKind") } : {}),
-    });
-  }
-  return { manifestEntries, pathBySpaceId };
+  return false;
 }
 
 function classifyBlobFailureReason(err: unknown): WorkspaceAttachmentMissingReason {
   if (err instanceof LocalVaultBlobIntegrityError) {
     if (err.reason === "missing_file") return "missing_file";
     if (err.reason === "hash_mismatch") return "hash_mismatch";
+  }
+  if (
+    err &&
+    typeof err === "object" &&
+    "code" in err &&
+    err.code === "ENOENT"
+  ) {
+    return "missing_file";
   }
   return "read_error";
 }
@@ -316,42 +206,96 @@ function buildUniqueDocumentPath(
   title: string,
   slug: string | null,
   docId: string,
-  usedPaths: Set<string>,
+  usedPathsLower: Set<string>,
 ): string {
-  const stem = sanitizePathSegment(slug ?? title, docId.slice(-8) || "note");
+  const stem = sanitizePathSegment(slug ?? title, sanitizePathSegment(docId.slice(-8), "note"));
+  const safeId = sanitizePathSegment(docId, "doc");
   let candidate = `${spacePath}/${stem}.md`;
-  if (usedPaths.has(candidate)) {
-    candidate = `${spacePath}/${stem}-${sanitizePathSegment(docId, "doc")}.md`;
+  if (usedPathsLower.has(candidate.toLowerCase())) {
+    candidate = `${spacePath}/${stem}-${safeId}.md`;
   }
-  usedPaths.add(candidate);
+  let suffix = 2;
+  while (usedPathsLower.has(candidate.toLowerCase())) {
+    candidate = `${spacePath}/${stem}-${safeId}-${suffix}.md`;
+    suffix += 1;
+  }
+  usedPathsLower.add(candidate.toLowerCase());
   return candidate;
+}
+
+function buildDocumentFrontmatter(
+  doc: StoredSyncEntity,
+  data: Record<string, unknown>,
+  title: string,
+  kind: string,
+): Record<string, unknown> {
+  const slug = readStr(data, "slug");
+  const icon = readStr(data, "icon");
+  const docStatus = readStr(data, "docStatus");
+  const dailyDate = readStr(data, "dailyDate");
+  const sourceUrl = readStr(data, "sourceUrl");
+  const trashedAt = readStr(data, "trashedAt");
+  const visibility = readStr(data, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User;
+  const properties = isPlainRecord(data["properties"]) ? data["properties"] : null;
+  const sourceMeta = isPlainRecord(data["sourceMeta"]) ? data["sourceMeta"] : null;
+  return {
+    title,
+    kind,
+    ...(slug ? { slug } : {}),
+    ...(icon ? { icon } : {}),
+    pinned: data["pinned"] === true,
+    visibility,
+    tags: readStrArray(data, "tags"),
+    aliases: readStrArray(data, "aliases"),
+    ...(docStatus ? { docStatus } : {}),
+    ...(dailyDate ? { dailyDate } : {}),
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(properties && Object.keys(properties).length > 0 ? { properties } : {}),
+    ...(sourceMeta ? { sourceMeta } : {}),
+    ...(trashedAt !== null ? { trashedAt } : {}),
+    createdAt: readStr(data, "createdAt") ?? doc.updatedAt,
+    updatedAt: doc.updatedAt,
+  };
 }
 
 function packageDocuments(
   collector: ZipFileCollector,
   documents: readonly StoredSyncEntity[],
-  outlineNodesByDoc: ReadonlyMap<string, readonly OutlineNodeData[]>,
+  outlineNodesByDoc: ReadonlyMap<string, readonly ZipOutlineNodeData[]>,
   spacePaths: ReadonlyMap<string, string>,
+  warnings: string[],
 ): {
   readonly docPathById: ReadonlyMap<string, string>;
   readonly outlineNodesManifest: Readonly<Record<string, readonly string[]>>;
 } {
-  const usedPaths = new Set<string>();
+  const usedPathsLower = new Set<string>();
   const docPathById = new Map<string, string>();
   const outlineNodesManifest: Record<string, readonly string[]> = {};
 
   for (const doc of documents) {
     if (!isPlainRecord(doc.data)) continue;
     const data = doc.data;
-    if (readStr(data, "trashedAt") !== null) continue;
     const spaceId = doc.spaceId ?? readStr(data, "spaceId") ?? "default";
     const spacePath = spacePaths.get(spaceId) ?? sanitizePathSegment(spaceId, "notes");
     const title = readStr(data, "title") ?? doc.entityId;
     const kind = readStr(data, "kind") ?? DOCUMENT_KINDS.byKey.Article;
-    const docPath = buildUniqueDocumentPath(spacePath, title, readStr(data, "slug"), doc.entityId, usedPaths);
+    const docPath = buildUniqueDocumentPath(
+      spacePath,
+      title,
+      readStr(data, "slug"),
+      doc.entityId,
+      usedPathsLower,
+    );
     docPathById.set(doc.entityId, docPath);
 
-    const orderedNodes = orderOutlineNodesDfs(getOrEmptyList(outlineNodesByDoc, doc.entityId));
+    const { ordered: orderedNodes, orphanOrCycleCount } = orderOutlineNodesDfs(
+      getOrEmptyList(outlineNodesByDoc, doc.entityId),
+    );
+    if (orphanOrCycleCount > 0) {
+      warnings.push(
+        `Recovered ${orphanOrCycleCount} orphaned or cyclic outline node(s) in document "${doc.entityId}"`,
+      );
+    }
     if (orderedNodes.length > 0) {
       outlineNodesManifest[docPath] = orderedNodes.map((n) => n.id);
     }
@@ -361,18 +305,13 @@ function packageDocuments(
         ? renderOutlineMarkdown(orderedNodes)
         : baseMarkdown;
 
-    const frontmatter: Record<string, unknown> = {
-      title,
-      kind,
-      tags: readStrArray(data, "tags"),
-      aliases: readStrArray(data, "aliases"),
-      ...(readStr(data, "docStatus") ? { docStatus: readStr(data, "docStatus") } : {}),
-      ...(readStr(data, "dailyDate") ? { dailyDate: readStr(data, "dailyDate") } : {}),
-      ...(readStr(data, "sourceUrl") ? { sourceUrl: readStr(data, "sourceUrl") } : {}),
-      createdAt: readStr(data, "createdAt") ?? doc.updatedAt,
-      updatedAt: doc.updatedAt,
-    };
-    collector.addText(docPath, serializeMarkdownWithFrontmatter({ bodyMarkdown, frontmatter }));
+    collector.addText(
+      docPath,
+      serializeMarkdownWithFrontmatter({
+        bodyMarkdown,
+        frontmatter: buildDocumentFrontmatter(doc, data, title, kind),
+      }),
+    );
   }
 
   return { docPathById, outlineNodesManifest };
@@ -387,7 +326,6 @@ async function packageBlobs(
 ): Promise<{
   readonly manifest: WorkspaceAttachmentManifest;
   readonly missingBlobIds: readonly string[];
-  readonly packedShaSet: ReadonlySet<string>;
 }> {
   const entries: WorkspaceAttachmentEntry[] = [];
   const missing: WorkspaceMissingAttachment[] = [];
@@ -425,6 +363,9 @@ async function packageBlobs(
       if (err instanceof LocalVaultArchiveBudgetError) {
         throw err;
       }
+      if (!(err instanceof LocalVaultBlobIntegrityError) && !isExpectedFileIoError(err)) {
+        throw err;
+      }
       const reason = classifyBlobFailureReason(err);
       missing.push({ attachmentId: record.attachmentId, reason });
       missingBlobIds.push(record.attachmentId);
@@ -442,7 +383,6 @@ async function packageBlobs(
       missingAttachments: missing,
     },
     missingBlobIds,
-    packedShaSet,
   };
 }
 
@@ -458,8 +398,8 @@ export async function exportLocalVaultBackupZip(
   const collector = new ZipFileCollector(limits);
   const warnings: string[] = [];
 
-  const allEntities = await input.stores.replicaStore.listAllEntities();
-  const byType = groupEntitiesByType(allEntities);
+  const snapshot = await readConsistentExportSnapshot(input.stores.executor);
+  const byType = groupEntitiesByType(snapshot.entities);
   const spaces = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.Space);
   const documents = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.Document);
   const outlineNodes = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.OutlineNode);
@@ -467,12 +407,15 @@ export async function exportLocalVaultBackupZip(
   const projects = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.Project);
   const links = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.EntityLink);
   const schemas = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.EntityPropertySchema);
-  const customObjects = allEntities.filter((e) => e.entityType.startsWith("custom:"));
+  const objectTypes = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.ObjectType);
+  const objectBlobs = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.ObjectBlob);
+  const documentAssets = getOrEmptyList(byType, CORE_ENTITY_TYPES.byKey.DocumentAsset);
+  const customObjects = snapshot.entities.filter((e) => e.entityType.startsWith("custom:"));
 
-  const { manifestEntries: spaceManifest, pathBySpaceId } = buildSpacePathMap(spaces);
+  const { manifestEntries: spaceManifest, pathBySpaceId } = buildSpacePathMap(spaces, warnings);
   collector.addJson("_inkade/spaces.json", spaceManifest);
 
-  const outlineNodesByDoc = new Map<string, OutlineNodeData[]>();
+  const outlineNodesByDoc = new Map<string, ZipOutlineNodeData[]>();
   for (const nodeEntity of outlineNodes) {
     if (!isPlainRecord(nodeEntity.data)) continue;
     const docId = readStr(nodeEntity.data, "documentId") ?? nodeEntity.scopeRootId;
@@ -490,46 +433,60 @@ export async function exportLocalVaultBackupZip(
     documents,
     outlineNodesByDoc,
     pathBySpaceId,
+    warnings,
   );
   collector.addJson("_inkade/outline-nodes.json", { version: 1, documents: outlineNodesManifest });
   collector.addJson("_inkade/document-schemas.json", {
     version: 1,
     schemas: schemas.map((s) => s.data),
   });
-  collector.addJson("_inkade/document-assets.json", { version: 1, assets: [] });
 
-  const blobRecords = await input.blobs.listBlobs();
-  const blobExport = await packageBlobs(collector, blobRecords, input.blobs, docPathById, warnings);
+  const assetsExport = buildDocumentAssetsExport(documentAssets, docPathById, warnings);
+  collector.addJson("_inkade/document-assets.json", { version: 1, assets: assetsExport.assets });
+
+  const blobExport = await packageBlobs(
+    collector,
+    snapshot.blobRecords,
+    input.blobs,
+    docPathById,
+    warnings,
+  );
   collector.addJson(INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH, blobExport.manifest);
 
-  const completeness: "complete" | "partial" = blobExport.manifest.completeness;
+  const standaloneObjects = buildStandaloneObjectsExportData({
+    objectTypeEntities: objectTypes,
+    customObjects,
+    schemas,
+    links,
+    objectBlobs,
+    pathBySpaceId,
+    warnings,
+  });
+
+  const postCommitSeq = await readCurrentCommitSeq(input.stores.executor);
+  let concurrentMutation = false;
+  if (postCommitSeq !== snapshot.commitSeq) {
+    concurrentMutation = true;
+    warnings.push(
+      `Local vault changed during export (commitSeq ${snapshot.commitSeq} -> ${postCommitSeq}); marking backup partial`,
+    );
+  }
+
+  const completeness: "complete" | "partial" =
+    blobExport.manifest.completeness === "complete" &&
+    !assetsExport.hadUnexportable &&
+    !standaloneObjects.hadUnexportable &&
+    !concurrentMutation
+      ? "complete"
+      : "partial";
+
   collector.addJson(INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH, {
     version: INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION,
     completeness,
-    objectTypes: [],
-    objects: customObjects.map((entity) => {
-      const data = isPlainRecord(entity.data) ? entity.data : {};
-      const spacePath = entity.spaceId ? pathBySpaceId.get(entity.spaceId) : undefined;
-      return {
-        objectId: entity.entityId,
-        typeId: entity.entityType,
-        spacePath: spacePath !== undefined ? spacePath : "",
-        spaceId: entity.spaceId,
-        title: readStr(data, "title") ?? entity.entityId,
-        summary: readStrOrEmpty(data, "summary"),
-        icon: readStr(data, "icon"),
-        trustTier: readStr(data, "trustTier") ?? "owner_authored",
-        visibility: readStr(data, "visibility") ?? "user",
-        data: isPlainRecord(data["data"]) ? data["data"] : {},
-        tags: readStrArray(data, "tags"),
-        coverBlobId: readStr(data, "coverBlobId"),
-        createdAt: readStr(data, "createdAt") ?? entity.updatedAt,
-        updatedAt: entity.updatedAt,
-        files: [],
-      };
-    }),
-    objectLinks: [],
-    missingFiles: [],
+    objectTypes: standaloneObjects.objectTypes,
+    objects: standaloneObjects.objects,
+    objectLinks: standaloneObjects.objectLinks,
+    missingFiles: standaloneObjects.missingFiles,
   });
 
   collector.addJson("_inkade/tasks.json", {

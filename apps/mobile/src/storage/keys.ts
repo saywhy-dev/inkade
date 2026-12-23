@@ -29,6 +29,7 @@ export const MOBILE_KV_KEYS = {
   pendingVoiceQueue: "inkade:mobile:pending-voice-queue",
   pendingVoiceQueueBackup: "inkade:mobile:pending-voice-queue-corrupt-backup",
   recentSearches: "inkade:mobile:recent-searches",
+  widgetActionSecret: "inkade:mobile:widget-action-secret",
 } as const;
 
 /**

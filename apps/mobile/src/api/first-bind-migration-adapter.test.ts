@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fromByteArray } from "base64-js";
 import { asSpaceId, CORE_ENTITY_TYPES, isPlainRecord } from "@inkade/core";
 import { openFirstBindMigrationStore } from "../storage/first-bind-migration-store.ts";
 import { createLocalVaultId } from "../storage/local-vault-id.ts";
@@ -16,7 +17,6 @@ import { writeFirstBindMigrationCheckpoint } from "../storage/local-vault-regist
 import {
   buildMigrationBindingTuple,
   detectLossyFirstBindFields,
-  encodeBytesToBase64,
   executeFirstBindMigrationAdapter,
   formatMigrationBlobIdempotencyKey,
   formatMigrationEntityIdempotencyKey,
@@ -33,7 +33,7 @@ describe("first-bind-migration-adapter", () => {
       "mig:run_1:document:doc_local_1",
     );
     expect(formatMigrationBlobIdempotencyKey("run_1", "abc123")).toBe("mig:run_1:blob:abc123");
-    expect(encodeBytesToBase64(new TextEncoder().encode("inkade"))).toBe("aW5rYWRl");
+    expect(fromByteArray(new TextEncoder().encode("inkade"))).toBe("aW5rYWRl");
   });
 
   test("probes /api/v1/whoami and /api/v1/migration/target-preflight to compute binding tuple", async () => {
@@ -232,6 +232,11 @@ describe("first-bind-migration-adapter", () => {
             new Response(JSON.stringify({ binding: { id: "eb_1" } }), { status: 200 }),
           );
         }
+        if (method === "GET" && url.pathname === "/api/v1/objects") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ objects: [], nextCursor: null }), { status: 200 }),
+          );
+        }
         if (method === "GET") {
           return Promise.resolve(
             new Response(
@@ -290,7 +295,7 @@ describe("first-bind-migration-adapter", () => {
       expect(readbackOutlineNodesCalled).toBe(true);
       expect(purgedIds).toEqual(["doc_seed_1"]);
       expect(postedBodies.get("/api/v1/attachments")?.["contentBase64"]).toBe(
-        encodeBytesToBase64(new TextEncoder().encode("hello blob")),
+        fromByteArray(new TextEncoder().encode("hello blob")),
       );
       expect(postedBodies.get("/api/v1/attachments/att_remote_1/bind")).toEqual({
         entityType: "document",
@@ -701,6 +706,11 @@ describe("first-bind-migration-adapter", () => {
               new Response(JSON.stringify({ links: [{ id: "lnk_remote_full" }], total: 1 }), { status: 200 }),
             );
           }
+          if (method === "GET" && url.pathname === "/api/v1/objects") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ objects: [], nextCursor: null }), { status: 200 }),
+            );
+          }
           if (method === "GET" && url.pathname === "/api/v1/attachments") {
             return Promise.resolve(
               new Response(
@@ -903,6 +913,388 @@ describe("first-bind-migration-adapter", () => {
         expect(
           hasGet("/api/v1/tasks", "?limit=1&includeCompleted=true&includeTrashed=true"),
         ).toBe(true);
+        expect(hasGet("/api/v1/objects", "?limit=1&includeTrashed=true")).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects invalid 200 JSON, malformed whoami/preflight, and malformed workflow states", async () => {
+    const captureError = async (promise: Promise<unknown>): Promise<unknown> => {
+      try {
+        await promise;
+        return null;
+      } catch (err) {
+        return err;
+      }
+    };
+    const invalidJsonFetch: typeof globalThis.fetch = Object.assign(
+      () => Promise.resolve(new Response("<html>not json</html>", { status: 200 })),
+      { preconnect: () => undefined },
+    );
+    expect(
+      await captureError(
+        probeFirstBindMigrationTarget({
+          baseUrl: "https://inkade.example.com",
+          authHeaders: {},
+          fetchImpl: invalidJsonFetch,
+        }),
+      ),
+    ).toMatchObject({ status: 502, code: "INVALID_REMOTE_RESPONSE" });
+
+    const malformedWhoamiFetch: typeof globalThis.fetch = Object.assign(
+      () => Promise.resolve(new Response(JSON.stringify({ workspaceId: "ws_1" }), { status: 200 })),
+      { preconnect: () => undefined },
+    );
+    expect(
+      await captureError(
+        probeFirstBindMigrationTarget({
+          baseUrl: "https://inkade.example.com",
+          authHeaders: {},
+          fetchImpl: malformedWhoamiFetch,
+        }),
+      ),
+    ).toMatchObject({ status: 502, code: "INVALID_REMOTE_RESPONSE" });
+
+    const malformedPreflightFetch: typeof globalThis.fetch = Object.assign(
+      (input: RequestInfo | URL) => {
+        const url = new URL(resolveRequestUrl(input));
+        if (url.pathname === "/api/v1/whoami") {
+          return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ workspaceId: "ws_mig_target", state: "bogus" }), {
+            status: 200,
+          }),
+        );
+      },
+      { preconnect: () => undefined },
+    );
+    expect(
+      await captureError(
+        probeFirstBindMigrationTarget({
+          baseUrl: "https://inkade.example.com",
+          authHeaders: {},
+          fetchImpl: malformedPreflightFetch,
+        }),
+      ),
+    ).toMatchObject({ status: 502, code: "INVALID_REMOTE_RESPONSE" });
+
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-wf-malformed-"));
+    const fixture = await openTempVaultFixture(tmpDir);
+    const { vaultId, migDb, makeExecutor, handle, writer, blobs, readKey, writeKey, close } = fixture;
+    try {
+      await writer.upsertSpace({ id: "spc_wf", slug: "wf", name: "WF" });
+      await writer.upsertTask({ id: "tsk_wf", spaceId: "spc_wf", title: "Need states" });
+      const fetchImpl: typeof globalThis.fetch = Object.assign(
+        (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(resolveRequestUrl(input));
+          const method = init?.method ?? "GET";
+          if (method === "GET" && url.pathname === "/api/v1/whoami") {
+            return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/migration/target-preflight") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  workspaceId: "ws_mig_target",
+                  state: "truly_empty",
+                  pristineSeedDocuments: [],
+                  userDocumentCount: 0,
+                  userTaskCount: 0,
+                  userProjectCount: 0,
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ space: { id: "spc_rwf" } }), { status: 201 }),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/workflow-states") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ states: [{ id: "wst_bad" }] }), { status: 200 }),
+            );
+          }
+          return Promise.resolve(new Response("{}", { status: 200 }));
+        },
+        { preconnect: () => undefined },
+      );
+      const migStore = await openFirstBindMigrationStore(vaultId, {
+        executor: makeExecutor(migDb),
+      });
+      const bunTest = await import("bun:test");
+      const spy = bunTest
+        .spyOn(await import("../storage/first-bind-migration-store.ts"), "openFirstBindMigrationStore")
+        .mockResolvedValueOnce(migStore);
+      try {
+        const res = await executeFirstBindMigrationAdapter("start", {
+          runId: "run_wf_bad",
+          baseUrl: "https://inkade.example.com",
+          authHeaders: { Authorization: "Bearer tok_mig_1" },
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: vaultId,
+          sourceHandle: handle,
+          blobs,
+          fetchImpl,
+          backupStorage: {
+            writeBackup: () => Promise.resolve(),
+            readBackupSha256: () => Promise.resolve(null),
+          },
+          readKey,
+          writeKey,
+        });
+        expect(res.phase).toBe("paused_retryable");
+        expect(res.errorCode).toBe("INVALID_REMOTE_RESPONSE");
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("counts custom:* objects via cursor pagination, caps blob readback concurrency <= 6, preserves archived project semantics, and flags 500-link cap", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-h6-readback-"));
+    const fixture = await openTempVaultFixture(tmpDir);
+    const { vaultId, migDb, makeExecutor, handle, writer, blobs, readKey, writeKey, close } = fixture;
+    try {
+      await writer.upsertSpace({ id: "spc_h6", slug: "h6", name: "H6" });
+      await insertStoredEntity(handle, {
+        entityType: CORE_ENTITY_TYPES.byKey.Project,
+        entityId: "prj_arch",
+        spaceId: "spc_h6",
+        data: { id: "prj_arch", spaceId: "spc_h6", name: "Archived", statusId: "archived" },
+      });
+      await insertStoredEntity(handle, {
+        entityType: "custom:book",
+        entityId: "obj_1",
+        spaceId: "spc_h6",
+        data: { title: "Book 1" },
+      });
+      await insertStoredEntity(handle, {
+        entityType: "custom:book",
+        entityId: "obj_2",
+        spaceId: "spc_h6",
+        data: { title: "Book 2" },
+      });
+      for (let i = 0; i < 10; i += 1) {
+        const docId = `doc_b_${i}`;
+        await writer.upsertDocument({ id: docId, spaceId: "spc_h6", kind: "article", title: `Doc ${i}` });
+        await blobs.putBlob({
+          attachmentId: `att_b_${i}`,
+          documentId: docId,
+          filename: `b-${i}.txt`,
+          mimeType: "text/plain",
+          bytes: new TextEncoder().encode(`payload-${i}`),
+        });
+      }
+      await writer.upsertEntityLink({
+        id: "lnk_h6",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
+        srcId: "doc_b_0",
+        srcSpaceId: "spc_h6",
+        dstType: CORE_ENTITY_TYPES.byKey.Document,
+        dstId: "doc_b_1",
+        dstSpaceId: "spc_h6",
+        relationKind: "relates_to",
+      });
+
+      let inFlightBlobChecks = 0;
+      let maxInFlightBlobChecks = 0;
+      let archivedProjectBody: Record<string, unknown> | null = null;
+      let projectArchivePatchCount = 0;
+      let linkLimitMode = false;
+      const docToBlobRemote = new Map<string, string>();
+      const blobPostOrder: string[] = [];
+
+      const fetchImpl: typeof globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(resolveRequestUrl(input));
+          const method = init?.method ?? "GET";
+          const body =
+            typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+          if (method === "GET" && url.pathname === "/api/v1/whoami") {
+            return new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/migration/target-preflight") {
+            return new Response(
+              JSON.stringify({
+                workspaceId: "ws_mig_target",
+                state: "truly_empty",
+                pristineSeedDocuments: [],
+                userDocumentCount: 0,
+                userTaskCount: 0,
+                userProjectCount: 0,
+              }),
+              { status: 200 },
+            );
+          }
+          if (method === "POST" && url.pathname === "/api/v1/attachments") {
+            const filename = typeof body?.["filename"] === "string" ? body["filename"] : "";
+            const idx = filename.replace(/[^0-9]/g, "");
+            const remoteId = `att_r_${idx}`;
+            blobPostOrder.push(remoteId);
+            return new Response(JSON.stringify({ attachment: { id: remoteId } }), { status: 201 });
+          }
+          if (method === "POST" && url.pathname.endsWith("/bind")) {
+            const remoteBlobId = url.pathname.split("/")[4] ?? "";
+            const remoteDocId = typeof body?.["entityId"] === "string" ? body["entityId"] : "";
+            docToBlobRemote.set(remoteDocId, remoteBlobId);
+            return new Response(JSON.stringify({ binding: { id: `eb_${remoteBlobId}` } }), {
+              status: 200,
+            });
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces") {
+            return new Response(JSON.stringify({ space: { id: "spc_r_h6" } }), { status: 201 });
+          }
+          if (method === "POST" && url.pathname === "/api/v1/documents") {
+            const title = typeof body?.["title"] === "string" ? body["title"] : "";
+            const idx = title.replace(/[^0-9]/g, "");
+            return new Response(JSON.stringify({ document: { id: `doc_r_${idx}` } }), {
+              status: 201,
+            });
+          }
+          if (method === "POST" && url.pathname === "/api/v1/projects") {
+            archivedProjectBody = body;
+            return new Response(JSON.stringify({ project: { id: "prj_r_arch" } }), { status: 201 });
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/projects/prj_r_arch") {
+            projectArchivePatchCount += 1;
+            return new Response(JSON.stringify({ project: { id: "prj_r_arch" } }), { status: 200 });
+          }
+          if (method === "POST" && url.pathname === "/api/v1/objects") {
+            const title = typeof body?.["title"] === "string" ? body["title"] : "";
+            const idx = title.replace(/[^0-9]/g, "");
+            return new Response(JSON.stringify({ object: { id: `obj_r_${idx}` } }), { status: 201 });
+          }
+          if (method === "POST" && url.pathname === "/api/v1/entity-links") {
+            return new Response(JSON.stringify({ link: { id: "lnk_r_h6" } }), { status: 201 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/spaces") {
+            return new Response(JSON.stringify({ spaces: [{ id: "spc_r_h6" }] }), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/documents") {
+            return new Response(JSON.stringify({ documents: [], total: 10 }), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/projects") {
+            return new Response(JSON.stringify({ projects: [{ id: "prj_r_arch" }] }), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/tasks") {
+            return new Response(JSON.stringify({ tasks: [], total: 0 }), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/objects") {
+            if (url.searchParams.get("limit") === "1") {
+              return new Response(
+                JSON.stringify({ objects: [{ id: "obj_r_1" }], nextCursor: "cur_1" }),
+                { status: 200 },
+              );
+            }
+            if (url.searchParams.get("cursor") === "cur_2") {
+              return new Response(
+                JSON.stringify({ objects: [{ id: "obj_r_2" }], nextCursor: null }),
+                { status: 200 },
+              );
+            }
+            return new Response(
+              JSON.stringify({ objects: [{ id: "obj_r_1" }], nextCursor: "cur_2" }),
+              { status: 200 },
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/entity-links") {
+            if (linkLimitMode) {
+              const fiveHundred = Array.from({ length: 500 }, (_, i) => ({ id: `lnk_${i}` }));
+              return new Response(JSON.stringify({ links: fiveHundred }), { status: 200 });
+            }
+            return new Response(JSON.stringify({ links: [{ id: "lnk_r_h6" }] }), { status: 200 });
+          }
+          if (method === "GET" && url.pathname === "/api/v1/attachments") {
+            const entityId = url.searchParams.get("entityId");
+            if (!entityId) {
+              return new Response(
+                JSON.stringify({
+                  attachments: blobPostOrder.map((id) => ({ id })),
+                }),
+                { status: 200 },
+              );
+            }
+            inFlightBlobChecks += 1;
+            maxInFlightBlobChecks = Math.max(maxInFlightBlobChecks, inFlightBlobChecks);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            inFlightBlobChecks -= 1;
+            const mappedBlob = docToBlobRemote.get(entityId);
+            return new Response(
+              JSON.stringify({ attachments: mappedBlob ? [{ id: mappedBlob }] : [] }),
+              { status: 200 },
+            );
+          }
+          return new Response("{}", { status: 200 });
+        },
+        { preconnect: () => undefined },
+      );
+
+      const migStore = await openFirstBindMigrationStore(vaultId, {
+        executor: makeExecutor(migDb),
+      });
+      const bunTest = await import("bun:test");
+      const spy = bunTest
+        .spyOn(await import("../storage/first-bind-migration-store.ts"), "openFirstBindMigrationStore")
+        .mockResolvedValue(migStore);
+      try {
+        // First run hits 500-link cap and pauses explicitly.
+        linkLimitMode = true;
+        const capped = await executeFirstBindMigrationAdapter("start", {
+          runId: "run_h6_cap",
+          baseUrl: "https://inkade.example.com",
+          authHeaders: { Authorization: "Bearer tok_mig_1" },
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: vaultId,
+          sourceHandle: handle,
+          blobs,
+          fetchImpl,
+          backupStorage: {
+            writeBackup: () => Promise.resolve(),
+            readBackupSha256: () => Promise.resolve(null),
+          },
+          readKey,
+          writeKey,
+        });
+        expect(capped.phase).toBe("paused_retryable");
+        expect(capped.errorCode).toBe("LINK_READBACK_LIMIT_EXCEEDED");
+
+        // Second run completes with paginated custom:* count & bounded blob concurrency.
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        inFlightBlobChecks = 0;
+        maxInFlightBlobChecks = 0;
+        linkLimitMode = false;
+        const resumed = await executeFirstBindMigrationAdapter("resume", {
+          runId: "run_h6_cap",
+          baseUrl: "https://inkade.example.com",
+          authHeaders: { Authorization: "Bearer tok_mig_1" },
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: vaultId,
+          sourceHandle: handle,
+          blobs,
+          fetchImpl,
+          backupStorage: {
+            writeBackup: () => Promise.resolve(),
+            readBackupSha256: () => Promise.resolve(null),
+          },
+          readKey,
+          writeKey,
+        });
+        expect(resumed.phase).toBe("completed");
+        expect(maxInFlightBlobChecks).toBeGreaterThan(1);
+        expect(maxInFlightBlobChecks).toBeLessThanOrEqual(6);
+        expect(archivedProjectBody).not.toHaveProperty("status");
+        expect(projectArchivePatchCount).toBe(1);
       } finally {
         spy.mockRestore();
       }

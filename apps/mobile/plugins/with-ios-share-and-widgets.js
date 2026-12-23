@@ -464,6 +464,7 @@ struct InkadeWidgetTask: Codable, Identifiable {
   let title: String
   let completed: Bool
   let scheduledSlot: String?
+  let toggleProof: String?
 }
 
 struct InkadeWidgetSnapshot: Codable {
@@ -546,6 +547,14 @@ struct InkadeTodayWidgetView: View {
                     .lineLimit(1)
                 }
               }
+            } else {
+              HStack(spacing: 6) {
+                Text(task.completed ? "[x]" : "[ ]")
+                  .font(.caption.monospaced())
+                Text(task.title)
+                  .font(.subheadline)
+                  .lineLimit(1)
+              }
             }
           }
         }
@@ -556,6 +565,10 @@ struct InkadeTodayWidgetView: View {
   }
 
   private func buildToggleUrl(workspaceId: String, task: InkadeWidgetTask) -> URL? {
+    guard let proof = task.toggleProof?.trimmingCharacters(in: .whitespacesAndNewlines),
+          proof.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil else {
+      return nil
+    }
     var comps = URLComponents()
     comps.scheme = "inkade"
     comps.host = "widget-action"
@@ -564,6 +577,7 @@ struct InkadeTodayWidgetView: View {
       URLQueryItem(name: "taskId", value: task.taskId),
       URLQueryItem(name: "expectedCompleted", value: task.completed ? "false" : "true"),
       URLQueryItem(name: "workspaceId", value: workspaceId),
+      URLQueryItem(name: "proof", value: proof),
     ]
     return comps.url
   }

@@ -599,7 +599,6 @@ export const mobileZhCN = {
     nonEmptyLoginOnlyBtn: "仅登录远端（保留本机快照，不上传）",
     nonEmptyCancelBtn: "取消，留在本机",
     nonEmptySwitchHintToast: "请选择或新建一个空白工作区后再重新发起绑定。",
-    nonEmptyLoginOnlyToast: "已选择仅登录远端；你的本机库保留为只读快照。",
     migrationCompletedToast: "首次绑定迁移已完成。",
     startMigrationBtn: "开始迁移并开启同步",
     migrationTargetEmptyTitle: "目标工作区为空，可以开始迁移",

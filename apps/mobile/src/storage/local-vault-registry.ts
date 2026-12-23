@@ -77,6 +77,10 @@ const VALID_MIGRATION_PHASES = new Set<FirstBindMigrationPhase>([
   "blocked_auth",
   "paused_retryable",
 ]);
+const VALID_NON_EMPTY_DECISIONS = new Set<
+  NonNullable<FirstBindMigrationCheckpoint["nonEmptyDecision"]>
+>(["switch_workspace", "keep_local_only", "login_without_upload"]);
+const VALID_SESSION_MODE_INTENTS = new Set<PersistedSessionModeIntent>(["local_only", "remote"]);
 const VALID_RESUME_PHASES = new Set<
   Exclude<
     FirstBindMigrationPhase,
@@ -266,6 +270,9 @@ export function writeActiveSessionModeIntent(
   mode: PersistedSessionModeIntent,
   writeKey: (key: string, value: string) => void = writeKvStringStrict,
 ): void {
+  if (!VALID_SESSION_MODE_INTENTS.has(mode)) {
+    throw new Error(`Invalid persisted session mode intent: "${String(mode)}"`);
+  }
   writeKey(MOBILE_KV_KEYS.activeSessionMode, mode);
 }
 
@@ -326,16 +333,34 @@ export function readFirstBindMigrationCheckpoint(
     return { status: "corrupt", key, detail: "invalid_binding_tuple", raw };
   }
   const rawResume = obj["resumeFromPhase"];
-  const resumeFromPhase =
-    typeof rawResume === "string" &&
-    VALID_RESUME_PHASES.has(
-      rawResume as Exclude<
-        FirstBindMigrationPhase,
-        "completed" | "aborted" | "blocked_non_empty" | "blocked_auth" | "paused_retryable"
-      >,
-    )
-      ? (rawResume as FirstBindMigrationCheckpoint["resumeFromPhase"])
-      : undefined;
+  let resumeFromPhase: FirstBindMigrationCheckpoint["resumeFromPhase"];
+  if (rawResume !== undefined && rawResume !== null) {
+    if (
+      typeof rawResume !== "string" ||
+      !VALID_RESUME_PHASES.has(
+        rawResume as Exclude<
+          FirstBindMigrationPhase,
+          "completed" | "aborted" | "blocked_non_empty" | "blocked_auth" | "paused_retryable"
+        >,
+      )
+    ) {
+      return { status: "corrupt", key, detail: "invalid_resume_from_phase", raw };
+    }
+    resumeFromPhase = rawResume as FirstBindMigrationCheckpoint["resumeFromPhase"];
+  }
+  const rawDecision = obj["nonEmptyDecision"];
+  let nonEmptyDecision: FirstBindMigrationCheckpoint["nonEmptyDecision"];
+  if (rawDecision !== undefined && rawDecision !== null) {
+    if (
+      typeof rawDecision !== "string" ||
+      !VALID_NON_EMPTY_DECISIONS.has(
+        rawDecision as NonNullable<FirstBindMigrationCheckpoint["nonEmptyDecision"]>,
+      )
+    ) {
+      return { status: "corrupt", key, detail: "invalid_non_empty_decision", raw };
+    }
+    nonEmptyDecision = rawDecision as NonNullable<FirstBindMigrationCheckpoint["nonEmptyDecision"]>;
+  }
   return {
     status: "ok",
     value: {
@@ -347,13 +372,7 @@ export function readFirstBindMigrationCheckpoint(
       binding,
       ...(typeof obj["backupZipPath"] === "string" ? { backupZipPath: obj["backupZipPath"] } : {}),
       ...(typeof obj["backupSha256"] === "string" ? { backupSha256: obj["backupSha256"] } : {}),
-      ...(typeof obj["nonEmptyDecision"] === "string"
-        ? {
-            nonEmptyDecision: obj[
-              "nonEmptyDecision"
-            ] as FirstBindMigrationCheckpoint["nonEmptyDecision"],
-          }
-        : {}),
+      ...(nonEmptyDecision ? { nonEmptyDecision } : {}),
       ...(typeof obj["errorCode"] === "string" ? { errorCode: obj["errorCode"] } : {}),
       ...(typeof obj["errorMessage"] === "string" ? { errorMessage: obj["errorMessage"] } : {}),
       updatedAt,

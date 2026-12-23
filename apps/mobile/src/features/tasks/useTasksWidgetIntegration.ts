@@ -7,11 +7,11 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
+import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
 import { useLocalFirstTaskMutations, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { purgeStagedShareIntentsOnSessionChange } from "../../lib/staged-share-intent.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
@@ -21,7 +21,10 @@ import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.t
 import {
   applyWidgetTaskToggleAction,
   clearAllWidgetSnapshots,
+  getWidgetSnapshotEpoch,
+  isValidWidgetActionProofFormat,
   syncWidgetSnapshot,
+  type BuildWidgetSnapshotInput,
   type WidgetSnapshotTaskInput,
 } from "../../shell/widget-snapshot.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -34,6 +37,85 @@ export interface UseTasksWidgetIntegrationParams {
   readonly workspaceId?: string | undefined;
   readonly widgetError?: string | undefined;
   readonly taskId?: string | undefined;
+  readonly proof?: string | undefined;
+}
+
+let primaryWidgetSyncCount = 0;
+const primarySyncListeners = new Set<() => void>();
+let sharedLastPublishedEpoch = -1;
+let sharedLastPublishedSig: string | null = null;
+let pendingPublishEpoch = -1;
+let pendingPublishSig: string | null = null;
+let pendingPublishInput: BuildWidgetSnapshotInput | null = null;
+let publishScheduled = false;
+
+function subscribePrimaryWidgetSync(listener: () => void): () => void {
+  primarySyncListeners.add(listener);
+  return () => {
+    primarySyncListeners.delete(listener);
+  };
+}
+
+function hasPrimaryWidgetSync(): boolean {
+  return primaryWidgetSyncCount > 0;
+}
+
+function notifyPrimarySyncListeners(): void {
+  for (const listener of primarySyncListeners) {
+    listener();
+  }
+}
+
+function resetWidgetSnapshotPublishState(): void {
+  sharedLastPublishedEpoch = -1;
+  sharedLastPublishedSig = null;
+  pendingPublishEpoch = -1;
+  pendingPublishSig = null;
+  pendingPublishInput = null;
+}
+
+function publishWidgetSnapshotIfChanged(input: BuildWidgetSnapshotInput): void {
+  const epoch = getWidgetSnapshotEpoch();
+  const sig = JSON.stringify([input.workspaceId, input.workspaceName, input.tasks]);
+  if (sharedLastPublishedEpoch === epoch && sharedLastPublishedSig === sig) return;
+  if (pendingPublishEpoch === epoch && pendingPublishSig === sig) return;
+  pendingPublishEpoch = epoch;
+  pendingPublishSig = sig;
+  pendingPublishInput = input;
+  if (publishScheduled) return;
+  publishScheduled = true;
+  queueMicrotask(() => {
+    publishScheduled = false;
+    const nextInput = pendingPublishInput;
+    const nextEpoch = pendingPublishEpoch;
+    const nextSig = pendingPublishSig;
+    pendingPublishInput = null;
+    pendingPublishEpoch = -1;
+    pendingPublishSig = null;
+    if (!nextInput || nextSig === null) return;
+    if (nextEpoch !== getWidgetSnapshotEpoch()) return;
+    if (sharedLastPublishedEpoch === nextEpoch && sharedLastPublishedSig === nextSig) return;
+    sharedLastPublishedEpoch = nextEpoch;
+    sharedLastPublishedSig = nextSig;
+    void syncWidgetSnapshot(nextInput).catch((err) => {
+      console.warn("[widget-snapshot] failed syncing widget snapshot", err);
+    });
+  });
+}
+
+function firstSearchParam(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function isTaskNotFoundError(err: unknown): boolean {
+  if (isInkadeApiError(err)) {
+    return err.status === 404 || err.code === "NOT_FOUND";
+  }
+  if (err && typeof err === "object") {
+    const candidate = err as { readonly status?: unknown; readonly code?: unknown };
+    return candidate.status === 404 || candidate.code === "NOT_FOUND";
+  }
+  return false;
 }
 
 function projectWidgetTaskInputs(tasks: readonly TaskRecord[]): WidgetSnapshotTaskInput[] {
@@ -56,8 +138,9 @@ function resolveWorkspaceDisplay(params: {
   readonly localVaultTitle: string;
 }): { readonly workspaceId: string | null; readonly workspaceName: string } {
   if (params.isLocalOnly) {
+    const localId = params.activeLocalVaultId;
     return {
-      workspaceId: params.activeLocalVaultId ? params.activeLocalVaultId : "local_vault",
+      workspaceId: localId && localId.length > 0 ? localId : "local_vault",
       workspaceName: params.localVaultTitle,
     };
   }
@@ -65,11 +148,11 @@ function resolveWorkspaceDisplay(params: {
     return { workspaceId: null, workspaceName: "Inkade" };
   }
   const whoami = params.connection.whoami;
-  const workspaceId = params.storeActiveWorkspaceId
-    ? params.storeActiveWorkspaceId
-    : whoami.workspaceId;
-  const workspaces = whoami.workspaces ? whoami.workspaces : [];
-  const matched = workspaces.find((item) => item.workspaceId === workspaceId);
+  const workspaceId =
+    params.storeActiveWorkspaceId && params.storeActiveWorkspaceId.length > 0
+      ? params.storeActiveWorkspaceId
+      : whoami.workspaceId;
+  const matched = whoami.workspaces?.find((item) => item.workspaceId === workspaceId);
   return {
     workspaceId,
     workspaceName: matched ? matched.name : "Inkade",
@@ -84,6 +167,7 @@ function clearWidgetRouteParams(router: ReturnType<typeof useRouter>): void {
     expectedCompleted: undefined,
     workspaceId: undefined,
     widgetError: undefined,
+    proof: undefined,
   });
 }
 
@@ -92,11 +176,30 @@ function clearWidgetRouteParams(router: ReturnType<typeof useRouter>): void {
  * landing on Daily/Inbox/Library populate Android AppWidget / iOS WidgetKit snapshots immediately,
  * without waiting for the lazy Tasks tab to mount).
  */
+function mergeTasksByVersion(
+  primary: readonly TaskRecord[],
+  secondary: readonly TaskRecord[],
+): TaskRecord[] {
+  const byId = new Map<string, TaskRecord>();
+  for (const item of primary) {
+    if (shouldReplaceTask(byId.get(item.id), item)) {
+      byId.set(item.id, item);
+    }
+  }
+  for (const item of secondary) {
+    if (shouldReplaceTask(byId.get(item.id), item)) {
+      byId.set(item.id, item);
+    }
+  }
+  return [...byId.values()];
+}
+
 export function useMobileWidgetSnapshotSync(): {
   readonly workspaceInfo: { readonly workspaceId: string | null; readonly workspaceName: string };
   readonly liveTodayTasks: readonly TaskRecord[];
 } {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const localVaultSession = useOptionalLocalVaultSession();
   const sessionMode = useAppStore((s) => s.sessionMode);
   const isLocalOnly = sessionMode === "local_only";
@@ -135,15 +238,27 @@ export function useMobileWidgetSnapshotSync(): {
     `widget-today:${todayIso}`,
   );
 
+  useEffect(() => {
+    primaryWidgetSyncCount += 1;
+    notifyPrimarySyncListeners();
+    return () => {
+      primaryWidgetSyncCount = Math.max(0, primaryWidgetSyncCount - 1);
+      notifyPrimarySyncListeners();
+    };
+  }, []);
+
   const prevSessionModeRef = useRef(sessionMode);
-  const lastSyncSigRef = useRef<string | null>(null);
   useEffect(() => {
     const prev = prevSessionModeRef.current;
     prevSessionModeRef.current = sessionMode;
     if (prev !== sessionMode && (prev === "local_only" || sessionMode === "local_only")) {
-      lastSyncSigRef.current = null;
-      void clearAllWidgetSnapshots();
-      void purgeStagedShareIntentsOnSessionChange();
+      resetWidgetSnapshotPublishState();
+      void clearAllWidgetSnapshots().catch((err) => {
+        console.warn("[widget-snapshot] failed clearing snapshots on session change", err);
+      });
+      void purgeStagedShareIntentsOnSessionChange().catch((err) => {
+        console.warn("[staged-share] failed purging staged shares on session change", err);
+      });
     }
   }, [sessionMode]);
 
@@ -155,19 +270,20 @@ export function useMobileWidgetSnapshotSync(): {
     localVaultTitle: t("mobile.localVault.title"),
   });
 
-  const liveTodayTasks = isLocalOnly ? localTodayTasks.data : todayTasksQuery.tasks;
+  const liveTodayTasks = isLocalOnly
+    ? localTodayTasks.data
+    : mergeTasksByVersion(
+        todayTasksQuery.tasks,
+        readCachedTodayTasksFromQueryClient(queryClient, todayIso).tasks,
+      );
   useEffect(() => {
     if (!workspaceInfo.workspaceId) return;
     if (!isLocalOnly && (!isConnected || sessionExpired || todayTasksQuery.isPending)) return;
     if (isLocalOnly && localTodayTasks.isPending) return;
-    const projected = projectWidgetTaskInputs(liveTodayTasks);
-    const sig = JSON.stringify([workspaceInfo.workspaceId, workspaceInfo.workspaceName, projected]);
-    if (lastSyncSigRef.current === sig) return;
-    lastSyncSigRef.current = sig;
-    void syncWidgetSnapshot({
+    publishWidgetSnapshotIfChanged({
       workspaceId: workspaceInfo.workspaceId,
       workspaceName: workspaceInfo.workspaceName,
-      tasks: projected,
+      tasks: projectWidgetTaskInputs(liveTodayTasks),
       lockscreenRedacted: false,
     });
   }, [
@@ -195,14 +311,40 @@ function isTaskRecordLike(value: unknown): value is TaskRecord {
   );
 }
 
-function isTasksQueryKey(queryKey: unknown): boolean {
-  return Array.isArray(queryKey) && queryKey[0] === "inkade" && queryKey[1] === "tasks";
+function isWidgetTodaySourceQueryKey(queryKey: unknown, todayIso: string): boolean {
+  if (!Array.isArray(queryKey) || queryKey[0] !== "inkade" || queryKey[1] !== "tasks") {
+    return false;
+  }
+  const last: unknown = queryKey[queryKey.length - 1];
+  if (typeof last === "number" && last === 1) {
+    return false;
+  }
+  const filter: unknown = queryKey[2];
+  if (!filter || typeof filter !== "object" || Array.isArray(filter)) {
+    return true;
+  }
+  const params = filter as Readonly<Record<string, unknown>>;
+  if (params.scheduledState === "unscheduled") return false;
+  if (typeof params.scheduledDate === "string" && params.scheduledDate !== todayIso) return false;
+  if (params.projectId !== undefined || params.spaceId !== undefined) return false;
+  if (params.statusId !== undefined || params.search !== undefined) return false;
+  return true;
+}
+
+function shouldReplaceTask(existing: TaskRecord | undefined, candidate: TaskRecord): boolean {
+  if (!existing) return true;
+  if (candidate.version !== existing.version) {
+    return candidate.version > existing.version;
+  }
+  return candidate.updatedAt >= existing.updatedAt;
 }
 
 function collectTasksFromUnknown(value: unknown, byId: Map<string, TaskRecord>): void {
   if (Array.isArray(value)) {
     for (const item of value) {
-      if (isTaskRecordLike(item)) byId.set(item.id, item);
+      if (isTaskRecordLike(item) && shouldReplaceTask(byId.get(item.id), item)) {
+        byId.set(item.id, item);
+      }
     }
     return;
   }
@@ -218,32 +360,57 @@ function collectTasksFromUnknown(value: unknown, byId: Map<string, TaskRecord>):
   }
 }
 
-function readCachedTasksFromQueryClient(
+function readCachedTodayTasksFromQueryClient(
   queryClient: ReturnType<typeof useQueryClient>,
+  todayIso: string,
 ): { readonly hasLoaded: boolean; readonly tasks: TaskRecord[] } {
   const entries = queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] });
   const byId = new Map<string, TaskRecord>();
   let hasLoaded = false;
-  for (const [, data] of entries) {
+  for (const [queryKey, data] of entries) {
+    if (!isWidgetTodaySourceQueryKey(queryKey, todayIso)) continue;
     if (data === undefined || data === null || typeof data !== "object") continue;
     hasLoaded = true;
     collectTasksFromUnknown(data, byId);
   }
-  return { hasLoaded, tasks: [...byId.values()] };
+  const todayTasks = [...byId.values()].filter((task) => task.scheduledDate === todayIso);
+  return { hasLoaded, tasks: todayTasks };
+}
+
+function readCachedTaskByIdFromQueryClient(
+  queryClient: ReturnType<typeof useQueryClient>,
+  taskId: TaskId,
+): TaskRecord | null {
+  const entries = queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] });
+  const byId = new Map<string, TaskRecord>();
+  for (const [, data] of entries) {
+    if (data === undefined || data === null || typeof data !== "object") continue;
+    collectTasksFromUnknown(data, byId);
+  }
+  const found = byId.get(taskId);
+  if (found) return found;
+  return null;
 }
 
 /**
  * Connects Android AppWidget / iOS WidgetKit snapshots and idempotent toggle actions directly to
- * the live mobile Tasks data source (supporting both online/replica-first and `local_only` modes)
- * without issuing a duplicate `/api/v1/tasks` page request alongside `NativeTasksList`.
+ * the live mobile Tasks data source. When `useMobileWidgetSnapshotSync` is mounted, it owns
+ * snapshot writes exclusively; otherwise this hook falls back to observing cached today-eligible
+ * task queries without issuing an extra `/api/v1/tasks` request alongside `NativeTasksList`.
  */
 export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParams): void {
   const router = useRouter();
+  const routeParams = useLocalSearchParams<{ readonly proof?: string | string[] }>();
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const sdkCtx = useOptionalInkadeSdkContext();
   const taskMutations = useLocalFirstTaskMutations();
   const localVaultSession = useOptionalLocalVaultSession();
+  const hasPrimaryWriter = useSyncExternalStore(
+    subscribePrimaryWidgetSync,
+    hasPrimaryWidgetSync,
+    hasPrimaryWidgetSync,
+  );
 
   const sessionMode = useAppStore((s) => s.sessionMode);
   const isLocalOnly = sessionMode === "local_only";
@@ -273,7 +440,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   );
   const localTodayTasks = useLocalVaultReplicaValue(
     localVaultSession,
-    isLocalOnly && isQueryEnabled,
+    isLocalOnly && isQueryEnabled && !hasPrimaryWriter,
     localTodayReader,
     [],
     `widget-today:${todayIso}`,
@@ -287,45 +454,62 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     localVaultTitle: t("mobile.localVault.title"),
   });
 
-  const lastSyncSigRef = useRef<string | null>(null);
-  const syncSnapshotIfChanged = useCallback(
-    (todayTasks: readonly TaskRecord[]) => {
-      if (!workspaceInfo.workspaceId) return;
-      const projected = projectWidgetTaskInputs(todayTasks);
-      const sig = JSON.stringify([workspaceInfo.workspaceId, workspaceInfo.workspaceName, projected]);
-      if (lastSyncSigRef.current === sig) return;
-      lastSyncSigRef.current = sig;
-      void syncWidgetSnapshot({
-        workspaceId: workspaceInfo.workspaceId,
-        workspaceName: workspaceInfo.workspaceName,
-        tasks: projected,
+  useEffect(() => {
+    if (hasPrimaryWriter || !isLocalOnly || localTodayTasks.isPending || !workspaceInfo.workspaceId) {
+      return;
+    }
+    publishWidgetSnapshotIfChanged({
+      workspaceId: workspaceInfo.workspaceId,
+      workspaceName: workspaceInfo.workspaceName,
+      tasks: projectWidgetTaskInputs(localTodayTasks.data),
+      lockscreenRedacted: false,
+    });
+  }, [
+    hasPrimaryWriter,
+    isLocalOnly,
+    localTodayTasks.data,
+    localTodayTasks.isPending,
+    workspaceInfo.workspaceId,
+    workspaceInfo.workspaceName,
+  ]);
+
+  useEffect(() => {
+    if (hasPrimaryWriter || isLocalOnly || !isConnected || sessionExpired || !workspaceInfo.workspaceId) {
+      return;
+    }
+    const workspaceId = workspaceInfo.workspaceId;
+    const workspaceName = workspaceInfo.workspaceName;
+    const syncRemoteFromCache = () => {
+      const snapshot = readCachedTodayTasksFromQueryClient(queryClient, todayIso);
+      if (!snapshot.hasLoaded) return;
+      publishWidgetSnapshotIfChanged({
+        workspaceId,
+        workspaceName,
+        tasks: projectWidgetTaskInputs(snapshot.tasks),
         lockscreenRedacted: false,
       });
-    },
-    [workspaceInfo.workspaceId, workspaceInfo.workspaceName],
-  );
-
-  useEffect(() => {
-    if (!isLocalOnly || localTodayTasks.isPending) return;
-    syncSnapshotIfChanged(localTodayTasks.data);
-  }, [isLocalOnly, localTodayTasks.data, localTodayTasks.isPending, syncSnapshotIfChanged]);
-
-  useEffect(() => {
-    if (isLocalOnly || !isConnected || sessionExpired) return;
-    const syncRemoteFromCache = () => {
-      const snapshot = readCachedTasksFromQueryClient(queryClient);
-      if (!snapshot.hasLoaded) return;
-      syncSnapshotIfChanged(snapshot.tasks.filter((task) => task.scheduledDate === todayIso));
     };
     syncRemoteFromCache();
     return queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" && event.type !== "added" && event.type !== "removed") return;
-      if (isTasksQueryKey(event.query.queryKey)) {
+      if (isWidgetTodaySourceQueryKey(event.query.queryKey, todayIso)) {
         syncRemoteFromCache();
       }
     });
-  }, [isConnected, isLocalOnly, queryClient, sessionExpired, syncSnapshotIfChanged, todayIso]);
+  }, [
+    hasPrimaryWriter,
+    isConnected,
+    isLocalOnly,
+    queryClient,
+    sessionExpired,
+    todayIso,
+    workspaceInfo.workspaceId,
+    workspaceInfo.workspaceName,
+  ]);
 
+  const rawProofInput =
+    params.proof !== undefined ? params.proof : firstSearchParam(routeParams.proof);
+  const rawProof = rawProofInput?.trim();
   const handledWidgetSigRef = useRef<string | null>(null);
   useEffect(() => {
     const rawError = params.widgetError?.trim();
@@ -354,8 +538,14 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
       return;
     }
 
-    if (rawAction !== "toggle-task" || !rawTaskId || !rawWorkspaceId) {
-      const invalidSig = `invalid:${rawAction}:${rawTaskId}:${rawWorkspaceId}`;
+    if (
+      rawAction !== "toggle-task" ||
+      !rawTaskId ||
+      !rawWorkspaceId ||
+      (rawExpected !== "true" && rawExpected !== "false") ||
+      !isValidWidgetActionProofFormat(rawProof)
+    ) {
+      const invalidSig = `invalid:${rawAction}:${rawTaskId}:${rawExpected}:${rawWorkspaceId}:${rawProof}`;
       if (handledWidgetSigRef.current === invalidSig) return;
       handledWidgetSigRef.current = invalidSig;
       clearWidgetRouteParams(router);
@@ -363,16 +553,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
       return;
     }
 
-    if (rawExpected !== "true" && rawExpected !== "false") {
-      const invalidExpectedSig = `invalid-expected:${rawTaskId}:${rawExpected}`;
-      if (handledWidgetSigRef.current === invalidExpectedSig) return;
-      handledWidgetSigRef.current = invalidExpectedSig;
-      clearWidgetRouteParams(router);
-      showToast({ message: t("mobile.shell.widgetActionFailed"), tone: "warning" });
-      return;
-    }
-
-    const actionSig = `toggle:${rawTaskId}:${rawExpected}:${rawWorkspaceId}`;
+    const actionSig = `toggle:${rawTaskId}:${rawExpected}:${rawWorkspaceId}:${rawProof}`;
     if (handledWidgetSigRef.current === actionSig) return;
     handledWidgetSigRef.current = actionSig;
     clearWidgetRouteParams(router);
@@ -382,27 +563,29 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     const isAuthenticated = isLocalOnly || (isConnected && !sessionExpired);
 
     const resolveTargetTask = async (): Promise<TaskRecord | null> => {
-      const cachedPool = isLocalOnly
-        ? localTodayTasks.data
-        : readCachedTasksFromQueryClient(queryClient).tasks;
-      const cached = cachedPool.find((item) => item.id === taskId);
-      if (cached) return cached;
-      if (isLocalOnly && localVaultSession) {
+      if (isLocalOnly) {
+        const cachedLocal = localTodayTasks.data.find((item) => item.id === taskId);
+        if (cachedLocal) return cachedLocal;
+        if (!localVaultSession) return null;
         const allLocal = await readLocalVaultTasks(localVaultSession.observedReplicaStore, {
           includeCompleted: true,
         });
-        const found = allLocal.find((item) => item.id === taskId);
-        return found ? found : null;
+        const matchedLocal = allLocal.find((item) => item.id === taskId);
+        if (matchedLocal) return matchedLocal;
+        return null;
       }
-      if (sdkCtx?.client) {
-        try {
-          return await sdkCtx.client.tasks.get(taskId);
-        } catch (err) {
+      const cached = readCachedTaskByIdFromQueryClient(queryClient, taskId);
+      if (cached) return cached;
+      if (!sdkCtx?.client) return null;
+      try {
+        return await sdkCtx.client.tasks.get(taskId);
+      } catch (err) {
+        if (isTaskNotFoundError(err)) {
           ignoreExpectedError(err, "not_found");
           return null;
         }
+        throw err;
       }
-      return null;
     };
 
     void (async () => {
@@ -414,6 +597,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
             taskId,
             expectedCompleted,
             workspaceId: rawWorkspaceId,
+            proof: rawProof,
           },
           {
             activeWorkspaceId: workspaceInfo.workspaceId,
@@ -445,8 +629,11 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
         if (result.applied) {
           showToast({ message: result.message, tone: "success" });
         } else if (result.reason === "workspace_mismatch") {
+          const mismatchMsg = result.message
+            ? result.message
+            : t("mobile.shell.widgetWorkspaceMismatch");
           showToast({
-            message: result.message ? result.message : t("mobile.shell.widgetWorkspaceMismatch"),
+            message: mismatchMsg,
             tone: "warning",
           });
         } else if (result.reason === "unauthorized" || result.reason === "task_not_found") {
@@ -468,6 +655,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     params.widgetError,
     params.workspaceId,
     queryClient,
+    rawProof,
     router,
     sdkCtx?.client,
     sessionExpired,

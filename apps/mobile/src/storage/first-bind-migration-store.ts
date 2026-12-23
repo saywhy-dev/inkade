@@ -1,5 +1,7 @@
+import { isPlainRecord } from "@inkade/core";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
 import {
+  isLocalVaultId,
   resolveLocalVaultMigrationDbName,
   type LocalVaultId,
 } from "./local-vault-id.ts";
@@ -7,6 +9,7 @@ import type {
   FirstBindMigrationBindingTuple,
   FirstBindMigrationPhase,
 } from "./local-vault-registry.ts";
+import { applyMobileSqlitePragmas } from "./sync-sqlite-maintenance.ts";
 import {
   createExpoSqliteExecutor,
   type ExpoSqliteDatabaseLike,
@@ -38,6 +41,7 @@ CREATE TABLE IF NOT EXISTS migration_blob_map (
   remote_blob_id TEXT,
   status TEXT NOT NULL,
   last_error TEXT,
+  bound_at TEXT,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (run_id, local_blob_id)
 );
@@ -67,16 +71,21 @@ export interface MigrationRunRow {
   readonly updatedAt: string;
 }
 
+export type MigrationBlobMapStatus = "pending" | "in_flight" | "uploaded" | "bound" | "failed";
+
 export interface MigrationBlobMapRow {
   readonly runId: string;
   readonly localBlobId: string;
   readonly sha256: string;
   readonly byteSize: number;
   readonly remoteBlobId: string | null;
-  readonly status: "pending" | "uploaded" | "failed";
+  readonly status: MigrationBlobMapStatus;
   readonly lastError: string | null;
+  readonly boundAt?: string | null | undefined;
   readonly updatedAt: string;
 }
+
+export type MigrationEntityMapStatus = "in_flight" | "committed" | "failed";
 
 export interface MigrationEntityMapRow {
   readonly runId: string;
@@ -84,7 +93,7 @@ export interface MigrationEntityMapRow {
   readonly localId: string;
   readonly remoteId: string;
   readonly idempotencyKey: string;
-  readonly status: "committed" | "failed";
+  readonly status: MigrationEntityMapStatus;
 }
 
 export interface FirstBindMigrationStore {
@@ -144,54 +153,166 @@ interface ExpoSqliteOpenModule {
   openDatabaseAsync(dbName: string): Promise<ExpoSqliteDatabaseLike>;
 }
 
+const VALID_MIGRATION_PHASES: ReadonlySet<string> = new Set<FirstBindMigrationPhase>([
+  "preflight",
+  "local_backup",
+  "upload_blobs",
+  "commit_entities",
+  "verify_readback",
+  "atomic_switch",
+  "completed",
+  "aborted",
+  "blocked_non_empty",
+  "blocked_auth",
+  "paused_retryable",
+]);
+const VALID_BLOB_MAP_STATUSES: ReadonlySet<string> = new Set<MigrationBlobMapStatus>([
+  "pending",
+  "in_flight",
+  "uploaded",
+  "bound",
+  "failed",
+]);
+const VALID_ENTITY_MAP_STATUSES: ReadonlySet<string> = new Set<MigrationEntityMapStatus>([
+  "in_flight",
+  "committed",
+  "failed",
+]);
+
 function isExpoSqliteOpenModule(value: unknown): value is ExpoSqliteOpenModule {
-  if (!value || typeof value !== "object") return false;
-  return typeof (value as { readonly openDatabaseAsync?: unknown }).openDatabaseAsync === "function";
+  if (!isPlainRecord(value)) return false;
+  return typeof value["openDatabaseAsync"] === "function";
 }
 
-function mapRunRow(row: RawRunRow): MigrationRunRow {
+function readRequiredString(row: Record<string, unknown>, field: string, table: string): string {
+  const value = row[field];
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`Corrupt ${table} row: expected non-empty string for "${field}"`);
+  }
+  return value;
+}
+
+function readAllowEmptyString(row: Record<string, unknown>, field: string, table: string): string {
+  const value = row[field];
+  if (typeof value !== "string") {
+    throw new Error(`Corrupt ${table} row: expected string for "${field}"`);
+  }
+  return value;
+}
+
+function readNullableString(
+  row: Record<string, unknown>,
+  field: string,
+  table: string,
+): string | null {
+  const value = row[field];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") {
+    throw new Error(`Corrupt ${table} row: expected string or null for "${field}"`);
+  }
+  return value;
+}
+
+function readNonNegativeByteSize(row: Record<string, unknown>, field: string, table: string): number {
+  const value = row[field];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Corrupt ${table} row: expected non-negative finite number for "${field}"`);
+  }
+  return value;
+}
+
+function assertRowObject(row: unknown, table: string): Record<string, unknown> {
+  if (!isPlainRecord(row)) {
+    throw new Error(`Corrupt ${table} row: expected object`);
+  }
+  return row;
+}
+
+function mapRunRow(rawRow: RawRunRow): MigrationRunRow {
+  const row = assertRowObject(rawRow, "migration_runs");
+  const sourceVaultId = readRequiredString(row, "source_vault_id", "migration_runs");
+  if (!isLocalVaultId(sourceVaultId)) {
+    throw new Error(`Corrupt migration_runs row: invalid source_vault_id "${sourceVaultId}"`);
+  }
+  const phase = readRequiredString(row, "phase", "migration_runs");
+  if (!VALID_MIGRATION_PHASES.has(phase)) {
+    throw new Error(`Corrupt migration_runs row: invalid phase "${phase}"`);
+  }
   return {
-    runId: row.run_id,
-    sourceVaultId: row.source_vault_id as LocalVaultId,
+    runId: readRequiredString(row, "run_id", "migration_runs"),
+    sourceVaultId,
     binding: {
-      targetOrigin: row.target_origin,
-      serverInstanceId: row.target_server_instance_id,
-      workspaceId: row.target_workspace_id,
-      principalKey: row.target_principal_key,
+      targetOrigin: readRequiredString(row, "target_origin", "migration_runs"),
+      serverInstanceId: readNullableString(row, "target_server_instance_id", "migration_runs"),
+      workspaceId: readRequiredString(row, "target_workspace_id", "migration_runs"),
+      principalKey: readRequiredString(row, "target_principal_key", "migration_runs"),
     },
-    phase: row.phase as FirstBindMigrationPhase,
-    resumeFromPhase: row.resume_from_phase,
-    backupZipPath: row.backup_zip_path,
-    backupSha256: row.backup_sha256,
-    nonEmptyDecision: row.non_empty_decision,
-    errorCode: row.error_code,
-    errorMessage: row.error_message,
-    updatedAt: row.updated_at,
+    phase: phase as FirstBindMigrationPhase,
+    resumeFromPhase: readNullableString(row, "resume_from_phase", "migration_runs"),
+    backupZipPath: readNullableString(row, "backup_zip_path", "migration_runs"),
+    backupSha256: readNullableString(row, "backup_sha256", "migration_runs"),
+    nonEmptyDecision: readNullableString(row, "non_empty_decision", "migration_runs"),
+    errorCode: readNullableString(row, "error_code", "migration_runs"),
+    errorMessage: readNullableString(row, "error_message", "migration_runs"),
+    updatedAt: readRequiredString(row, "updated_at", "migration_runs"),
   };
 }
 
-function mapBlobMapRow(row: RawBlobMapRow): MigrationBlobMapRow {
+function mapBlobMapRow(rawRow: RawBlobMapRow): MigrationBlobMapRow {
+  const row = assertRowObject(rawRow, "migration_blob_map");
+  const status = readRequiredString(row, "status", "migration_blob_map");
+  if (!VALID_BLOB_MAP_STATUSES.has(status)) {
+    throw new Error(`Corrupt migration_blob_map row: invalid status "${status}"`);
+  }
+  const remoteBlobId = readNullableString(row, "remote_blob_id", "migration_blob_map");
+  if ((status === "uploaded" || status === "bound") && (!remoteBlobId || !remoteBlobId.trim())) {
+    throw new Error(
+      `Corrupt migration_blob_map row: status "${status}" requires non-empty remote_blob_id`,
+    );
+  }
   return {
-    runId: row.run_id,
-    localBlobId: row.local_blob_id,
-    sha256: row.sha256,
-    byteSize: Number(row.byte_size),
-    remoteBlobId: row.remote_blob_id,
-    status: row.status as MigrationBlobMapRow["status"],
-    lastError: row.last_error,
-    updatedAt: row.updated_at,
+    runId: readRequiredString(row, "run_id", "migration_blob_map"),
+    localBlobId: readRequiredString(row, "local_blob_id", "migration_blob_map"),
+    sha256: readRequiredString(row, "sha256", "migration_blob_map"),
+    byteSize: readNonNegativeByteSize(row, "byte_size", "migration_blob_map"),
+    remoteBlobId,
+    status: status as MigrationBlobMapStatus,
+    lastError: readNullableString(row, "last_error", "migration_blob_map"),
+    boundAt: readNullableString(row, "bound_at", "migration_blob_map"),
+    updatedAt: readRequiredString(row, "updated_at", "migration_blob_map"),
   };
 }
 
-function mapEntityMapRow(row: RawEntityMapRow): MigrationEntityMapRow {
+function mapEntityMapRow(rawRow: RawEntityMapRow): MigrationEntityMapRow {
+  const row = assertRowObject(rawRow, "migration_entity_map");
+  const status = readRequiredString(row, "status", "migration_entity_map");
+  if (!VALID_ENTITY_MAP_STATUSES.has(status)) {
+    throw new Error(`Corrupt migration_entity_map row: invalid status "${status}"`);
+  }
+  const remoteId = readAllowEmptyString(row, "remote_id", "migration_entity_map");
+  if (status === "committed" && !remoteId.trim()) {
+    throw new Error(
+      'Corrupt migration_entity_map row: status "committed" requires non-empty remote_id',
+    );
+  }
   return {
-    runId: row.run_id,
-    entityType: row.entity_type,
-    localId: row.local_id,
-    remoteId: row.remote_id,
-    idempotencyKey: row.idempotency_key,
-    status: row.status as MigrationEntityMapRow["status"],
+    runId: readRequiredString(row, "run_id", "migration_entity_map"),
+    entityType: readRequiredString(row, "entity_type", "migration_entity_map"),
+    localId: readRequiredString(row, "local_id", "migration_entity_map"),
+    remoteId,
+    idempotencyKey: readRequiredString(row, "idempotency_key", "migration_entity_map"),
+    status: status as MigrationEntityMapStatus,
   };
+}
+
+async function ensureMigrationSchemaColumns(executor: SqliteExecutor): Promise<void> {
+  const columns = await executor.all<{ readonly name?: unknown }>(
+    "PRAGMA table_info(migration_blob_map)",
+  );
+  const hasBoundAt = columns.some((col) => col.name === "bound_at");
+  if (!hasBoundAt) {
+    await executor.exec("ALTER TABLE migration_blob_map ADD COLUMN bound_at TEXT;");
+  }
 }
 
 export function isSameMigrationBindingTuple(
@@ -227,8 +348,10 @@ export async function openFirstBindMigrationStore(
     }
     db = await loaded.openDatabaseAsync(dbName);
     executor = createExpoSqliteExecutor(db);
+    await applyMobileSqlitePragmas(executor, dbName);
   }
   await executor.exec(MIGRATION_SCHEMA_SQL);
+  await ensureMigrationSchemaColumns(executor);
 
   return {
     vaultId,
@@ -242,13 +365,13 @@ export async function openFirstBindMigrationStore(
     },
     async getLatestRun(): Promise<MigrationRunRow | null> {
       const row = await executor.get<RawRunRow>(
-        "SELECT * FROM migration_runs ORDER BY updated_at DESC LIMIT 1",
+        "SELECT * FROM migration_runs ORDER BY updated_at DESC, rowid DESC LIMIT 1",
       );
       return row ? mapRunRow(row) : null;
     },
     async listRuns(): Promise<MigrationRunRow[]> {
       const rows = await executor.all<RawRunRow>(
-        "SELECT * FROM migration_runs ORDER BY updated_at DESC",
+        "SELECT * FROM migration_runs ORDER BY updated_at DESC, rowid DESC",
       );
       return rows.map(mapRunRow);
     },
@@ -303,12 +426,13 @@ export async function openFirstBindMigrationStore(
     async upsertBlobMap(row: MigrationBlobMapRow): Promise<void> {
       await executor.run(
         `INSERT INTO migration_blob_map (
-          run_id, local_blob_id, sha256, byte_size, remote_blob_id, status, last_error, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          run_id, local_blob_id, sha256, byte_size, remote_blob_id, status, last_error, bound_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(run_id, local_blob_id) DO UPDATE SET
           remote_blob_id = excluded.remote_blob_id,
           status = excluded.status,
           last_error = excluded.last_error,
+          bound_at = excluded.bound_at,
           updated_at = excluded.updated_at`,
         [
           row.runId,
@@ -318,6 +442,7 @@ export async function openFirstBindMigrationStore(
           row.remoteBlobId,
           row.status,
           row.lastError,
+          row.boundAt ?? null,
           row.updatedAt,
         ],
       );

@@ -27,22 +27,48 @@ const ULID_RANDOM_LEN = 16;
 let lastUlidTimestampMs = -1;
 const lastUlidRandomBytes = new Uint8Array(ULID_RANDOM_LEN);
 let fallbackSeedState = 0x9e3779b9;
+let fallbackInvocationCounter = 0;
 
-function nextRandomByte(): number {
+/**
+ * Generates 16 5-bit Crockford Base32 values using a single 80-bit `getRandomValues` call
+ * when WebCrypto is available (Hermes polyfill entropy requires real-device verification).
+ */
+function fillRandomUlidChars(): void {
   const cryptoObj = (
     globalThis as {
       readonly crypto?: { readonly getRandomValues?: (array: Uint8Array) => Uint8Array };
     }
   ).crypto;
+  const raw = new Uint8Array(10);
   if (typeof cryptoObj?.getRandomValues === "function") {
-    const buf = new Uint8Array(1);
-    cryptoObj.getRandomValues(buf);
-    return (buf[0] ?? 0) & 31;
+    cryptoObj.getRandomValues(raw);
+  } else {
+    fallbackInvocationCounter += 1;
+    const perfNow =
+      typeof globalThis.performance?.now === "function"
+        ? Math.floor(globalThis.performance.now() * 1000)
+        : 0;
+    const timeLow = Date.now() & 0xffffffff;
+    fallbackSeedState ^= timeLow ^ perfNow ^ (fallbackInvocationCounter * 0x9e3779b1);
+    for (let i = 0; i < raw.length; i += 1) {
+      fallbackSeedState ^= fallbackSeedState << 13;
+      fallbackSeedState ^= fallbackSeedState >>> 17;
+      fallbackSeedState ^= fallbackSeedState << 5;
+      raw[i] = (fallbackSeedState >>> 0) & 0xff;
+    }
   }
-  fallbackSeedState ^= fallbackSeedState << 13;
-  fallbackSeedState ^= fallbackSeedState >>> 17;
-  fallbackSeedState ^= fallbackSeedState << 5;
-  return (fallbackSeedState >>> 0) & 31;
+  let bitBuffer = 0;
+  let bitsAvailable = 0;
+  let outIdx = 0;
+  for (let i = 0; i < raw.length && outIdx < ULID_RANDOM_LEN; i += 1) {
+    bitBuffer = (bitBuffer << 8) | (raw[i] ?? 0);
+    bitsAvailable += 8;
+    while (bitsAvailable >= 5 && outIdx < ULID_RANDOM_LEN) {
+      bitsAvailable -= 5;
+      lastUlidRandomBytes[outIdx] = (bitBuffer >>> bitsAvailable) & 31;
+      outIdx += 1;
+    }
+  }
 }
 
 function encodeUlidTime(timeMs: number): string {
@@ -53,12 +79,6 @@ function encodeUlidTime(timeMs: number): string {
     remaining = Math.floor(remaining / 32);
   }
   return chars.join("");
-}
-
-function fillRandomUlidChars(): void {
-  for (let i = 0; i < ULID_RANDOM_LEN; i += 1) {
-    lastUlidRandomBytes[i] = nextRandomByte();
-  }
 }
 
 function incrementRandomUlidChars(): boolean {
@@ -75,12 +95,14 @@ function incrementRandomUlidChars(): boolean {
 
 /**
  * Generates a fresh lowercase monotonic `LocalVaultId` safe for Hermes runtimes
- * with or without `crypto.getRandomValues`.
+ * with or without `crypto.getRandomValues` (real-device Hermes WebCrypto pending QA).
+ * Never regresses when the system clock rolls backwards.
  */
 export function createLocalVaultId(seedTimeMs: number = Date.now()): LocalVaultId {
   const now = Math.max(0, Math.floor(seedTimeMs));
   let timeMs = now;
-  if (timeMs === lastUlidTimestampMs) {
+  if (timeMs <= lastUlidTimestampMs) {
+    timeMs = lastUlidTimestampMs;
     if (!incrementRandomUlidChars()) {
       timeMs += 1;
       lastUlidTimestampMs = timeMs;
@@ -108,9 +130,7 @@ export function isLocalVaultId(value: unknown): value is LocalVaultId {
  */
 export function isLocalVaultDbName(dbName: string): boolean {
   const normalized = dbName.trim();
-  const baseName = normalized.includes("/")
-    ? (normalized.split("/").pop() ?? normalized)
-    : normalized;
+  const baseName = normalized.split(/[\\/]/).pop() ?? normalized;
   return LOCAL_VAULT_SYNC_DB_RE.test(baseName) || LOCAL_VAULT_MIGRATION_DB_RE.test(baseName);
 }
 

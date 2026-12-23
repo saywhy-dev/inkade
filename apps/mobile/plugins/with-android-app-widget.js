@@ -113,6 +113,7 @@ class InkadeTodayWidgetProvider : AppWidgetProvider() {
   }
 
   companion object {
+    private val TOGGLE_PROOF_REGEX = Regex("^[0-9a-f]{32}$")
     private val TASK_VIEW_IDS = intArrayOf(
       R.id.inkade_widget_task_0,
       R.id.inkade_widget_task_1,
@@ -196,20 +197,32 @@ class InkadeTodayWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(TASK_VIEW_IDS[i], label)
         views.setViewVisibility(TASK_VIEW_IDS[i], View.VISIBLE)
 
-        val expectedCompleted = !completed
-        val actionIntent = Intent(context, InkadeWidgetActionReceiver::class.java).apply {
-          action = "${WIDGET_ACTION_TOGGLE}"
-          putExtra("taskId", taskId)
-          putExtra("expectedCompleted", expectedCompleted)
-          putExtra("workspaceId", workspaceId)
+        val toggleProof = task.optString("toggleProof", "").trim()
+        if (toggleProof.isNotEmpty() && TOGGLE_PROOF_REGEX.matches(toggleProof)) {
+          val expectedCompleted = !completed
+          val toggleUri = Uri.Builder()
+            .scheme("inkade")
+            .authority("widget-action")
+            .appendQueryParameter("action", "toggle-task")
+            .appendQueryParameter("taskId", taskId)
+            .appendQueryParameter("expectedCompleted", if (expectedCompleted) "true" else "false")
+            .appendQueryParameter("workspaceId", workspaceId)
+            .appendQueryParameter("proof", toggleProof)
+            .build()
+          val launchIntent = Intent(Intent.ACTION_VIEW, toggleUri).apply {
+            setClass(context, MainActivity::class.java)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+          }
+          val pi = PendingIntent.getActivity(
+            context,
+            widgetId * 10 + i + 1,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          )
+          views.setOnClickPendingIntent(TASK_VIEW_IDS[i], pi)
+        } else {
+          views.setOnClickPendingIntent(TASK_VIEW_IDS[i], null)
         }
-        val pi = PendingIntent.getBroadcast(
-          context,
-          widgetId * 10 + i + 1,
-          actionIntent,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(TASK_VIEW_IDS[i], pi)
       }
       manager.updateAppWidget(widgetId, views)
     }
@@ -232,7 +245,13 @@ class InkadeWidgetActionReceiver : BroadcastReceiver() {
     if (intent.action != "${WIDGET_ACTION_TOGGLE}") return
     val taskId = intent.getStringExtra("taskId")?.trim().orEmpty()
     val workspaceId = intent.getStringExtra("workspaceId")?.trim().orEmpty()
-    if (taskId.isEmpty() || workspaceId.isEmpty() || !intent.hasExtra("expectedCompleted")) return
+    val proof = intent.getStringExtra("proof")?.trim().orEmpty()
+    if (
+      taskId.isEmpty() ||
+      workspaceId.isEmpty() ||
+      !Regex("^[0-9a-f]{32}$").matches(proof) ||
+      !intent.hasExtra("expectedCompleted")
+    ) return
     val expectedCompleted = intent.getBooleanExtra("expectedCompleted", true)
 
     val uri = Uri.Builder()
@@ -242,6 +261,7 @@ class InkadeWidgetActionReceiver : BroadcastReceiver() {
       .appendQueryParameter("taskId", taskId)
       .appendQueryParameter("expectedCompleted", if (expectedCompleted) "true" else "false")
       .appendQueryParameter("workspaceId", workspaceId)
+      .appendQueryParameter("proof", proof)
       .build()
 
     val launchIntent = Intent(Intent.ACTION_VIEW, uri).apply {

@@ -1,5 +1,6 @@
 import {
   CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   ignoreExpectedError,
   isPlainRecord,
@@ -7,6 +8,7 @@ import {
   type OpenEntityType,
 } from "@inkade/core";
 import { augmentTextForSqliteFts, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+import { readBoolInt, readStr, readStrOrEmpty } from "./local-vault-record-readers.ts";
 
 export const LOCAL_VAULT_COMMIT_SEQ_META_KEY = "local_vault_commit_seq";
 
@@ -56,20 +58,6 @@ ON CONFLICT(entity_key) DO UPDATE SET
   source_kind = excluded.source_kind,
   task_key = excluded.task_key,
   description_text = excluded.description_text`;
-
-export function readStr(record: Record<string, unknown>, key: string): string | null {
-  const val = record[key];
-  return typeof val === "string" ? val : null;
-}
-
-export function readStrOrEmpty(record: Record<string, unknown>, key: string): string {
-  const val = record[key];
-  return typeof val === "string" ? val : "";
-}
-
-function readBoolInt(record: Record<string, unknown>, key: string): number {
-  return record[key] === true || record[key] === 1 ? 1 : 0;
-}
 
 function makeEntityKey(entityType: OpenEntityType, entityId: string): string {
   return `${entityType}:${entityId}`;
@@ -281,7 +269,7 @@ export async function deleteDocumentFtsInTx(tx: SqliteExecutor, docId: string): 
   }
 }
 
-export async function upsertDocumentFtsInTx(
+async function upsertDocumentFtsInTx(
   tx: SqliteExecutor,
   doc: {
     readonly id: string;
@@ -311,7 +299,7 @@ export async function upsertDocumentFtsInTx(
   );
 }
 
-export async function collectOutlineTextInTx(
+async function collectOutlineTextInTx(
   tx: SqliteExecutor,
   documentId: string,
 ): Promise<string> {
@@ -334,6 +322,33 @@ export async function collectOutlineTextInTx(
     }
   }
   return parts.join("\n");
+}
+
+/**
+ * Rebuilds a document's FTS5 row from its latest data record plus any active outline node text (`DUP-5`).
+ */
+export async function refreshDocumentFtsInTx(
+  tx: SqliteExecutor,
+  documentId: string,
+  docData: Record<string, unknown>,
+  spaceId: string | null,
+  updatedAt: string,
+): Promise<void> {
+  const outlineText =
+    readStr(docData, "kind") === DOCUMENT_KINDS.byKey.Outline
+      ? await collectOutlineTextInTx(tx, documentId)
+      : "";
+  const baseBody = readStr(docData, "contentText") ?? readStrOrEmpty(docData, "contentMarkdown");
+  await upsertDocumentFtsInTx(tx, {
+    id: documentId,
+    spaceId: spaceId ?? "spc_unknown",
+    updatedAt,
+    title: readStrOrEmpty(docData, "title"),
+    tags: readTagsFromData(docData),
+    body: outlineText ? `${baseBody}\n${outlineText}` : baseBody,
+    trashedAt: readStr(docData, "trashedAt"),
+    visibility: readStr(docData, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User,
+  });
 }
 
 export type LocalVaultCorruptEntityReason = "json_parse_failed" | "non_object_json";

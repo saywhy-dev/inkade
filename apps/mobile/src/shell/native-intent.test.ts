@@ -25,6 +25,11 @@ import {
   buildMobileSpaceRoutePath,
   mapDeepLinkToShellAction,
 } from "./web-shell-bridge.ts";
+import {
+  clearAllWidgetSnapshots,
+  computeWidgetActionProof,
+  getOrCreateWidgetActionSecret,
+} from "./widget-snapshot.ts";
 
 describe("Native intent auth-gate routing & deep-link query preservation", () => {
   test("routes bare launcher and empty scheme URLs to '/' so index.tsx enforces auth gate", () => {
@@ -465,8 +470,15 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     }
   });
 
-  test("S6.1: widget-action deep links reject cross-workspace mutations fail-closed", () => {
+  test("S6.1 / L5-P1-5: widget-action deep links enforce keyed proof before pendingDeepLink capture and reject cross-workspace mutations", async () => {
     const whoami = createOfflineFallbackWhoami("token");
+    await clearAllWidgetSnapshots(null);
+    const secret = getOrCreateWidgetActionSecret() ?? "";
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    const proofFor = (workspaceId: string, taskId: string, expectedCompleted: boolean) =>
+      computeWidgetActionProof(secret, { workspaceId, taskId, expectedCompleted });
+    const forgedProof = "0".repeat(32);
+
     useAppStore.getState().setConnectionReady({
       baseUrl: "https://notes.example.com",
       authMode: "token",
@@ -475,54 +487,97 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     });
     useAppStore.getState().setActiveWorkspaceId(whoami.workspaceId);
     try {
-      // Matching workspace routes to tasks tab with idempotent expectedCompleted.
+      const validProof = proofFor(whoami.workspaceId, "tsk_1", true);
+      // Matching workspace + valid proof forwards proof to tasks tab.
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=${whoami.workspaceId}&proof=${validProof}`,
+          initial: false,
+        }),
+      ).toBe(
+        `/(tabs)/tasks?taskId=tsk_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${whoami.workspaceId}&proof=${validProof}`,
+      );
+
+      // Missing proof fails closed without forwarding or capturing pendingDeepLink.
       expect(
         redirectSystemPath({
           path: `inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=${whoami.workspaceId}`,
           initial: false,
         }),
-      ).toBe(
-        `/(tabs)/tasks?taskId=tsk_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${whoami.workspaceId}`,
-      );
+      ).toBe("/+not-found");
+      expect(peekPendingDeepLink()).toBeNull();
 
-      // Mismatched workspace fails closed and never forwards task mutation params.
+      // Forged 32-hex proof fails closed as unauthorized immediately (even when authenticated).
       expect(
         redirectSystemPath({
-          path: "inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=ws_other",
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=${whoami.workspaceId}&proof=${forgedProof}`,
+          initial: false,
+        }),
+      ).toBe("/(tabs)/tasks?widgetError=unauthorized");
+      expect(peekPendingDeepLink()).toBeNull();
+
+      // Mismatched workspace with valid proof fails closed and never forwards task mutation params.
+      const mismatchProof = proofFor("ws_other", "tsk_1", true);
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=ws_other&proof=${mismatchProof}`,
           initial: false,
         }),
       ).toBe("/(tabs)/tasks?widgetError=workspace_mismatch");
 
-      // Unauthenticated widget action queues for /connect replay.
+      // Unauthenticated forged proof MUST NOT enter pendingDeepLink.
       useAppStore.getState().clearConnection();
       expect(
         redirectSystemPath({
-          path: `inkade://widget-action?action=toggle-task&taskId=tsk_2&expectedCompleted=false&workspaceId=${whoami.workspaceId}`,
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_2&expectedCompleted=false&workspaceId=${whoami.workspaceId}&proof=${forgedProof}`,
+          initial: true,
+        }),
+      ).toBe("/(tabs)/tasks?widgetError=unauthorized");
+      expect(peekPendingDeepLink()).toBeNull();
+
+      // Unauthenticated valid proof queues for /connect replay with proof preserved.
+      const pendingProof = proofFor(whoami.workspaceId, "tsk_2", false);
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_2&expectedCompleted=false&workspaceId=${whoami.workspaceId}&proof=${pendingProof}`,
           initial: true,
         }),
       ).toBe("/connect");
       expect(consumePendingDeepLink()).toBe(
-        `/(tabs)/tasks?taskId=tsk_2&widgetAction=toggle-task&expectedCompleted=false&workspaceId=${whoami.workspaceId}`,
+        `/(tabs)/tasks?taskId=tsk_2&widgetAction=toggle-task&expectedCompleted=false&workspaceId=${whoami.workspaceId}&proof=${pendingProof}`,
       );
 
       // local_only vault mode aligns connectedWsId with activeLocalVaultId so local widget toggle works.
       const localVaultId = createLocalVaultId();
       useAppStore.getState().setLocalVaultSession(localVaultId);
+      const localProof = proofFor(localVaultId, "tsk_local_1", true);
       expect(
         redirectSystemPath({
-          path: `inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=${localVaultId}`,
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=${localVaultId}&proof=${localProof}`,
           initial: false,
         }),
       ).toBe(
-        `/(tabs)/tasks?taskId=tsk_local_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${localVaultId}`,
+        `/(tabs)/tasks?taskId=tsk_local_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${localVaultId}&proof=${localProof}`,
       );
+      const otherVaultProof = proofFor("lv_other", "tsk_local_1", true);
       expect(
         redirectSystemPath({
-          path: "inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=lv_other",
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=lv_other&proof=${otherVaultProof}`,
           initial: false,
         }),
       ).toBe("/(tabs)/tasks?widgetError=workspace_mismatch");
+
+      // Rotating/clearing widget secret invalidates previously valid proofs immediately.
+      await clearAllWidgetSnapshots(null);
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=${localVaultId}&proof=${localProof}`,
+          initial: false,
+        }),
+      ).toBe("/(tabs)/tasks?widgetError=unauthorized");
+      expect(peekPendingDeepLink()).toBeNull();
     } finally {
+      await clearAllWidgetSnapshots(null);
       useAppStore.getState().clearConnection();
       useAppStore.getState().setActiveWorkspaceId(null);
       clearPendingDeepLink();

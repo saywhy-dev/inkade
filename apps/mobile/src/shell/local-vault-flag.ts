@@ -1,3 +1,5 @@
+import type { MobileSessionMode } from "../api/local-vault-session.ts";
+
 /**
  * Feature flag & capability guard for mobile standalone local vault mode (Stage 4 · K08).
  *
@@ -29,20 +31,20 @@ export type LocalOnlyRestrictedCapability =
   | "realtime_sse"
   | "workspace_switch";
 
-const LOCAL_ONLY_RESTRICTED_CAPABILITIES = new Set<string>([
-  "cloud_transcription",
-  "web_clip_ingest",
-  "share_links",
-  "remote_permissions",
-  "remote_ai_briefing",
-  "realtime_sse",
-  "workspace_switch",
-]);
+const LOCAL_ONLY_RESTRICTED_CAPABILITIES = {
+  cloud_transcription: true,
+  web_clip_ingest: true,
+  share_links: true,
+  remote_permissions: true,
+  remote_ai_briefing: true,
+  realtime_sse: true,
+  workspace_switch: true,
+} as const satisfies Record<LocalOnlyRestrictedCapability, true>;
 
 export function isLocalOnlyRestrictedCapability(
   capability: string,
 ): capability is LocalOnlyRestrictedCapability {
-  return LOCAL_ONLY_RESTRICTED_CAPABILITIES.has(capability);
+  return Object.prototype.hasOwnProperty.call(LOCAL_ONLY_RESTRICTED_CAPABILITIES, capability);
 }
 
 export class LocalOnlyCapabilityError extends Error {
@@ -57,7 +59,7 @@ export class LocalOnlyCapabilityError extends Error {
 }
 
 export function assertLocalOnlyCapabilityAllowed(
-  sessionMode: "local_only" | "bound_online" | "bound_offline" | "auth_expired" | "protocol_blocked",
+  sessionMode: MobileSessionMode,
   capability: string,
 ): void {
   if (sessionMode === "local_only" && isLocalOnlyRestrictedCapability(capability)) {

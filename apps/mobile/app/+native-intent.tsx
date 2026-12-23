@@ -3,7 +3,11 @@ import { formatCaptureRoutePath } from "../src/lib/capture-intent.ts";
 import { isShareHandleConsumed } from "../src/lib/staged-share-intent.ts";
 import { capturePendingDeepLink, clearPendingDeepLink } from "../src/shell/pending-deep-link.ts";
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
-import { formatWidgetTaskActionRoutePath } from "../src/shell/widget-snapshot.ts";
+import {
+  formatWidgetTaskActionRoutePath,
+  verifyWidgetActionProof,
+  type WidgetTaskToggleAction,
+} from "../src/shell/widget-snapshot.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -84,6 +88,59 @@ function isBareLauncherOrSchemeUrl(rawPath: string): boolean {
   }
 }
 
+interface NativeIntentAuthState {
+  readonly isAuthExpired: boolean;
+  readonly isUnauthenticated: boolean;
+  readonly isConnected: boolean;
+  readonly connectedWorkspaceId: string | null;
+}
+
+function resolveNativeIntentAuthState(): NativeIntentAuthState {
+  const { connection, sessionMode, sessionExpired, activeWorkspaceId, activeLocalVaultId } =
+    useAppStore.getState();
+  const isLocalOnly = sessionMode === "local_only";
+  const isAuthExpired =
+    !isLocalOnly &&
+    (sessionMode === "auth_expired" || (connection.status === "connected" && sessionExpired));
+  const isUnauthenticated =
+    !isLocalOnly &&
+    (isAuthExpired || connection.status === "unconfigured" || connection.status === "error");
+  const isConnected = isLocalOnly || (connection.status === "connected" && !sessionExpired);
+  let connectedWorkspaceId: string | null = null;
+  if (isLocalOnly) {
+    connectedWorkspaceId = activeLocalVaultId ? activeLocalVaultId : "local_vault";
+  } else if (activeWorkspaceId) {
+    connectedWorkspaceId = activeWorkspaceId;
+  } else if (connection.status === "connected") {
+    connectedWorkspaceId = connection.whoami.workspaceId;
+  }
+  return { isAuthExpired, isUnauthenticated, isConnected, connectedWorkspaceId };
+}
+
+function resolveUnauthenticatedRedirect(auth: NativeIntentAuthState): string {
+  if (auth.isAuthExpired) return "/connect?mode=reauth";
+  return auth.isUnauthenticated ? "/connect" : "/";
+}
+
+function resolveWidgetActionRedirect(
+  action: WidgetTaskToggleAction,
+  auth: NativeIntentAuthState,
+): string {
+  if (!verifyWidgetActionProof(action)) {
+    return "/(tabs)/tasks?widgetError=unauthorized";
+  }
+  const routePath = formatWidgetTaskActionRoutePath(action);
+  if (!auth.isConnected) {
+    capturePendingDeepLink(routePath);
+    return resolveUnauthenticatedRedirect(auth);
+  }
+  if (!auth.connectedWorkspaceId || auth.connectedWorkspaceId !== action.workspaceId) {
+    return "/(tabs)/tasks?widgetError=workspace_mismatch";
+  }
+  clearPendingDeepLink();
+  return routePath;
+}
+
 /**
  * Normalizes incoming `inkade://` deep links and Android `ACTION_SEND` share intents at the
  * Expo Router boundary before Expo Router attempts URL-to-route matching.
@@ -97,71 +154,35 @@ export function redirectSystemPath({
   readonly path: string;
   readonly initial: boolean;
 }): string {
-  const { connection, sessionMode, sessionExpired, activeWorkspaceId, activeLocalVaultId } =
-    useAppStore.getState();
-  const isLocalOnly = sessionMode === "local_only";
-  const isAuthExpired =
-    !isLocalOnly &&
-    (sessionMode === "auth_expired" || (connection.status === "connected" && sessionExpired));
-  const isUnauthenticated =
-    !isLocalOnly &&
-    (isAuthExpired ||
-      connection.status === "unconfigured" ||
-      connection.status === "error");
-  const isConnected = isLocalOnly || (connection.status === "connected" && !sessionExpired);
-
+  const auth = resolveNativeIntentAuthState();
   const action = mapDeepLinkToShellAction(path);
   if (!action) {
-    if (isBareLauncherOrSchemeUrl(path)) {
-      return "/";
-    }
-    if (path.trim().toLowerCase().startsWith("inkade://")) {
-      return "/+not-found";
-    }
-    return stripSensitiveQueryParams(path);
+    if (isBareLauncherOrSchemeUrl(path)) return "/";
+    return path.trim().toLowerCase().startsWith("inkade://")
+      ? "/+not-found"
+      : stripSensitiveQueryParams(path);
   }
-
   if (action.kind === "connect") {
-    return isAuthExpired ? "/connect?mode=reauth" : "/connect";
+    return auth.isAuthExpired ? "/connect?mode=reauth" : "/connect";
   }
-
   if (action.kind === "widget_action") {
-    if (!isConnected) {
-      capturePendingDeepLink(formatWidgetTaskActionRoutePath(action.action));
-      if (isAuthExpired) return "/connect?mode=reauth";
-      return isUnauthenticated ? "/connect" : "/";
-    }
-    let connectedWsId: string | null = null;
-    if (isLocalOnly) {
-      connectedWsId = activeLocalVaultId ? activeLocalVaultId : "local_vault";
-    } else if (activeWorkspaceId) {
-      connectedWsId = activeWorkspaceId;
-    } else if (connection.status === "connected") {
-      connectedWsId = connection.whoami.workspaceId;
-    }
-    if (!connectedWsId || connectedWsId !== action.action.workspaceId) {
-      return "/(tabs)/tasks?widgetError=workspace_mismatch";
-    }
-    clearPendingDeepLink();
-    return formatWidgetTaskActionRoutePath(action.action);
+    return resolveWidgetActionRedirect(action.action, auth);
   }
-
-  if (action.kind === "capture" && "shareHandle" in action.params && action.params.shareHandle) {
-    if (isShareHandleConsumed(action.params.shareHandle)) {
-      return isConnected ? "/(tabs)/daily" : "/";
-    }
+  const isConsumedShare =
+    action.kind === "capture" &&
+    "shareHandle" in action.params &&
+    Boolean(action.params.shareHandle) &&
+    isShareHandleConsumed(action.params.shareHandle);
+  if (isConsumedShare) {
+    return auth.isConnected ? "/(tabs)/daily" : "/";
   }
-
   const targetPath = stripSensitiveQueryParams(
     action.kind === "capture" ? formatCaptureRoutePath(action.params) : action.path,
   );
-
-  if (isConnected) {
+  if (auth.isConnected) {
     clearPendingDeepLink();
     return targetPath;
   }
-
   capturePendingDeepLink(targetPath);
-  if (isAuthExpired) return "/connect?mode=reauth";
-  return isUnauthenticated ? "/connect" : "/";
+  return resolveUnauthenticatedRedirect(auth);
 }

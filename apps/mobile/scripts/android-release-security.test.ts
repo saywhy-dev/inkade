@@ -15,7 +15,10 @@ import {
   DEBUG_RELEASE_SIGNING_OPT_IN,
   RELEASE_SIGNING_MARKER,
 } from "../plugins/with-android-release-signing.js";
-import { auditAndroidReleaseSecurity } from "./verify-android-release-security.ts";
+import {
+  auditAndroidReleaseSecurity,
+  shouldRequireGeneratedAndroid,
+} from "./verify-android-release-security.ts";
 
 const createdDirs: string[] = [];
 
@@ -425,5 +428,58 @@ describe("verify-android-release-security post-prebuild gate", () => {
     expect(maliciousErrors).toContain(".InkadeTodayWidgetProvider");
     expect(maliciousErrors).toContain(".InkadeWidgetActionReceiver");
     expect(maliciousErrors).toContain(".EvilReceiver");
+  });
+
+  test("L5-P2-10: fails closed on missing android/ when --require-generated or CI=1 unless --allow-skip", () => {
+    const absent = join(tmpdir(), "inkade-android-absent-ci");
+    expect(shouldRequireGeneratedAndroid([], {})).toBe(false);
+    expect(shouldRequireGeneratedAndroid(["--require-generated"], {})).toBe(true);
+    expect(shouldRequireGeneratedAndroid([], { CI: "1" })).toBe(true);
+    expect(shouldRequireGeneratedAndroid(["--allow-skip"], { CI: "1" })).toBe(false);
+
+    const failClosed = auditAndroidReleaseSecurity(absent, { requireGenerated: true });
+    expect(failClosed.skipped).toBe(false);
+    expect(failClosed.errors.join("\n")).toContain("Missing generated Android project");
+  });
+
+  test("L5-P2-10: strips XML comments, handles single/double quotes, and blocks @bool/ & case-boundary flags", () => {
+    const spoofedByCommentRoot = createGeneratedAndroidProject("comment-spoof", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- <application android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config"> -->
+    <application android:name='.MainApplication' android:allowBackup='@bool/allow_backup' android:usesCleartextTraffic='true' android:networkSecurityConfig='@xml/network_security_config'>
+        <activity android:name='.MainActivity' android:exported='TRUE'>
+            <intent-filter><action android:name='android.intent.action.MAIN' /></intent-filter>
+        </activity>
+        <service android:name='.BoolService' android:exported='@bool/export_svc' />
+    </application>
+</manifest>
+`,
+    });
+    const spoofErrors = auditAndroidReleaseSecurity(spoofedByCommentRoot).errors.join("\n");
+    expect(spoofErrors).toContain("@bool/allow_backup");
+    expect(spoofErrors).toContain("usesCleartextTraffic");
+    expect(spoofErrors).toContain('android:exported="TRUE"');
+    expect(spoofErrors).toContain("@bool/export_svc");
+
+    const cleanCommentRoot = createGeneratedAndroidProject("comment-clean", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- android:usesCleartextTraffic="true" was removed -->
+    <application android:name='.MainApplication' android:allowBackup='false' android:networkSecurityConfig='@xml/network_security_config'>
+        <activity android:name='.MainActivity' android:exported='true'>
+            <intent-filter><action android:name='android.intent.action.MAIN' /></intent-filter>
+        </activity>
+    </application>
+</manifest>
+`,
+      networkSecurityConfig: `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- <base-config cleartextTrafficPermitted="true" /> -->
+    <base-config cleartextTrafficPermitted='false' />
+</network-security-config>
+`,
+    });
+    expect(auditAndroidReleaseSecurity(cleanCommentRoot).errors).toEqual([]);
   });
 });

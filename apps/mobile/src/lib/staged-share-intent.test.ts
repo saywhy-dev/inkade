@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { InkadeOfflineShellNativeModule } from "../../modules/inkade-offline-shell/index.ts";
+import {
+  classifyNativeBridgeError,
+  clearStagedShareIntentsNative,
+  clearWidgetSnapshotNative,
+  consumeStagedShareIntentNative,
+  NativeBridgeError,
+  readStagedShareAttachmentBase64Native,
+  readStagedShareIntentNative,
+  reloadWidgetsNative,
+  writeWidgetSnapshotNative,
+  type InkadeOfflineShellNativeModule,
+} from "../../modules/inkade-offline-shell/index.ts";
 import {
   consumeStagedShareIntentOnce,
   isShareHandleConsumed,
@@ -238,5 +249,95 @@ describe("staged-share-intent (K11 / R7)", () => {
     shouldFail = false;
     expect(await consumeStagedShareIntentOnce(handle, { now, nativeModuleOverride: mock })).toBe(true);
     expect(isShareHandleConsumed(handle, now)).toBe(true);
+  });
+
+  test("M3 & DUP-5: rejects malformed non-plain payloads and handles edge limits in truncateUtf16Safe", () => {
+    const emoji = "😀";
+    expect(truncateUtf16Safe(`a${emoji}`, 0)).toBe("");
+    expect(truncateUtf16Safe(`a${emoji}`, -5)).toBe("");
+    expect(truncateUtf16Safe(`a${emoji}`, Number.NaN)).toBe("");
+    expect(truncateUtf16Safe(`a${emoji}`, 2)).toBe("a");
+    expect(truncateUtf16Safe(`a${emoji}`, 3)).toBe(`a${emoji}`);
+
+    const handle = "shr_11223344556677889900aabbccddeeff";
+    expect(parseStagedSharePayload("[]", handle)).toBeNull();
+    expect(parseStagedSharePayload("null", handle)).toBeNull();
+    expect(
+      parseStagedSharePayload(
+        JSON.stringify({ handle, text: "hi", createdAt: "not-a-number" }),
+        handle,
+      ),
+    ).toBeNull();
+    expect(
+      parseStagedSharePayload(
+        JSON.stringify({ handle, text: "", createdAt: 1_700_000_000_000, attachment: [] }),
+        handle,
+      ),
+    ).toBeNull();
+  });
+
+  test("M4: classifies native bridge errors and propagates real permission/disk/io failures instead of swallowing", async () => {
+    expect(classifyNativeBridgeError(new Error("Method not implemented"))).toBe("native_unavailable");
+    expect(classifyNativeBridgeError(new Error("EACCES: permission denied"))).toBe("permission_denied");
+    expect(classifyNativeBridgeError(new Error("ENOSPC: no space left on device"))).toBe("storage_full");
+    expect(classifyNativeBridgeError(new Error("EIO: read error"))).toBe("io_error");
+
+    const unavailableMock: InkadeOfflineShellNativeModule = {
+      hasBundledWebDist: () => Promise.resolve(false),
+      configure: () => Promise.resolve(),
+      readStagedShareIntent: () => Promise.reject(new Error("Method not implemented")),
+      readStagedShareAttachmentBase64: () => Promise.reject(new Error("Native module unavailable")),
+      consumeStagedShareIntent: () => Promise.reject(new Error("Unsupported platform")),
+      purgeStagedShareIntents: () => Promise.reject(new Error("Not linked")),
+      writeWidgetSnapshot: () => Promise.reject(new Error("Unimplemented")),
+      clearWidgetSnapshot: () => Promise.reject(new Error("No such method")),
+      reloadWidgets: () => Promise.reject(new Error("Method not found")),
+    };
+    const handle = "shr_0123456789abcdef0123456789abcdef";
+    expect(await readStagedShareIntentNative(handle, unavailableMock)).toBeNull();
+    expect(await readStagedShareAttachmentBase64Native(handle, "img.png", unavailableMock)).toBeNull();
+    expect(await consumeStagedShareIntentNative(handle, unavailableMock)).toBeNull();
+    expect(await clearStagedShareIntentsNative(unavailableMock)).toBe(0);
+    expect(await writeWidgetSnapshotNative("{}", unavailableMock)).toBe(false);
+    expect(await clearWidgetSnapshotNative(unavailableMock)).toBe(false);
+    expect(await reloadWidgetsNative(unavailableMock)).toBe(false);
+
+    const diskFullMock: InkadeOfflineShellNativeModule = {
+      hasBundledWebDist: () => Promise.resolve(false),
+      configure: () => Promise.resolve(),
+      readStagedShareIntent: () => Promise.reject(new Error("EACCES: permission denied")),
+      readStagedShareAttachmentBase64: () => Promise.reject(new Error("EIO: disk read failure")),
+      consumeStagedShareIntent: () => Promise.reject(new Error("ENOSPC: no space left")),
+      purgeStagedShareIntents: () => Promise.reject(new Error("EACCES: denied")),
+      writeWidgetSnapshot: () => Promise.reject(new Error("ENOSPC: disk full")),
+      clearWidgetSnapshot: () => Promise.reject(new Error("EIO: unlink failed")),
+      reloadWidgets: () => Promise.reject(new Error("SecurityException: denied")),
+    };
+    const expectBridgeKind = async (
+      promise: Promise<unknown>,
+      expectedKind: "permission_denied" | "storage_full" | "io_error",
+    ): Promise<void> => {
+      try {
+        await promise;
+      } catch (err) {
+        expect(err).toBeInstanceOf(NativeBridgeError);
+        if (err instanceof NativeBridgeError) {
+          expect(err.kind).toBe(expectedKind);
+        }
+        return;
+      }
+      throw new Error(`Expected NativeBridgeError(${expectedKind}) to be thrown`);
+    };
+
+    await expectBridgeKind(readStagedShareIntentNative(handle, diskFullMock), "permission_denied");
+    await expectBridgeKind(
+      readStagedShareAttachmentBase64Native(handle, "img.png", diskFullMock),
+      "io_error",
+    );
+    await expectBridgeKind(consumeStagedShareIntentNative(handle, diskFullMock), "storage_full");
+    await expectBridgeKind(clearStagedShareIntentsNative(diskFullMock), "permission_denied");
+    await expectBridgeKind(writeWidgetSnapshotNative("{}", diskFullMock), "storage_full");
+    await expectBridgeKind(clearWidgetSnapshotNative(diskFullMock), "io_error");
+    await expectBridgeKind(reloadWidgetsNative(diskFullMock), "permission_denied");
   });
 });

@@ -603,7 +603,6 @@ export const mobileEnUS = {
     nonEmptyLoginOnlyBtn: "Sign in only (keep local snapshot, no upload)",
     nonEmptyCancelBtn: "Cancel and stay local",
     nonEmptySwitchHintToast: "Select or create an empty workspace, then restart binding.",
-    nonEmptyLoginOnlyToast: "Signed in without uploading — your local vault stays as a read-only snapshot.",
     migrationCompletedToast: "First-bind migration complete.",
     startMigrationBtn: "Start migration & enable sync",
     migrationTargetEmptyTitle: "Target workspace is empty — ready to migrate",

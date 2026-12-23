@@ -1,4 +1,4 @@
-import { ignoreExpectedError, safeDecodeUriComponent } from "@inkade/core";
+import { ignoreExpectedError, isPlainRecord, safeDecodeUriComponent } from "@inkade/core";
 import {
   clearStagedShareIntentsNative,
   consumeStagedShareIntentNative,
@@ -55,8 +55,9 @@ export function isValidShareHandle(raw: unknown): raw is string {
  * Truncates a string to at most `maxChars` UTF-16 code units without splitting a surrogate pair.
  */
 export function truncateUtf16Safe(raw: string, maxChars: number): string {
-  if (raw.length <= maxChars) return raw;
-  let end = Math.max(0, maxChars);
+  const safeMax = Number.isFinite(maxChars) ? Math.max(0, Math.floor(maxChars)) : 0;
+  if (raw.length <= safeMax) return raw;
+  let end = safeMax;
   if (end > 0) {
     const code = raw.charCodeAt(end - 1);
     if (code >= 0xd800 && code <= 0xdbff) {
@@ -64,6 +65,22 @@ export function truncateUtf16Safe(raw: string, maxChars: number): string {
     }
   }
   return raw.slice(0, end);
+}
+
+function readStringField(record: Readonly<Record<string, unknown>>, key: string): string {
+  const value = record[key];
+  return typeof value === "string" ? value : "";
+}
+
+function parseConsumedHandleEntry(item: unknown, now: number): ConsumedHandleEntry | null {
+  if (!isPlainRecord(item)) return null;
+  const handle = item.handle;
+  const consumedAt = item.consumedAt;
+  if (!isValidShareHandle(handle)) return null;
+  if (typeof consumedAt !== "number" || !Number.isFinite(consumedAt)) return null;
+  if (consumedAt > now + MAX_CLOCK_SKEW_MS) return null;
+  if (now - consumedAt > SHARE_STAGING_TTL_MS) return null;
+  return { handle, consumedAt };
 }
 
 function readPersistedConsumedHandles(now: number): Map<string, number> {
@@ -77,13 +94,8 @@ function readPersistedConsumedHandles(now: number): Map<string, number> {
       return result;
     }
     for (const item of parsed) {
-      if (!item || typeof item !== "object") continue;
-      const entry = item as Partial<ConsumedHandleEntry>;
-      if (!isValidShareHandle(entry.handle)) continue;
-      if (typeof entry.consumedAt !== "number" || !Number.isFinite(entry.consumedAt)) continue;
-      if (entry.consumedAt > now + MAX_CLOCK_SKEW_MS) continue;
-      if (now - entry.consumedAt > SHARE_STAGING_TTL_MS) continue;
-      result.set(entry.handle, entry.consumedAt);
+      const entry = parseConsumedHandleEntry(item, now);
+      if (entry) result.set(entry.handle, entry.consumedAt);
     }
   } catch (err) {
     ignoreExpectedError(err, "parse_invalid");
@@ -177,18 +189,16 @@ function isSafeStagedBasename(uri: string): boolean {
 }
 
 function parseSafeStagedAttachment(raw: unknown): StagedShareAttachment | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const candidate = raw as Record<string, unknown>;
-  const uri = typeof candidate.uri === "string" ? candidate.uri.trim() : "";
-  const mimeType = typeof candidate.mimeType === "string" ? candidate.mimeType.trim() : "";
+  if (!isPlainRecord(raw)) return undefined;
+  const uri = readStringField(raw, "uri").trim();
+  const mimeType = readStringField(raw, "mimeType").trim();
   if (!uri || !mimeType) return undefined;
   if (/[\0\r\n]/.test(uri) || /[\0\r\n]/.test(mimeType)) return undefined;
   const safeUri = uri.startsWith("content://")
     ? isSafeContentAttachmentUri(uri)
     : isSafeStagedBasename(uri);
   if (!safeUri) return undefined;
-  const rawName = typeof candidate.name === "string" ? candidate.name : "";
-  const sanitizedName = rawName
+  const sanitizedName = readStringField(raw, "name")
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/[[\]()]/g, "")
     .replace(/\s+/g, " ")
@@ -221,25 +231,22 @@ export function parseStagedSharePayload(
     ignoreExpectedError(err, "parse_invalid");
     return null;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isPlainRecord(parsed)) {
     return null;
   }
-  const obj = parsed as Record<string, unknown>;
-  const handle = obj.handle;
+  const handle = parsed.handle;
   if (!isValidShareHandle(handle)) return null;
   if (expectedHandle !== undefined && handle !== expectedHandle) return null;
 
-  const createdAt = obj.createdAt;
+  const createdAt = parsed.createdAt;
   if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) return null;
 
-  const rawText = typeof obj.text === "string" ? obj.text : "";
-  const rawTitle = typeof obj.title === "string" ? obj.title : "";
-  const rawUrl = typeof obj.url === "string" ? obj.url.trim() : "";
-  const text = truncateUtf16Safe(rawText.trim(), MAX_STAGED_SHARE_TEXT_CHARS);
-  const title = truncateUtf16Safe(rawTitle.trim(), MAX_STAGED_SHARE_TITLE_CHARS);
+  const text = truncateUtf16Safe(readStringField(parsed, "text").trim(), MAX_STAGED_SHARE_TEXT_CHARS);
+  const title = truncateUtf16Safe(readStringField(parsed, "title").trim(), MAX_STAGED_SHARE_TITLE_CHARS);
+  const rawUrl = readStringField(parsed, "url").trim();
   const url = isStrictHttpUrl(rawUrl) ? rawUrl : "";
-  const consumed = obj.consumed === true;
-  const attachment = parseSafeStagedAttachment(obj.attachment);
+  const consumed = parsed.consumed === true;
+  const attachment = parseSafeStagedAttachment(parsed.attachment);
 
   if (!text && !title && !url && !attachment) {
     return null;

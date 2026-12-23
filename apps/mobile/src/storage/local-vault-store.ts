@@ -1,35 +1,46 @@
 import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
-  DOCUMENT_VISIBILITIES,
   ENTITY_TYPE_MANIFEST_HASH,
   LOCAL_SYNC_STORAGE_VERSION,
-  isPlainRecord,
-  stripMarkdownToPlainText,
   stripTagPrefix,
-  type DocumentTriageState,
   type OpenEntityType,
 } from "@inkade/core";
 import type { SyncSearchEnrichedHit, SyncSearchEnrichedQueryOptions } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
-import { readLocalVaultRegistry } from "./local-vault-registry.ts";
+import {
+  openExpoSqliteDatabase,
+  type ExpoSqliteDatabaseLike,
+} from "./expo-sqlite-helpers.ts";
+import {
+  buildLocalVaultCustomObjectData,
+  buildLocalVaultDocumentData,
+  buildLocalVaultEntityLinkData,
+  buildLocalVaultProjectData,
+  buildLocalVaultSpaceData,
+  buildLocalVaultTaskData,
+  type LocalVaultCustomObjectInput,
+  type LocalVaultDocumentInput,
+  type LocalVaultEntityLinkInput,
+  type LocalVaultProjectInput,
+  type LocalVaultSpaceInput,
+  type LocalVaultTaskInput,
+} from "./local-vault-entity-builders.ts";
 import { resolveLocalVaultDbName, type LocalVaultId } from "./local-vault-id.ts";
 import {
   patchLocalVaultOutlineNodesInTx,
   type LocalOutlineNodePatchOp,
   type LocalVaultOutlineNodeInput,
 } from "./local-vault-outline-ops.ts";
+import { readStr } from "./local-vault-record-readers.ts";
+import { readLocalVaultRegistry } from "./local-vault-registry.ts";
 import {
-  collectOutlineTextInTx,
   deleteDocumentFtsInTx,
   deleteEntityRowsInTx,
   LOCAL_VAULT_COMMIT_SEQ_META_KEY,
   readExistingVersionInTx,
-  readStr,
-  readStrOrEmpty,
-  readTagsFromData,
+  refreshDocumentFtsInTx,
   runInLocalVaultTx,
-  upsertDocumentFtsInTx,
   upsertLocalEntityRowInTx,
 } from "./local-vault-sqlite-ops.ts";
 import { applyMobileSqlitePragmas } from "./sync-sqlite-maintenance.ts";
@@ -37,12 +48,20 @@ import {
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
   MOBILE_SYNC_SCHEMA_CONTRACT_KEY,
-  type ExpoSqliteDatabaseLike,
   type MobileSharedSyncStores,
 } from "./sync-sqlite-store.ts";
 
 export { LOCAL_VAULT_COMMIT_SEQ_META_KEY };
-export type { LocalOutlineNodePatchOp, LocalVaultOutlineNodeInput };
+export type {
+  LocalOutlineNodePatchOp,
+  LocalVaultCustomObjectInput,
+  LocalVaultDocumentInput,
+  LocalVaultEntityLinkInput,
+  LocalVaultOutlineNodeInput,
+  LocalVaultProjectInput,
+  LocalVaultSpaceInput,
+  LocalVaultTaskInput,
+};
 
 const LOCAL_VAULT_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
@@ -96,23 +115,6 @@ interface CachedVaultHandle {
 
 const openedVaultHandles = new Map<LocalVaultId, CachedVaultHandle>();
 
-interface ExpoSqliteOpenModule {
-  openDatabaseAsync(dbName: string): Promise<ExpoSqliteDatabaseLike>;
-}
-
-function isExpoSqliteOpenModule(value: unknown): value is ExpoSqliteOpenModule {
-  if (!value || typeof value !== "object") return false;
-  return typeof (value as { readonly openDatabaseAsync?: unknown }).openDatabaseAsync === "function";
-}
-
-async function openExpoSqliteDatabase(dbName: string): Promise<ExpoSqliteDatabaseLike> {
-  const loaded: unknown = await import("expo-sqlite");
-  if (!isExpoSqliteOpenModule(loaded)) {
-    throw new Error("expo-sqlite runtime unavailable");
-  }
-  return loaded.openDatabaseAsync(dbName);
-}
-
 async function ensureLocalVaultSchemaNonDestructive(executor: SqliteExecutor): Promise<{
   readonly readOnlyDueToSchemaMismatch: boolean;
   readonly schemaMismatchDetail: string | null;
@@ -145,7 +147,7 @@ async function ensureLocalVaultSchemaNonDestructive(executor: SqliteExecutor): P
 /**
  * Opens (and caches per `vaultId`) an isolated standalone local vault SQLite database.
  * Deliberately never registers the DB inside `syncKnownNamespaces` / `known_sync_namespaces`
- * and never runs `DROP_REPLICA_ZONE_SQL`.
+ * and never runs `DROP_REPLICA_ZONE_SQL`. Fails closed (frozen) when registry is corrupt (`H5`).
  */
 export async function openLocalVaultStore(
   vaultId: LocalVaultId,
@@ -177,7 +179,9 @@ export async function openLocalVaultStore(
       ? registryState.value.vaults.find((entry) => entry.vaultId === vaultId)
       : undefined;
   const initiallyFrozen =
-    registryEntry?.status === "migrated_snapshot" || registryEntry?.status === "archived";
+    registryState.status === "corrupt" ||
+    registryEntry?.status === "migrated_snapshot" ||
+    registryEntry?.status === "archived";
 
   const cached: CachedVaultHandle = {
     db,
@@ -221,104 +225,6 @@ export async function closeLocalVaultStore(vaultId: LocalVaultId): Promise<void>
 
 export function resetLocalVaultHandleCacheForTesting(): void {
   openedVaultHandles.clear();
-}
-
-export interface LocalVaultSpaceInput {
-  readonly id: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly parentId?: string | null | undefined;
-  readonly icon?: string | null | undefined;
-  readonly color?: string | null | undefined;
-  readonly defaultKind?: "outline" | "article" | "clip" | null | undefined;
-  readonly sortOrder?: number | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export interface LocalVaultDocumentInput {
-  readonly id: string;
-  readonly spaceId: string;
-  readonly kind: "outline" | "article" | "clip";
-  readonly title: string;
-  readonly slug?: string | undefined;
-  readonly contentMarkdown?: string | undefined;
-  readonly contentText?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly aliases?: readonly string[] | undefined;
-  readonly docStatus?: string | null | undefined;
-  readonly dailyDate?: string | null | undefined;
-  readonly sourceUrl?: string | null | undefined;
-  readonly icon?: string | null | undefined;
-  readonly pinned?: boolean | undefined;
-  readonly visibility?: "user" | "system_hidden" | undefined;
-  readonly properties?: Readonly<Record<string, unknown>> | undefined;
-  readonly sourceMeta?: Record<string, unknown> | null | undefined;
-  readonly triage?: DocumentTriageState | null | undefined;
-  readonly readingMinutes?: number | undefined;
-  readonly trashedAt?: string | null | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export interface LocalVaultTaskInput {
-  readonly id: string;
-  readonly spaceId: string;
-  readonly title: string;
-  readonly statusId?: string | undefined;
-  readonly projectId?: string | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly priority?: string | undefined;
-  readonly orderKey?: string | undefined;
-  readonly descriptionMarkdown?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly completedAt?: string | null | undefined;
-  readonly trashedAt?: string | null | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export interface LocalVaultProjectInput {
-  readonly id: string;
-  readonly spaceId: string;
-  readonly title: string;
-  readonly statusId?: string | undefined;
-  readonly summary?: string | undefined;
-  readonly orderKey?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly trashedAt?: string | null | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export interface LocalVaultCustomObjectInput {
-  readonly entityType: OpenEntityType;
-  readonly id: string;
-  readonly spaceId: string | null;
-  readonly title: string;
-  readonly summary?: string | undefined;
-  readonly icon?: string | null | undefined;
-  readonly data: Readonly<Record<string, unknown>>;
-  readonly tags?: readonly string[] | undefined;
-  readonly coverBlobId?: string | null | undefined;
-  readonly trashedAt?: string | null | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-}
-
-export interface LocalVaultEntityLinkInput {
-  readonly id: string;
-  readonly srcType: OpenEntityType;
-  readonly srcId: string;
-  readonly srcSpaceId: string;
-  readonly dstType: OpenEntityType;
-  readonly dstId: string | null;
-  readonly dstSpaceId?: string | null | undefined;
-  readonly relationKind: string;
-  readonly label?: string | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
 }
 
 export interface LocalVaultWriterOptions {
@@ -395,19 +301,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, SPACE_TYPE, input.id);
-      const prevData = existing ? existing.data : {};
-      const data: Record<string, unknown> = {
-        id: input.id,
-        slug: input.slug,
-        name: input.name,
-        parentId: input.parentId ?? null,
-        icon: input.icon ?? null,
-        color: input.color ?? null,
-        defaultKind: input.defaultKind ?? null,
-        sortOrder: input.sortOrder ?? 0,
-        createdAt: input.createdAt ?? readStr(prevData, "createdAt") ?? nowIso,
-        updatedAt: nowIso,
-      };
+      const data = buildLocalVaultSpaceData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: SPACE_TYPE,
         entityId: input.id,
@@ -435,53 +329,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, DOC_TYPE, input.id);
-      const prev = existing ? existing.data : {};
-      const markdown = input.contentMarkdown ?? readStrOrEmpty(prev, "contentMarkdown");
-      const text = input.contentText ?? stripMarkdownToPlainText(markdown);
-      const tags = input.tags ? [...input.tags] : readTagsFromData(prev);
-      const trashedAt = input.trashedAt !== undefined ? input.trashedAt : readStr(prev, "trashedAt");
-      const visibility = input.visibility ?? readStr(prev, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User;
-      const prevAliases = Array.isArray(prev["aliases"]) ? (prev["aliases"] as unknown[]) : [];
-      const data: Record<string, unknown> = {
-        ...prev,
-        id: input.id,
-        spaceId: input.spaceId,
-        kind: input.kind,
-        title: input.title,
-        slug: input.slug ?? readStr(prev, "slug") ?? input.id,
-        contentMarkdown: markdown,
-        contentText: text,
-        tags,
-        aliases: input.aliases ? [...input.aliases] : prevAliases,
-        docStatus: input.docStatus !== undefined ? input.docStatus : readStr(prev, "docStatus"),
-        dailyDate: input.dailyDate !== undefined ? input.dailyDate : readStr(prev, "dailyDate"),
-        sourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : readStr(prev, "sourceUrl"),
-        icon: input.icon !== undefined ? input.icon : readStr(prev, "icon"),
-        pinned: input.pinned ?? prev["pinned"] === true,
-        visibility,
-        trustTier: "owner_authored",
-        properties: input.properties ?? (isPlainRecord(prev["properties"]) ? prev["properties"] : {}),
-        trashedAt,
-        createdAt: input.createdAt ?? readStr(prev, "createdAt") ?? nowIso,
-        updatedAt: nowIso,
-      };
-      if (input.sourceMeta !== undefined) {
-        data.sourceMeta = input.sourceMeta;
-      } else if (isPlainRecord(prev["sourceMeta"])) {
-        data.sourceMeta = prev["sourceMeta"];
-      } else {
-        data.sourceMeta = null;
-      }
-      if (input.triage !== undefined) {
-        data.triage = input.triage;
-      } else if (isPlainRecord(prev["triage"])) {
-        data.triage = prev["triage"];
-      }
-      if (input.readingMinutes !== undefined) {
-        data.readingMinutes = input.readingMinutes;
-      } else if (typeof prev["readingMinutes"] === "number") {
-        data.readingMinutes = prev["readingMinutes"];
-      }
+      const data = buildLocalVaultDocumentData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: DOC_TYPE,
         entityId: input.id,
@@ -492,18 +340,7 @@ export class LocalVaultWriter {
         updatedAt: nowIso,
         data,
       });
-      const outlineText =
-        input.kind === DOCUMENT_KINDS.byKey.Outline ? await collectOutlineTextInTx(tx, input.id) : "";
-      await upsertDocumentFtsInTx(tx, {
-        id: input.id,
-        spaceId: input.spaceId,
-        updatedAt: nowIso,
-        title: input.title,
-        tags,
-        body: outlineText ? `${text}\n${outlineText}` : text,
-        trashedAt,
-        visibility,
-      });
+      await refreshDocumentFtsInTx(tx, input.id, data, input.spaceId, nowIso);
     });
     this.onReplicaChange?.({
       upserts: [{ entityType: DOC_TYPE, entityId: input.id, spaceId: input.spaceId }],
@@ -559,21 +396,7 @@ export class LocalVaultWriter {
         updatedAt: nowIso,
         data: nextData,
       });
-      const outlineText =
-        readStr(nextData, "kind") === DOCUMENT_KINDS.byKey.Outline
-          ? await collectOutlineTextInTx(tx, documentId)
-          : "";
-      const body = readStr(nextData, "contentText") ?? readStrOrEmpty(nextData, "contentMarkdown");
-      await upsertDocumentFtsInTx(tx, {
-        id: documentId,
-        spaceId: spaceId ?? "spc_unknown",
-        updatedAt: nowIso,
-        title: readStrOrEmpty(nextData, "title"),
-        tags: readTagsFromData(nextData),
-        body: outlineText ? `${body}\n${outlineText}` : body,
-        trashedAt,
-        visibility: readStr(nextData, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User,
-      });
+      await refreshDocumentFtsInTx(tx, documentId, nextData, spaceId, nowIso);
     });
     if (spaceId) {
       this.onReplicaChange?.({
@@ -585,19 +408,30 @@ export class LocalVaultWriter {
 
   async deleteDocument(documentId: string): Promise<void> {
     this.assertWritable();
+    const deletes: { readonly entityType: OpenEntityType; readonly entityId: string }[] = [];
     await runInLocalVaultTx(this.executor, async (tx) => {
       await deleteDocumentFtsInTx(tx, documentId);
       const outlineRows = await tx.all<{ readonly entity_id: string }>(
-        "SELECT entity_id FROM local_replica_entities WHERE entity_type = ? AND scope_root_id = ?",
-        [OUTLINE_NODE_TYPE, documentId],
+        "SELECT entity_id FROM local_replica_entities WHERE entity_type = ? AND scope_root_type = ? AND scope_root_id = ?",
+        [OUTLINE_NODE_TYPE, DOC_TYPE, documentId],
       );
       for (const row of outlineRows) {
         await deleteEntityRowsInTx(tx, OUTLINE_NODE_TYPE, row.entity_id);
+        deletes.push({ entityType: OUTLINE_NODE_TYPE, entityId: row.entity_id });
+      }
+      const linkRows = await tx.all<{ readonly entity_id: string }>(
+        "SELECT entity_id FROM local_replica_entities WHERE entity_type = ? AND scope_root_type = ? AND scope_root_id = ?",
+        [LINK_TYPE, DOC_TYPE, documentId],
+      );
+      for (const row of linkRows) {
+        await deleteEntityRowsInTx(tx, LINK_TYPE, row.entity_id);
+        deletes.push({ entityType: LINK_TYPE, entityId: row.entity_id });
       }
       await deleteEntityRowsInTx(tx, DOC_TYPE, documentId);
+      deletes.push({ entityType: DOC_TYPE, entityId: documentId });
     });
     this.onReplicaChange?.({
-      deletes: [{ entityType: DOC_TYPE, entityId: documentId }],
+      deletes,
       reason: "replica_delete",
     });
   }
@@ -633,7 +467,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, TASK_TYPE, input.id);
-      const prev = existing ? existing.data : {};
+      const data = buildLocalVaultTaskData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: TASK_TYPE,
         entityId: input.id,
@@ -642,28 +476,7 @@ export class LocalVaultWriter {
         scopeRootId: input.id,
         version: (existing?.version ?? 0) + 1,
         updatedAt: nowIso,
-        data: {
-          ...prev,
-          id: input.id,
-          spaceId: input.spaceId,
-          title: input.title,
-          statusId: input.statusId ?? readStr(prev, "statusId") ?? "todo",
-          projectId: input.projectId !== undefined ? input.projectId : readStr(prev, "projectId"),
-          dueDate: input.dueDate !== undefined ? input.dueDate : readStr(prev, "dueDate"),
-          scheduledDate:
-            input.scheduledDate !== undefined ? input.scheduledDate : readStr(prev, "scheduledDate"),
-          priority: input.priority ?? readStr(prev, "priority") ?? "none",
-          orderKey: input.orderKey ?? readStr(prev, "orderKey") ?? "a0",
-          descriptionMarkdown:
-            input.descriptionMarkdown ?? readStrOrEmpty(prev, "descriptionMarkdown"),
-          descriptionText: input.descriptionMarkdown ?? readStrOrEmpty(prev, "descriptionText"),
-          tags: input.tags ? [...input.tags] : readTagsFromData(prev),
-          completedAt:
-            input.completedAt !== undefined ? input.completedAt : readStr(prev, "completedAt"),
-          trashedAt: input.trashedAt !== undefined ? input.trashedAt : readStr(prev, "trashedAt"),
-          createdAt: input.createdAt ?? readStr(prev, "createdAt") ?? nowIso,
-          updatedAt: nowIso,
-        },
+        data,
       });
     });
     this.onReplicaChange?.({
@@ -714,7 +527,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, PROJECT_TYPE, input.id);
-      const prev = existing ? existing.data : {};
+      const data = buildLocalVaultProjectData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: PROJECT_TYPE,
         entityId: input.id,
@@ -723,19 +536,7 @@ export class LocalVaultWriter {
         scopeRootId: input.id,
         version: (existing?.version ?? 0) + 1,
         updatedAt: nowIso,
-        data: {
-          ...prev,
-          id: input.id,
-          spaceId: input.spaceId,
-          title: input.title,
-          statusId: input.statusId ?? readStr(prev, "statusId") ?? "active",
-          summary: input.summary ?? readStrOrEmpty(prev, "summary"),
-          orderKey: input.orderKey ?? readStr(prev, "orderKey") ?? "a0",
-          tags: input.tags ? [...input.tags] : readTagsFromData(prev),
-          trashedAt: input.trashedAt !== undefined ? input.trashedAt : readStr(prev, "trashedAt"),
-          createdAt: input.createdAt ?? readStr(prev, "createdAt") ?? nowIso,
-          updatedAt: nowIso,
-        },
+        data,
       });
     });
     this.onReplicaChange?.({
@@ -754,7 +555,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, input.entityType, input.id);
-      const prev = existing ? existing.data : {};
+      const data = buildLocalVaultCustomObjectData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: input.entityType,
         entityId: input.id,
@@ -763,23 +564,7 @@ export class LocalVaultWriter {
         scopeRootId: input.id,
         version: (existing?.version ?? 0) + 1,
         updatedAt: nowIso,
-        data: {
-          ...prev,
-          id: input.id,
-          typeId: input.entityType,
-          spaceId: input.spaceId,
-          title: input.title,
-          summary: input.summary ?? readStrOrEmpty(prev, "summary"),
-          icon: input.icon !== undefined ? input.icon : readStr(prev, "icon"),
-          data: input.data,
-          tags: input.tags ? [...input.tags] : readTagsFromData(prev),
-          coverBlobId: input.coverBlobId ?? readStr(prev, "coverBlobId"),
-          trustTier: "owner_authored",
-          visibility: DOCUMENT_VISIBILITIES.byKey.User,
-          trashedAt: input.trashedAt !== undefined ? input.trashedAt : readStr(prev, "trashedAt"),
-          createdAt: input.createdAt ?? readStr(prev, "createdAt") ?? nowIso,
-          updatedAt: nowIso,
-        },
+        data,
       });
     });
     this.onReplicaChange?.({
@@ -804,7 +589,7 @@ export class LocalVaultWriter {
     const nowIso = input.updatedAt ?? new Date().toISOString();
     await runInLocalVaultTx(this.executor, async (tx) => {
       const existing = await readExistingVersionInTx(tx, LINK_TYPE, input.id);
-      const prevLinkData = existing ? existing.data : {};
+      const data = buildLocalVaultEntityLinkData(existing ? existing.data : {}, input, nowIso);
       await upsertLocalEntityRowInTx(tx, {
         entityType: LINK_TYPE,
         entityId: input.id,
@@ -813,19 +598,7 @@ export class LocalVaultWriter {
         scopeRootId: input.srcId,
         version: (existing?.version ?? 0) + 1,
         updatedAt: nowIso,
-        data: {
-          id: input.id,
-          srcType: input.srcType,
-          srcId: input.srcId,
-          srcSpaceId: input.srcSpaceId,
-          dstType: input.dstType,
-          dstId: input.dstId,
-          dstSpaceId: input.dstSpaceId ?? null,
-          relationKind: input.relationKind,
-          ...(input.label !== undefined ? { label: input.label } : {}),
-          createdAt: input.createdAt ?? readStr(prevLinkData, "createdAt") ?? nowIso,
-          updatedAt: nowIso,
-        },
+        data,
       });
     });
     this.onReplicaChange?.({
@@ -866,21 +639,7 @@ export class LocalVaultWriter {
         data: nextData,
       });
       if (entityType === DOC_TYPE) {
-        const outlineText =
-          readStr(nextData, "kind") === DOCUMENT_KINDS.byKey.Outline
-            ? await collectOutlineTextInTx(tx, entityId)
-            : "";
-        const body = readStr(nextData, "contentText") ?? readStrOrEmpty(nextData, "contentMarkdown");
-        await upsertDocumentFtsInTx(tx, {
-          id: entityId,
-          spaceId: spaceId ?? "spc_unknown",
-          updatedAt: nowIso,
-          title: readStrOrEmpty(nextData, "title"),
-          tags: cleanedTags,
-          body: outlineText ? `${body}\n${outlineText}` : body,
-          trashedAt: readStr(nextData, "trashedAt"),
-          visibility: readStr(nextData, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User,
-        });
+        await refreshDocumentFtsInTx(tx, entityId, nextData, spaceId, nowIso);
       }
     });
     this.onReplicaChange?.({

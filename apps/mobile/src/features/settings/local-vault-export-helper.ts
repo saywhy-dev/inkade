@@ -11,6 +11,16 @@ export interface LocalVaultZipExportSummary {
   readonly warnings: readonly string[];
   readonly persisted: boolean;
   readonly persistError?: string | undefined;
+  readonly persistErrorKind?: "storage_unavailable" | "io_error" | undefined;
+}
+
+function isExpoFileSystemUnavailableError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    (message.includes("expo-file-system") && /cannot find (?:module|package)|unavailable/i.test(message)) ||
+    message.includes("react-native/Libraries") ||
+    message.includes("Paths.document")
+  );
 }
 
 /**
@@ -30,8 +40,12 @@ export async function exportAndPersistLocalVaultZip(
   const filename = `inkade-local-vault-${stamp}.zip`;
   let persisted = false;
   let persistError: string | undefined;
+  let persistErrorKind: "storage_unavailable" | "io_error" | undefined;
   try {
     const fs = await import("expo-file-system");
+    if (!fs?.Paths?.document || typeof fs.Directory !== "function" || typeof fs.File !== "function") {
+      throw new Error("expo-file-system runtime unavailable");
+    }
     const parts = session.blobs.paths.backupsDir.split("/").filter(Boolean);
     const dir = new fs.Directory(fs.Paths.document, ...parts);
     if (!dir.exists) {
@@ -41,7 +55,13 @@ export async function exportAndPersistLocalVaultZip(
     await file.write(exported.bytes);
     persisted = true;
   } catch (err) {
-    ignoreExpectedError(err, "storage_unavailable");
+    if (isExpoFileSystemUnavailableError(err)) {
+      ignoreExpectedError(err, "storage_unavailable");
+      persistErrorKind = "storage_unavailable";
+    } else {
+      persistErrorKind = "io_error";
+      console.warn("[local-vault-export] Failed persisting backup ZIP to filesystem:", err);
+    }
     persistError = err instanceof Error ? err.message : String(err);
   }
   return {
@@ -53,5 +73,6 @@ export async function exportAndPersistLocalVaultZip(
     warnings: exported.warnings,
     persisted,
     ...(persistError ? { persistError } : {}),
+    ...(persistErrorKind ? { persistErrorKind } : {}),
   };
 }

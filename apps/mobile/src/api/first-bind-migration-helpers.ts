@@ -11,6 +11,8 @@ import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   isSameMigrationBindingTuple,
   type FirstBindMigrationStore,
+  type MigrationBlobMapRow,
+  type MigrationEntityMapRow,
   type MigrationRunRow,
 } from "../storage/first-bind-migration-store.ts";
 import type { LocalVaultId } from "../storage/local-vault-id.ts";
@@ -22,6 +24,11 @@ import {
   type FirstBindMigrationPhase,
 } from "../storage/local-vault-registry.ts";
 
+/** Server workspaces may carry up to the 4 built-in default spaces (`spc_daily`/`spc_inbox`/`spc_research`/`spc_projects`). */
+const DEFAULT_SERVER_SPACE_ALLOWANCE = 4;
+
+export type MigrationWorkflowState = Pick<WorkflowStateRecord, "id" | "name" | "category">;
+
 export interface MigrationEntityCounts {
   readonly spaces: number;
   readonly documents: number;
@@ -29,7 +36,80 @@ export interface MigrationEntityCounts {
   readonly projects: number;
   readonly tasks: number;
   readonly links: number;
+  readonly customObjects: number;
   readonly blobs: number;
+}
+
+export function formatMigrationEntityIdempotencyKey(
+  runId: string,
+  entityType: string,
+  localId: string,
+): string {
+  return `mig:${runId}:${entityType}:${localId}`;
+}
+
+export function formatMigrationBlobIdempotencyKey(runId: string, sha256: string): string {
+  return `mig:${runId}:blob:${sha256}`;
+}
+
+export function isSucceededBlobMapRow(row: MigrationBlobMapRow): boolean {
+  return (row.status === "uploaded" || row.status === "bound") && Boolean(row.remoteBlobId);
+}
+
+export function isSucceededEntityMapRow(row: MigrationEntityMapRow): boolean {
+  return row.status === "committed" && Boolean(row.remoteId);
+}
+
+export function countAttemptedMapRows(
+  blobMaps: readonly MigrationBlobMapRow[],
+  entityMaps: readonly MigrationEntityMapRow[],
+): { readonly blobCount: number; readonly entityCount: number } {
+  let blobCount = 0;
+  for (const row of blobMaps) {
+    if (row.status === "in_flight" || row.status === "uploaded" || row.status === "bound") {
+      blobCount += 1;
+    }
+  }
+  let entityCount = 0;
+  for (const row of entityMaps) {
+    if (row.status === "in_flight" || row.status === "committed") {
+      entityCount += 1;
+    }
+  }
+  return { blobCount, entityCount };
+}
+
+export async function runWithConcurrencyLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  const safeLimit = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+  let failed = false;
+  const runLane = async (): Promise<void> => {
+    for (;;) {
+      if (failed) return;
+      const current = nextIndex;
+      if (current >= items.length) return;
+      nextIndex += 1;
+      const item = items[current];
+      if (item === undefined) continue;
+      try {
+        results[current] = await worker(item);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  const lanes: Promise<void>[] = [];
+  for (let i = 0; i < safeLimit; i += 1) {
+    lanes.push(runLane());
+  }
+  await Promise.all(lanes);
+  return results;
 }
 
 export type ActiveStage =
@@ -221,6 +301,7 @@ export function countExpectedEntities(
   let projects = 0;
   let tasks = 0;
   let links = 0;
+  let customObjects = 0;
   for (const e of entities) {
     if (e.entityType === CORE_ENTITY_TYPES.byKey.Space) spaces += 1;
     else if (e.entityType === CORE_ENTITY_TYPES.byKey.Document) documents += 1;
@@ -228,8 +309,9 @@ export function countExpectedEntities(
     else if (e.entityType === CORE_ENTITY_TYPES.byKey.Project) projects += 1;
     else if (e.entityType === CORE_ENTITY_TYPES.byKey.Task) tasks += 1;
     else if (e.entityType === CORE_ENTITY_TYPES.byKey.EntityLink) links += 1;
+    else if (e.entityType.startsWith("custom:")) customObjects += 1;
   }
-  return { spaces, documents, outlineNodes, projects, tasks, links, blobs: blobCount };
+  return { spaces, documents, outlineNodes, projects, tasks, links, customObjects, blobs: blobCount };
 }
 
 export function findCountMismatch(
@@ -243,11 +325,17 @@ export function findCountMismatch(
     "projects",
     "tasks",
     "links",
+    "customObjects",
     "blobs",
   ];
   for (const key of keys) {
     if (actual[key] < expected[key]) {
-      return `${key}: expected >= ${expected[key]}, read back ${actual[key]}`;
+      return `${key}: expected ${expected[key]}, read back ${actual[key]}`;
+    }
+    const maxAllowed =
+      key === "spaces" ? expected[key] + DEFAULT_SERVER_SPACE_ALLOWANCE : expected[key];
+    if (actual[key] > maxAllowed) {
+      return `${key}: expected at most ${maxAllowed}, read back ${actual[key]} (unexpected extra entities)`;
     }
   }
   return null;
@@ -402,11 +490,11 @@ export interface PersistPhaseInput {
 
 export async function persistMigrationPhase(input: PersistPhaseInput): Promise<void> {
   const updatedAt = input.nowIso ? input.nowIso() : new Date().toISOString();
-  const bindingForRow = input.binding ?? input.expectedBinding;
+  const effectiveBinding = input.binding ?? input.expectedBinding;
   await input.migrationStore.upsertRun({
     runId: input.runId,
     sourceVaultId: input.sourceVaultId,
-    binding: bindingForRow,
+    binding: effectiveBinding,
     phase: input.phase,
     resumeFromPhase: input.resumeFromPhase ?? null,
     backupZipPath: input.backupZipPath ?? null,
@@ -423,7 +511,7 @@ export async function persistMigrationPhase(input: PersistPhaseInput): Promise<v
       sourceVaultId: input.sourceVaultId,
       phase: input.phase,
       ...(input.resumeFromPhase ? { resumeFromPhase: input.resumeFromPhase } : {}),
-      binding: input.binding,
+      binding: effectiveBinding,
       ...(input.backupZipPath ? { backupZipPath: input.backupZipPath } : {}),
       ...(input.backupSha256 ? { backupSha256: input.backupSha256 } : {}),
       ...(input.nonEmptyDecision ? { nonEmptyDecision: input.nonEmptyDecision } : {}),
@@ -548,17 +636,17 @@ export function resolveMigrationProjectStatus(
   if (PROJECT_STATUSES.is(raw)) return raw;
   const lower = raw.toLowerCase();
   if (lower === "active" || lower === "doing" || lower === "started") return "in_progress";
-  if (lower === "done" || lower === "complete" || lower === "archived") return "completed";
+  if (lower === "done" || lower === "complete") return "completed";
   if (lower === "cancelled") return "canceled";
   return undefined;
 }
 
 export function resolveMigrationWorkflowState(
-  states: readonly WorkflowStateRecord[],
+  states: readonly MigrationWorkflowState[],
   rawStatusId: string | undefined,
   completedAt: string | undefined,
   canceledAt: string | undefined,
-): WorkflowStateRecord | undefined {
+): MigrationWorkflowState | undefined {
   if (rawStatusId) {
     const exact = states.find((s) => s.id === rawStatusId);
     if (exact) return exact;

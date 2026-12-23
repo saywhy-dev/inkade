@@ -218,6 +218,7 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
         filename: "gone.bin",
         mimeType: "application/octet-stream",
         bytes: new Uint8Array([1, 2, 3]),
+        createdAt: "2026-12-23T00:00:01.000Z",
       });
       const blobCorrupt = await session.blobs.putBlob({
         attachmentId: "att_corrupt",
@@ -225,6 +226,7 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
         filename: "bad.bin",
         mimeType: "application/octet-stream",
         bytes: new Uint8Array([4, 5, 6]),
+        createdAt: "2026-12-23T00:00:00.000Z",
       });
 
       memFs.files.delete(`${session.blobs.paths.attachmentsDir}/${blobMissing.sha256}`);
@@ -290,6 +292,225 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
         totalBudgetErr = err;
       }
       expect(totalBudgetErr).toBeInstanceOf(LocalVaultArchiveBudgetError);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  test("LOCAL_VAULT_DB_SCHEMA_JOURNAL_IDX matches latest drizzle journal idx (L6-P2-24)", async () => {
+    const journalUrl = new URL("../../../../packages/db/drizzle/meta/_journal.json", import.meta.url);
+    const journal = (await Bun.file(journalUrl).json()) as {
+      readonly entries: readonly { readonly idx: number }[];
+    };
+    const latestIdx = Math.max(...journal.entries.map((entry) => entry.idx));
+    expect(Number(LOCAL_VAULT_DB_SCHEMA_JOURNAL_IDX)).toBe(latestIdx);
+  });
+
+  test("exports orphaned/cyclic outline nodes, trashed docs with blob bindings, full metadata, objectTypes, objectLinks, and documentAssets (L6-P1-1/2/5, L6-P2-13, L6-P3-32)", async () => {
+    const vaultId = createLocalVaultId();
+    const memFs = createMemoryFs();
+    const session = await createLocalVaultSession({ vaultId, blobFs: memFs.fs });
+    try {
+      await session.writer.upsertSpace({
+        id: "spc_a",
+        slug: "notes",
+        name: "Notes",
+        parentId: "spc_b",
+        guidanceDocId: "doc_art_meta",
+        sortOrder: 2,
+      });
+      await session.writer.upsertSpace({
+        id: "spc_b",
+        slug: "notes",
+        name: "Notes Duplicate",
+        parentId: "spc_a",
+        sortOrder: 1,
+      });
+      await session.writer.upsertDocument({
+        id: "doc_art_meta",
+        spaceId: "spc_a",
+        kind: "article",
+        title: "Trashed With Meta",
+        slug: "trashed-meta",
+        icon: "archive",
+        pinned: true,
+        visibility: "user",
+        properties: { topic: "backup" },
+        sourceMeta: { origin: "local" },
+        trashedAt: "2026-12-20T00:00:00.000Z",
+      });
+      const attBytes = new TextEncoder().encode("trashed-doc-blob");
+      await session.blobs.putBlob({
+        attachmentId: "att_trashed",
+        documentId: "doc_art_meta",
+        filename: "caf\u0065\u0301.txt",
+        mimeType: "text/plain",
+        bytes: attBytes,
+      });
+
+      await session.writer.upsertDocument({
+        id: "doc_cycle_out",
+        spaceId: "spc_a",
+        kind: "outline",
+        title: "Cycle Outline",
+      });
+      await session.writer.patchOutlineNodes("doc_cycle_out", [
+        { op: "upsert", node: { id: "nod_orphan", parentNodeId: "nod_missing", orderKey: "a1", contentMarkdown: "Orphan line" } },
+        { op: "upsert", node: { id: "nod_cyc_a", parentNodeId: "nod_cyc_b", orderKey: "a2", contentMarkdown: "Cycle A" } },
+        { op: "upsert", node: { id: "nod_cyc_b", parentNodeId: "nod_cyc_a", orderKey: "a3", contentMarkdown: "Cycle B" } },
+      ]);
+
+      await session.stores.executor.run(
+        `INSERT INTO local_replica_entities (
+          entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+          sync_seq, version, updated_at, data_json, oversize
+        ) VALUES (?, 'object_type', 'custom:book', NULL, 'object_type', 'custom:book', 99, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+        [
+          "object_type:custom:book",
+          JSON.stringify({
+            typeId: "custom:book",
+            name: "Book",
+            pluralName: "Books",
+            icon: "book",
+            description: "Library book",
+            capabilities: ["tags"],
+            defaultLayout: "table",
+            allowAgentWrite: false,
+          }),
+        ],
+      );
+      await session.writer.upsertCustomObject({
+        entityType: "custom:book",
+        id: "obj_book_1",
+        spaceId: "spc_a",
+        title: "Book 1",
+        data: {},
+      });
+      await session.writer.upsertCustomObject({
+        entityType: "custom:book",
+        id: "obj_book_2",
+        spaceId: "spc_a",
+        title: "Book 2",
+        data: {},
+      });
+      await session.writer.upsertEntityLink({
+        id: "lnk_obj_12",
+        srcType: "custom:book",
+        srcId: "obj_book_1",
+        srcSpaceId: "spc_a",
+        dstType: "custom:book",
+        dstId: "obj_book_2",
+        relationKind: "relates_to",
+        label: "sequel",
+      });
+      await session.stores.executor.run(
+        `INSERT INTO local_replica_entities (
+          entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+          sync_seq, version, updated_at, data_json, oversize
+        ) VALUES ('document_asset:ast_1', 'document_asset', 'ast_1', 'spc_a', 'document', 'doc_art_meta', 100, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+        [
+          JSON.stringify({
+            id: "ast_1",
+            attachmentId: "att_trashed",
+            companionDocumentId: "doc_art_meta",
+            assetKind: "pdf",
+            pageCount: 4,
+          }),
+        ],
+      );
+
+      const exported = await exportLocalVaultBackupZip({
+        vaultId,
+        stores: session.stores,
+        blobs: session.blobs,
+      });
+      expect(exported.completeness).toBe("complete");
+      expect(exported.warnings.some((w) => w.includes("orphaned or cyclic"))).toBe(true);
+      expect(exported.warnings.some((w) => w.includes("cyclic space parent"))).toBe(true);
+
+      const unzipped = mobileZipArchiveCodec.unzip(exported.bytes);
+      const spaces = readJsonEntry(unzipped, "_inkade/spaces.json") as readonly Record<string, unknown>[];
+      expect(spaces).toHaveLength(2);
+      expect(new Set(spaces.map((s) => s["slugPath"])).size).toBe(2);
+      expect(spaces.find((s) => s["id"] === "spc_a")?.["guidanceDocId"]).toBe("doc_art_meta");
+
+      const relations = readJsonEntry(unzipped, "_inkade/relations.json") as {
+        readonly documentPathBySourceId: Readonly<Record<string, string>>;
+      };
+      const trashedPath = relations.documentPathBySourceId["doc_art_meta"];
+      expect(trashedPath).toBeDefined();
+      const trashedMd = decoder.decode(unzipped[trashedPath!]);
+      expect(trashedMd).toContain("trashedAt: 2026-12-20T00:00:00.000Z");
+      expect(trashedMd).toContain("icon: archive");
+      expect(trashedMd).toContain("pinned: true");
+      expect(trashedMd).toContain("slug: trashed-meta");
+
+      const outlinePath = relations.documentPathBySourceId["doc_cycle_out"];
+      const outlineMd = decoder.decode(unzipped[outlinePath!]);
+      expect(outlineMd).toContain("Orphan line");
+      expect(outlineMd).toContain("Cycle A");
+      expect(outlineMd).toContain("Cycle B");
+
+      const attManifest = readJsonEntry(unzipped, INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH) as {
+        readonly attachments: readonly { readonly bindings: readonly { readonly documentPath: string }[] }[];
+      };
+      expect(attManifest.attachments[0]?.bindings[0]?.documentPath).toBe(trashedPath);
+
+      const objManifest = readJsonEntry(unzipped, INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH) as {
+        readonly objectTypes: readonly { readonly typeId: string }[];
+        readonly objectLinks: readonly { readonly srcId: string; readonly dstId: string }[];
+      };
+      expect(objManifest.objectTypes.some((t) => t.typeId === "custom:book")).toBe(true);
+      expect(objManifest.objectLinks).toHaveLength(1);
+
+      const assets = readJsonEntry(unzipped, "_inkade/document-assets.json") as {
+        readonly assets: readonly { readonly id: string; readonly companionDocumentPath: string }[];
+      };
+      expect(assets.assets[0]?.id).toBe("ast_1");
+      expect(assets.assets[0]?.companionDocumentPath).toBe(trashedPath);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  test("downgrades to partial on concurrent commitSeq mutation and rethrows TypeError from blob reader (L6-P2-6, L6-P3-33)", async () => {
+    const vaultId = createLocalVaultId();
+    const memFs = createMemoryFs();
+    const session = await createLocalVaultSession({ vaultId, blobFs: memFs.fs });
+    try {
+      await session.writer.upsertSpace({ id: "spc_1", slug: "notes", name: "Notes" });
+      await session.blobs.putBlob({
+        attachmentId: "att_mut",
+        filename: "a.bin",
+        mimeType: "application/octet-stream",
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+
+      const originalRead = session.blobs.readVerifiedBlob.bind(session.blobs);
+      session.blobs.readVerifiedBlob = async (id) => {
+        await session.writer.upsertDocument({ id: "doc_concurrent", spaceId: "spc_1", kind: "article", title: "Race" });
+        return originalRead(id);
+      };
+      const raced = await exportLocalVaultBackupZip({
+        vaultId,
+        stores: session.stores,
+        blobs: session.blobs,
+      });
+      expect(raced.completeness).toBe("partial");
+      expect(raced.warnings.some((w) => w.includes("changed during export"))).toBe(true);
+
+      session.blobs.readVerifiedBlob = () => Promise.reject(new TypeError("programming bug"));
+      let thrown: unknown = null;
+      try {
+        await exportLocalVaultBackupZip({
+          vaultId,
+          stores: session.stores,
+          blobs: session.blobs,
+        });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(TypeError);
     } finally {
       await session.dispose();
     }

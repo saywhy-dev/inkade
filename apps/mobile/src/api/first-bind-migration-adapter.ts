@@ -1,4 +1,6 @@
+import { fromByteArray } from "base64-js";
 import {
+  asWorkflowStateId,
   AUDIT_PRINCIPAL_KINDS,
   CORE_ENTITY_TYPES,
   ignoreExpectedError,
@@ -7,8 +9,8 @@ import {
   normalizeBaseUrl,
   sha256Hex,
   TOKEN_PERMISSIONS,
+  WORKFLOW_STATE_CATEGORIES,
   type MigrationTargetPreflight,
-  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { FetchLike, WhoAmIScopeResponse } from "@inkade/sdk";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
@@ -24,7 +26,13 @@ import {
 import type { LocalVaultStoreHandle } from "../storage/local-vault-store.ts";
 import {
   detectLossyFirstBindFields,
+  formatMigrationBlobIdempotencyKey,
+  formatMigrationEntityIdempotencyKey,
+  isSucceededBlobMapRow,
+  isSucceededEntityMapRow,
+  runWithConcurrencyLimit,
   type LossyFirstBindField,
+  type MigrationWorkflowState,
 } from "./first-bind-migration-helpers.ts";
 import {
   createHttpError,
@@ -36,6 +44,7 @@ import {
 } from "./first-bind-migration-payloads.ts";
 import {
   cancelFirstBindMigration,
+  keepLocalVaultLocalOnly,
   resumeFirstBindMigration,
   runFirstBindMigration,
   type FirstBindMigrationBackupStorage,
@@ -46,38 +55,21 @@ import {
   type MigrationPreflightState,
 } from "./first-bind-migration-runner.ts";
 
-export { cancelFirstBindMigration, detectLossyFirstBindFields, type FirstBindMigrationResult };
+export {
+  cancelFirstBindMigration,
+  detectLossyFirstBindFields,
+  formatMigrationBlobIdempotencyKey,
+  formatMigrationEntityIdempotencyKey,
+  keepLocalVaultLocalOnly,
+  type FirstBindMigrationResult,
+};
 export type { LossyFirstBindField };
 export type { MigrationHttpError } from "./first-bind-migration-payloads.ts";
 
-const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-export function encodeBytesToBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.byteLength; i += 3) {
-    const b0 = bytes[i] ?? 0;
-    const b1 = bytes[i + 1];
-    const b2 = bytes[i + 2];
-    const triple = (b0 << 16) | ((b1 ?? 0) << 8) | (b2 ?? 0);
-    out += BASE64_CHARS[(triple >> 18) & 63];
-    out += BASE64_CHARS[(triple >> 12) & 63];
-    out += b1 !== undefined ? BASE64_CHARS[(triple >> 6) & 63] : "=";
-    out += b2 !== undefined ? BASE64_CHARS[triple & 63] : "=";
-  }
-  return out;
-}
-
-export function formatMigrationEntityIdempotencyKey(
-  runId: string,
-  entityType: string,
-  localId: string,
-): string {
-  return `mig:${runId}:${entityType}:${localId}`;
-}
-
-export function formatMigrationBlobIdempotencyKey(runId: string, sha256: string): string {
-  return `mig:${runId}:blob:${sha256}`;
-}
+const READBACK_CONCURRENCY_LIMIT = 6;
+const ENTITY_LINK_PAGE_LIMIT = 500;
+const OBJECT_READBACK_PAGE_LIMIT = 500;
+const MAX_OBJECT_READBACK_PAGES = 50;
 
 export function isFirstBindMigrationResumablePhase(phase: FirstBindMigrationPhase): boolean {
   return (
@@ -110,7 +102,7 @@ export function buildMigrationBindingTuple(
 ): FirstBindMigrationBindingTuple {
   let principalKey = "token:unknown";
   if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
-    principalKey = `user:${whoami.userId ? whoami.userId : "unknown"}`;
+    principalKey = `user:${whoami.userId ?? "unknown"}`;
   } else if (whoami.tokenId) {
     principalKey = `token:${whoami.tokenId}`;
   }
@@ -129,14 +121,14 @@ function mapPreflightState(state: MigrationTargetPreflight["state"]): MigrationP
 }
 
 async function parseJsonOrThrow(response: Response, path: string): Promise<unknown> {
-  let payload: unknown = null;
-  try {
-    payload = await response.json();
-  } catch (err) {
-    ignoreExpectedError(err, "parse_invalid");
-    payload = null;
-  }
   if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
+      payload = null;
+    }
     const errRecord = isPlainRecord(payload) && isPlainRecord(payload["error"]) ? payload["error"] : null;
     const code = errRecord && typeof errRecord["code"] === "string" ? errRecord["code"] : `HTTP_${response.status}`;
     const message =
@@ -145,7 +137,73 @@ async function parseJsonOrThrow(response: Response, path: string): Promise<unkno
         : `${path} failed with HTTP ${response.status}`;
     throw createHttpError(response.status, code, message);
   }
-  return payload;
+  try {
+    return await response.json();
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw createHttpError(
+      502,
+      "INVALID_REMOTE_RESPONSE",
+      `${path} returned invalid JSON response: ${detail}`,
+    );
+  }
+}
+
+function isWhoAmIScopeResponse(value: unknown): value is WhoAmIScopeResponse {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value["workspaceId"] !== "string" || !value["workspaceId"].trim()) return false;
+  if (!AUDIT_PRINCIPAL_KINDS.is(value["principalKind"])) return false;
+  if (value["tokenId"] !== null && typeof value["tokenId"] !== "string") return false;
+  if (value["userId"] !== null && typeof value["userId"] !== "string") return false;
+  if (typeof value["tokenName"] !== "string") return false;
+  const serverInstanceId = value["serverInstanceId"];
+  if (serverInstanceId !== undefined && serverInstanceId !== null && typeof serverInstanceId !== "string") {
+    return false;
+  }
+  if (!isPlainRecord(value["scope"]) || !Array.isArray(value["visibleSpaces"])) return false;
+  const summary = value["effectiveSummary"];
+  if (!isPlainRecord(summary) || !TOKEN_PERMISSIONS.is(summary["permission"])) return false;
+  return true;
+}
+
+function isPristineSeedDoc(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value["documentId"] === "string" &&
+    value["documentId"].trim().length > 0 &&
+    typeof value["seedKey"] === "string" &&
+    typeof value["seedVersion"] === "number" &&
+    Number.isFinite(value["seedVersion"]) &&
+    typeof value["title"] === "string"
+  );
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isMigrationTargetPreflight(value: unknown): value is MigrationTargetPreflight {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value["workspaceId"] !== "string" || !value["workspaceId"].trim()) return false;
+  if (!MIGRATION_TARGET_STATES.is(value["state"])) return false;
+  const seeds = value["pristineSeedDocuments"];
+  if (!Array.isArray(seeds) || !seeds.every(isPristineSeedDoc)) return false;
+  return (
+    isNonNegativeFiniteNumber(value["userDocumentCount"]) &&
+    isNonNegativeFiniteNumber(value["userTaskCount"]) &&
+    isNonNegativeFiniteNumber(value["userProjectCount"])
+  );
+}
+
+function requireArrayItems(json: unknown, key: string, endpointLabel: string): readonly unknown[] {
+  if (!isPlainRecord(json) || !Array.isArray(json[key])) {
+    throw createHttpError(
+      502,
+      "INVALID_REMOTE_RESPONSE",
+      `${endpointLabel} returned a malformed response: expected "${key}" array`,
+    );
+  }
+  return json[key];
 }
 
 function countListItems(json: unknown, key: string): number {
@@ -155,29 +213,36 @@ function countListItems(json: unknown, key: string): number {
   return Array.isArray(list) ? list.length : 0;
 }
 
-function extractArrayItems(json: unknown, key: string): readonly unknown[] {
-  if (!isPlainRecord(json)) return [];
-  const list = json[key];
-  return Array.isArray(list) ? list : [];
+async function openDocumentBackupTarget(relativePath: string) {
+  const fs = await import("expo-file-system");
+  const parts = relativePath
+    .split("/")
+    .filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
+  if (parts.length === 0) {
+    throw new Error(`Invalid backup relative path: "${relativePath}"`);
+  }
+  const parentParts = parts.slice(0, -1);
+  return {
+    fs,
+    parts,
+    parentParts,
+    createFile: () => new fs.File(fs.Paths.document, ...parts),
+  };
 }
 
 function createDefaultBackupStorage(): FirstBindMigrationBackupStorage {
   return {
     async writeBackup(relativePath, bytes) {
-      const fs = await import("expo-file-system");
-      const parts = relativePath.split("/").filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
-      const parentParts = parts.slice(0, -1);
-      if (parentParts.length > 0) {
-        const dir = new fs.Directory(fs.Paths.document, ...parentParts);
+      const target = await openDocumentBackupTarget(relativePath);
+      if (target.parentParts.length > 0) {
+        const dir = new target.fs.Directory(target.fs.Paths.document, ...target.parentParts);
         if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
       }
-      const file = new fs.File(fs.Paths.document, ...parts);
-      await file.write(bytes);
+      await target.createFile().write(bytes);
     },
     async readBackupSha256(relativePath) {
-      const fs = await import("expo-file-system");
-      const parts = relativePath.split("/").filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
-      const file = new fs.File(fs.Paths.document, ...parts);
+      const target = await openDocumentBackupTarget(relativePath);
+      const file = target.createFile();
       if (!file.exists) return null;
       return sha256Hex(await file.bytes());
     },
@@ -260,19 +325,30 @@ export async function probeFirstBindMigrationTarget(options: {
     options.authHeaders,
     options.fetchImpl ?? globalThis.fetch,
   );
-  const whoami = (await requestJson("GET", "/api/v1/whoami")) as WhoAmIScopeResponse;
-  const preflight = (await requestJson(
-    "GET",
-    "/api/v1/migration/target-preflight",
-  )) as MigrationTargetPreflight;
-  const permission = whoami.effectiveSummary.permission;
+  const rawWhoami = await requestJson("GET", "/api/v1/whoami");
+  if (!isWhoAmIScopeResponse(rawWhoami)) {
+    throw createHttpError(
+      502,
+      "INVALID_REMOTE_RESPONSE",
+      "/api/v1/whoami returned a malformed response payload",
+    );
+  }
+  const rawPreflight = await requestJson("GET", "/api/v1/migration/target-preflight");
+  if (!isMigrationTargetPreflight(rawPreflight)) {
+    throw createHttpError(
+      502,
+      "INVALID_REMOTE_RESPONSE",
+      "/api/v1/migration/target-preflight returned a malformed response payload",
+    );
+  }
+  const permission = rawWhoami.effectiveSummary.permission;
   const canWrite =
     permission === TOKEN_PERMISSIONS.byKey.Write ||
     permission === TOKEN_PERMISSIONS.byKey.Admin;
   return {
-    preflight,
-    whoami,
-    binding: buildMigrationBindingTuple(options.baseUrl, whoami),
+    preflight: rawPreflight,
+    whoami: rawWhoami,
+    binding: buildMigrationBindingTuple(options.baseUrl, rawWhoami),
     canWrite,
   };
 }
@@ -283,13 +359,13 @@ async function countRemoteEntityLinks(
   localEntities: readonly StoredSyncEntity[],
   entityIdMap: ReadonlyMap<string, string>,
 ): Promise<number> {
-  const initialItems = extractArrayItems(initialLinksJson, "links");
-  if (initialItems.length < 500) {
+  const initialItems = requireArrayItems(initialLinksJson, "links", "/api/v1/entity-links");
+  if (initialItems.length < ENTITY_LINK_PAGE_LIMIT) {
     return countListItems(initialLinksJson, "links");
   }
-  const seenLinkIds = new Set<string>();
-  const queriedSources = new Set<string>();
   const docType = CORE_ENTITY_TYPES.byKey.Document;
+  const sources: Array<{ readonly srcType: string; readonly remoteSrcId: string }> = [];
+  const queriedSources = new Set<string>();
   for (const entity of localEntities) {
     if (entity.entityType !== CORE_ENTITY_TYPES.byKey.EntityLink) continue;
     const data = isPlainRecord(entity.data) ? entity.data : {};
@@ -301,17 +377,77 @@ async function countRemoteEntityLinks(
     const sourceKey = `${srcType}:${remoteSrcId}`;
     if (queriedSources.has(sourceKey)) continue;
     queriedSources.add(sourceKey);
-    const page = await requestJson(
-      "GET",
-      `/api/v1/entity-links?srcType=${encodeURIComponent(srcType)}&srcId=${encodeURIComponent(remoteSrcId)}&limit=500`,
-    );
-    for (const item of extractArrayItems(page, "links")) {
+    sources.push({ srcType, remoteSrcId });
+  }
+  const pages = await runWithConcurrencyLimit(
+    sources,
+    READBACK_CONCURRENCY_LIMIT,
+    async ({ srcType, remoteSrcId }) => {
+      const page = await requestJson(
+        "GET",
+        `/api/v1/entity-links?srcType=${encodeURIComponent(srcType)}&srcId=${encodeURIComponent(remoteSrcId)}&limit=${ENTITY_LINK_PAGE_LIMIT}`,
+      );
+      const items = requireArrayItems(page, "links", "/api/v1/entity-links");
+      if (items.length >= ENTITY_LINK_PAGE_LIMIT) {
+        throw createHttpError(
+          502,
+          "LINK_READBACK_LIMIT_EXCEEDED",
+          `Entity links for source "${srcType}:${remoteSrcId}" reached page limit (${ENTITY_LINK_PAGE_LIMIT}); refusing truncated readback`,
+        );
+      }
+      return items;
+    },
+  );
+  const seenLinkIds = new Set<string>();
+  for (const items of pages) {
+    for (const item of items) {
       if (isPlainRecord(item) && typeof item["id"] === "string") {
         seenLinkIds.add(item["id"]);
       }
     }
   }
   return seenLinkIds.size;
+}
+
+async function countRemoteCustomObjects(
+  requestJson: RequestJsonFn,
+  initialObjectsJson: unknown,
+): Promise<number> {
+  const initialItems = requireArrayItems(initialObjectsJson, "objects", "/api/v1/objects");
+  if (!isPlainRecord(initialObjectsJson)) return initialItems.length;
+  if (typeof initialObjectsJson["total"] === "number") return initialObjectsJson["total"];
+  let cursor = initialObjectsJson["nextCursor"];
+  if (cursor === null || cursor === undefined) return initialItems.length;
+
+  let total = 0;
+  const seenCursors = new Set<string>();
+  let pageCursor: string | undefined;
+  for (let pageIndex = 0; pageIndex < MAX_OBJECT_READBACK_PAGES; pageIndex += 1) {
+    const query = pageCursor
+      ? `/api/v1/objects?limit=${OBJECT_READBACK_PAGE_LIMIT}&includeTrashed=true&cursor=${encodeURIComponent(pageCursor)}`
+      : `/api/v1/objects?limit=${OBJECT_READBACK_PAGE_LIMIT}&includeTrashed=true`;
+    const page = await requestJson("GET", query);
+    const items = requireArrayItems(page, "objects", "/api/v1/objects");
+    total += items.length;
+    if (!isPlainRecord(page) || page["nextCursor"] === null || page["nextCursor"] === undefined) {
+      return total;
+    }
+    cursor = page["nextCursor"];
+    if (typeof cursor !== "string" || !cursor.trim() || seenCursors.has(cursor)) {
+      throw createHttpError(
+        502,
+        "INVALID_REMOTE_RESPONSE",
+        "/api/v1/objects returned an invalid or repeating pagination cursor",
+      );
+    }
+    seenCursors.add(cursor);
+    pageCursor = cursor;
+  }
+  throw createHttpError(
+    502,
+    "OBJECT_READBACK_LIMIT_EXCEEDED",
+    `/api/v1/objects exceeded readback pagination limit (${MAX_OBJECT_READBACK_PAGES} pages)`,
+  );
 }
 
 async function countVerifiedRemoteBlobs(
@@ -322,7 +458,7 @@ async function countVerifiedRemoteBlobs(
   entityIdMap: ReadonlyMap<string, string>,
 ): Promise<number> {
   const globalIds = new Set<string>();
-  for (const item of extractArrayItems(blobsJson, "attachments")) {
+  for (const item of requireArrayItems(blobsJson, "attachments", "/api/v1/attachments")) {
     if (isPlainRecord(item) && typeof item["id"] === "string") {
       globalIds.add(item["id"]);
     }
@@ -330,9 +466,32 @@ async function countVerifiedRemoteBlobs(
   if (localBlobs.length === 0) return globalIds.size;
 
   const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const boundIdsByRemoteDoc = new Map<string, Set<string>>();
+  const docIdsToQuery = new Set<string>();
+  for (const record of localBlobs) {
+    const remoteBlobId = blobIdMap.get(record.attachmentId);
+    if (!remoteBlobId || !globalIds.has(remoteBlobId) || !record.documentId) continue;
+    const remoteDocId = entityIdMap.get(`${docType}:${record.documentId}`);
+    if (remoteDocId) docIdsToQuery.add(remoteDocId);
+  }
+  const boundEntries = await runWithConcurrencyLimit(
+    Array.from(docIdsToQuery),
+    READBACK_CONCURRENCY_LIMIT,
+    async (remoteDocId) => {
+      const page = await requestJson(
+        "GET",
+        `/api/v1/attachments?entityType=document&entityId=${encodeURIComponent(remoteDocId)}`,
+      );
+      const ids = new Set<string>();
+      for (const item of requireArrayItems(page, "attachments", "/api/v1/attachments")) {
+        if (isPlainRecord(item) && typeof item["id"] === "string") {
+          ids.add(item["id"]);
+        }
+      }
+      return [remoteDocId, ids] as const;
+    },
+  );
+  const boundIdsByRemoteDoc = new Map<string, Set<string>>(boundEntries);
   const verifiedUniqueIds = new Set<string>();
-
   for (const record of localBlobs) {
     const remoteBlobId = blobIdMap.get(record.attachmentId);
     if (!remoteBlobId || !globalIds.has(remoteBlobId)) continue;
@@ -342,21 +501,7 @@ async function countVerifiedRemoteBlobs(
     }
     const remoteDocId = entityIdMap.get(`${docType}:${record.documentId}`);
     if (!remoteDocId) continue;
-    let docBlobSet = boundIdsByRemoteDoc.get(remoteDocId);
-    if (!docBlobSet) {
-      const page = await requestJson(
-        "GET",
-        `/api/v1/attachments?entityType=document&entityId=${encodeURIComponent(remoteDocId)}`,
-      );
-      docBlobSet = new Set<string>();
-      for (const item of extractArrayItems(page, "attachments")) {
-        if (isPlainRecord(item) && typeof item["id"] === "string") {
-          docBlobSet.add(item["id"]);
-        }
-      }
-      boundIdsByRemoteDoc.set(remoteDocId, docBlobSet);
-    }
-    if (docBlobSet.has(remoteBlobId)) {
+    if (boundIdsByRemoteDoc.get(remoteDocId)?.has(remoteBlobId)) {
       verifiedUniqueIds.add(remoteBlobId);
     }
   }
@@ -480,17 +625,32 @@ export async function executeFirstBindMigrationAdapter(
   );
   const migrationStore = await openFirstBindMigrationStore(options.sourceVaultId);
   let lastPristineSeedIds: readonly string[] = [];
-  let cachedWorkflowStates: readonly WorkflowStateRecord[] | null = null;
-  const ensureWorkflowStates = async (): Promise<readonly WorkflowStateRecord[]> => {
+  let cachedWorkflowStates: readonly MigrationWorkflowState[] | null = null;
+  const ensureWorkflowStates = async (): Promise<readonly MigrationWorkflowState[]> => {
     if (cachedWorkflowStates !== null) return cachedWorkflowStates;
     const json = await requestJson("GET", "/api/v1/workflow-states");
-    const states = extractArrayItems(json, "states").filter(
-      (item): item is WorkflowStateRecord =>
-        isPlainRecord(item) &&
-        typeof item["id"] === "string" &&
-        typeof item["name"] === "string" &&
-        typeof item["category"] === "string",
-    );
+    const rawItems = requireArrayItems(json, "states", "/api/v1/workflow-states");
+    const states: MigrationWorkflowState[] = [];
+    for (const item of rawItems) {
+      if (
+        !isPlainRecord(item) ||
+        typeof item["id"] !== "string" ||
+        !item["id"].trim() ||
+        typeof item["name"] !== "string" ||
+        !WORKFLOW_STATE_CATEGORIES.is(item["category"])
+      ) {
+        throw createHttpError(
+          502,
+          "INVALID_REMOTE_RESPONSE",
+          "/api/v1/workflow-states returned a malformed workflow state entry",
+        );
+      }
+      states.push({
+        id: asWorkflowStateId(item["id"]),
+        name: item["name"],
+        category: item["category"],
+      });
+    }
     cachedWorkflowStates = states;
     return states;
   };
@@ -543,7 +703,7 @@ export async function executeFirstBindMigrationAdapter(
             filename: input.filename,
             mimeType: input.mimeType,
             sha256: input.sha256,
-            contentBase64: encodeBytesToBase64(input.bytes),
+            contentBase64: fromByteArray(input.bytes),
           },
         });
         return { remoteBlobId: extractNestedId(json, "attachment") };
@@ -597,23 +757,24 @@ export async function executeFirstBindMigrationAdapter(
         ]);
         const entityIdMap = new Map<string, string>();
         for (const row of mappings) {
-          if (row.status === "committed") {
+          if (isSucceededEntityMapRow(row)) {
             entityIdMap.set(`${row.entityType}:${row.localId}`, row.remoteId);
           }
         }
         const blobIdMap = new Map<string, string>();
         for (const row of blobMaps) {
-          if (row.status === "uploaded" && row.remoteBlobId) {
+          if (isSucceededBlobMapRow(row) && row.remoteBlobId) {
             blobIdMap.set(row.localBlobId, row.remoteBlobId);
           }
         }
         await applySpaceGuidancePatches(requestJson, localEntities, entityIdMap);
-        const [spaces, documents, projects, tasks, links, attachments] = await Promise.all([
+        const [spaces, documents, projects, tasks, links, objects, attachments] = await Promise.all([
           requestJson("GET", "/api/v1/spaces?includeArchived=true"),
           requestJson("GET", "/api/v1/documents?limit=1&includeTrashed=true"),
           requestJson("GET", "/api/v1/projects?includeArchived=true"),
           requestJson("GET", "/api/v1/tasks?limit=1&includeCompleted=true&includeTrashed=true"),
-          requestJson("GET", "/api/v1/entity-links?limit=500"),
+          requestJson("GET", `/api/v1/entity-links?limit=${ENTITY_LINK_PAGE_LIMIT}`),
+          requestJson("GET", "/api/v1/objects?limit=1&includeTrashed=true"),
           requestJson("GET", "/api/v1/attachments"),
         ]);
         const localOutlineDocIds = new Set<string>();
@@ -630,17 +791,19 @@ export async function executeFirstBindMigrationAdapter(
             const remoteDocId = entityIdMap.get(`${CORE_ENTITY_TYPES.byKey.Document}:${localDocId}`);
             if (remoteDocId) remoteDocIds.add(remoteDocId);
           }
-          const nodePages = await Promise.all(
-            Array.from(remoteDocIds).map((remoteDocId) =>
+          const nodePages = await runWithConcurrencyLimit(
+            Array.from(remoteDocIds),
+            READBACK_CONCURRENCY_LIMIT,
+            (remoteDocId) =>
               requestJson("GET", `/api/v1/documents/${encodeURIComponent(remoteDocId)}/nodes`),
-            ),
           );
           for (const page of nodePages) {
             remoteOutlineNodeCount += countListItems(page, "nodes");
           }
         }
-        const [linkCount, blobCount] = await Promise.all([
+        const [linkCount, customObjectCount, blobCount] = await Promise.all([
           countRemoteEntityLinks(requestJson, links, localEntities, entityIdMap),
+          countRemoteCustomObjects(requestJson, objects),
           countVerifiedRemoteBlobs(requestJson, attachments, localBlobs, blobIdMap, entityIdMap),
         ]);
         return {
@@ -650,6 +813,7 @@ export async function executeFirstBindMigrationAdapter(
           projects: countListItems(projects, "projects"),
           tasks: countListItems(tasks, "tasks"),
           links: linkCount,
+          customObjects: customObjectCount,
           blobs: blobCount,
         };
       },

@@ -1,22 +1,38 @@
-import { MIGRATION_TARGET_STATES, type MigrationTargetPreflight } from "@inkade/core";
+import {
+  ignoreExpectedError,
+  MIGRATION_TARGET_STATES,
+  type MigrationTargetPreflight,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   cancelFirstBindMigration,
   executeFirstBindMigrationAdapter,
   inspectPendingFirstBindMigration,
+  keepLocalVaultLocalOnly,
   type FirstBindMigrationHttpAdapterOptions,
 } from "../../api/first-bind-migration-adapter.ts";
 import { resetSharedMobileHttpTransport } from "../../api/mobile-client-factory.ts";
 import type { VerifiedFirstBindTarget } from "../../api/useConnectForm.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { saveCredentials } from "../../storage/credentials.ts";
 import {
+  clearCredentials,
+  saveCredentials,
+} from "../../storage/credentials.ts";
+import { MOBILE_KV_KEYS } from "../../storage/keys.ts";
+import { removeKvKey } from "../../storage/kv.ts";
+import type { LocalVaultId } from "../../storage/local-vault-id.ts";
+import {
+  readActiveSessionModeIntent,
+  readLocalVaultRegistry,
+  registerLocalVault,
   updateLocalVaultStatus,
   writeActiveSessionModeIntent,
   type FirstBindMigrationCheckpoint,
+  type LocalVaultRegistryEntry,
+  type PersistedSessionModeIntent,
 } from "../../storage/local-vault-registry.ts";
 import { useAppStore } from "../../store/app-store.ts";
 
@@ -29,14 +45,64 @@ export interface UseConnectFirstBindControllerOptions {
 }
 
 function nextMigrationRunId(): string {
-  return `run_${Date.now().toString(36)}_${Math.floor(Math.random() * 0xffffff).toString(16)}`;
+  const cryptoObj = globalThis.crypto;
+  if (typeof cryptoObj?.getRandomValues !== "function") {
+    throw new Error("Secure random generator unavailable for migration run ID");
+  }
+  const bytes = new Uint8Array(12);
+  cryptoObj.getRandomValues(bytes);
+  let hex = "";
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    hex += (bytes[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return `run_${Date.now().toString(36)}_${hex}`;
+}
+
+async function rollbackAtomicRemoteSwitch(snapshot: {
+  readonly credsSaved: boolean;
+  readonly vaultStatusUpdated: boolean;
+  readonly modeIntentWritten: boolean;
+  readonly vaultId: LocalVaultId | null;
+  readonly previousModeIntent: PersistedSessionModeIntent | null;
+  readonly previousVaultEntry: LocalVaultRegistryEntry | null;
+  readonly previousActiveVaultId: LocalVaultId | null;
+}): Promise<void> {
+  if (snapshot.credsSaved) {
+    try {
+      await clearCredentials();
+      resetSharedMobileHttpTransport();
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
+    }
+  }
+  if (snapshot.modeIntentWritten) {
+    try {
+      if (snapshot.previousModeIntent) {
+        writeActiveSessionModeIntent(snapshot.previousModeIntent);
+      } else {
+        removeKvKey(MOBILE_KV_KEYS.activeSessionMode);
+      }
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
+    }
+  }
+  if (snapshot.vaultStatusUpdated && snapshot.vaultId && snapshot.previousVaultEntry) {
+    try {
+      updateLocalVaultStatus(snapshot.vaultId, snapshot.previousVaultEntry.status);
+      if (snapshot.previousActiveVaultId === snapshot.vaultId) {
+        registerLocalVault(snapshot.vaultId, { setActive: true });
+      }
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
+    }
+  }
 }
 
 /**
  * Encapsulates real end-to-end first-bind migration UX state for `/connect`:
  * - holds verified target preflight before touching any local vault data
- * - starts, resumes, and abandons migration runs via `executeFirstBindMigrationAdapter`
- * - persists source vault as `migrated_snapshot` before switching remote (never purges local data)
+ * - starts, resumes, keeps local only, and abandons migration runs via the adapter/runner
+ * - persists source vault as `migrated_snapshot` before switching remote (with failure rollback)
  * - keeps `activeLocalVaultId` intact on cancel or incomplete migration
  */
 export function useConnectFirstBindController({
@@ -64,6 +130,12 @@ export function useConnectFirstBindController({
   >([]);
   const [migrationBusy, setMigrationBusy] = useState(false);
 
+  useEffect(() => {
+    const refreshed = inspectPendingFirstBindMigration(activeLocalVaultId);
+    setPendingCheckpoint(refreshed);
+    setNonEmptyPromptVisible(refreshed?.phase === "blocked_non_empty");
+  }, [activeLocalVaultId]);
+
   const isLocalVaultActive = sessionMode === "local_only" && activeLocalVaultId !== null;
   const readyEmptyTarget =
     verifiedTarget !== null &&
@@ -74,27 +146,63 @@ export function useConnectFirstBindController({
   const completeAtomicRemoteSwitch = useCallback(
     async (target: VerifiedFirstBindTarget) => {
       const vaultId = localVaultSession?.vaultId ?? activeLocalVaultId;
-      await saveCredentials({
-        baseUrl: target.baseUrl,
-        authMode: target.authMode,
-        ...(target.token ? { token: target.token } : {}),
-      });
-      if (vaultId) {
-        updateLocalVaultStatus(vaultId, "migrated_snapshot", {
-          clearActiveIfMatches: true,
+      const previousModeIntent = readActiveSessionModeIntent();
+      const previousRegistry = vaultId ? readLocalVaultRegistry() : null;
+      if (vaultId && previousRegistry?.status !== "ok") {
+        throw new Error(
+          `Cannot complete remote switch for vault "${vaultId}": registry is ${previousRegistry?.status ?? "missing"}`,
+        );
+      }
+      const previousVaultEntry =
+        vaultId && previousRegistry?.status === "ok"
+          ? (previousRegistry.value.vaults.find((entry) => entry.vaultId === vaultId) ?? null)
+          : null;
+      if (vaultId && !previousVaultEntry) {
+        throw new Error(`Cannot complete remote switch: vault "${vaultId}" not found in registry`);
+      }
+      const previousActiveVaultId =
+        previousRegistry?.status === "ok" ? previousRegistry.value.activeVaultId : null;
+
+      let vaultStatusUpdated = false;
+      let modeIntentWritten = false;
+      let credsSaved = false;
+      try {
+        if (vaultId) {
+          updateLocalVaultStatus(vaultId, "migrated_snapshot", {
+            clearActiveIfMatches: true,
+          });
+          vaultStatusUpdated = true;
+        }
+        writeActiveSessionModeIntent("remote");
+        modeIntentWritten = true;
+        await saveCredentials({
+          baseUrl: target.baseUrl,
+          authMode: target.authMode,
+          ...(target.token ? { token: target.token } : {}),
         });
+        credsSaved = true;
+        resetSharedMobileHttpTransport();
+        if (localVaultSession) {
+          await localVaultSession.dispose();
+        }
+        useAppStore.getState().setConnectionReady({
+          baseUrl: target.baseUrl,
+          authMode: target.authMode,
+          ...(target.token ? { token: target.token } : {}),
+          whoami: target.whoami,
+        });
+      } catch (err) {
+        await rollbackAtomicRemoteSwitch({
+          credsSaved,
+          vaultStatusUpdated,
+          modeIntentWritten,
+          vaultId,
+          previousModeIntent,
+          previousVaultEntry,
+          previousActiveVaultId,
+        });
+        throw err;
       }
-      writeActiveSessionModeIntent("remote");
-      resetSharedMobileHttpTransport();
-      if (localVaultSession) {
-        await localVaultSession.dispose();
-      }
-      useAppStore.getState().setConnectionReady({
-        baseUrl: target.baseUrl,
-        authMode: target.authMode,
-        ...(target.token ? { token: target.token } : {}),
-        whoami: target.whoami,
-      });
     },
     [activeLocalVaultId, localVaultSession],
   );
@@ -116,22 +224,58 @@ export function useConnectFirstBindController({
   }, []);
 
   const handleKeepLocalOnly = useCallback(() => {
-    setVerifiedTarget(null);
-    setNonEmptyPromptVisible(false);
-    setPristineSeedDocs([]);
-    showToast({
-      message: t("mobile.connect.keepLocalOnlyToast"),
-      tone: "default",
-    });
-    router.replace("/(tabs)/daily");
-  }, [router, showToast, t]);
+    if (migrationBusy) return;
+    const vaultId = pendingCheckpoint?.sourceVaultId ?? activeLocalVaultId;
+    const execute = async (): Promise<void> => {
+      if (vaultId) {
+        const sourceHandle =
+          localVaultSession?.vaultId === vaultId ? localVaultSession.handle : undefined;
+        setMigrationBusy(true);
+        try {
+          await keepLocalVaultLocalOnly(vaultId, sourceHandle ? { sourceHandle } : undefined);
+        } catch (err) {
+          showToast({ message: formatErrorMessage(err, t), tone: "error" });
+          return;
+        } finally {
+          setMigrationBusy(false);
+        }
+      } else {
+        try {
+          writeActiveSessionModeIntent("local_only");
+        } catch (err) {
+          showToast({ message: formatErrorMessage(err, t), tone: "error" });
+          return;
+        }
+      }
+      setPendingCheckpoint(null);
+      setVerifiedTarget(null);
+      setNonEmptyPromptVisible(false);
+      setPristineSeedDocs([]);
+      showToast({
+        message: t("mobile.connect.keepLocalOnlyToast"),
+        tone: "default",
+      });
+      router.replace("/(tabs)/daily");
+    };
+    void execute();
+  }, [
+    activeLocalVaultId,
+    localVaultSession,
+    migrationBusy,
+    pendingCheckpoint?.sourceVaultId,
+    router,
+    showToast,
+    t,
+  ]);
 
   const handleAbandonMigration = useCallback(async () => {
     const vaultId = pendingCheckpoint?.sourceVaultId ?? activeLocalVaultId;
     if (!vaultId || migrationBusy) return;
+    const sourceHandle =
+      localVaultSession?.vaultId === vaultId ? localVaultSession.handle : undefined;
     setMigrationBusy(true);
     try {
-      await cancelFirstBindMigration(vaultId);
+      await cancelFirstBindMigration(vaultId, sourceHandle ? { sourceHandle } : undefined);
       setPendingCheckpoint(null);
       setVerifiedTarget(null);
       setNonEmptyPromptVisible(false);
@@ -140,10 +284,19 @@ export function useConnectFirstBindController({
         message: t("mobile.connect.abandonMigrationToast"),
         tone: "default",
       });
+    } catch (err) {
+      showToast({ message: formatErrorMessage(err, t), tone: "error" });
     } finally {
       setMigrationBusy(false);
     }
-  }, [activeLocalVaultId, migrationBusy, pendingCheckpoint?.sourceVaultId, showToast, t]);
+  }, [
+    activeLocalVaultId,
+    localVaultSession,
+    migrationBusy,
+    pendingCheckpoint?.sourceVaultId,
+    showToast,
+    t,
+  ]);
 
   const resolveAdapterOptions = useCallback((): FirstBindMigrationHttpAdapterOptions | null => {
     if (!localVaultSession) return null;
@@ -205,6 +358,16 @@ export function useConnectFirstBindController({
           return;
         }
         setPendingCheckpoint(inspectPendingFirstBindMigration(resolved.sourceVaultId));
+        const toastMessage =
+          result.errorCode === "BINDING_TUPLE_MISMATCH"
+            ? t("mobile.connect.reauthPrincipalMismatch")
+            : t("mobile.connect.connectionFailed", {
+                error: formatErrorMessage(
+                  { code: result.errorCode, message: result.errorMessage ?? result.phase },
+                  t,
+                ),
+              });
+        showToast({ message: toastMessage, tone: "error" });
       } catch (err) {
         showToast({ message: formatErrorMessage(err, t), tone: "error" });
       } finally {
@@ -236,12 +399,11 @@ export function useConnectFirstBindController({
   }, [showToast, t]);
 
   const handleNonEmptyLoginWithoutUpload = useCallback(async () => {
-    if (!verifiedTarget || migrationBusy) {
-      setNonEmptyPromptVisible(false);
-      setPendingCheckpoint(null);
+    if (migrationBusy) return;
+    if (!verifiedTarget) {
       showToast({
-        message: t("mobile.connect.nonEmptyLoginOnlyToast"),
-        tone: "default",
+        message: t("mobile.connect.errorRecoveryHint"),
+        tone: "warning",
       });
       return;
     }

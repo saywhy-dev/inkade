@@ -3,7 +3,12 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asTaskId,
+  CORE_ENTITY_TYPES,
+  createOrderKeyBetween,
   DOCUMENT_KINDS,
+  ignoreExpectedError,
+  isPlainRecord,
+  isValidOrderKey,
   MOBILE_CAPTURE_TARGETS,
   todayLocalDateString,
   type DocumentId,
@@ -21,6 +26,7 @@ import {
   ensureLocalVaultDefaultSpace,
   readLocalVaultDailyOutline,
   readLocalVaultSpaces,
+  readLocalVaultTasks,
   useLocalVaultReplicaValue,
 } from "../shell/local-vault-queries.ts";
 import type { useAppStore } from "../store/app-store.ts";
@@ -40,58 +46,109 @@ import {
 import type { CaptureFormState } from "./useCaptureFormState.ts";
 
 let localCaptureSeq = 0;
+const MAX_CAPTURE_MEDIA_MB = Math.round(MAX_CAPTURE_MEDIA_BYTES / (1024 * 1024));
+const dailyAppendTails = new WeakMap<LocalVaultSession, Map<string, Promise<void>>>();
 
 function nextLocalEntityId(prefix: string): string {
   localCaptureSeq += 1;
   return `${prefix}_local_${Date.now().toString(36)}_${localCaptureSeq}`;
 }
 
-export async function appendLocalVaultDailyNote(params: {
+function enqueueDailyAppend<T>(
+  session: LocalVaultSession,
+  date: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  let byDate = dailyAppendTails.get(session);
+  if (!byDate) {
+    byDate = new Map();
+    dailyAppendTails.set(session, byDate);
+  }
+  const prev = byDate.get(date) ?? Promise.resolve();
+  const next = prev.then(task, task);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  byDate.set(date, settled);
+  return next.finally(() => {
+    if (byDate.get(date) === settled) {
+      byDate.delete(date);
+    }
+  });
+}
+
+function pickMaxValidOrderKey(orderKeys: readonly string[]): string | null {
+  let maxKey: string | null = null;
+  for (const key of orderKeys) {
+    if (!isValidOrderKey(key)) continue;
+    if (maxKey === null || key > maxKey) {
+      maxKey = key;
+    }
+  }
+  return maxKey;
+}
+
+export function appendLocalVaultDailyNote(params: {
   readonly session: LocalVaultSession;
   readonly date: string;
   readonly contentMarkdown: string;
   readonly defaultSpaceName: string;
 }): Promise<DocumentId> {
   const { session, date, contentMarkdown, defaultSpaceName } = params;
-  const existing = await readLocalVaultDailyOutline(session.observedReplicaStore, date);
-  const space = existing
-    ? null
-    : await ensureLocalVaultDefaultSpace(session, defaultSpaceName);
-  const documentId = existing?.document.id ?? asDocumentId(`doc_daily_${date}`);
-  const nowIso = new Date().toISOString();
+  return enqueueDailyAppend(session, date, async () => {
+    const existing = await readLocalVaultDailyOutline(session.observedReplicaStore, date);
+    const space = existing
+      ? null
+      : await ensureLocalVaultDefaultSpace(session, defaultSpaceName);
+    const documentId = existing?.document.id ?? asDocumentId(`doc_daily_${date}`);
+    const nowIso = new Date().toISOString();
 
-  if (!existing && space) {
-    await session.writer.upsertDocument({
-      id: documentId,
-      spaceId: space.id,
-      kind: DOCUMENT_KINDS.byKey.Outline,
-      title: date,
-      dailyDate: date,
-      contentMarkdown: "",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-  }
-
-  const nextIndex = existing ? existing.nodes.length : 0;
-  const orderKey = `a${String(nextIndex).padStart(4, "0")}`;
-  await session.writer.patchOutlineNodes(documentId, [
-    {
-      op: "upsert",
-      node: {
-        id: asOutlineNodeId(nextLocalEntityId("onode")),
-        parentNodeId: null,
-        orderKey,
-        contentMarkdown,
-        noteMarkdown: "",
-        checked: null,
-        collapsed: false,
+    if (!existing && space) {
+      await session.writer.upsertDocument({
+        id: documentId,
+        spaceId: space.id,
+        kind: DOCUMENT_KINDS.byKey.Outline,
+        title: date,
+        dailyDate: date,
+        contentMarkdown: "",
         createdAt: nowIso,
         updatedAt: nowIso,
+      });
+    }
+
+    const existingNodeEntities = await session.observedReplicaStore.listEntities(
+      CORE_ENTITY_TYPES.byKey.OutlineNode,
+      {
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
+        scopeRootId: documentId,
       },
-    },
-  ]);
-  return documentId;
+    );
+    const orderKeys: string[] = [];
+    for (const entity of existingNodeEntities) {
+      if (isPlainRecord(entity.data) && typeof entity.data["orderKey"] === "string") {
+        orderKeys.push(entity.data["orderKey"]);
+      }
+    }
+    const orderKey = createOrderKeyBetween(pickMaxValidOrderKey(orderKeys), null);
+    await session.writer.patchOutlineNodes(documentId, [
+      {
+        op: "upsert",
+        node: {
+          id: asOutlineNodeId(nextLocalEntityId("onode")),
+          parentNodeId: null,
+          orderKey,
+          contentMarkdown,
+          noteMarkdown: "",
+          checked: null,
+          collapsed: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      },
+    ]);
+    return documentId;
+  });
 }
 
 export async function putLocalVaultCaptureAttachment(params: {
@@ -117,10 +174,17 @@ async function readNativeMediaBytes(asset: NativeMediaAsset): Promise<Uint8Array
     throw new CaptureMediaTooLargeError(asset.byteSize);
   }
   if (asset.data instanceof Uint8Array) {
+    if (asset.data.byteLength > MAX_CAPTURE_MEDIA_BYTES) {
+      throw new CaptureMediaTooLargeError(asset.data.byteLength);
+    }
     return asset.data;
   }
   if (asset.data instanceof Blob) {
-    return new Uint8Array(await asset.data.arrayBuffer());
+    const buffer = await asset.data.arrayBuffer();
+    if (buffer.byteLength > MAX_CAPTURE_MEDIA_BYTES) {
+      throw new CaptureMediaTooLargeError(buffer.byteLength);
+    }
+    return new Uint8Array(buffer);
   }
   const fs = await import("expo-file-system");
   const file = new fs.File(asset.uri);
@@ -129,6 +193,19 @@ async function readNativeMediaBytes(asset: NativeMediaAsset): Promise<Uint8Array
     throw new CaptureMediaTooLargeError(bytes.byteLength);
   }
   return bytes;
+}
+
+function formatMediaFailureToastMessage(
+  kind: "photo" | "file",
+  err: unknown,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  const baseKey =
+    kind === "photo" ? "mobile.capture.mediaPhotoFailed" : "mobile.capture.mediaFileFailed";
+  if (err instanceof CaptureMediaTooLargeError) {
+    return `${t(baseKey)} (>${MAX_CAPTURE_MEDIA_MB} MB)`;
+  }
+  return t(baseKey);
 }
 
 export async function pickLocalVaultMediaAttachment(params: {
@@ -175,22 +252,22 @@ export async function pickLocalVaultMediaAttachment(params: {
       },
     };
   } catch (err) {
-    let message: string;
-    if (err instanceof CaptureMediaTooLargeError) {
-      message = params.t("mobile.capture.voiceTooLarge");
-    } else if (err instanceof Error && err.message) {
-      message = err.message;
-    } else {
-      message = params.t(
-        params.kind === "photo"
-          ? "mobile.capture.mediaPhotoFailed"
-          : "mobile.capture.mediaFileFailed",
-      );
+    if (!(err instanceof CaptureMediaTooLargeError)) {
+      console.warn("[local-vault-capture] Failed importing media attachment:", err);
     }
-    params.showToast({ message, tone: "error" });
+    params.showToast({
+      message: formatMediaFailureToastMessage(params.kind, err, params.t),
+      tone: "error",
+    });
     return { ok: false, cancelled: false };
   } finally {
-    await asset?.cleanup?.();
+    if (asset?.cleanup) {
+      try {
+        await asset.cleanup();
+      } catch (cleanupErr) {
+        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+      }
+    }
   }
 }
 
@@ -235,8 +312,17 @@ export async function runLocalVaultCaptureSubmit(params: {
 
   if (form.mode === "task") {
     const taskId = asTaskId(nextLocalEntityId("tsk"));
-    const title = form.title.trim() || cleanContent.split("\n")[0]?.trim() || cleanContent;
-    const descriptionMarkdown = form.title.trim() ? cleanContent : "";
+    const trimmedTitle = form.title.trim();
+    const title = trimmedTitle || cleanContent.split("\n")[0]?.trim() || cleanContent;
+    const descriptionMarkdown = trimmedTitle ? cleanContent : "";
+    const existingTasks = await readLocalVaultTasks(session.observedReplicaStore, {
+      spaceId: defaultSpace.id,
+      includeCompleted: true,
+    });
+    const orderKey = createOrderKeyBetween(
+      pickMaxValidOrderKey(existingTasks.map((task) => task.orderKey)),
+      null,
+    );
     await session.writer.upsertTask({
       id: taskId,
       spaceId: defaultSpace.id,
@@ -245,10 +331,11 @@ export async function runLocalVaultCaptureSubmit(params: {
       tags,
       statusId: "todo",
       priority: "none",
-      orderKey: `a${Date.now().toString(36)}`,
+      orderKey,
       createdAt: nowIso,
       updatedAt: nowIso,
     });
+    await bindLocalVaultPendingAttachments(session, taskId, params.pendingAttachments);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.capture.createdTaskToast"), tone: "success" });
     return { done: true, taskId };
@@ -387,12 +474,14 @@ export async function handleLocalVaultCaptureSubmit(params: {
     return;
   }
   const cleanLocal = params.form.content.trim();
-  if (!cleanLocal || !params.session) {
+  const hasTaskTitle = params.form.mode === "task" && params.form.title.trim().length > 0;
+  if ((!cleanLocal && !hasTaskTitle) || !params.session) {
     params.showToast({ message: params.t("mobile.capture.emptyError"), tone: "warning" });
     return;
   }
+  let outcome: CaptureSubmitOutcome;
   try {
-    const outcome = await runLocalVaultCaptureSubmit({
+    outcome = await runLocalVaultCaptureSubmit({
       session: params.session,
       form: params.form,
       cleanContent: cleanLocal,
@@ -403,8 +492,11 @@ export async function handleLocalVaultCaptureSubmit(params: {
       showToast: params.showToast,
       t: params.t,
     });
-    if (outcome.done) await params.onDone();
   } catch (error) {
     params.showToast({ message: params.formatError(error), tone: "error" });
+    return;
+  }
+  if (outcome.done) {
+    await params.onDone();
   }
 }

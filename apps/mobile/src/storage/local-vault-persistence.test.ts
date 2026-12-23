@@ -667,4 +667,106 @@ describe("local vault persistence layer (S4.2 · K08)", () => {
       }),
     ).toBeNull();
   });
+
+  test("EXT-19/EXT-20/M6/L6-P2-22/23/L6-P3-27: blob mutex, corrupt sidecar self-heal, bind changes check, checkpoint enum validation, clock rollback ID, backslash DB name, live canWrite", async () => {
+    // L6-P2-22: monotonicity on clock rollback & backslash DB path handling
+    const tFuture = 1_900_000_000_000;
+    const idA = createLocalVaultId(tFuture);
+    const idB = createLocalVaultId(tFuture - 60_000);
+    expect(idB > idA).toBe(true);
+    expect(isLocalVaultDbName(`C:\\vaults\\${resolveLocalVaultDbName(idA)}`)).toBe(true);
+
+    // L6-P3-27: prototype-safe capability check
+    expect(isLocalOnlyRestrictedCapability("toString")).toBe(false);
+    expect(isLocalOnlyRestrictedCapability("constructor")).toBe(false);
+
+    // M6: checkpoint enum validation fails closed
+    writeKvString(
+      MOBILE_KV_KEYS.firstBindMigrationState,
+      JSON.stringify({
+        version: 1,
+        runId: "r1",
+        sourceVaultId: idA,
+        phase: "blocked_non_empty",
+        nonEmptyDecision: "bogus_decision",
+        binding: null,
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      }),
+    );
+    expect(readFirstBindMigrationCheckpoint().status).toBe("corrupt");
+    writeKvString(
+      MOBILE_KV_KEYS.firstBindMigrationState,
+      JSON.stringify({
+        version: 1,
+        runId: "r2",
+        sourceVaultId: idA,
+        phase: "paused_retryable",
+        resumeFromPhase: "completed",
+        binding: null,
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      }),
+    );
+    expect(readFirstBindMigrationCheckpoint().status).toBe("corrupt");
+
+    // EXT-19 & EXT-20: self-healing corrupt final sidecar + mutex serialization + bindBlobToDocument check
+    const vaultId = createLocalVaultId();
+    const memFs = createInMemoryVaultFs();
+    const handle = await openLocalVaultStore(vaultId);
+    let throwFence = false;
+    const session = await createLocalVaultSession({
+      vaultId,
+      storeHandle: handle,
+      blobFs: memFs.fs,
+      isWriteAllowed: () => {
+        if (throwFence) throw new Error("fence boom");
+        return true;
+      },
+    });
+    try {
+      const payload = new TextEncoder().encode("self-heal-content");
+      const saved = await session.blobs.putBlob({
+        attachmentId: "att_heal_1",
+        filename: "h.txt",
+        mimeType: "text/plain",
+        bytes: payload,
+      });
+      const finalPath = `${session.blobs.paths.attachmentsDir}/${saved.sha256}`;
+      // Corrupt final sidecar bytes; re-putting same content must self-heal it.
+      memFs.files.set(finalPath, new Uint8Array([0x00, 0x01, 0x02]));
+      await session.blobs.putBlob({
+        attachmentId: "att_heal_2",
+        filename: "h2.txt",
+        mimeType: "text/plain",
+        bytes: payload,
+      });
+      expect((await session.blobs.readVerifiedBlob("att_heal_2")).bytes).toEqual(payload);
+
+      // Binding missing attachment must throw (changes !== 1).
+      let bindErr: unknown = null;
+      try {
+        await session.blobs.bindBlobToDocument("att_does_not_exist", "doc_1");
+      } catch (err) {
+        bindErr = err;
+      }
+      expect(bindErr).toBeInstanceOf(LocalVaultBlobIntegrityError);
+
+      // L6-P2-23: live canWrite + throwing isWriteAllowed fails closed
+      expect(session.principal.canWrite).toBe(true);
+      session.handle.setFrozen(true);
+      expect(session.principal.canWrite).toBe(false);
+      session.handle.setFrozen(false);
+      expect(session.principal.canWrite).toBe(true);
+      throwFence = true;
+      let fenceErr: unknown = null;
+      try {
+        await session.writer.upsertSpace({ id: "spc_blocked", slug: "blocked", name: "Blocked" });
+      } catch (err) {
+        fenceErr = err;
+      }
+      expect(fenceErr).toBeInstanceOf(LocalVaultReadOnlyError);
+    } finally {
+      await session.dispose();
+    }
+    expect(session.principal.canWrite).toBe(false);
+  });
 });

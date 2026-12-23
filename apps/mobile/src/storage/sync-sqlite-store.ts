@@ -7,23 +7,37 @@ import {
   createSqliteSyncAdapters,
   DROP_REPLICA_ZONE_SQL,
   ensureSqliteSyncSchema,
-  executeSqliteBatchStatementsSequentially,
   SqliteFtsSearchIndex,
   SqliteOutboxStore,
   SqliteReplicaStore,
   type SqliteBatchResult,
   type SqliteBatchStatement,
   type SqliteExecutor,
-  type SqliteStatementResult,
 } from "@inkade/sync-engine/sqlite-adapter";
 import {
   configureOfflineShellNativeConfig,
   releaseSqliteDbPath,
   verifySqliteDatabaseFilesRemoved,
 } from "../../modules/inkade-offline-shell/index.ts";
-import { MOBILE_KV_KEYS } from "./keys.ts";
+import {
+  closeExpoSqliteDb,
+  createExpoSqliteExecutor,
+  expoSqliteTxQueueByExecutor,
+  tryImportExpoSqliteModule,
+  type ExpoSqliteBindValue,
+  type ExpoSqliteDatabaseLike,
+  type ExpoSqliteRunResultLike,
+  type ExpoSqliteStatementTarget,
+} from "./expo-sqlite-helpers.ts";
 import { isLocalVaultDbName } from "./local-vault-id.ts";
-import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
+import {
+  clearPersistedKnownMobileSyncDbsIfEmpty,
+  listPersistedKnownMobileSyncDbs,
+  MOBILE_SYNC_REGISTRY_DB_NAME,
+  recordKnownMobileSyncDb,
+  removePersistedKnownMobileSyncDb,
+  resetMobileSyncNamespaceRegistryForTesting,
+} from "./sync-sqlite-namespace-registry.ts";
 import {
   assertMobileDbNotStaleForMigration,
   bumpMobileNativePathGeneration,
@@ -48,32 +62,13 @@ export {
   type MobileOfflineSearchStores,
 } from "./sync-sqlite-helpers.ts";
 
-export type ExpoSqliteBindValue = string | number | boolean | null | Uint8Array;
-
-export interface ExpoSqliteRunResultLike {
-  readonly changes: number;
-  readonly lastInsertRowId: number;
-}
-
-export interface ExpoSqliteStatementTarget {
-  execAsync(source: string): Promise<void>;
-  runAsync(source: string, params: ExpoSqliteBindValue[]): Promise<ExpoSqliteRunResultLike>;
-  getFirstAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T | null>;
-  getAllAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T[]>;
-}
-
-export interface ExpoSqliteDatabaseLike extends ExpoSqliteStatementTarget {
-  readonly databasePath?: string | undefined;
-  withExclusiveTransactionAsync?(
-    task: (txn: ExpoSqliteStatementTarget) => Promise<void>,
-  ): Promise<void>;
-  closeAsync?(): Promise<void>;
-}
-
-interface ExpoSqliteModuleLike {
-  openDatabaseAsync(dbName: string): Promise<ExpoSqliteDatabaseLike>;
-  deleteDatabaseAsync?(dbName: string): Promise<void>;
-}
+export {
+  createExpoSqliteExecutor,
+  type ExpoSqliteBindValue,
+  type ExpoSqliteDatabaseLike,
+  type ExpoSqliteRunResultLike,
+  type ExpoSqliteStatementTarget,
+};
 
 export interface MobileSharedSyncStores {
   readonly namespace: string;
@@ -99,24 +94,19 @@ interface MobileSqliteDbEntry {
   closed: boolean;
 }
 
-export const MOBILE_SYNC_REGISTRY_DB_NAME = "inkade-mobile-sync-registry.db";
+export {
+  listPersistedKnownMobileSyncDbs,
+  MOBILE_SYNC_REGISTRY_DB_NAME,
+  recordKnownMobileSyncDb,
+};
+
 export const DEFAULT_MOBILE_SYNC_DB_NAME = "inkade-mobile-sync.db";
 export const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
 const MOBILE_SYNC_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
 const openedDbEntries = new Map<string, MobileSqliteDbEntry>();
-const txQueueByExecutor = new WeakMap<SqliteExecutor, <T>(task: () => Promise<T>) => Promise<T>>();
 const syncInterrupters = new Map<string, Set<MobileSyncInterrupter>>();
-let registryDbHandle: ExpoSqliteDatabaseLike | null = null;
-let registryExecutorPromise: Promise<SqliteExecutor> | null = null;
-let registryOpTail: Promise<void> = Promise.resolve();
 let nativePathOpTail: Promise<void> = Promise.resolve();
-
-function enqueueRegistryOp<T>(task: () => Promise<T>): Promise<T> {
-  const next = registryOpTail.then(task, task);
-  registryOpTail = next.then(() => undefined, () => undefined);
-  return next;
-}
 
 function enqueueNativePathOp<T>(task: () => Promise<T>): Promise<T> {
   const next = nativePathOpTail.then(task, task);
@@ -126,101 +116,6 @@ function enqueueNativePathOp<T>(task: () => Promise<T>): Promise<T> {
 
 function createClosedDbError(dbName: string): Error {
   return new Error(`SQLite database "${dbName}" has been closed`);
-}
-
-function normalizeBindParams(params?: readonly unknown[]): ExpoSqliteBindValue[] {
-  if (!params || params.length === 0) return [];
-  return params.map((value) => {
-    if (value === undefined || value === null) return null;
-    if (value instanceof Uint8Array) return value;
-    if (value instanceof ArrayBuffer) return new Uint8Array(value);
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      return value;
-    }
-    if (typeof value === "bigint") return Number(value);
-    return JSON.stringify(value);
-  });
-}
-
-function toStatementResult(res: ExpoSqliteRunResultLike): SqliteStatementResult {
-  return { changes: res.changes, lastInsertRowid: res.lastInsertRowId };
-}
-
-/** Binds the statement primitives to one `expo-sqlite` handle (database or exclusive `txn`). */
-function createExpoStatementExecutor(stmtTarget: ExpoSqliteStatementTarget): SqliteExecutor {
-  const base: SqliteExecutor = {
-    exec: (sql) => stmtTarget.execAsync(sql),
-    run: async (sql, params) =>
-      toStatementResult(await stmtTarget.runAsync(sql, normalizeBindParams(params))),
-    get: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
-      stmtTarget.getFirstAsync<T>(sql, normalizeBindParams(params)),
-    all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
-      stmtTarget.getAllAsync<T>(sql, normalizeBindParams(params)),
-  };
-  return {
-    ...base,
-    batch: (statements) => executeSqliteBatchStatementsSequentially(base, statements),
-  };
-}
-
-/**
- * Adapts an `expo-sqlite` `SQLiteDatabase` (or test double) to `SqliteExecutor`. `transaction` opens
- * its own exclusive transaction and routes every statement to that `txn` handle; concurrent
- * transactions are queued strictly FIFO and never merged into one another.
- */
-export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExecutor {
-  const base = createExpoStatementExecutor(db);
-  let txQueue: Promise<void> = Promise.resolve();
-  const enqueueQueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const nextRun = txQueue.then(task, task);
-    txQueue = nextRun.then(() => undefined, () => undefined);
-    return nextRun;
-  };
-
-  const withExclusiveTx =
-    typeof db.withExclusiveTransactionAsync === "function"
-      ? db.withExclusiveTransactionAsync.bind(db)
-      : null;
-
-  const runTransaction = <T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> =>
-    enqueueQueue(async () => {
-      if (withExclusiveTx !== null) {
-        const results: T[] = [];
-        await withExclusiveTx(async (txn) => {
-          results.push(await fn(createExpoStatementExecutor(txn)));
-        });
-        for (const value of results) {
-          return value;
-        }
-        throw new Error("SQLite transaction exited without completing");
-      }
-      await base.exec("BEGIN IMMEDIATE");
-      try {
-        // Inside an active transaction, pass the non-transactional statement executor `base`
-        // so inner `tx.batch(...)` runs sequentially instead of nesting `BEGIN IMMEDIATE`.
-        const result = await fn(base);
-        await base.exec("COMMIT");
-        return result;
-      } catch (err) {
-        try {
-          await base.exec("ROLLBACK");
-        } catch (rollbackErr) {
-          console.warn("[mobile-sync-sqlite] Transaction rollback failed:", rollbackErr);
-        }
-        throw err;
-      }
-    });
-
-  const executor: SqliteExecutor = {
-    ...base,
-    transaction: runTransaction,
-    batch: (statements) => {
-      if (statements.length === 0) return Promise.resolve([]);
-      return runTransaction((tx) => executeSqliteBatchStatementsSequentially(tx, statements));
-    },
-  };
-  txQueueByExecutor.set(executor, enqueueQueue);
-  return executor;
 }
 
 function trackDbOperation<T>(
@@ -284,163 +179,9 @@ function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: Sqli
         }
       : {}),
   };
-  const queue = txQueueByExecutor.get(rawExecutor);
-  if (queue) txQueueByExecutor.set(wrapped, queue);
+  const queue = expoSqliteTxQueueByExecutor.get(rawExecutor);
+  if (queue) expoSqliteTxQueueByExecutor.set(wrapped, queue);
   return wrapped;
-}
-
-function isExpoSqliteModule(value: unknown): value is ExpoSqliteModuleLike {
-  if (!value || typeof value !== "object") return false;
-  return typeof (value as { readonly openDatabaseAsync?: unknown }).openDatabaseAsync === "function";
-}
-
-function isUnavailableExpoSqliteRuntimeError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  const name = error instanceof Error ? error.name : "";
-  if (message.includes("expo-sqlite") && /cannot find (?:module|package)/i.test(message)) {
-    return true;
-  }
-  return (
-    name === "BuildMessage" ||
-    message.includes("Unexpected typeof") ||
-    message.includes("react-native/Libraries")
-  );
-}
-
-async function tryImportExpoSqliteModule(): Promise<ExpoSqliteModuleLike | null> {
-  try {
-    const loaded: unknown = await import("expo-sqlite");
-    return isExpoSqliteModule(loaded) ? loaded : null;
-  } catch (error) {
-    if (isUnavailableExpoSqliteRuntimeError(error)) {
-      return null;
-    }
-    throw error;
-  }
-}
-
-async function closeExpoSqliteDb(db: ExpoSqliteDatabaseLike): Promise<void> {
-  if (typeof db.closeAsync === "function") {
-    await db.closeAsync();
-  }
-}
-
-async function openMobileSyncRegistryExecutor(): Promise<SqliteExecutor | null> {
-  if (!registryExecutorPromise) {
-    registryExecutorPromise = (async () => {
-      const sqlite = await tryImportExpoSqliteModule();
-      if (!sqlite) {
-        throw new Error("expo-sqlite runtime unavailable");
-      }
-      const db = await sqlite.openDatabaseAsync(MOBILE_SYNC_REGISTRY_DB_NAME);
-      registryDbHandle = db;
-      const executor = createExpoSqliteExecutor(db);
-      try {
-        await executor.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
-      } catch (error) {
-        console.warn("[mobile-sync-registry] WAL tuning skipped", error);
-      }
-      await executor.exec(
-        "CREATE TABLE IF NOT EXISTS known_sync_namespaces (db_name TEXT PRIMARY KEY, updated_at TEXT NOT NULL);",
-      );
-      return executor;
-    })().catch((err) => {
-      registryExecutorPromise = null;
-      registryDbHandle = null;
-      throw err;
-    });
-  }
-  try {
-    return await registryExecutorPromise;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
-    return null;
-  }
-}
-
-function readKnownNamespacesFromKv(): string[] {
-  const raw = readKvString(MOBILE_KV_KEYS.syncKnownNamespaces);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-  } catch {
-    // intentional-fallback: best-effort collection failed; empty result is a safe fallback
-    return [];
-  }
-}
-
-function writeKnownNamespacesToKv(dbNames: readonly string[]): void {
-  if (dbNames.length === 0) {
-    removeKvKey(MOBILE_KV_KEYS.syncKnownNamespaces);
-    return;
-  }
-  writeKvString(MOBILE_KV_KEYS.syncKnownNamespaces, JSON.stringify(dbNames));
-}
-
-export async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
-  if (!dbName || dbName === MOBILE_SYNC_REGISTRY_DB_NAME || isLocalVaultDbName(dbName)) return;
-  const nowIso = new Date().toISOString();
-  const known = new Set<string>(readKnownNamespacesFromKv());
-  if (!known.has(dbName)) {
-    known.add(dbName);
-    writeKnownNamespacesToKv([...known]);
-  }
-  await enqueueRegistryOp(async () => {
-    const registry = await openMobileSyncRegistryExecutor();
-    if (!registry) return;
-    await registry.run(
-      "INSERT INTO known_sync_namespaces (db_name, updated_at) VALUES (?, ?) ON CONFLICT(db_name) DO UPDATE SET updated_at = excluded.updated_at",
-      [dbName, nowIso],
-    );
-  });
-}
-
-async function removePersistedKnownMobileSyncDb(dbName: string): Promise<void> {
-  const remaining = readKnownNamespacesFromKv().filter((entry) => entry !== dbName);
-  writeKnownNamespacesToKv(remaining);
-  await enqueueRegistryOp(async () => {
-    const registry = await openMobileSyncRegistryExecutor();
-    if (!registry) return;
-    await registry.run("DELETE FROM known_sync_namespaces WHERE db_name = ?", [dbName]);
-  });
-}
-
-export async function listPersistedKnownMobileSyncDbs(): Promise<string[]> {
-  const known = new Set<string>(readKnownNamespacesFromKv());
-  const registry = await openMobileSyncRegistryExecutor();
-  if (registry) {
-    try {
-      const rows = await registry.all<{ readonly db_name?: unknown }>(
-        "SELECT db_name FROM known_sync_namespaces",
-      );
-      for (const row of rows) {
-        if (typeof row.db_name === "string" && row.db_name.trim().length > 0) {
-          known.add(row.db_name);
-        }
-      }
-    } catch (error) {
-      console.warn("[mobile-sync-registry] failed reading known_sync_namespaces", error);
-    }
-  }
-  return [...known];
-}
-
-async function clearPersistedKnownMobileSyncDbsIfEmpty(): Promise<void> {
-  const remainingKv = readKnownNamespacesFromKv();
-  if (remainingKv.length > 0) return;
-  removeKvKey(MOBILE_KV_KEYS.syncKnownNamespaces);
-  const registry = await openMobileSyncRegistryExecutor();
-  if (registry) {
-    await registry.run("DELETE FROM known_sync_namespaces");
-  }
-  if (registryDbHandle) {
-    const handle = registryDbHandle;
-    registryDbHandle = null;
-    registryExecutorPromise = null;
-    await closeExpoSqliteDb(handle);
-  }
 }
 
 async function ensureV2ReplicaSchemaCompatibility(executor: SqliteExecutor): Promise<void> {
@@ -609,9 +350,7 @@ export async function getSharedMobileSyncStores(
 export function resetMobileSqliteHandleRegistryForTesting(): void {
   openedDbEntries.clear();
   syncInterrupters.clear();
-  registryExecutorPromise = null;
-  registryDbHandle = null;
-  registryOpTail = Promise.resolve();
+  resetMobileSyncNamespaceRegistryForTesting();
   nativePathOpTail = Promise.resolve();
   clearMobileSqliteCompactState();
   resetMobileStorageFenceForTesting();
@@ -630,7 +369,7 @@ export async function compactMobileSyncDatabase(
     entry.closed || entry.teardownStarted
       ? Promise.resolve(null)
       : runThrottledMobileSqliteCompact(dbName, executor, options);
-  const enqueue = txQueueByExecutor.get(executor);
+  const enqueue = expoSqliteTxQueueByExecutor.get(executor);
   return enqueue ? enqueue(run) : run();
 }
 

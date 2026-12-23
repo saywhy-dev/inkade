@@ -8,12 +8,39 @@ const PROTO_PLACEHOLDER_BYTES = textEncoder.encode(PROTO_PLACEHOLDER);
 const PROTO_BYTES = textEncoder.encode("__proto__");
 
 const LOCAL_FILE_HEADER_SIG = 0x04034b50;
+const DATA_DESCRIPTOR_SIG = 0x08074b50;
 const CENTRAL_DIR_HEADER_SIG = 0x02014b50;
 const EOCD_SIG = 0x06054b50;
 const UNSAFE_ENTRY_NAMES = new Set(["", "__proto__", "constructor", "prototype"]);
 const RATIO_EXEMPT_BYTES = 64 * 1024;
 const IMPOSSIBLE_RATIO_DIVISOR = 2048;
 const INPUT_SLICE_BYTES = 1024;
+
+/** Standard IEEE 802.3 CRC32 lookup table (pure JS, Hermes-safe). */
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let crc = i;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? (0xedb88320 ^ (crc >>> 1)) >>> 0 : crc >>> 1;
+    }
+    table[i] = crc >>> 0;
+  }
+  return table;
+})();
+
+function updateCrc32(crc: number, chunk: Uint8Array): number {
+  let state = crc >>> 0;
+  for (let i = 0; i < chunk.byteLength; i += 1) {
+    const tableVal = CRC32_TABLE[(state ^ (chunk[i] ?? 0)) & 0xff] ?? 0;
+    state = (tableVal ^ (state >>> 8)) >>> 0;
+  }
+  return state;
+}
+
+function finalizeCrc32(crc: number): number {
+  return ((crc ^ 0xffffffff) >>> 0);
+}
 
 export interface MobileZipUnzipLimits {
   readonly maxCompressedBytes: number;
@@ -32,8 +59,13 @@ export const DEFAULT_MOBILE_ZIP_LIMITS: MobileZipUnzipLimits = {
 };
 
 interface DeclaredZipEntryMeta {
+  readonly fileName: string;
+  readonly crc32: number;
   readonly compressedSize: number;
   readonly uncompressedSize: number;
+  readonly localFlags: number;
+  readonly dataDescriptorOffset: number;
+  readonly localHeaderOffset: number;
 }
 
 function findValidatedEocdOffset(bytes: Uint8Array, view: DataView): number {
@@ -112,6 +144,40 @@ function validateDeclaredEntrySizes(
   }
 }
 
+function validateDataDescriptor(
+  view: DataView,
+  entry: DeclaredZipEntryMeta,
+  nextBoundary: number,
+): void {
+  const offset = entry.dataDescriptorOffset;
+  if (offset < 0 || offset > nextBoundary) {
+    throw new Error(`Invalid ZIP archive: data descriptor out of bounds for "${entry.fileName}"`);
+  }
+  const available = nextBoundary - offset;
+  if (available < 12) {
+    throw new Error(`Invalid ZIP archive: truncated data descriptor for "${entry.fileName}"`);
+  }
+  let descCrc: number;
+  let descCompressed: number;
+  let descUncompressed: number;
+  if (available >= 16 && view.getUint32(offset, true) === DATA_DESCRIPTOR_SIG) {
+    descCrc = view.getUint32(offset + 4, true);
+    descCompressed = view.getUint32(offset + 8, true);
+    descUncompressed = view.getUint32(offset + 12, true);
+  } else {
+    descCrc = view.getUint32(offset, true);
+    descCompressed = view.getUint32(offset + 4, true);
+    descUncompressed = view.getUint32(offset + 8, true);
+  }
+  if (
+    descCrc !== entry.crc32 ||
+    descCompressed !== entry.compressedSize ||
+    descUncompressed !== entry.uncompressedSize
+  ) {
+    throw new Error(`Corrupt ZIP archive: data descriptor mismatch for "${entry.fileName}"`);
+  }
+}
+
 function validateZipDirectoryStructure(
   bytes: Uint8Array,
   limits: MobileZipUnzipLimits,
@@ -147,6 +213,7 @@ function validateZipDirectoryStructure(
   }
 
   const declaredEntries = new Map<string, DeclaredZipEntryMeta>();
+  const dataDescriptorEntries: DeclaredZipEntryMeta[] = [];
   let declaredTotalBytes = 0;
   let cursor = centralDirOffset;
   for (let i = 0; i < entryCount; i += 1) {
@@ -157,6 +224,7 @@ function validateZipDirectoryStructure(
     if ((gpFlags & 0x0001) !== 0) {
       throw new Error("Unsupported ZIP archive: encrypted entries are not supported");
     }
+    const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
     const uncompressedSize = view.getUint32(cursor + 24, true);
     const nameLength = view.getUint16(cursor + 28, true);
@@ -175,7 +243,6 @@ function validateZipDirectoryStructure(
     }
     const localFlags = view.getUint16(localHeaderOffset + 6, true);
     if ((localFlags & 0x0008) === 0) {
-      const expectedCrc = view.getUint32(cursor + 16, true);
       const localCrc = view.getUint32(localHeaderOffset + 14, true);
       const localCompressed = view.getUint32(localHeaderOffset + 18, true);
       const localUncompressed = view.getUint32(localHeaderOffset + 22, true);
@@ -189,11 +256,13 @@ function validateZipDirectoryStructure(
     }
 
     const localNameLength = view.getUint16(localHeaderOffset + 26, true);
+    const localExtraLength = view.getUint16(localHeaderOffset + 28, true);
     if (localNameLength !== nameLength) {
       throw new Error("Corrupt ZIP archive: local header filename length mismatch");
     }
     const localNameOffset = localHeaderOffset + 30;
-    if (localNameOffset + localNameLength > centralDirOffset) {
+    const localDataStart = localNameOffset + localNameLength + localExtraLength;
+    if (localDataStart > centralDirOffset || localDataStart + compressedSize > centralDirOffset) {
       throw new Error("Invalid ZIP archive: corrupt local file header");
     }
     for (let j = 0; j < nameLength; j += 1) {
@@ -216,13 +285,42 @@ function validateZipDirectoryStructure(
         `Invalid ZIP archive: total uncompressed size ${declaredTotalBytes} exceeds ${limits.maxTotalBytes} byte limit`,
       );
     }
-    declaredEntries.set(fileName, { compressedSize, uncompressedSize });
+    const meta: DeclaredZipEntryMeta = {
+      fileName,
+      crc32: expectedCrc,
+      compressedSize,
+      uncompressedSize,
+      localFlags,
+      dataDescriptorOffset: localDataStart + compressedSize,
+      localHeaderOffset,
+    };
+    declaredEntries.set(fileName, meta);
+    if ((localFlags & 0x0008) !== 0) {
+      dataDescriptorEntries.push(meta);
+    }
     cursor = nextCursor;
   }
 
   if (cursor !== centralDirEnd) {
     throw new Error("Invalid ZIP archive: trailing bytes in central directory");
   }
+
+  if (dataDescriptorEntries.length > 0) {
+    const sortedOffsets = [...declaredEntries.values()]
+      .map((entry) => entry.localHeaderOffset)
+      .sort((a, b) => a - b);
+    for (const entry of dataDescriptorEntries) {
+      let nextBoundary = centralDirOffset;
+      for (const offset of sortedOffsets) {
+        if (offset > entry.localHeaderOffset) {
+          nextBoundary = offset;
+          break;
+        }
+      }
+      validateDataDescriptor(view, entry, nextBoundary);
+    }
+  }
+
   return declaredEntries;
 }
 
@@ -276,6 +374,7 @@ export function unzipMobileZipArchive(
   const declaredEntries = validateZipDirectoryStructure(bytes, limits);
   const safeResult = Object.create(null) as Record<string, Uint8Array>;
   const seenStreamNames = new Set<string>();
+  const finalizedStreamNames = new Set<string>();
   let entryCount = 0;
   let totalBytes = 0;
 
@@ -297,6 +396,7 @@ export function unzipMobileZipArchive(
     seenStreamNames.add(file.name);
 
     let entryBytes = 0;
+    let runningCrc = 0xffffffff;
     const chunks: Uint8Array[] = [];
     let finalized = false;
 
@@ -322,10 +422,23 @@ export function unzipMobileZipArchive(
             `Invalid ZIP archive: total uncompressed size exceeds ${limits.maxTotalBytes} byte limit`,
           );
         }
+        runningCrc = updateCrc32(runningCrc, chunk);
         chunks.push(chunk);
       }
       if (final && !finalized) {
         finalized = true;
+        if (entryBytes !== declared.uncompressedSize) {
+          throw new Error(
+            `Corrupt ZIP archive: entry "${file.name}" size mismatch (expected ${declared.uncompressedSize}, got ${entryBytes})`,
+          );
+        }
+        const computedCrc = finalizeCrc32(runningCrc);
+        if (computedCrc !== declared.crc32) {
+          throw new Error(
+            `Corrupt ZIP archive: CRC32 mismatch for entry "${file.name}" (expected 0x${declared.crc32.toString(16)}, got 0x${computedCrc.toString(16)})`,
+          );
+        }
+        finalizedStreamNames.add(file.name);
         Object.defineProperty(safeResult, file.name, {
           value: combineChunks(chunks, entryBytes),
           enumerable: true,
@@ -345,7 +458,10 @@ export function unzipMobileZipArchive(
     unzip.push(bytes.subarray(offset, end), end === bytes.byteLength);
   }
 
-  if (seenStreamNames.size !== declaredEntries.size) {
+  if (
+    seenStreamNames.size !== declaredEntries.size ||
+    finalizedStreamNames.size !== declaredEntries.size
+  ) {
     throw new Error("Invalid ZIP archive: stream entries do not match central directory");
   }
   return safeResult;
