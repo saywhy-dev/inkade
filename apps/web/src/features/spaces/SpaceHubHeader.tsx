@@ -1,4 +1,4 @@
-import type { Space, SpaceId, SpaceSummaryResponse } from "@inkade/core";
+import { SPACE_HUB_TABS, type Space, type SpaceId, type SpaceSummaryResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SpaceIcon, Tabs, TabsList, TabsTab } from "@inkade/ui";
 import { ChevronRightIcon, InfoCircleIcon } from "@inkade/ui/icons";
@@ -98,7 +98,8 @@ export function SpaceHubHeader({
           total: summary.documentCount,
         })
       : undefined;
-  const showCollabLink = (collabCount !== undefined && collabCount > 0) || activeTab === "collab";
+  const showCollabLink =
+    (collabCount !== undefined && collabCount > 0) || activeTab === SPACE_HUB_TABS.byKey.Collab;
 
   return (
     <div
@@ -156,7 +157,7 @@ export function SpaceHubHeader({
               onTabChange(next);
             }
           }}
-          value={activeTab === "collab" ? "" : activeTab}
+          value={activeTab === SPACE_HUB_TABS.byKey.Collab ? "" : activeTab}
         >
           <TabsList
             aria-label={spaceTitle}
@@ -169,31 +170,31 @@ export function SpaceHubHeader({
               count={summary?.documentCount}
               label={t("spaceHub.tabDocuments")}
               sublabel={hasSubspaceDocs ? t("entities.spaceCountIncludesSubspaces") : undefined}
-              tabKey="docs"
+              tabKey={SPACE_HUB_TABS.byKey.Docs}
               title={docsBreakdownTitle}
             />
             <SpaceHubTabItem
               count={summary?.openTaskCount}
               label={t("spaceHub.tabTasks")}
-              tabKey="tasks"
+              tabKey={SPACE_HUB_TABS.byKey.Tasks}
             />
             <SpaceHubTabItem
               count={projectsCount}
               label={t("spaceHub.tabProjects")}
-              tabKey="projects"
+              tabKey={SPACE_HUB_TABS.byKey.Projects}
             />
           </TabsList>
         </Tabs>
         {showCollabLink ? (
           <Button
-            aria-pressed={activeTab === "collab"}
+            aria-pressed={activeTab === SPACE_HUB_TABS.byKey.Collab}
             className="shrink-0 gap-1.5 text-xs"
             data-testid="space-hub-collab-link"
-            onClick={() => onTabChange("collab")}
+            onClick={() => onTabChange(SPACE_HUB_TABS.byKey.Collab)}
             size="xs"
             title={collabBreakdownTitle}
             type="button"
-            variant={activeTab === "collab" ? "secondary" : "ghost"}
+            variant={activeTab === SPACE_HUB_TABS.byKey.Collab ? "secondary" : "ghost"}
           >
             <span>{t("entities.spaceCollabDeepLinkAction")}</span>
             {collabCount !== undefined && collabCount > 0 ? (

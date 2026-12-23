@@ -12,6 +12,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type ReaderTypographyPrefs,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -152,7 +153,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
       const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<null>(null);
 
@@ -305,7 +306,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
       const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<null>(null);
 
@@ -479,7 +480,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
       const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [showAgentDiff, setShowAgentDiff] = useState(true);
       const [, setUndoBatchConflict] = useState<null>(null);
       capturedShowAgentDiff = showAgentDiff;

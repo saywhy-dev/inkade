@@ -14,6 +14,7 @@ import type {
   DocumentVisibility,
   EntityTypePattern,
   ExecutionMode,
+  InboxFeedKind,
   OutlineNode,
   OutlineNodeId,
   ParsedMarkdownDocument,
@@ -72,7 +73,10 @@ export interface InboxFeedKeysetCursor {
   readonly id: string;
 }
 
-export type InboxDocumentStream = "triage" | "agent_update";
+export type InboxDocumentStream = Exclude<
+  Exclude<InboxFeedKind, "thread_waiting">,
+  "comment_reply"
+>;
 
 export interface InboxCandidateDocumentCounts {
   readonly triage: number;

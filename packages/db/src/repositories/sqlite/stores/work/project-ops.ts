@@ -11,6 +11,7 @@ import {
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
   type ProjectRecord,
+  type SyncChangelogOp,
   type UpdateMilestoneInput,
   type UpdateProjectInput,
   type WorkspaceId,
@@ -76,7 +77,7 @@ function serializeOptionalJson(val: Record<string, unknown> | null | undefined, 
 }
 
 function syncProjectIndexAndChangeSync(
-  ctx: SqliteRepoContext, row: typeof projects.$inferSelect, op: "put" | "del", ts: string,
+  ctx: SqliteRepoContext, row: typeof projects.$inferSelect, op: SyncChangelogOp, ts: string,
 ): void {
   if (op === SYNC_CHANGELOG_OPS.byKey.Del) {
     deleteEntitySearchIndexSync(ctx.sqlite, "project", row.id);
@@ -97,7 +98,7 @@ function syncProjectIndexAndChangeSync(
 
 function emitMilestoneSync(
   ctx: SqliteRepoContext, workspaceId: string, milestoneId: string,
-  projectId: string, spaceId: string, op: "put" | "del", ts: string,
+  projectId: string, spaceId: string, op: SyncChangelogOp, ts: string,
 ): void {
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
     entityType: "project_milestone", entityId: milestoneId, op,

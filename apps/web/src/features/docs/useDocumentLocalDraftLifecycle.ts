@@ -8,6 +8,7 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -77,7 +78,7 @@ export interface UseDocumentLocalDraftLifecycleOptions {
   readonly onSaveSuccessRef: React.MutableRefObject<((updated: DocumentRecord) => void) | null>;
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
 }
 
 export async function runDraftMaterialization(args: {

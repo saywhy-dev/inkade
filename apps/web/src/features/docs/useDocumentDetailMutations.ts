@@ -11,6 +11,7 @@ import {
   type ReaderTypographyPrefs,
   type SelectionAnchor,
   type Space,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
@@ -74,7 +75,7 @@ export interface UseDocumentDetailMutationsOptions {
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
   readonly shareExpiry?: ShareExpiryPreset | undefined;

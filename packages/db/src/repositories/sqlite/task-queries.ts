@@ -19,6 +19,7 @@ import {
   type TaskScheduleSlot,
   type TaskSourceKind,
   type ContentTrustTier,
+  type WorkflowScopeType,
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkspaceId,
@@ -459,7 +460,7 @@ export function findWorkflowStateByCategorySync(
   projectId: string | null,
   category: WorkflowStateCategory,
 ): WorkflowStateId | null {
-  const scopeCandidates: { scopeType: "project" | "space" | "workspace"; scopeId: string | null }[] =
+  const scopeCandidates: { scopeType: WorkflowScopeType; scopeId: string | null }[] =
     [];
   if (projectId) scopeCandidates.push({ scopeType: "project", scopeId: projectId });
   scopeCandidates.push({ scopeType: "space", scopeId: spaceId });

@@ -7,6 +7,7 @@ import {
   normalizeTagKey,
   type OpenEntityType,
   type SpaceId,
+  type SyncChangelogOp,
   type SyncEntityType,
 } from "@inkade/core";
 import { entityTags } from "../../../../schema/sqlite.ts";
@@ -69,7 +70,7 @@ function toTagSyncScopeRootType(entityType: OpenEntityType): SyncEntityType | nu
 
 function toSyncEntry(
   row: IndexableTagRow,
-  op: "put" | "del",
+  op: SyncChangelogOp,
   ts: string,
 ): SyncChangeRecordInput | null {
   const scopeRootType = toTagSyncScopeRootType(row.entityType);

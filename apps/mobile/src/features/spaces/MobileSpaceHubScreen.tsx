@@ -1,6 +1,8 @@
 import {
   COMMENT_STATUS_FILTERS,
+  SPACE_HUB_TABS,
   type AdeThreadBinding,
+  type SpaceHubTab,
   DocumentSummary,
   EntityCommentListItem,
   ProjectWithTaskStats,
@@ -49,7 +51,6 @@ import {
   buildSpaceCollaborationGroups,
   partitionSpaceTasks,
   resolveSpaceCollaborationCount,
-  type SpaceHubTab,
 } from "./space-hub-helpers.ts";
 import {
   SpaceHubCollabTab,
@@ -189,7 +190,7 @@ function SpaceHubTabBody({
 }): React.ReactElement | null {
   const { isLocalOnly, localHub, docsQuery, tasksQuery, projectsQuery, commentsQuery, threadsQuery } =
     hub;
-  if (activeTab === "docs") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Docs) {
     return (
       <SpaceHubDocsTab
         documents={hub.docs}
@@ -208,7 +209,7 @@ function SpaceHubTabBody({
       />
     );
   }
-  if (activeTab === "tasks") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Tasks) {
     return (
       <SpaceHubTasksTab
         tasks={hub.tasks}
@@ -228,7 +229,7 @@ function SpaceHubTabBody({
       />
     );
   }
-  if (activeTab === "projects") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Projects) {
     return (
       <SpaceHubProjectsTab
         projects={hub.projects}
@@ -258,7 +259,7 @@ function SpaceHubTabBody({
 
 export function MobileSpaceHubScreen({
   spaceId,
-  initialTab = "docs",
+  initialTab = SPACE_HUB_TABS.byKey.Docs,
 }: MobileSpaceHubScreenProps): React.ReactElement {
   const router = useRouter();
   const { t } = useInkadeTranslation();
@@ -294,24 +295,24 @@ export function MobileSpaceHubScreen({
   }, [collabGroups, commentsTruncated, isLocalOnly, summary]);
 
   const showCollabTab =
-    initialTab === "collab" || (collabCount ?? 0) > 0 || collabGroups.length > 0;
+    initialTab === SPACE_HUB_TABS.byKey.Collab || (collabCount ?? 0) > 0 || collabGroups.length > 0;
 
   const tabOptions = useMemo<readonly MobileSegmentedOption<SpaceHubTab>[]>(() => {
     const base: MobileSegmentedOption<SpaceHubTab>[] = [
       {
-        value: "docs",
+        value: SPACE_HUB_TABS.byKey.Docs,
         label: t("mobile.spaceHub.tabsDocuments"),
         ...(docsCount !== undefined ? { count: docsCount } : {}),
         testID: "space-hub-tab-docs",
       },
       {
-        value: "tasks",
+        value: SPACE_HUB_TABS.byKey.Tasks,
         label: t("mobile.spaceHub.tabsTasks"),
         ...(openTaskCount !== undefined ? { count: openTaskCount } : {}),
         testID: "space-hub-tab-tasks",
       },
       {
-        value: "projects",
+        value: SPACE_HUB_TABS.byKey.Projects,
         label: t("mobile.spaceHub.tabsProjects"),
         count: projects.length,
         testID: "space-hub-tab-projects",
@@ -319,7 +320,7 @@ export function MobileSpaceHubScreen({
     ];
     if (showCollabTab) {
       base.push({
-        value: "collab",
+        value: SPACE_HUB_TABS.byKey.Collab,
         label: t("mobile.spaceHub.tabsCollaboration"),
         ...(collabCount !== undefined ? { count: collabCount } : {}),
         testID: "space-hub-tab-collab",

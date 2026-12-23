@@ -1,4 +1,4 @@
-import type { AuditDecision } from "./types/index.ts";
+import type { AuditDecision, AuditPrincipalKind } from "./types/index.ts";
 import { normalizeBaseUrl } from "./url.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
 
@@ -126,7 +126,7 @@ export interface ConnectPingStatus {
   readonly serverVersion: string;
   readonly mcpEndpoint: string;
   readonly totalTools: number;
-  readonly principalKind: "user" | "token";
+  readonly principalKind: AuditPrincipalKind;
   readonly activeTokensCount: number;
   readonly contextPacksCount: number;
   readonly recentMcpCalls: readonly {

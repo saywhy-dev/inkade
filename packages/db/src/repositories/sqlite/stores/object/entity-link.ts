@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { asSpaceId, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type EntityLinkReanchorStatus, type EntityLinkRecord, type EntityRef, type LinkId, type OpenEntityType, type SpaceId, type SyncChangelogOp, type WorkspaceId } from "@inkade/core";
 import { entityLinks, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityLinkRepoInput, EntityLinkEdge, ListEntityLinksOptions, UpdateEntityLinkRepoInput } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -180,7 +180,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
         if (!scopeRootType) return;
 
         const ts = nowIso();
-        const toEntry = (op: "put" | "del", row: { readonly id: string; readonly srcSpaceId: string }): SyncChangeRecordInput => ({
+        const toEntry = (op: SyncChangelogOp, row: { readonly id: string; readonly srcSpaceId: string }): SyncChangeRecordInput => ({
           entityType: "entity_link",
           entityId: row.id,
           op,
@@ -253,7 +253,7 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
 function emitLinkSync(
   ctx: SqliteRepoContext,
   workspaceId: WorkspaceId,
-  op: "put" | "del",
+  op: SyncChangelogOp,
   row: { readonly id: string; readonly srcType: OpenEntityType; readonly srcId: string; readonly srcSpaceId: string; readonly relationKind: string; readonly dstType?: OpenEntityType | undefined },
   ts: string,
 ): void {

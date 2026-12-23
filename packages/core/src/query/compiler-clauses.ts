@@ -11,7 +11,11 @@ import {
   isScalarFilterField,
   parsePropertyFilterField,
 } from "./ast.ts";
-import { MAX_IN_OPERATOR_PARAMS, QUERY_FILTER_OPERATORS } from "./operator-matrix.ts";
+import {
+  MAX_IN_OPERATOR_PARAMS,
+  QUERY_FILTER_OPERATORS,
+  type QueryFilterOperator,
+} from "./operator-matrix.ts";
 
 export type ObjectQueryProfile = "server" | "replica";
 export type QueryTargetTableKind = "objects" | "documents" | "tasks" | "replica";
@@ -73,7 +77,9 @@ const BOOLEAN_SCALAR_FIELDS: ReadonlySet<ObjectQueryScalarField> = new Set([
   "unread_agent_update",
 ]);
 
-const PROPERTY_SQL_OPS: Readonly<Record<"eq" | "neq" | "gt" | "gte" | "lt" | "lte", string>> = {
+const PROPERTY_SQL_OPS: Readonly<
+  Record<Exclude<Exclude<QueryFilterOperator, "in">, "contains">, string>
+> = {
   eq: "=",
   neq: "=",
   gt: ">",

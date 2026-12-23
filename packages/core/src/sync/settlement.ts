@@ -4,7 +4,11 @@ import type { SyncMutationOp } from "../types/sync-ops.ts";
 import type { SyncPushMutationResult } from "../types/sync.ts";
 import { isPlainRecord } from "../utils/object.ts";
 import { resolveSyncOpMetadata, SYNC_OP_NAMES } from "./op-metadata.ts";
-import { CORE_ENTITY_TYPES, SYNC_MUTATION_STATUSES } from "../domain-constants-pure.ts";
+import {
+  CORE_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
+  type SyncMutationStatus,
+} from "../domain-constants-pure.ts";
 
 export type LocalFirstMutationSettlementStatus =
   | "unknown"
@@ -16,7 +20,10 @@ export type LocalFirstMutationSettlementStatus =
   | "blocked"
   | "discarded";
 
-export type LocalFirstAppliedOutcome = "applied" | "merged" | "redirected";
+export type LocalFirstAppliedOutcome = Exclude<
+  Exclude<SyncMutationStatus, "conflict">,
+  "rejected"
+>;
 
 export interface LocalFirstSettlementIdentity {
   readonly namespace: string;

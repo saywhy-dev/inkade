@@ -5,6 +5,7 @@ import {
   type DocumentRecord,
   type EntityCommentId,
   type OutlineNodeId,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -70,7 +71,7 @@ export function useDocumentReviewActions(options: {
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
-  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setPendingReviewCommentIds: React.Dispatch<React.SetStateAction<readonly EntityCommentId[]>>;
 }) {

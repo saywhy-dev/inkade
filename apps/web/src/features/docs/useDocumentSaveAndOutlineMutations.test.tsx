@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { computeRevisionDiff, asDocumentId, SYNC_WIRE_PROTOCOL_VERSION, type DocumentRecord } from "@inkade/core";
+import { computeRevisionDiff, asDocumentId, SYNC_WIRE_PROTOCOL_VERSION, type DocumentRecord, type DocumentAutosaveStatus } from "@inkade/core";
 import { enUS, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { act, createElement, useRef, useState } from "react";
@@ -77,7 +77,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       const latestDraftRef = useRef("local");
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const { saveMutation } = useDocumentSaveAndOutlineMutations({
         t: ((key: string) => key) as never,
         documentId: DOCUMENT_ID,
@@ -210,7 +210,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       const latestDraftRef = useRef("");
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const { commitTitle, handlePrimaryOutlineBatch } = useDocumentSaveAndOutlineMutations({
         t: ((key: string) => key) as never,
         documentId: DOCUMENT_ID,
@@ -315,7 +315,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       const latestDraftRef = useRef("v1-edit");
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(true);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const { saveMutation } = useDocumentSaveAndOutlineMutations({
         t,
         documentId: DOCUMENT_ID,
@@ -406,7 +406,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       const { t } = useInkadeTranslation();
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(true);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const { saveMutation } = useDocumentSaveAndOutlineMutations({
         t,
         documentId: DOCUMENT_ID,
@@ -585,7 +585,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       const latestDraftRef = useRef("offline local edit");
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(true);
-      const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [autosaveStatus, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const { saveMutation } = useDocumentSaveAndOutlineMutations({
         t,
         documentId: DOCUMENT_ID,
@@ -783,7 +783,7 @@ describe("ADV-04 overwrite save session resolution and isolation", () => {
       const [draftMarkdown, setDraftMarkdown] = useState("local-overwrite-v1");
       const [isDirty, setIsDirty] = useState(true);
       const [debounceMs, setDebounceMs] = useState(60_000);
-      const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [autosaveStatus, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const latestDraftRef = useRef("local-overwrite-v1");
       const lastCleanServerBodyRef = useRef<string | null>("remote-v2");
       const editorRef = useRef(null);
@@ -1078,7 +1078,7 @@ describe("ADV-04 overwrite save session resolution and isolation", () => {
     function HigherVersionRaceProbe() {
       const { t } = useInkadeTranslation();
       const reviewState = useDocumentReviewState();
-      const [status, setStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [status, setStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef("draft-a");
       setConflictFromTest = reviewState.setConflict;
       observed.conflict = reviewState.conflict;

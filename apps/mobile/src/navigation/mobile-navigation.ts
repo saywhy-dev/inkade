@@ -1,6 +1,6 @@
+import type { MobileTabKey } from "@inkade/core";
 import { useNavigation, useRouter, type Href } from "expo-router";
 import { useCallback } from "react";
-import type { MobileTabKey } from "../shell/tab-fab-visibility.ts";
 type MobileQueryParamValue = string | number | boolean | null | undefined;
 
 interface MobileTabRouterLike {

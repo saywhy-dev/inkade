@@ -210,7 +210,11 @@ function matchesEquality(actual: unknown, expected: unknown): boolean {
 function compareNumericOrText(
   actual: unknown,
   value: unknown,
-  op: "gt" | "gte" | "lt" | "lte",
+  op:
+    | typeof QUERY_FILTER_OPERATORS.byKey.Gt
+    | typeof QUERY_FILTER_OPERATORS.byKey.Gte
+    | typeof QUERY_FILTER_OPERATORS.byKey.Lt
+    | typeof QUERY_FILTER_OPERATORS.byKey.Lte,
 ): boolean {
   const aNum = typeof actual === "number" ? actual : Number(actual);
   const bNum = typeof value === "number" ? value : Number(value);

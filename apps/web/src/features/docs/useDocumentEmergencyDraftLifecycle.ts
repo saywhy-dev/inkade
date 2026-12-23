@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentRecord } from "@inkade/core";
+import type { DocumentId, DocumentRecord, DocumentAutosaveStatus } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type { DraftSafetyController, InkadeClient, PlatformSuspendReason } from "@inkade/sdk";
 import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
@@ -118,7 +118,7 @@ export interface UseDocumentEmergencyDraftLifecycleOptions {
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly saveMutation: ReturnType<typeof useDocumentDetailMutations>["saveMutation"];
   readonly cancelDebouncedAutosave: () => void;
@@ -171,7 +171,7 @@ function applyEmergencyDraftSnapshot(args: {
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
-  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
   readonly workspaceScope: string;
   readonly recoveredEmergencyKeyRef: React.MutableRefObject<string | null>;
   readonly recoveredCommittedMarkdownRef: React.MutableRefObject<string | null>;
@@ -253,7 +253,7 @@ function replayPersistedEmergencyDraft(args: {
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
-  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
   readonly workspaceScope: string;
   readonly recoveredEmergencyKeyRef: React.MutableRefObject<string | null>;
   readonly recoveredCommittedMarkdownRef: React.MutableRefObject<string | null>;

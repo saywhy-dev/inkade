@@ -3,6 +3,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type OutlineBatchOperation,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
@@ -112,7 +113,7 @@ export interface UseDocumentSaveAndOutlineMutationsOptions {
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
   readonly conflictRef?: React.MutableRefObject<DocumentConflictState | null> | undefined;

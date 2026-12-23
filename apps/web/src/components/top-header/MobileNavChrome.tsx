@@ -1,4 +1,4 @@
-import { PRIMARY_NAV_ITEM_IDS } from "@inkade/core";
+import { MOBILE_TAB_KEYS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui";
 import { PlusIcon } from "@inkade/ui/icons";
@@ -15,12 +15,7 @@ export interface MobileNavChromeProps {
   readonly onOpenQuickCapture: () => void;
 }
 
-const MOBILE_TAB_SPEC_IDS = [
-  PRIMARY_NAV_ITEM_IDS.byKey.Daily,
-  PRIMARY_NAV_ITEM_IDS.byKey.Tasks,
-  PRIMARY_NAV_ITEM_IDS.byKey.Inbox,
-  PRIMARY_NAV_ITEM_IDS.byKey.Library,
-] as const;
+const MOBILE_TAB_SPEC_IDS = MOBILE_TAB_KEYS.values;
 const NAV_SPEC_BY_ID = new Map(WORKSPACE_NAV_ITEMS.map((item) => [item.id, item]));
 
 function resolveMobileTabSpecs(): readonly WorkspaceNavItemSpec[] {

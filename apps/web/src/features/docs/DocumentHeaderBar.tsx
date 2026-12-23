@@ -7,6 +7,7 @@ import type {
   PropertyFieldDefinition,
   Space,
   SpaceId,
+  DocumentAutosaveStatus,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
 import type { DocumentSyncStatus } from "@inkade/sdk/react";
@@ -68,7 +69,7 @@ export interface DocumentHeaderBarProps {
   };
   readonly save: {
     readonly isDirty: boolean;
-    readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+    readonly autosaveStatus: DocumentAutosaveStatus;
     readonly hasConflict: boolean;
     readonly pending: boolean;
     readonly syncBacklinks: boolean;

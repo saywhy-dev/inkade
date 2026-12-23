@@ -1,4 +1,8 @@
-import { resolveDocumentDisplayTitle, type DocumentRecord } from "@inkade/core";
+import {
+  DOCUMENT_AUTOSAVE_STATUSES,
+  resolveDocumentDisplayTitle,
+  type DocumentRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { deriveDocumentSyncStatus, type DocumentSyncStatus } from "@inkade/sdk/react";
 import { Button, cn, SpaceIcon, StatusDot } from "@inkade/ui";
@@ -54,7 +58,7 @@ export function DocumentHeaderTitle({
     view.editing &&
     (save.hasConflict ||
       save.isDirty ||
-      save.autosaveStatus !== "idle" ||
+      save.autosaveStatus !== DOCUMENT_AUTOSAVE_STATUSES.byKey.Idle ||
       syncStatus !== "synced" ||
       Boolean(save.syncConflictMutationId));
   const statusLabel = t(statusMeta.labelKey);

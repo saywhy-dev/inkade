@@ -9,16 +9,23 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useCallback, useEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { DOCUMENT_KINDS, EMBED_SAVE_STATES, ignoreExpectedError } from "@inkade/core";
+import {
+  DOCUMENT_AUTOSAVE_STATUSES,
+  DOCUMENT_KINDS,
+  EMBED_SAVE_STATES,
+  ignoreExpectedError,
+  type DocumentAutosaveStatus,
+  type EmbedSaveState,
+} from "@inkade/core";
 
 function resolveReportedSaveState(
   isReadOnly: boolean,
   isDirty: boolean,
-  autosaveStatus: "idle" | "saving" | "saved" | "unsaved",
-): "readonly" | "saving" | "unsaved" | "saved" {
+  autosaveStatus: DocumentAutosaveStatus,
+): Exclude<EmbedSaveState, "reconnecting"> {
   if (isReadOnly) return "readonly";
-  if (autosaveStatus === "saving") return "saving";
-  if (isDirty || autosaveStatus === "unsaved") return "unsaved";
+  if (autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving) return "saving";
+  if (isDirty || autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved) return "unsaved";
   return "saved";
 }
 
@@ -50,7 +57,7 @@ export function useDocumentViewerTelemetry({
   readonly editing: boolean;
   readonly isReadOnly: boolean;
   readonly isDirty: boolean;
-  readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+  readonly autosaveStatus: DocumentAutosaveStatus;
   readonly activeHeadingSlug: string | null;
   readonly highlightedNodeId: OutlineNodeId | null;
   readonly activeCommentId: EntityCommentId | null;

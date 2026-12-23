@@ -2,6 +2,7 @@ import {
   stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type React from "react";
 import type {
@@ -46,7 +47,7 @@ export async function runSingleFlightSaveLoop(args: {
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
   readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
 }): Promise<boolean> {

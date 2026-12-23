@@ -3,6 +3,7 @@ import {
   asDocumentId,
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
+  SPACE_HUB_TABS,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type DocumentId,
@@ -12,12 +13,13 @@ import {
   type OpenEntityType,
   type ProjectWithTaskStats,
   type SpaceCollabGroup,
+  type SpaceHubTab,
   type SpaceId,
   type SpaceSummaryResponse,
   type TaskRecord,
 } from "@inkade/core";
 
-export type SpaceHubTab = "docs" | "tasks" | "projects" | "collab";
+export type { SpaceHubTab };
 
 const ACTIVE_THREAD_STATUSES: ReadonlySet<AdeThreadStatus> = new Set([
   ADE_THREAD_STATUSES.byKey.Queued,
@@ -30,10 +32,14 @@ export function parseSpaceHubTabParam(
 ): SpaceHubTab {
   const first = typeof raw === "string" ? raw : raw?.[0];
   const normalized = typeof first === "string" ? first.trim().toLowerCase() : "";
-  if (normalized === "tasks" || normalized === "projects" || normalized === "collab") {
+  if (
+    normalized === SPACE_HUB_TABS.byKey.Tasks ||
+    normalized === SPACE_HUB_TABS.byKey.Projects ||
+    normalized === SPACE_HUB_TABS.byKey.Collab
+  ) {
     return normalized;
   }
-  return "docs";
+  return SPACE_HUB_TABS.byKey.Docs;
 }
 
 export function resolveSpaceCollaborationCount(

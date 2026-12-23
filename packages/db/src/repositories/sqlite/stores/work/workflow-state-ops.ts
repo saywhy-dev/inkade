@@ -8,6 +8,7 @@ import {
   type CreateWorkflowStateInput,
   type ProjectId,
   type SpaceId,
+  type SyncChangelogOp,
   type UpdateWorkflowStateInput,
   type WorkflowScopeType,
   type WorkflowStateCategory,
@@ -55,7 +56,7 @@ function resolveStateSpaceIdSync(
 
 function emitWorkflowStateSync(
   ctx: SqliteRepoContext, workspaceId: string, stateIds: readonly string[],
-  op: "put" | "del", scopeType: WorkflowScopeType, scopeId: string | null, spaceId: SpaceId | null, ts: string,
+  op: SyncChangelogOp, scopeType: WorkflowScopeType, scopeId: string | null, spaceId: SpaceId | null, ts: string,
 ): void {
   if (stateIds.length === 0) return;
   const scopeRootType = scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space || scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project ? scopeType : "workflow_state";

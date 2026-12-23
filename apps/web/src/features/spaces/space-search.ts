@@ -1,8 +1,8 @@
+import { SPACE_HUB_TABS, type SpaceHubTab } from "@inkade/core";
 import { z } from "zod";
 import { librarySearchSchema } from "../shell/route-search.ts";
-import type { SpaceHubTab } from "./types.ts";
 
-const spaceTabSchema = z.enum(["docs", "tasks", "projects", "collab"]);
+const spaceTabSchema = z.enum(SPACE_HUB_TABS.values);
 
 /** Search schema for `/spaces/$spaceId`, adding optional `tab`. */
 export const spaceSearchSchema = librarySearchSchema.extend({

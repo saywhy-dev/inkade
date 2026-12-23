@@ -238,7 +238,10 @@ export interface BatchRollbackPreviewResult {
   readonly irreversible: readonly BatchRollbackPreviewItem[];
   readonly skippedAlreadyReversedCount: number;
   readonly hasCreatedDocuments: boolean;
-  readonly createdDocumentCompensation: "move_to_trash" | "purge_created" | null;
+  readonly createdDocumentCompensation:
+    | typeof BATCH_ROLLBACK_COMPENSATION_MODES.byKey.MoveToTrash
+    | typeof BATCH_ROLLBACK_COMPENSATION_MODES.byKey.PurgeCreated
+    | null;
   readonly redactedCount: number;
   readonly canExecuteBatch: boolean;
   readonly blockingReasonCode: BatchRollbackIrreversibleReason | null;

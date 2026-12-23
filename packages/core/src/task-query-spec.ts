@@ -4,6 +4,7 @@ import {
   TASK_FILTER_DATE_BUCKETS,
   TASK_SCHEDULED_STATES,
   WORKFLOW_STATE_CATEGORIES,
+  type TaskScheduledState,
   type WorkflowStateCategory,
 } from "./domain-constants-pure.ts";
 import {
@@ -39,7 +40,7 @@ export interface TaskQuerySpecInput {
   readonly parentTaskId?: string | null | undefined;
   readonly delegatedBindingId?: string | null | undefined;
   readonly scheduledDate?: string | null | undefined;
-  readonly scheduledState?: "all" | "scheduled" | "unscheduled" | null | undefined;
+  readonly scheduledState?: TaskScheduledState | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly dateBucket?: string | null | undefined;
   readonly today?: string | null | undefined;
@@ -61,7 +62,7 @@ export interface TaskQuerySpec {
   readonly parentTaskId: string | null;
   readonly delegatedBindingId: string | null;
   readonly scheduledDate: string | null;
-  readonly scheduledState: "scheduled" | "unscheduled" | null;
+  readonly scheduledState: Exclude<TaskScheduledState, "all"> | null;
   readonly dueDate: string | null;
 }
 

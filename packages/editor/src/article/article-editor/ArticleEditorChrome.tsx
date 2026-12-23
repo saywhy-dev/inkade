@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  DOCUMENT_AUTOSAVE_STATUSES,
+  type DocumentAutosaveStatus,
+} from "@inkade/core/pure";
 import type { AdeThreadBinding, DocumentTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
@@ -36,7 +40,7 @@ export interface ArticleEditorTopChromeProps {
   readonly hideTopChrome: boolean;
   readonly borderless: boolean;
   readonly mode: "rich" | "source";
-  readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+  readonly autosaveStatus: DocumentAutosaveStatus;
   readonly uploading: boolean;
   readonly editor: Editor | null;
   readonly readOnly: boolean;
@@ -122,11 +126,11 @@ export function ArticleEditorTopChrome({
               <span className="font-mono">{t("common.version", { version: docVersion })}</span>
             </Badge>
 
-            {autosaveStatus !== "idle" && (
+            {autosaveStatus !== DOCUMENT_AUTOSAVE_STATUSES.byKey.Idle && (
               <span className="text-[11px] text-muted-foreground">
-                {autosaveStatus === "saving"
+                {autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving
                   ? t("editor.autosaveSaving")
-                  : autosaveStatus === "saved"
+                  : autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saved
                     ? t("editor.autosaveSaved")
                     : t("editor.autosaveUnsaved")}
               </span>

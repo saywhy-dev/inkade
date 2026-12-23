@@ -10,6 +10,7 @@ import {
   type SpaceId,
   type TaskId,
   type TaskSourceKind,
+  type WorkflowScopeType,
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkspaceId,
@@ -81,7 +82,7 @@ export function assertTaskStatusInScopeSync(
 export function resolveDefaultWorkflowStateForTaskSync(
   ctx: SqliteRepoContext, workspaceId: WorkspaceId, spaceId: string, projectId: string | null,
 ): WorkflowStateId {
-  const scopes: { scopeType: "project" | "space" | "workspace"; scopeId: string | null }[] = [];
+  const scopes: { scopeType: WorkflowScopeType; scopeId: string | null }[] = [];
   if (projectId) scopes.push({ scopeType: "project", scopeId: projectId });
   scopes.push({ scopeType: "space", scopeId: spaceId }, { scopeType: "workspace", scopeId: null });
   for (const s of scopes) {

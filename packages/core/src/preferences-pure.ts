@@ -230,6 +230,14 @@ export const PRIMARY_NAV_ITEM_IDS = /*#__PURE__*/ defineLiteralSet([
 ]);
 export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS.values)[number];
 
+export const MOBILE_TAB_KEYS = /*#__PURE__*/ defineLiteralSubset(PRIMARY_NAV_ITEM_IDS, [
+  "daily",
+  "tasks",
+  "inbox",
+  "library",
+]);
+export type MobileTabKey = (typeof MOBILE_TAB_KEYS.values)[number];
+
 export const SIDEBAR_SECTION_IDS = /*#__PURE__*/ defineLiteralSet([
   "pinned",
   "spaces",

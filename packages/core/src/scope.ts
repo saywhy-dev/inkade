@@ -24,7 +24,7 @@ import {
   type TokenScopeField,
   type WorkspaceRole,
 } from "./types/index.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
+import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./types/common-pure.ts";
 import { EXECUTION_MODES, SCOPE_ACTIONS } from "./types/common.ts";
 import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
 import { PERMISSION_RANK } from "./scope-primitives-pure.ts";
@@ -482,7 +482,7 @@ export function summarizeEffectiveScope(
  * unless `scope.allowGovernanceMutation` is explicitly `true`.
  */
 export function assertGovernanceAllowed(
-  principalKind: "user" | "token",
+  principalKind: AuditPrincipalKind,
   scope: TokenScope,
   action: string,
 ): void {

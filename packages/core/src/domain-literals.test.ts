@@ -157,4 +157,30 @@ describe("domain-literals", () => {
     expect(schema.parse("article")).toBe("article");
     expect(schema.safeParse("video").success).toBe(false);
   });
+
+  test("Phase 1A B-group LiteralSets are exported from root and pure subpaths with expected values", async () => {
+    const pureMod = await import("./pure.ts");
+    const rootMod = await import("./index.ts");
+    const expectedSets = {
+      DOCUMENT_AUTOSAVE_STATUSES: ["idle", "saving", "saved", "unsaved"],
+      MOBILE_TASKS_VIEW_MODES: ["list", "agenda", "unscheduled"],
+      MOBILE_TAB_KEYS: ["daily", "tasks", "inbox", "library"],
+      SPACE_HUB_TABS: ["docs", "tasks", "projects", "collab"],
+    } as const;
+    for (const [name, expectedValues] of Object.entries(expectedSets)) {
+      const pureSet = pureMod[name as keyof typeof pureMod] as {
+        readonly values: readonly string[];
+      };
+      const rootSet = rootMod[name as keyof typeof rootMod] as {
+        readonly values: readonly string[];
+      };
+      expect(pureSet).toBeDefined();
+      expect(rootSet).toBe(pureSet);
+      expect(pureSet.values).toEqual(expectedValues);
+      expect(Object.isFrozen(pureSet)).toBe(true);
+    }
+    expect(pureMod.MOBILE_TAB_KEYS.values.every((key) => pureMod.PRIMARY_NAV_ITEM_IDS.is(key))).toBe(
+      true,
+    );
+  });
 });

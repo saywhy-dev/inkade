@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, lte } from "drizzle-orm";
-import { ADE_THREAD_STATUSES, agentActivityItemSchema, asSpaceId, CORE_ENTITY_TYPES, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ApiTokenId, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, agentActivityItemSchema, asSpaceId, CORE_ENTITY_TYPES, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ApiTokenId, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncChangelogOp, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, objects, outlineNodes } from "../../../../schema/sqlite.ts";
 import type { ListThreadBindingsOptions } from "../object.store.ts";
 import { escapeSqlLike, loadThreadTokenScopeSummariesSync, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
@@ -24,7 +24,7 @@ function resolveSyncScopeRootSync(
 function emitBindingSync(
   ctx: SqliteRepoContext, workspaceId: string,
   row: { id: string; spaceId: string; targetType: OpenEntityType; targetId: string },
-  op: "put" | "del", ts: string,
+  op: SyncChangelogOp, ts: string,
 ): void {
   const scopeRoot = resolveSyncScopeRootSync(ctx, row.targetType, row.targetId);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{

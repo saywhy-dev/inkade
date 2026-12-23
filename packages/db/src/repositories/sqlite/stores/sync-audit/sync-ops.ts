@@ -8,6 +8,7 @@ import {
   SYNC_PULL_MODES,
   type ContentTrustTier,
   type OpenEntityType,
+  type SyncBootstrapPullMode,
   type SyncChangelogOp,
   type SyncChecksumBucket,
   type SyncMutationStatus,
@@ -289,7 +290,7 @@ export function createSyncOps(ctx: SqliteRepoContext) {
   getBootstrapSnapshot(
     workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
-    options: { readonly mode: "bootstrap_hot" | "bootstrap_full"; readonly hotLimit?: number | undefined; readonly bucketFilter?: SyncPullBucketFilter | undefined },
+    options: { readonly mode: SyncBootstrapPullMode; readonly hotLimit?: number | undefined; readonly bucketFilter?: SyncPullBucketFilter | undefined },
   ): Promise<SyncBootstrapSnapshotResult> {
     return ctx.tx.runAtomic(() => {
       runChecksumReconcileSync(ctx, workspaceId);

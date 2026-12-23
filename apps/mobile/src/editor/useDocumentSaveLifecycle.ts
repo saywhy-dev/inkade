@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  DOCUMENT_AUTOSAVE_STATUSES,
   SYNC_MUTATION_STATUSES,
   type BatchOutlineNodesResult,
   type DocumentId,
@@ -531,9 +532,9 @@ function useDocumentSaveMutations(args: {
   );
 
   const isSaving = saveContentMutation.isPending || outlineBatchMutation.isPending;
-  let autosaveStatus: DocumentAutosaveStatus = "saved";
-  if (isSaving) autosaveStatus = "saving";
-  else if (isDirty) autosaveStatus = "unsaved";
+  let autosaveStatus: DocumentAutosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Saved;
+  if (isSaving) autosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving;
+  else if (isDirty) autosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved;
   const documentSync = useDocumentSyncStatus({
     documentId: documentId ?? document?.id ?? null,
     isDirty,

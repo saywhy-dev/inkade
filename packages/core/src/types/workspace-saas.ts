@@ -9,6 +9,7 @@ import type { ScopeEffectiveSummary, TokenScope } from "./scope.ts";
 import type { Space } from "./space.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 import { WORKSPACE_ROLES, type WorkspaceRole } from "../domain-constants-pure.ts";
+import type { AuditPrincipalKind } from "./common-pure.ts";
 
 export { WORKSPACE_ROLES, type WorkspaceRole };
 export const workspaceRoleSchema = z.enum(WORKSPACE_ROLES.values);
@@ -79,7 +80,7 @@ export interface UserSessionSummary {
 export interface WhoAmIResponse {
   readonly workspaceId: WorkspaceId;
   readonly serverInstanceId?: string | undefined;
-  readonly principalKind: "token" | "user";
+  readonly principalKind: AuditPrincipalKind;
   readonly tokenId: ApiTokenId | null;
   readonly tokenName: string;
   readonly userId: UserId | null;

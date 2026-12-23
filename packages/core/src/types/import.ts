@@ -98,7 +98,7 @@ export interface ImportPreviewItem {
   readonly title: string;
   readonly kind: DocumentKind;
   readonly targetSpaceName: string;
-  readonly action: "create" | "skip" | "overwrite" | "rename";
+  readonly action: "create" | ImportConflictPolicy;
   readonly wikilinksCount: number;
   readonly attachmentCount: number;
   readonly tags: readonly string[];

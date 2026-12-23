@@ -11,14 +11,14 @@ import type {
   WorkspaceRole,
 } from "./types/workspace-saas.ts";
 import type { WorkspaceId } from "./ids.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
+import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./types/common-pure.ts";
 
 /**
  * Structural input accepted by `resolveSessionCapabilities`. Matches `WhoAmIResponse` so Web and
  * Mobile can pass the whoami payload directly without adapters.
  */
 export interface ResolveSessionCapabilitiesInput {
-  readonly principalKind: "user" | "token";
+  readonly principalKind: AuditPrincipalKind;
   readonly workspaceId?: WorkspaceId | null | undefined;
   readonly workspaceRole?: WorkspaceRole | null | undefined;
   readonly scope?: TokenScope | ScopeEffectiveSummary | null | undefined;
@@ -27,7 +27,7 @@ export interface ResolveSessionCapabilitiesInput {
 }
 
 export interface SessionCapabilities {
-  readonly principalKind: "user" | "token" | null;
+  readonly principalKind: AuditPrincipalKind | null;
   readonly isUserPrincipal: boolean;
   readonly isTokenPrincipal: boolean;
   /** Strictly user membership role; always `null` for API token principals. */

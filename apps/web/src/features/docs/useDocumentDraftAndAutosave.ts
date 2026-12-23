@@ -5,6 +5,7 @@ import {
   type DocumentRecord,
   type EntityCommentRecord,
   type ReaderTypographyPrefs,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type React from "react";
@@ -106,7 +107,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly isDirty: boolean;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly conflict: DocumentConflictState | null;
   readonly syncConflict?: boolean | undefined;

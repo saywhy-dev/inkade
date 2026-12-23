@@ -17,7 +17,11 @@ import {
 import { sha256Hex } from "./sync/hash.ts";
 import { CORE_ENTITY_TYPES, type EntityType } from "./types/common.ts";
 import { SYNC_MAX_PROTOCOL_VERSION } from "./types/sync.ts";
-import { OBJECT_CAPABILITIES } from "./open-objects/types.ts";
+import {
+  OBJECT_CAPABILITIES,
+  type ObjectCapability,
+  type ObjectEngineTrait,
+} from "./open-objects/types.ts";
 
 export { CORE_ENTITY_TYPES, type EntityType };
 
@@ -69,10 +73,7 @@ export interface EntityModuleDescriptor<T extends EntityType = EntityType>
   readonly sortableFields: readonly string[];
 }
 
-type EntityCapFlag =
-  | "cvrRoot" | "spaceScoped" | "scope" | "tags" | "tagScope" | "links"
-  | "attachments" | "comments" | "customProperties" | "threads"
-  | "search" | "trustTier" | "reversibleUndo";
+type EntityCapFlag = Exclude<ObjectCapability, ObjectEngineTrait>;
 
 interface CompactDescriptorOptions {
   readonly workspaceScoped?: boolean | undefined;

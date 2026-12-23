@@ -10,6 +10,7 @@ import {
   type EntityRef,
   type OpenEntityType,
   type SavedViewId,
+  type SyncChangelogOp,
 } from "@inkade/core";
 import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -67,7 +68,7 @@ function rewriteEntityTagRowsSync(
       affected.push({ entityType: row.entityType, entityId: row.entityId });
     }
     const scopeRootType = toSyncRoot(row.entityType);
-    const pushSync = (op: "put" | "del"): void => {
+    const pushSync = (op: SyncChangelogOp): void => {
       if (scopeRootType) {
         syncEntries.push({
           entityType: "entity_tag",

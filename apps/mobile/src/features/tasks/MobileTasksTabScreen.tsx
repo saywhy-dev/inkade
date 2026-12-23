@@ -1,4 +1,13 @@
-import { asEntityCommentId, asProjectId, asTaskId, type EntityCommentId, type ProjectId, type TaskId } from "@inkade/core";
+import {
+  asEntityCommentId,
+  asProjectId,
+  asTaskId,
+  MOBILE_TASKS_VIEW_MODES,
+  type EntityCommentId,
+  type MobileTasksViewMode,
+  type ProjectId,
+  type TaskId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -21,10 +30,7 @@ import { useRequireMobileConnection } from "../../shell/useRequireMobileConnecti
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MobileAgendaView } from "./agenda/MobileAgendaView.tsx";
-import {
-  MobileTasksViewSwitch,
-  type MobileTasksViewMode,
-} from "./MobileTasksViewSwitch.tsx";
+import { MobileTasksViewSwitch } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
 import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 import { useTasksWidgetIntegration } from "./useTasksWidgetIntegration.ts";
@@ -198,11 +204,14 @@ export function MobileTasksTabScreen(): React.ReactElement {
           </Pressable>
         }
       />
-      {viewMode === "agenda" || viewMode === "unscheduled" ? (
+      {viewMode === MOBILE_TASKS_VIEW_MODES.byKey.Agenda ||
+      viewMode === MOBILE_TASKS_VIEW_MODES.byKey.Unscheduled ? (
         <MobileAgendaView
           projectId={selectedProjectId}
-          activePane={viewMode === "unscheduled" ? "unscheduled" : "timeline"}
-          onRequestTimeline={() => setViewMode("agenda")}
+          activePane={
+            viewMode === MOBILE_TASKS_VIEW_MODES.byKey.Unscheduled ? "unscheduled" : "timeline"
+          }
+          onRequestTimeline={() => setViewMode(MOBILE_TASKS_VIEW_MODES.byKey.Agenda)}
           onOpenTaskDetail={handleOpenAgendaTask}
         />
       ) : (

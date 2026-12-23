@@ -54,9 +54,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 14
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -79,21 +76,6 @@
       "count": 8
     }
   },
-  "packages/core/src/contracts/knowledge.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
-  "packages/core/src/contracts/work-collab.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
-  "packages/core/src/deep-link.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/core/src/document-kind-registry.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
@@ -102,16 +84,6 @@
   "packages/core/src/document-text.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
-    }
-  },
-  "packages/core/src/entity-registry.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "packages/core/src/events.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/core/src/filter-rules-pure.ts": {
@@ -130,11 +102,6 @@
     },
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "packages/core/src/host-connect.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/core/src/hosts-pure.ts": {
@@ -257,17 +224,9 @@
       "count": 5
     }
   },
-  "packages/core/src/query/compiler-clauses.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/core/src/query/compiler.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/core/src/query/operator-matrix.ts": {
@@ -284,9 +243,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 10
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -294,9 +250,6 @@
   "packages/core/src/session-capabilities.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "packages/core/src/sync/protocol.ts": {
@@ -304,16 +257,8 @@
       "count": 3
     }
   },
-  "packages/core/src/sync/settlement.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/core/src/task-query-spec.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 2
     }
   },
@@ -345,26 +290,6 @@
       "count": 9
     }
   },
-  "packages/core/src/types/import.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "packages/core/src/types/search.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "packages/core/src/types/sync.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "packages/core/src/types/workspace-saas.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/core/src/url-regex-pure.ts": {
     "no-nested-ternary": {
       "count": 2
@@ -373,9 +298,6 @@
   "packages/core/src/view-query.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     },
     "no-nested-ternary": {
       "count": 1
@@ -429,9 +351,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 5
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -442,9 +361,6 @@
     },
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/object/batch-targets.ts": {
@@ -469,9 +385,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 4
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 3
     }
@@ -479,9 +392,6 @@
   "packages/db/src/repositories/sqlite/stores/object/entity-link.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     },
     "no-nested-ternary": {
       "count": 2
@@ -524,16 +434,10 @@
   "packages/db/src/repositories/sqlite/stores/object/tag-doc-mutation.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 15
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/object/tag-helpers.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -548,9 +452,6 @@
     },
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/object/wake-events.ts": {
@@ -626,11 +527,6 @@
       "count": 4
     }
   },
-  "packages/db/src/repositories/sqlite/stores/prose-tree/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/db/src/repositories/sqlite/stores/search-rag/index-jobs-ops.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
@@ -670,9 +566,6 @@
   "packages/db/src/repositories/sqlite/stores/sync-audit/sync-ops.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/work/focus-session-ops.ts": {
@@ -683,9 +576,6 @@
   "packages/db/src/repositories/sqlite/stores/work/project-ops.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 8
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "packages/db/src/repositories/sqlite/stores/work/task-ops.ts": {
@@ -701,9 +591,6 @@
   "packages/db/src/repositories/sqlite/stores/work/workflow-state-ops.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/workspace-auth/ai-config-ops.ts": {
@@ -719,9 +606,6 @@
   "packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-membership-ops.ts": {
@@ -756,9 +640,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 6
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -771,9 +652,6 @@
   "packages/db/src/repositories/sqlite/task-queries.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 17
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/repositories/sqlite/task-query-conditions.ts": {
@@ -784,9 +662,6 @@
   "packages/db/src/repositories/sqlite/task-tree.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 17
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/db/src/seed.ts": {

@@ -1,8 +1,13 @@
 import type { DocumentId, SyncMutationOp } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "@inkade/sync-engine";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core/pure";
+import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_AUTOSAVE_STATUSES,
+  SYNC_OP_NAMES,
+  type DocumentAutosaveStatus,
+} from "@inkade/core/pure";
 
-export type DocumentAutosaveStatus = "idle" | "saving" | "saved" | "unsaved";
+export type { DocumentAutosaveStatus };
 
 /**
  * The mutually exclusive save/sync states a single document may expose. Order matters: the first
@@ -138,8 +143,9 @@ export function deriveDocumentSyncStatus(input: DocumentSyncStatusInput): Docume
   );
   const online = input.online ?? true;
   const localOnly = Boolean(input.localOnly) || !online;
-  const saving = input.autosaveStatus === "saving";
-  const unsaved = input.autosaveStatus === "unsaved" || Boolean(input.isDirty);
+  const saving = input.autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving;
+  const unsaved =
+    input.autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved || Boolean(input.isDirty);
   const conflictRecord = conflicts[0] ?? null;
 
   let status: DocumentSyncStatus;

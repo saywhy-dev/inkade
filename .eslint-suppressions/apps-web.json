@@ -546,9 +546,6 @@
   "apps/web/src/features/docs/useDocumentViewerTelemetry.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 8
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/inbox/BriefingDialogSections.tsx": {

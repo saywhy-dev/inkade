@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, type DocumentAutosaveStatus } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { act, createElement, StrictMode, useRef, useState } from "react";
@@ -89,7 +89,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         remount ? null : { serverDoc: remoteDoc },
       );
       const [, setIsDirty] = useState(!remount);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(initialBody);
       const lastCleanServerBodyRef = useRef<string | null>(remount ? REMOTE_BODY : BASE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -206,7 +206,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
         restored ? { serverDoc: remoteDoc } : null,
       );
       const [, setIsDirty] = useState(restored);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(restored ? LOCAL_BODY : REMOTE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(REMOTE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -320,7 +320,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
     function FailingFlushHarness() {
       const [draftMarkdown, setDraftMarkdown] = useState("dirty local unsaved edits");
       const [isDirty, setIsDirty] = useState(true);
-      const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">(
+      const [autosaveStatus, setAutosaveStatus] = useState<DocumentAutosaveStatus>(
         "saved",
       );
       const [, setConflict] = useState<DocumentConflictState | null>(null);
@@ -553,7 +553,7 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(BASE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -694,7 +694,7 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
       const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
       const [isDirty, setIsDirty] = useState(false);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(BASE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -782,7 +782,7 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
       const [draftMarkdown, setDraftMarkdown] = useState("typed live edit");
       const [isDirty, setIsDirty] = useState(true);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const latestDraftRef = useRef("typed live edit");
       const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -876,7 +876,7 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
       const [prevBody, setPrevBody] = useState(body);
       const [isDirty, setIsDirty] = useState(true);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const latestDraftRef = useRef(body);
       const lastCleanServerBodyRef = useRef<string | null>(largeBase);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -1002,7 +1002,7 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
       const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
       const [isDirty, setIsDirty] = useState(false);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(BASE_BODY);
       const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
       const editorRef = useRef<ArticleEditorHandle | null>(
@@ -1087,7 +1087,7 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
       const [, setDraftMarkdown] = useState(draftBody);
       const [, setIsDirty] = useState(dirty);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const latestDraftRef = useRef(draftBody);
       const lastCleanServerBodyRef = useRef<string | null>(doc.contentMarkdown);
       const editorRef = useRef<ArticleEditorHandle | null>(

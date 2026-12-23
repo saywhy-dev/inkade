@@ -15,6 +15,7 @@ import {
   type ObjectBlobRole,
   type ObjectBlobSource,
   type OpenEntityType,
+  type SyncChangelogOp,
   type WorkspaceId,
 } from "@inkade/core";
 import { blobs, entityComments, objectBlobs, objects } from "../../../../schema/sqlite.ts";
@@ -99,7 +100,7 @@ function emitBindingChange(
   ctx: SqliteRepoContext,
   workspaceId: WorkspaceId,
   row: ObjectBlobRow,
-  op: "put" | "del",
+  op: SyncChangelogOp,
   ts: string,
 ): void {
   const scopeRootType = toSyncScopeRootType(row.objectType);

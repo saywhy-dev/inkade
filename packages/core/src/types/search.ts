@@ -163,7 +163,7 @@ export interface SemanticSearchHit {
   readonly score: number;
   readonly keywordScore?: number | undefined;
   readonly semanticScore?: number | undefined;
-  readonly matchSource: "hybrid" | "semantic" | "keyword";
+  readonly matchSource: SemanticSearchMode;
   readonly headingPath?: string | null | undefined;
   readonly nodeId?: OutlineNodeId | null | undefined;
   readonly chunkId?: EntityChunkId | null | undefined;

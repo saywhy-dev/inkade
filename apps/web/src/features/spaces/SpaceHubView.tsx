@@ -1,4 +1,4 @@
-import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
+import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, SPACE_HUB_TABS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
 import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
@@ -123,7 +123,7 @@ function SpaceHubBody({
   readonly projectsQuery: ReturnType<typeof useInkadeProjects>;
   readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
 }): React.ReactElement {
-  if (activeTab === "docs") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Docs) {
     if (renderDocsTab) return <>{renderDocsTab()}</>;
     return (
       <Suspense fallback={<LibraryListSkeleton />}>
@@ -137,7 +137,7 @@ function SpaceHubBody({
     );
   }
 
-  if (activeTab === "tasks") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Tasks) {
     if (showEmptyTasksState) {
       return (
         <SpaceEmptyTasksState
@@ -166,7 +166,7 @@ function SpaceHubBody({
     );
   }
 
-  if (activeTab === "projects") {
+  if (activeTab === SPACE_HUB_TABS.byKey.Projects) {
     return (
       <SpaceProjectsTab
         isReadOnly={isReadOnly}
@@ -347,7 +347,13 @@ export function SpaceHubView({
 
       {!isReadOnly && currentSpace ? (
         <SpaceEntitySchemaDialog
-          defaultEntityType={activeTab === "projects" ? "project" : activeTab === "tasks" ? "task" : "document"}
+          defaultEntityType={
+            activeTab === SPACE_HUB_TABS.byKey.Projects
+              ? "project"
+              : activeTab === SPACE_HUB_TABS.byKey.Tasks
+                ? "task"
+                : "document"
+          }
           onOpenChange={setSchemaDialogOpen}
           open={schemaDialogOpen}
           spaceId={currentSpace.id}

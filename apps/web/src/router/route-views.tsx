@@ -1,5 +1,6 @@
 import {
   COMMENT_STATUS_FILTERS,
+  SPACE_HUB_TABS,
   type DocumentKind,
   type OutlineNodeId,
   type SavedViewId,
@@ -225,7 +226,9 @@ function LibraryRouteViewImpl(props: DocumentListViewProps): React.ReactElement 
             const merged = mergeLibrarySearchPatch(spacePrev, patch);
             return {
               ...merged,
-              ...(spacePrev.tab && spacePrev.tab !== "docs" ? { tab: spacePrev.tab } : {}),
+              ...(spacePrev.tab && spacePrev.tab !== SPACE_HUB_TABS.byKey.Docs
+                ? { tab: spacePrev.tab }
+                : {}),
             };
           },
           replace: true,
@@ -293,7 +296,7 @@ function SpaceHubRouteViewImpl({
           const baseSearch = mergeLibrarySearchPatch(prev as LibrarySearchParams, {});
           return {
             ...baseSearch,
-            ...(nextTab === "docs" ? {} : { tab: nextTab }),
+            ...(nextTab === SPACE_HUB_TABS.byKey.Docs ? {} : { tab: nextTab }),
           };
         },
         replace: true,

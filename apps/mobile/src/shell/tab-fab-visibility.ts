@@ -1,6 +1,6 @@
-import { PRIMARY_NAV_ITEM_IDS, type PrimaryNavItemId } from "@inkade/core";
+import { MOBILE_TAB_KEYS, type MobileTabKey } from "@inkade/core";
 
-export type MobileTabKey = Exclude<PrimaryNavItemId, "projects">;
+export type { MobileTabKey };
 
 export const FLOATING_DOCK_HEIGHT = 58;
 
@@ -31,19 +31,19 @@ export function resolveActiveMobileTab(
   const lastSegment = segments[segments.length - 1]?.toLowerCase() ?? "";
 
   if (lastSegment === "inbox" || cleanPath.endsWith("/inbox")) {
-    return PRIMARY_NAV_ITEM_IDS.byKey.Inbox;
+    return MOBILE_TAB_KEYS.byKey.Inbox;
   }
   if (lastSegment === "library" || cleanPath.endsWith("/library")) {
-    return PRIMARY_NAV_ITEM_IDS.byKey.Library;
+    return MOBILE_TAB_KEYS.byKey.Library;
   }
   if (
     lastSegment === "tasks" ||
     cleanPath === "/tasks" ||
     cleanPath.endsWith("/tasks")
   ) {
-    return PRIMARY_NAV_ITEM_IDS.byKey.Tasks;
+    return MOBILE_TAB_KEYS.byKey.Tasks;
   }
-  return PRIMARY_NAV_ITEM_IDS.byKey.Daily;
+  return MOBILE_TAB_KEYS.byKey.Daily;
 }
 
 export interface TabsFloatingFabVisibilityInput {
@@ -137,7 +137,7 @@ export function resolveTabsFloatingFabContext(
   input: TabsFloatingFabVisibilityInput,
 ): TabsFloatingFabContext | null {
   if (!canShowTabsFloatingFab(input)) return null;
-  return resolveActiveMobileTab(input.segments, input.pathname) === PRIMARY_NAV_ITEM_IDS.byKey.Daily
+  return resolveActiveMobileTab(input.segments, input.pathname) === MOBILE_TAB_KEYS.byKey.Daily
     ? "daily_quick_append"
     : "capture";
 }

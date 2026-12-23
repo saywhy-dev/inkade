@@ -21,6 +21,7 @@ import {
   type DocumentAsset,
   type DocumentAssetId,
   type DocumentId,
+  type SyncChangelogOp,
   type WorkspaceId,
 } from "@inkade/core";
 import {
@@ -68,11 +69,11 @@ function hydrateDocumentAssetRowSync(ctx: SqliteRepoContext, row: typeof documen
   return mapDocumentAssetRow(row, blob ?? null);
 }
 
-function emitAttachmentMetaSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, attachmentId: string, op: "put" | "del", ts: string): void {
+function emitAttachmentMetaSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, attachmentId: string, op: SyncChangelogOp, ts: string): void {
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{ entityType: "attachment_meta", entityId: attachmentId, op, scopeRootType: "attachment_meta", scopeRootId: attachmentId, occurredAt: ts }], ts);
 }
 
-function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, assetId: string, companionDocumentId: string | null, op: "put" | "del", ts: string): void {
+function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, assetId: string, companionDocumentId: string | null, op: SyncChangelogOp, ts: string): void {
   const docMeta = companionDocumentId ? lookupDocumentMetaForSync(ctx.sqlite, workspaceId, companionDocumentId) : null;
   if (op === SYNC_CHANGELOG_OPS.byKey.Put && companionDocumentId && (!docMeta || docMeta.trashedAt !== null)) return;
   recordSyncChangeSync(
@@ -83,7 +84,7 @@ function emitDocumentAssetSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId,
   );
 }
 
-function emitDocumentArtifactSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, artifactId: string, documentId: string, op: "put" | "del", ts: string): void {
+function emitDocumentArtifactSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId, artifactId: string, documentId: string, op: SyncChangelogOp, ts: string): void {
   const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, documentId);
   if (op === SYNC_CHANGELOG_OPS.byKey.Put && (!docMeta || docMeta.trashedAt !== null)) return;
   recordSyncChangeSync(

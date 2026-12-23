@@ -2,6 +2,7 @@ import {
   stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
@@ -67,7 +68,7 @@ export function dispatchArticleUnloadBackup(args: {
   readonly localPersistFailed?: boolean | undefined;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
 }): void {
   const {

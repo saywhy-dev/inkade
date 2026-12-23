@@ -23,7 +23,11 @@ import type {
   UpdateObjectTypeInput,
 } from "../open-objects/types.ts";
 import type { DispatchEntityCommentResponse } from "./work-collab.ts";
-import type { DocumentVisibility } from "../types/common.ts";
+import type { ObjectDefaultLayout } from "../domain-constants-pure.ts";
+import type {
+  DocumentVisibility,
+  SortDirection,
+} from "../types/common.ts";
 import type {
   ArtifactHtmlValidationResult,
   ArtifactSandboxTicket,
@@ -268,7 +272,7 @@ export interface QueryEntitiesInput {
   readonly q?: string | undefined;
   readonly propertyFilters?: Readonly<Record<string, unknown>> | undefined;
   readonly sortBy?: string | undefined;
-  readonly sortDir?: "asc" | "desc" | undefined;
+  readonly sortDir?: SortDirection | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
@@ -307,7 +311,7 @@ export interface CustomObjectTypeDescriptor {
   readonly icon: string | null;
   readonly description: string;
   readonly capabilities: readonly string[];
-  readonly defaultLayout: "table" | "cards" | "board";
+  readonly defaultLayout: ObjectDefaultLayout;
   readonly builtIn: false;
   readonly allowAgentWrite: boolean;
   readonly fields: readonly PropertyFieldDefinition[];

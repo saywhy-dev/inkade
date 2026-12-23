@@ -39,7 +39,12 @@ import {
   CUSTOM_TYPE_RANGE_LOWER,
   CUSTOM_TYPE_RANGE_UPPER,
 } from "./operator-matrix.ts";
-import { CORE_ENTITY_TYPES, DOCUMENT_VISIBILITIES, SORT_DIRECTIONS } from "../types/common.ts";
+import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  SORT_DIRECTIONS,
+  type DocumentVisibility,
+} from "../types/common.ts";
 
 export type { ObjectQueryProfile, QueryTargetTableKind, SqlBindParam } from "./compiler-clauses.ts";
 
@@ -329,7 +334,7 @@ function appendVisibilityClause(
   ast: ObjectQueryAST,
   scope: ObjectQueryScopeFilter,
 ): boolean {
-  const baseAllowed: ("user" | "system_hidden")[] =
+  const baseAllowed: DocumentVisibility[] =
     scope.allowedVisibilities !== undefined
       ? [...scope.allowedVisibilities]
       : ["user", "system_hidden"];

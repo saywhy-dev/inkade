@@ -2,6 +2,7 @@ import { parsePdfCitationUri } from "./deep-link-citations.ts";
 import { parseAdeKind, type AdeKind } from "./hosts-pure.ts";
 import { ID_PREFIXES, isPrefixedId, isValidDailyDate } from "./ids-pure.ts";
 import { CORE_ENTITY_TYPES, type EntityType } from "./domain-constants-pure.ts";
+import type { MobileCaptureTarget } from "./mobile-bridge-pure.ts";
 import type { PdfRect } from "./types/pdf.ts";
 import { safeDecodeUriComponent } from "./url-pure.ts";
 
@@ -17,7 +18,7 @@ export type InkadeDeepLinkRoute =
   | { readonly kind: "threads"; readonly webPath: "/inbox" }
   | {
       readonly kind: "capture";
-      readonly target?: "daily" | "inbox" | "clip" | undefined;
+      readonly target?: MobileCaptureTarget | undefined;
       readonly title?: string | undefined;
       readonly text?: string | undefined;
       readonly url?: string | undefined;

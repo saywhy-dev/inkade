@@ -11,6 +11,7 @@ import {
   type Space,
   type SpaceId,
   type SpaceSummaryResponse,
+  type SyncChangelogOp,
   type UpdateSpaceInput,
   type WorkspaceId,
 } from "@inkade/core";
@@ -80,7 +81,7 @@ function assertGuidanceDocValidSync(ctx: SqliteRepoContext, workspaceId: string,
   assertValidGuidanceDocumentSync(ctx, workspaceId, guidanceDocId);
 }
 
-function emitSpaceSync(ctx: SqliteRepoContext, workspaceId: string, spaceId: SpaceId, op: "put" | "del", ts?: string): void {
+function emitSpaceSync(ctx: SqliteRepoContext, workspaceId: string, spaceId: SpaceId, op: SyncChangelogOp, ts?: string): void {
   recordSyncChangeSync(ctx.sqlite, workspaceId, [{
     entityType: "space", entityId: spaceId, op, scopeRootType: "space", scopeRootId: spaceId, spaceId,
     ...(ts ? { occurredAt: ts } : {}),

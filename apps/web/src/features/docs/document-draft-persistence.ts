@@ -8,6 +8,7 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isLikelyNetworkError, isRetryableOfflineStatus, type InkadeClient } from "@inkade/sdk";
@@ -233,7 +234,7 @@ export function promoteAndSyncCreatedDraft(options: {
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly onSaveSuccessRef: React.MutableRefObject<((updated: DocumentRecord) => void) | null>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
   readonly skipRemoteUpdate?: boolean | undefined;
 }): void {
   const { created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t, materializedDocRef, latestDraftRef, onSaveSuccessRef, setIsDirty, setAutosaveStatus, skipRemoteUpdate = false } = options;

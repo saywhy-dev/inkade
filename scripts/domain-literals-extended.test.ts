@@ -130,7 +130,7 @@ function collectUnionResults(code: string, relPath = "apps/web/src/sample.ts") {
 describe("Wave L1 blind spot 1: type-position literal unions", () => {
   const fixture = createExtendedLintFixture();
 
-  test("flags T1 exact, T2 unique subset, and T3 strict superset (<=3 sentinels) while ignoring telemetry parallel state", async () => {
+  test("flags T1 exact, T2 unique subset, and T3 strict superset (<=3 sentinels) while ignoring non-domain parallel state", async () => {
     const msgs = await lintVirtual(
       fixture,
       "apps/web/src/pos-unions.ts",
@@ -138,10 +138,10 @@ describe("Wave L1 blind spot 1: type-position literal unions", () => {
 export type SubKind = "outline" | "clip";
 export type CommentFilter = "custom_sentinel" | "open" | "resolved";
 export type WideStatus = "open" | "resolved" | "extra1" | "extra2" | "extra3" | "extra4";
-export function resolveAutosave(
-  autosaveStatus: "idle" | "saving" | "saved" | "unsaved",
+export function resolveWorkerPhase(
+  workerPhase: "warming" | "ready" | "draining" | "stopped",
 ): boolean {
-  return autosaveStatus.length > 0;
+  return workerPhase.length > 0;
 }
 `,
     );

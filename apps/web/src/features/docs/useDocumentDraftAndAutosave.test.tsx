@@ -4,6 +4,7 @@ import {
   asDocumentId,
   type DocumentRecord,
   type ReaderTypographyPrefs,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
@@ -107,7 +108,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("initial");
       const [isDirty, setIsDirty] = useState(false);
       const [autosaveStatus, setAutosaveStatus] = useState<
-        "idle" | "saving" | "saved" | "unsaved"
+        DocumentAutosaveStatus
       >("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const hasConflict = Boolean(conflict);
@@ -266,7 +267,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("same-content");
       const [isDirty, setIsDirty] = useState(true);
       const [autosaveStatus, setAutosaveStatus] = useState<
-        "idle" | "saving" | "saved" | "unsaved"
+        DocumentAutosaveStatus
       >("unsaved");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const hasConflict = Boolean(conflict);
@@ -381,7 +382,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("initial");
       const [isDirty, setIsDirty] = useState(false);
       const [autosaveStatus, setAutosaveStatus] = useState<
-        "idle" | "saving" | "saved" | "unsaved"
+        DocumentAutosaveStatus
       >("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const hasConflict = Boolean(conflict);
@@ -663,7 +664,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const [draftMarkdown, setDraftMarkdown] = useState("v2");
       const latestDraftRef = useRef("v2");
       const [isDirty, setIsDirty] = useState(true);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
@@ -822,7 +823,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("initial");
       const [isDirty, setIsDirty] = useState(false);
       const [autosaveStatus, setAutosaveStatus] = useState<
-        "idle" | "saving" | "saved" | "unsaved"
+        DocumentAutosaveStatus
       >("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const hasConflict = Boolean(conflict);
@@ -1045,7 +1046,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("server-v1");
       const [isDirty, setIsDirty] = useState(false);
       const [autosaveStatus, setAutosaveStatus] = useState<
-        "idle" | "saving" | "saved" | "unsaved"
+        DocumentAutosaveStatus
       >("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);

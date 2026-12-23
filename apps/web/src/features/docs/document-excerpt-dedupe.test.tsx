@@ -10,7 +10,7 @@ import {
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import type { AuditBatchId, BatchRollbackConflict } from "@inkade/core";
+import type { AuditBatchId, BatchRollbackConflict, DocumentAutosaveStatus } from "@inkade/core";
 import { useRef, useState } from "react";
 import {
   installWebDomHarness,
@@ -76,7 +76,7 @@ describe("document excerpt-to-daily dedupe", () => {
       const primaryContentRef = useRef<HTMLDivElement>(null);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<{
         readonly batchId: AuditBatchId;
@@ -187,7 +187,7 @@ describe("document excerpt-to-daily dedupe", () => {
       const primaryContentRef = useRef<HTMLDivElement>(null);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<{
         readonly batchId: AuditBatchId;

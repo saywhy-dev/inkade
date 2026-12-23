@@ -1,4 +1,4 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, DocumentAutosaveStatus } from "@inkade/core";
 import { useCallback, useRef, useState } from "react";
 import { readStoredNewDocDraft } from "../shell/new-doc-draft.ts";
 import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
@@ -37,7 +37,7 @@ export function useDocumentEditorViewState({
   const [draftMarkdown, setDraftMarkdown] = useState(initialMarkdown);
   const latestDraftRef = useRef(initialMarkdown);
   const [isDirty, setIsDirty] = useState(Boolean(restorableConflict));
-  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+  const [autosaveStatus, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
   const [syncBacklinks, setSyncBacklinks] = useState(true);
 
   return {

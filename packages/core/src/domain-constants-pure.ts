@@ -304,3 +304,26 @@ export type ObjectQuerySortField = (typeof OBJECT_QUERY_SORT_FIELDS.values)[numb
 
 export const OBJECT_QUERY_MAX_LIMIT = 500;
 export const OBJECT_QUERY_MAX_FILTERS = 48;
+
+export const DOCUMENT_AUTOSAVE_STATUSES = /*#__PURE__*/ defineLiteralSet([
+  "idle",
+  "saving",
+  "saved",
+  "unsaved",
+]);
+export type DocumentAutosaveStatus = (typeof DOCUMENT_AUTOSAVE_STATUSES.values)[number];
+
+export const MOBILE_TASKS_VIEW_MODES = /*#__PURE__*/ defineLiteralSet([
+  "list",
+  "agenda",
+  "unscheduled",
+]);
+export type MobileTasksViewMode = (typeof MOBILE_TASKS_VIEW_MODES.values)[number];
+
+export const SPACE_HUB_TABS = /*#__PURE__*/ defineLiteralSet([
+  "docs",
+  "tasks",
+  "projects",
+  "collab",
+]);
+export type SpaceHubTab = (typeof SPACE_HUB_TABS.values)[number];

@@ -16,6 +16,7 @@ import type {
   ThreadBindingId,
   ViewQueryRequestInput,
   ViewQueryResponse,
+  DocumentAutosaveStatus,
 } from "@inkade/core";
 import { ArticleEditor, type ArticleEditorHandle } from "@inkade/editor/article";
 import {
@@ -44,7 +45,7 @@ export interface DocumentArticleEditSessionProps {
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
   readonly onEditorHostChange?: ((el: HTMLDivElement | null) => void) | undefined;
-  readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+  readonly autosaveStatus: DocumentAutosaveStatus;
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
   readonly isDirty: boolean;

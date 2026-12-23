@@ -19,6 +19,7 @@ import type {
 } from "./ids.ts";
 import type {
   ActorType,
+  AuditTransport,
   BriefingTargetConfig,
   ContentTrustTier,
   DocumentKind,
@@ -34,7 +35,7 @@ import type {
 
 export interface AgentToolActivityPayload {
   readonly invocationId: string;
-  readonly transport: "mcp" | "rest";
+  readonly transport: Exclude<AuditTransport, "system">;
   readonly toolName: string;
   readonly tokenId: ApiTokenId | null;
   readonly tokenName: string | null;

@@ -1,9 +1,9 @@
-import type { SavedViewId, SpaceId } from "@inkade/core";
+import type { SavedViewId, SpaceHubTab, SpaceId } from "@inkade/core";
 import type React from "react";
 import type { LibraryViewUrlState } from "../library/types.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 
-export type SpaceHubTab = "docs" | "tasks" | "projects" | "collab";
+export type { SpaceHubTab };
 
 export interface SpaceHubViewProps {
   readonly spaceId: SpaceId;

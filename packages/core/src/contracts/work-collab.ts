@@ -27,6 +27,7 @@ import type {
   CreateCalendarSubscriptionInput,
   UpdateCalendarSubscriptionInput,
 } from "../types/calendar.ts";
+import type { WorkflowStateCategory } from "../domain-constants-pure.ts";
 import type { AdeKind, AdeThreadStatus, CommentStatusFilter } from "../types/common.ts";
 import type {
   CommentAnchorKind,
@@ -60,6 +61,7 @@ import type {
   TaskReminderRecord,
   TaskScheduleSlot,
   TaskScheduledState,
+  TaskReminderChannel,
 } from "../types/task.ts";
 import type {
   AdeThreadBinding,
@@ -110,7 +112,7 @@ export interface ListTasksClientQuery {
   readonly milestoneId?: ProjectMilestoneId | undefined;
   readonly parentTaskId?: TaskId | undefined;
   readonly statusId?: WorkflowStateId | undefined;
-  readonly statusCategory?: "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled" | undefined;
+  readonly statusCategory?: WorkflowStateCategory | undefined;
   readonly priority?: TaskPriority | undefined;
   readonly assigneeId?: string | undefined;
   readonly delegatedBindingId?: ThreadBindingId | undefined;
@@ -197,7 +199,7 @@ export interface ClaimedDueReminder {
   readonly taskId: string;
   readonly taskTitle: string;
   readonly fireAt: string;
-  readonly channel: "in_app" | "push";
+  readonly channel: TaskReminderChannel;
   readonly firedAt: string;
 }
 

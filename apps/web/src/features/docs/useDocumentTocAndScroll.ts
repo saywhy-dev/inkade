@@ -5,6 +5,7 @@ import type {
   EntityCommentRecord,
   OutlineNodeId,
   TocEntry,
+  DocumentAutosaveStatus,
 } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -19,7 +20,7 @@ export interface UseDocumentTocAndScrollOptions {
   readonly editing: boolean;
   readonly isReadOnly: boolean;
   readonly isDirty: boolean;
-  readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+  readonly autosaveStatus: DocumentAutosaveStatus;
   readonly draftMarkdown: string;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;

@@ -9,14 +9,11 @@ import {
 import type { SyncMutationOp } from "./sync-ops.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { SYNC_MUTATION_STATUSES, type SyncMutationStatus } from "../domain-constants-pure.ts";
+import type { SyncRebootstrapReason } from "../sync/protocol.ts";
 
 export * from "./sync-ops.ts";
 
-export type SyncPullRebootstrapReason =
-  | "epoch_mismatch"
-  | "seq_ahead_of_server"
-  | "seq_pruned"
-  | "manifest_mismatch";
+export type SyncPullRebootstrapReason = SyncRebootstrapReason;
 
 export const SYNC_MIN_PROTOCOL_VERSION = 4 as const;
 export const SYNC_MAX_PROTOCOL_VERSION = 4 as const;

@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, type DocumentAutosaveStatus } from "@inkade/core";
 import { act, useRef, useState } from "react";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
@@ -39,7 +39,7 @@ describe("P2-20 late successful save acknowledgement", () => {
     const conflictRef: { current: DocumentConflictState | null } = { current: null };
 
     function Probe() {
-      const [status, setStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [status, setStatus] = useState<DocumentAutosaveStatus>("idle");
       const [conflict, setConflictState] = useState<DocumentConflictState | null>(null);
       const latestDraftRef = useRef("body");
       setConflictFromTest = (next) => {

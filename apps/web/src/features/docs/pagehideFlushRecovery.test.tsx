@@ -47,6 +47,7 @@ import {
   type OutlineBatchOperation,
   type OutlineNode,
   type ReaderTypographyPrefs,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
@@ -180,7 +181,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const [draftMarkdown, setDraftMarkdown] = useState("initial");
       const latestDraftRef = useRef("initial");
       const [isDirty, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
@@ -324,7 +325,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const [draftMarkdown, setDraftMarkdown] = useState(doc.contentMarkdown);
       const latestDraftRef = useRef(doc.contentMarkdown);
       const [isDirty, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
@@ -491,7 +492,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const [draftMarkdown, setDraftMarkdown] = useState("server base");
       const latestDraftRef = useRef("server base");
       const [isDirty, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
@@ -783,7 +784,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<null>(null);
 
@@ -1019,7 +1020,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
 
     const statusSnapshotRef: {
       dirty: boolean;
-      status: "idle" | "saving" | "saved" | "unsaved";
+      status: DocumentAutosaveStatus;
     } = { dirty: false, status: "idle" };
     const liveMarkdown = "Unsaved edit under failing localStorage";
 
@@ -1028,7 +1029,7 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       const [draftMarkdown, setDraftMarkdown] = useState("initial");
       const latestDraftRef = useRef(liveMarkdown);
       const [isDirty, setIsDirty] = useState(true);
-      const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+      const [autosaveStatus, setAutosaveStatus] = useState<DocumentAutosaveStatus>("unsaved");
       statusSnapshotRef.dirty = isDirty;
       statusSnapshotRef.status = autosaveStatus;
       const [conflict, setConflict] = useState<DocumentConflictState | null>(null);

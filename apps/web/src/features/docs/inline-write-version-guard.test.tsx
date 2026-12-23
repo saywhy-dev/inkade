@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, asSpaceId, type DocumentRecord, type DocumentAutosaveStatus } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act, createElement, useRef, useState } from "react";
 import {
@@ -184,7 +184,7 @@ describe("inline document writes carry expectedVersion", () => {
       const latestDraftRef = useRef("");
       const [, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setIsDirty] = useState(false);
-      const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
       const { commitTitle } = useDocumentSaveAndOutlineMutations({
         t: noTranslation,
         documentId: DOCUMENT_ID,

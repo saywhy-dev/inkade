@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   asSpaceId,
+  CORE_ENTITY_TYPES,
   WORKFLOW_SCOPE_TYPES,
   type SyncEntityType,
 } from "@inkade/core";
@@ -32,7 +33,7 @@ function hydrateParentedRows<TRow extends { readonly id: string }>(
   seqMap: SyncSeqMap | undefined,
   entityType: SyncEntityType,
   fetchRows: (chunk: readonly string[]) => readonly TRow[],
-  parentType: "project" | "task",
+  parentType: typeof CORE_ENTITY_TYPES.byKey.Project | typeof CORE_ENTITY_TYPES.byKey.Task,
   getParentId: (row: TRow) => string,
   mapData: (row: TRow) => unknown,
 ): SyncHydratedEntityItem[] {

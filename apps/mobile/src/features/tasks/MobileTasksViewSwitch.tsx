@@ -2,6 +2,10 @@
  * Top-level List / Agenda switch for the Mobile Tasks screen. Reuses the canonical
  * segmented pill primitive so both views never drift in height or typography.
  */
+import {
+  MOBILE_TASKS_VIEW_MODES,
+  type MobileTasksViewMode,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
@@ -11,7 +15,7 @@ import {
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-export type MobileTasksViewMode = "list" | "agenda" | "unscheduled";
+export type { MobileTasksViewMode };
 
 export interface MobileTasksViewSwitchProps {
   readonly value: MobileTasksViewMode;
@@ -30,10 +34,18 @@ export function MobileTasksViewSwitch({
   const { theme } = useMobileTheme();
   const options = useMemo<readonly MobileSegmentedOption<MobileTasksViewMode>[]>(
     () => [
-      { value: "list", label: t("mobile.agenda.modeList"), testID: "tasks-mode-list" },
-      { value: "agenda", label: t("mobile.agenda.modeAgenda"), testID: "tasks-mode-agenda" },
       {
-        value: "unscheduled",
+        value: MOBILE_TASKS_VIEW_MODES.byKey.List,
+        label: t("mobile.agenda.modeList"),
+        testID: "tasks-mode-list",
+      },
+      {
+        value: MOBILE_TASKS_VIEW_MODES.byKey.Agenda,
+        label: t("mobile.agenda.modeAgenda"),
+        testID: "tasks-mode-agenda",
+      },
+      {
+        value: MOBILE_TASKS_VIEW_MODES.byKey.Unscheduled,
         label: t("mobile.agenda.unscheduledButton", { count: unscheduledCount }),
         testID: "tasks-mode-unscheduled",
       },

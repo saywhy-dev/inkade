@@ -1,3 +1,4 @@
+import type { DocumentAutosaveStatus } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
@@ -167,7 +168,7 @@ export interface ArticleEditorProps {
   readonly isDirty?: boolean | undefined;
   readonly serverSyncToken?: string | number | undefined;
   readonly saving?: boolean | undefined;
-  readonly autosaveStatus?: "idle" | "saving" | "saved" | "unsaved" | undefined;
+  readonly autosaveStatus?: DocumentAutosaveStatus | undefined;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
   readonly onDirtyChange?: (() => void) | undefined;
   readonly onSave?: ((markdown: string, expectedVersion: number) => void) | undefined;

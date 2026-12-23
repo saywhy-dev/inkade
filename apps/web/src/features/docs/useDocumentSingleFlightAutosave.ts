@@ -3,6 +3,7 @@ import {
   stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
+  type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ArticleEditorHandle } from "@inkade/editor";
@@ -45,7 +46,7 @@ export interface UseDocumentSingleFlightAutosaveOptions {
   readonly isDirty: boolean;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly conflict: DocumentConflictState | null;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
@@ -73,7 +74,7 @@ function useAutosaveVersionAndScheduleEffects(args: {
   readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly debouncedAutosave: ReturnType<
     typeof useDebounceCallback<(payload: Omit<SavePayload, "silent">) => void>
@@ -215,7 +216,7 @@ function useAutosaveRebaseAndLeaveBlocker(args: {
   readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<
-    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+    React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly cancelDebouncedAutosave: () => void;
   readonly enqueueSingleFlightSave: (payload: SavePayload) => Promise<boolean>;
