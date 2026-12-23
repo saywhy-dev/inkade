@@ -15,7 +15,7 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import { RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
@@ -45,8 +45,8 @@ export function TrashLoadingList(): React.ReactElement {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Skeleton className="h-7 w-16 rounded-md" />
-            <Skeleton className="h-7 w-20 rounded-md" />
+            <Skeleton className="h-6 w-16 rounded-md" />
+            <Skeleton className="h-6 w-20 rounded-md" />
           </div>
         </div>
       ))}
@@ -182,37 +182,33 @@ export function TrashDocumentRow({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {!isReadOnly ? (
+      {!isReadOnly ? (
+        <div className="flex items-center gap-1.5">
           <Button
             className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
             disabled={isDeleting}
             loading={isRestoring}
             onClick={() => onRestore(doc.id)}
-            size="sm"
-            variant="default"
+            size="xs"
+            variant="outline"
           >
             <RotateCcwIcon />
             {t("common.restore")}
           </Button>
-        ) : null}
-        {!isReadOnly && canHardDelete ? (
-          <Button
-            disabled={hardDeleteConfirm.pending || isRestoring || !canRequestHardDelete}
-            onClick={requestHardDelete}
-            size="sm"
-            variant="destructive-outline"
-          >
-            <TrashIcon className="size-3.5" />
-            <span>{t("trash.hardDelete")}</span>
-          </Button>
-        ) : (
-          <Badge size="sm" variant="outline">
-            <LockIcon className="size-3" />
-            <span>{t("agentControl.scopeNoHardDelete")}</span>
-          </Badge>
-        )}
-      </div>
+          {canHardDelete ? (
+            <Button
+              className="text-muted-foreground hover:bg-destructive-subtle hover:text-destructive-text"
+              disabled={hardDeleteConfirm.pending || isRestoring || !canRequestHardDelete}
+              onClick={requestHardDelete}
+              size="xs"
+              variant="ghost"
+            >
+              <TrashIcon className="size-3.5" />
+              <span>{t("trash.hardDelete")}</span>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
         </div>
       </EntityContextMenu>
 

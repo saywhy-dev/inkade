@@ -47,6 +47,7 @@ describe("AutonomyDial", () => {
       const container = harness.container;
       const dial = container.querySelector('[data-slot="autonomy-dial"]');
       expect(dial?.getAttribute("data-mode")).toBe("sandbox_only");
+      expect(dial?.innerHTML).not.toContain("emerald-");
       expect(container.querySelector('[data-slot="autonomy-dial-auto-matrix"]')).not.toBeNull();
       expect(container.querySelector('[data-slot="autonomy-dial-safety-locks"]')).not.toBeNull();
       expect(container.querySelector('[data-slot="autonomy-dial-server-lock"]')).not.toBeNull();

@@ -1,5 +1,4 @@
 import {
-  isTaskCompleted,
   WORKFLOW_SCOPE_TYPES,
   type BatchUpdateTasksInput,
   type ProjectId,
@@ -80,6 +79,15 @@ export function filterBulkMetaBySelection(
   };
 }
 
+export function canSelectAllVisibleTasks(
+  visibleOrderedTasks: readonly Pick<TaskRecord, "id">[],
+  selectedIds: readonly TaskId[],
+): boolean {
+  if (visibleOrderedTasks.length === 0) return false;
+  const selectedIdSet = new Set(selectedIds);
+  return visibleOrderedTasks.some((item) => !selectedIdSet.has(item.id));
+}
+
 export function TasksBulkActionBar({
   isPending,
   onBatchUpdate,
@@ -95,10 +103,10 @@ export function TasksBulkActionBar({
   projects,
 }: TasksBulkActionBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const visibleNotCompleted = visibleOrderedTasks.filter((item) => !isTaskCompleted(item)).length;
   const selectedIdSet = new Set(selectedIds);
   const selectedTasks = visibleOrderedTasks.filter((item) => selectedIdSet.has(item.id));
   const hiddenSelectedCount = Math.max(0, selectedIds.length - selectedTasks.length);
+  const canSelectAll = canSelectAllVisibleTasks(visibleOrderedTasks, selectedIds);
   const filteredMeta = filterBulkMetaBySelection(selectedTasks, workflowStates, projects);
 
   return (
@@ -150,7 +158,7 @@ export function TasksBulkActionBar({
         />
 
         <TasksBulkMoreMenu
-          canSelectAll={visibleOrderedTasks.length > selectedCount && visibleNotCompleted >= 0}
+          canSelectAll={canSelectAll}
           isPending={isPending}
           onSelectAllVisible={onSelectAllVisible}
           onSetPriority={(priority) => onBatchUpdate({ taskIds: [...selectedIds], priority })}

@@ -58,7 +58,11 @@ function resolveAxisSign(delta: number, index: number): number {
   return index % 2 === 0 ? -1 : 1;
 }
 
-function relaxGraphNodeLabels(
+export function isNarrowGraphViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < 640;
+}
+
+export function relaxGraphNodeLabels(
   graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
   isNarrow: boolean,
 ): void {
@@ -67,12 +71,13 @@ function relaxGraphNodeLabels(
   const nodesData: Array<{ key: string; x: number; y: number; hw: number; hh: number }> = [];
   graph.forEachNode((key, attrs) => {
     const labelLen = typeof attrs.label === "string" ? Math.min(attrs.label.length, 52) : 12;
+    const nodeSize = typeof attrs.size === "number" && Number.isFinite(attrs.size) ? attrs.size : 8;
     nodesData.push({
       key,
       x: typeof attrs.x === "number" ? attrs.x : 0,
       y: typeof attrs.y === "number" ? attrs.y : 0,
-      hw: labelLen * 4.1 + 30,
-      hh: 46,
+      hw: labelLen * 4.1 + 30 + nodeSize * 0.5,
+      hh: 46 + nodeSize,
     });
   });
 
@@ -130,6 +135,33 @@ function relaxGraphNodeLabels(
   }
 }
 
+export function runGraphForceLayout(
+  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
+  isNarrow: boolean,
+): void {
+  if (graph.order >= 2 && graph.size >= 1) {
+    const inferred = forceAtlas2.inferSettings(graph);
+    forceAtlas2.assign(graph, {
+      iterations: 95,
+      settings: {
+        ...inferred,
+        adjustSizes: true,
+        gravity: 0.25,
+        scalingRatio: Math.max(58, inferred.scalingRatio ?? 58),
+        slowDown: 2,
+      },
+    });
+    if (!isNarrow) {
+      graph.forEachNode((nodeKey, attrs) => {
+        graph.setNodeAttribute(nodeKey, "x", attrs.x * 1.65);
+        graph.setNodeAttribute(nodeKey, "y", attrs.y * 1.15);
+      });
+    }
+  }
+
+  relaxGraphNodeLabels(graph, isNarrow);
+}
+
 export function buildGraphologyInstance(
   nodes: readonly WorkspaceGraphNode[],
   edges: readonly WorkspaceGraphEdge[],
@@ -144,7 +176,7 @@ export function buildGraphologyInstance(
 
   const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
   const total = Math.max(1, nodes.length);
-  const isNarrow = typeof window !== "undefined" && window.innerWidth < 640;
+  const isNarrow = isNarrowGraphViewport();
 
   nodes.forEach((node, idx) => {
     const angle = (idx / total) * Math.PI * 2;
@@ -186,26 +218,6 @@ export function buildGraphologyInstance(
     });
   }
 
-  if (graph.order >= 2 && graph.size >= 1) {
-    const inferred = forceAtlas2.inferSettings(graph);
-    forceAtlas2.assign(graph, {
-      iterations: 95,
-      settings: {
-        ...inferred,
-        adjustSizes: true,
-        gravity: 0.25,
-        scalingRatio: Math.max(58, inferred.scalingRatio ?? 58),
-        slowDown: 2,
-      },
-    });
-    if (!isNarrow) {
-      graph.forEachNode((nodeKey, attrs) => {
-        graph.setNodeAttribute(nodeKey, "x", attrs.x * 1.65);
-        graph.setNodeAttribute(nodeKey, "y", attrs.y * 1.15);
-      });
-    }
-  }
-
-  relaxGraphNodeLabels(graph, isNarrow);
+  runGraphForceLayout(graph, isNarrow);
   return graph;
 }

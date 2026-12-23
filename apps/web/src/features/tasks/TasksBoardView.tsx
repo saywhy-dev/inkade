@@ -17,6 +17,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   BoardTrack,
   Button,
+  DatePicker,
   Dialog,
   DialogDescription,
   DialogHeader,
@@ -88,6 +89,32 @@ export interface TasksBoardViewProps {
   readonly onClickTag?: ((tag: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
+}
+
+export interface BoardUpcomingDropOption {
+  readonly key: "tomorrow" | "in_three_days" | "next_monday";
+  readonly labelKey:
+    | "tasks.whenTomorrow"
+    | "entities.boardScheduleInThreeDays"
+    | "entities.boardScheduleNextMonday";
+  readonly targetDate: string;
+}
+
+/** Deduplicates upcoming drop targets by date so Sunday (tomorrow = Monday) and Friday (in 3 days = Monday) never repeat. */
+export function buildBoardUpcomingDropOptions(todayDate: string): readonly BoardUpcomingDropOption[] {
+  const day = new Date(`${todayDate}T12:00:00`).getDay();
+  const daysUntilNextMonday = day === 0 ? 1 : 8 - day;
+  const candidates: readonly BoardUpcomingDropOption[] = [
+    { key: "tomorrow", labelKey: "tasks.whenTomorrow", targetDate: shiftDailyDate(todayDate, 1) },
+    { key: "in_three_days", labelKey: "entities.boardScheduleInThreeDays", targetDate: shiftDailyDate(todayDate, 3) },
+    { key: "next_monday", labelKey: "entities.boardScheduleNextMonday", targetDate: shiftDailyDate(todayDate, daysUntilNextMonday) },
+  ];
+  const seenDates = new Set<string>();
+  return candidates.filter((option) => {
+    if (seenDates.has(option.targetDate)) return false;
+    seenDates.add(option.targetDate);
+    return true;
+  });
 }
 
 function TasksBoardGroupSwitcher({
@@ -190,11 +217,7 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
     });
   };
 
-  const daysUntilNextMonday = (() => {
-    const d = new Date(`${todayDate}T12:00:00`);
-    const day = d.getDay();
-    return day === 0 ? 1 : 8 - day;
-  })();
+  const upcomingDropOptions = useMemo(() => buildBoardUpcomingDropOptions(todayDate), [todayDate]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden pb-3" data-testid="tasks-board-view">
@@ -250,15 +273,41 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
             <DialogDescription>{pendingUpcomingDrop?.task.title}</DialogDescription>
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-1.5">
-            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, 1))} size="sm" type="button" variant="outline">
-              {t("tasks.whenTomorrow")} ({shiftDailyDate(todayDate, 1)})
-            </Button>
-            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, 3))} size="sm" type="button" variant="outline">
-              {t("entities.boardScheduleInThreeDays")} ({shiftDailyDate(todayDate, 3)})
-            </Button>
-            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, daysUntilNextMonday))} size="sm" type="button" variant="outline">
-              {t("entities.boardScheduleNextMonday")} ({shiftDailyDate(todayDate, daysUntilNextMonday)})
-            </Button>
+            {upcomingDropOptions.map((option) => (
+              <Button
+                data-testid={`board-upcoming-option-${option.key}`}
+                key={option.key}
+                onClick={() => commitUpcomingDrop(option.targetDate)}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t(option.labelKey)} ({option.targetDate})
+              </Button>
+            ))}
+            <div className="border-t border-border/60 pt-2">
+              <DatePicker
+                ariaLabel={t("tasks.whenCustomDate")}
+                className="w-full"
+                onChange={(nextDate) => {
+                  if (nextDate) commitUpcomingDrop(nextDate);
+                }}
+                placeholder={t("tasks.whenCustomDate")}
+                size="sm"
+                testId="board-upcoming-custom-date"
+                value=""
+              />
+            </div>
+            <div className="flex justify-end pt-1">
+              <Button
+                onClick={() => setPendingUpcomingDrop(null)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t("common.cancel")}
+              </Button>
+            </div>
           </DialogPanel>
         </DialogPopup>
       </Dialog>

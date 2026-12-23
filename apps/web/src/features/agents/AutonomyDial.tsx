@@ -46,10 +46,10 @@ function AutonomyActionMatrix({
   return (
     <div className="grid gap-2.5 @[26rem]:grid-cols-2">
       <div
-        className="flex flex-col gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5"
+        className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/20 p-2.5"
         data-slot="autonomy-dial-auto-matrix"
       >
-        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+        <span className="text-[11px] font-medium text-foreground">
           {t("settings.autonomyAutoColTitle")}
         </span>
         <div className="flex flex-wrap gap-1.5">
@@ -57,12 +57,12 @@ function AutonomyActionMatrix({
             const labelKey = ACTION_LABEL_KEYS[action];
             return (
               <Badge
-                className="border-emerald-500/25 bg-background/80 font-normal text-foreground"
+                className="border-border/70 bg-background/80 font-normal text-foreground"
                 key={action}
                 size="sm"
                 variant="outline"
               >
-                <CheckCircleIcon className="size-3 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircleIcon className="size-3 shrink-0 text-[color-mix(in_srgb,var(--success-text)_65%,var(--muted-foreground))]" />
                 <span>{labelKey ? t(labelKey) : action}</span>
               </Badge>
             );
@@ -141,7 +141,7 @@ export function AutonomyDial({
             size="sm"
             variant="outline"
           >
-            <ShieldCheckIcon className="size-3 text-emerald-600 dark:text-emerald-400" />
+            <ShieldCheckIcon className="size-3 shrink-0 text-muted-foreground" />
             <span>{t("settings.autonomyDialServerLockBadge")}</span>
           </Badge>
         </span>
@@ -187,7 +187,7 @@ export function AutonomyDial({
           <LockIcon className="size-3 shrink-0 text-muted-foreground" />
           <span>{t("settings.autonomyHardDeleteLock")}</span>
         </span>
-        <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300">
+        <span className="inline-flex items-center gap-1 font-medium text-[color-mix(in_srgb,var(--success-text)_62%,var(--foreground))]">
           <RotateCcwIcon className="size-3 shrink-0" />
           <span>{t("settings.autonomyRollbackGuarantee")}</span>
         </span>

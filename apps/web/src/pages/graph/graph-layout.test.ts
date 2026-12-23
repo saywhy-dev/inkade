@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId, type SpaceId, type WorkspaceGraphEdge, type WorkspaceGraphNode } from "@inkade/core";
-import { buildGraphologyInstance, resolveEdgeColorByKind } from "./graph-layout.ts";
+import { buildGraphologyInstance, resolveEdgeColorByKind, runGraphForceLayout } from "./graph-layout.ts";
 import { resolveGraphThemePalette } from "./graph-theme.ts";
 
 describe("graph-layout & theme palette resolution", () => {
@@ -38,5 +38,62 @@ describe("graph-layout & theme palette resolution", () => {
     expect(graph.getEdgeAttribute("edge_semantic", "gapSize")).toBe(6);
     expect(graph.getEdgeAttribute("edge_explicit", "gapSize")).toBe(0);
     expect(graph.getEdgeAttribute("edge_mirror", "size")).toBe(1.9);
+  });
+
+  it("relayouts with the same parameters and re-runs relaxGraphNodeLabels without collapsing or overlapping", () => {
+    const palette = resolveGraphThemePalette("light", "default", "light", null);
+    const spaceA = asSpaceId("spc_alpha");
+    const spaceColorMap = new Map<SpaceId, string>([[spaceA, "#123456"]]);
+    const nodes: WorkspaceGraphNode[] = [
+      { id: asDocumentId("doc_1"), entityType: "document", slug: "alpha-long-title", title: "Alpha Architecture Overview", kind: "article", spaceId: spaceA, degree: 12, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_2"), entityType: "document", slug: "beta-long-title", title: "Beta Protocol Specification", kind: "outline", spaceId: spaceA, degree: 8, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_3"), entityType: "document", slug: "gamma-long-title", title: "Gamma Runtime Diagnostics", kind: "clip", spaceId: spaceA, degree: 3, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_4"), entityType: "document", slug: "delta-long-title", title: "Delta Storage Engine Notes", kind: "article", spaceId: spaceA, degree: 1, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_5"), entityType: "document", slug: "epsilon-long-title", title: "Epsilon Sync Benchmarks", kind: "article", spaceId: spaceA, degree: 2, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+    ];
+    const edges: WorkspaceGraphEdge[] = [
+      { id: "e1", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[1]!.id, kind: "explicit", weight: 1 },
+      { id: "e2", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[2]!.id, kind: "explicit", weight: 1 },
+      { id: "e3", sourceType: "document", source: nodes[1]!.id, targetType: "document", target: nodes[3]!.id, kind: "explicit", weight: 1 },
+      { id: "e4", sourceType: "document", source: nodes[2]!.id, targetType: "document", target: nodes[4]!.id, kind: "semantic", weight: 0.7 },
+    ];
+
+    const graph = buildGraphologyInstance(nodes, edges, palette, spaceColorMap);
+    // Simulate a clustered/collapsing state before clicking Relayout.
+    let nodeIdx = 0;
+    graph.forEachNode((key) => {
+      graph.setNodeAttribute(key, "x", nodeIdx * 0.5);
+      graph.setNodeAttribute(key, "y", nodeIdx * 0.5);
+      nodeIdx += 1;
+    });
+    runGraphForceLayout(graph, false);
+    runGraphForceLayout(graph, false);
+
+    const coords: Array<{ x: number; y: number; hw: number; hh: number }> = [];
+    graph.forEachNode((_key, attrs) => {
+      expect(Number.isFinite(attrs.x)).toBe(true);
+      expect(Number.isFinite(attrs.y)).toBe(true);
+      const labelLen = Math.min(attrs.label.length, 52);
+      coords.push({
+        x: attrs.x,
+        y: attrs.y,
+        hw: labelLen * 4.1 + 30 + attrs.size * 0.5,
+        hh: 46 + attrs.size,
+      });
+    });
+
+    const spanX = Math.max(...coords.map((c) => c.x)) - Math.min(...coords.map((c) => c.x));
+    const spanY = Math.max(...coords.map((c) => c.y)) - Math.min(...coords.map((c) => c.y));
+    expect(Math.max(spanX, spanY)).toBeGreaterThan(200);
+
+    for (let i = 0; i < coords.length; i++) {
+      for (let j = i + 1; j < coords.length; j++) {
+        const a = coords[i]!;
+        const b = coords[j]!;
+        const ox = a.hw + b.hw - Math.abs(b.x - a.x);
+        const oy = a.hh + b.hh - Math.abs(b.y - a.y);
+        expect(ox <= 1e-6 || oy <= 1e-6).toBe(true);
+      }
+    }
   });
 });

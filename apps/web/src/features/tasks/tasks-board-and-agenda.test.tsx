@@ -32,7 +32,7 @@ import { agendaPreferencesSchema } from "@inkade/core";
 import { AgendaPlanningSidebar } from "./agenda/AgendaPlanningSidebar.tsx";
 import { AgendaCalendarToolbar } from "./components/AgendaToolbar.tsx";
 import { TaskItemCard } from "./TaskItemCard.tsx";
-import { TasksBoardView } from "./TasksBoardView.tsx";
+import { buildBoardUpcomingDropOptions, TasksBoardView } from "./TasksBoardView.tsx";
 import { buildTasksBoardColumns, computeBoardDropSchedulePatch } from "./tasks-board-helpers.ts";
 import { buildScheduleUpdateInput } from "./tasks-mutation-helpers.ts";
 
@@ -376,5 +376,21 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
       />,
     );
     expect(html).toContain('data-testid="task-sync-issue-badge"');
+  });
+
+  it("deduplicates board upcoming drop target dates on Sundays and Fridays", () => {
+    // Sunday 2026-12-27: tomorrow and next Monday are both 2026-12-28.
+    const sundayOptions = buildBoardUpcomingDropOptions("2026-12-27");
+    expect(sundayOptions.map((o) => o.targetDate)).toEqual(["2026-12-28", "2026-12-30"]);
+    expect(sundayOptions.map((o) => o.key)).toEqual(["tomorrow", "in_three_days"]);
+
+    // Friday 2026-12-25: in 3 days and next Monday are both 2026-12-28.
+    const fridayOptions = buildBoardUpcomingDropOptions("2026-12-25");
+    expect(fridayOptions.map((o) => o.targetDate)).toEqual(["2026-12-26", "2026-12-28"]);
+    expect(fridayOptions.map((o) => o.key)).toEqual(["tomorrow", "in_three_days"]);
+
+    // Saturday 2026-12-26: +1 Sun, +2 Mon, +3 Tue are all distinct.
+    const saturdayOptions = buildBoardUpcomingDropOptions("2026-12-26");
+    expect(saturdayOptions.map((o) => o.targetDate)).toEqual(["2026-12-27", "2026-12-29", "2026-12-28"]);
   });
 });

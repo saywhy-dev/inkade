@@ -26,7 +26,6 @@ import {
 import "@react-sigma/core/lib/style.css";
 import { StructureIcon } from "@inkade/ui/icons";
 import { MultiUndirectedGraph } from "graphology";
-import forceAtlas2 from "graphology-layout-forceatlas2";
 import type React from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
@@ -35,9 +34,11 @@ import type { RouteGraphCameraState } from "../../features/shell/useWorkspaceLis
 import { GraphCanvasSkeleton } from "../../features/shell/ViewSkeletons.tsx";
 import {
   buildGraphologyInstance,
+  isNarrowGraphViewport,
   type GraphEdgeAttr,
   type GraphNodeAttr,
   resolveEdgeColorByKind,
+  runGraphForceLayout,
 } from "./graph-layout.ts";
 import { GraphLegend } from "./GraphLegend.tsx";
 import { buildGraphSigmaOptions } from "./graph-sigma.ts";
@@ -156,11 +157,7 @@ function GraphCanvasController({
     if (layoutVersion === 0) return;
     const graph = sigma.getGraph();
     if (graph.order < 2) return;
-    const inferred = forceAtlas2.inferSettings(graph);
-    forceAtlas2.assign(graph, {
-      iterations: 110,
-      settings: { ...inferred, gravity: 1.4, scalingRatio: Math.max(8, inferred.scalingRatio ?? 8), slowDown: 2 },
-    });
+    runGraphForceLayout(graph, isNarrowGraphViewport());
     sigma.refresh();
   }, [layoutVersion, sigma]);
 

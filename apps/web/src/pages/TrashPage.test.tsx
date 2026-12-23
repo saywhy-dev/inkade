@@ -597,6 +597,7 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
         label: "deny-hard-delete trash render",
       });
       expect(container.textContent).not.toContain("Empty trash");
+      expect(container.textContent).not.toContain(t("agentControl.scopeNoHardDelete"));
       const rowCheckbox = container.querySelector<HTMLElement>(
         '[aria-label="Select Policy One"]',
       );
