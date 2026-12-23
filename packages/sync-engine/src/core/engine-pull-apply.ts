@@ -3,7 +3,6 @@ import {
   asDocumentId,
   asSpaceId,
   CORE_ENTITY_TYPES,
-  DOCUMENT_KINDS,
   isKnownSyncEntityType,
   isPlainRecord,
   sha256Hex,
@@ -11,6 +10,7 @@ import {
   type DocumentId,
   type SyncPullEntityRecord,
 } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 import type {
   EntityDeleteRef,
   ReplicaSyncMeta,
@@ -202,7 +202,7 @@ async function hydratePutPullEntry(
     if (typeof dataRec.dailyDate === "string" && dataRec.dailyDate.length > 0) {
       collectors.pulledDailyDocs.push({ entityId: entry.entityId, dailyDate: dataRec.dailyDate });
     }
-    if (dataRec.kind === "outline") {
+    if (DOCUMENT_KINDS.is(dataRec.kind) && dataRec.kind === DOCUMENT_KINDS.byKey.Outline) {
       collectors.affectedOutlineDocIds.add(entry.entityId);
     } else {
       const docInput = buildSearchDocInputFromRecord(dataRec);

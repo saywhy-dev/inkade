@@ -17,6 +17,7 @@ import {
   type SyncMutationOp,
   type SyncPushMutationResult,
 } from "@inkade/core";
+import { DOCUMENT_VISIBILITIES } from "@inkade/core/pure";
 import type { EntityDeleteRef, LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp } from "./alias-rewriter.ts";
 import { UnknownSyncEntityTypeError } from "./engine-helpers.ts";
@@ -73,8 +74,10 @@ function extractOutlineNodePlainText(data: Record<string, unknown>): string {
 }
 
 export function isDocumentHiddenFromSearch(data: Record<string, unknown>): boolean {
+  const visibility = data.visibility;
   return (
-    data.visibility === "system_hidden" ||
+    (DOCUMENT_VISIBILITIES.is(visibility) &&
+      visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) ||
     (typeof data.trashedAt === "string" && data.trashedAt.length > 0)
   );
 }

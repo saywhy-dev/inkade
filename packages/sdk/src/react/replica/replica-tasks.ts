@@ -316,7 +316,10 @@ function buildTaskAuxiliaryContext(
   const boundTaskIds = new Set<string>();
   for (const entity of bindingEntities) {
     if (!isTaskThreadBinding(entity.data)) continue;
-    if (entity.data.target.entityType === "task") boundTaskIds.add(entity.data.target.entityId);
+    const targetType = entity.data.target.entityType;
+    if (CORE_ENTITY_TYPES.is(targetType) && targetType === CORE_ENTITY_TYPES.byKey.Task) {
+      boundTaskIds.add(entity.data.target.entityId);
+    }
   }
   return { tagsById, projectNameById, boundTaskIds };
 }

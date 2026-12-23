@@ -1,4 +1,9 @@
-import { asDocumentId, asOutlineNodeId, asThreadBindingId } from "@inkade/core/pure";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asThreadBindingId,
+  HUMAN_AGENT_ACTOR_TYPES,
+} from "@inkade/core/pure";
 import type { DocumentId, OutlineNodeId, ThreadBindingId } from "@inkade/core";
 import { Fragment, type Node as PMNode, Schema } from "@tiptap/pm/model";
 
@@ -132,11 +137,14 @@ export function createOutlineItemNode(
 export function getOutlineItemAttrs(attrs: Record<string, unknown>): OutlineItemAttrs {
   const checked =
     attrs["checked"] === true ? true : attrs["checked"] === false ? false : null;
+  const rawAuthorType = attrs["authorType"];
   return {
     nodeId: typeof attrs["nodeId"] === "string" && attrs["nodeId"] ? attrs["nodeId"] : null,
     checked,
     collapsed: Boolean(attrs["collapsed"]),
-    authorType: attrs["authorType"] === "agent" ? "agent" : "human",
+    authorType: HUMAN_AGENT_ACTOR_TYPES.is(rawAuthorType)
+      ? rawAuthorType
+      : HUMAN_AGENT_ACTOR_TYPES.byKey.Human,
     sourceBindingId:
       typeof attrs["sourceBindingId"] === "string" && attrs["sourceBindingId"]
         ? asThreadBindingId(attrs["sourceBindingId"])

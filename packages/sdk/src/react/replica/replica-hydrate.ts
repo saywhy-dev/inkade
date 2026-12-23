@@ -170,7 +170,13 @@ function collectTargetCachedDocumentIds(
   }
   for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.entityCommentsPrefix() })) {
     const filter = isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : null;
-    if (filter?.targetType === "document" && typeof filter.targetId === "string") {
+    if (!filter) continue;
+    const targetType = filter.targetType;
+    if (
+      CORE_ENTITY_TYPES.is(targetType) &&
+      targetType === CORE_ENTITY_TYPES.byKey.Document &&
+      typeof filter.targetId === "string"
+    ) {
       targetDocIds.add(filter.targetId as DocumentId);
     }
   }

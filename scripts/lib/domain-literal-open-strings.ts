@@ -3,7 +3,6 @@ export type OpenStringCategory =
   | "external_protocol"
   | "local_ui_state"
   | "third_party_type"
-  | "legacy_raw_record"
   | "ui_package_boundary";
 
 export interface OpenStringRegistryEntry {
@@ -19,10 +18,6 @@ export interface OpenStringRegistryEntry {
  * deserialization guards, and local non-core states. Zero-`@inkade/core` packages (`packages/ui/`,
  * `packages/i18n/`) are excluded by `ZERO_CORE_DEPENDENCY_PREFIXES` in
  * `scripts/lib/domain-literal-analysis.ts`.
- *
- * Narrowable Bucket B sites (e.g. `task-query-spec.ts`, `workspace-stats-service.ts`,
- * `delegation.ts`, `deep-link-mapper.ts`, `clipper/sync-protocol.ts`) are intentionally NOT
- * registered here and must be narrowed during W5-B.
  */
 export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
   // Core Zod pre-dispatch over unvalidated unknown wire payload.
@@ -60,15 +55,6 @@ export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
     reason:
       "TanStack Query CacheSync target state status ('pending' | 'error' | 'success') originates from @tanstack/react-query.",
   },
-  // Untyped ProseMirror node attribute deserialization.
-  {
-    file: "packages/editor/src/outline/outline-schema.ts",
-    symbol: 'attrs["authorType"]',
-    literal: "agent",
-    category: "legacy_raw_record",
-    reason:
-      "ProseMirror outline node attrs are untyped Record<string, unknown> during schema hydration.",
-  },
   // Untyped server MCP projection helper and import/audit raw record boundaries.
   {
     file: "apps/server/src/mcp/handlers/entities.ts",
@@ -92,65 +78,7 @@ export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
     reason:
       "resolveDynamicMutatingOp inspects dynamic MCP tool args (Record<string, unknown>) to classify mutating calls.",
   },
-  // Raw SQLite / replica / wire Record<string, unknown> readers pending typed accessors.
-  {
-    file: "packages/sync-engine/src/core/rebase-replica.ts",
-    symbol: "data.visibility",
-    literal: "system_hidden",
-    category: "legacy_raw_record",
-    reason:
-      "isDocumentHiddenFromSearch reads raw Record<string, unknown> replica payload before typed entity decoding.",
-  },
-  {
-    file: "packages/sync-engine/src/core/engine-helpers.ts",
-    symbol: "data.visibility",
-    literal: "system_hidden",
-    category: "legacy_raw_record",
-    reason:
-      "buildSearchDocInputFromRecord inspects raw Record<string, unknown> replica payload when building search index docs.",
-  },
-  {
-    file: "packages/sync-engine/src/core/engine-pull-apply.ts",
-    symbol: "dataRec.kind",
-    literal: "outline",
-    category: "legacy_raw_record",
-    reason:
-      "Pull apply reads untyped pulled record payload (dataRec: Record<string, unknown>) to route outline reindexing.",
-  },
-  {
-    file: "packages/sync-engine/src/sqlite/outline-fts-sync.ts",
-    symbol: "data.kind",
-    literal: "outline",
-    category: "legacy_raw_record",
-    reason:
-      "isOutlineDocumentData guards unknown replica payload via isPlainRecord(data) before reading kind.",
-  },
-  // SDK replica query/filter boundary decoding from unknown payloads.
-  {
-    file: "packages/sdk/src/react/replica/replica-tasks.ts",
-    symbol: "entity.data.target.entityType",
-    literal: "task",
-    category: "legacy_raw_record",
-    reason:
-      "isTaskThreadBinding validates untyped replica entity.data.target with string entityType.",
-  },
-  {
-    file: "packages/sdk/src/react/replica/replica-hydrate.ts",
-    symbol: "filter?.targetType",
-    literal: "document",
-    category: "legacy_raw_record",
-    reason:
-      "collectTargetCachedDocumentIds inspects TanStack queryKey filter decoded from unknown.",
-  },
-  // Web worker RPC, cached snapshot JSON validators, and local route restore kinds.
-  {
-    file: "apps/web/src/lib/sync-runtime/env-and-namespace.ts",
-    symbol: "d.visibility",
-    literal: "system_hidden",
-    category: "legacy_raw_record",
-    reason:
-      "Search index warm-up inspects raw Record<string, unknown> rows from fallback replica scan.",
-  },
+  // Web worker RPC envelope and local route restore snapshot kinds.
   {
     file: "apps/web/src/lib/sync-sqlite.worker.ts",
     symbol: "msg.kind",

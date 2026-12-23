@@ -1,4 +1,5 @@
-import { CORE_ENTITY_TYPES, DOCUMENT_KINDS, isPlainRecord, type EntityRef, type OpenEntityType } from "@inkade/core";
+import { CORE_ENTITY_TYPES, isPlainRecord, type EntityRef, type OpenEntityType } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 import { buildSearchDocInputFromRecord } from "../core/engine-helpers.ts";
 import {
   aggregateOutlineNodesPlainText,
@@ -75,7 +76,11 @@ export function createOutlineApplyState(
  * rather than indexed from the document row's own empty text columns.
  */
 function isOutlineDocumentData(data: unknown): boolean {
-  return isPlainRecord(data) && data.kind === "outline";
+  return (
+    isPlainRecord(data) &&
+    DOCUMENT_KINDS.is(data.kind) &&
+    data.kind === DOCUMENT_KINDS.byKey.Outline
+  );
 }
 
 /**

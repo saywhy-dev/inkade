@@ -15,6 +15,7 @@ import {
   type SyncChecksumBucket,
   type SyncMutationOp,
 } from "@inkade/core";
+import { DOCUMENT_VISIBILITIES } from "@inkade/core/pure";
 import type {
   ReplicaSyncMeta,
   SyncEngineState,
@@ -299,10 +300,12 @@ export function computePushBackoffMs(retryCount: number): number {
 export function buildSearchDocInputFromRecord(
   data: Record<string, unknown>,
 ): SyncSearchDocInput | null {
+  const visibility = data.visibility;
   if (
     typeof data.id !== "string" ||
     typeof data.spaceId !== "string" ||
-    data.visibility === "system_hidden"
+    (DOCUMENT_VISIBILITIES.is(visibility) &&
+      visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden)
   ) {
     return null;
   }

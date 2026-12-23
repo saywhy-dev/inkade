@@ -7,6 +7,7 @@ import {
   LOCAL_SYNC_STORAGE_VERSION,
   markdownToPlainText,
 } from "@inkade/core";
+import { DOCUMENT_VISIBILITIES } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
 import {
   computeSyncNamespace,
@@ -359,7 +360,12 @@ export async function hydrateInitialSearchIndex(
       if (!isPlainRecord(row.data)) continue;
       const d = row.data;
       if (typeof d.id !== "string" || typeof d.spaceId !== "string") continue;
-      if (d.visibility === "system_hidden") continue;
+      if (
+        DOCUMENT_VISIBILITIES.is(d.visibility) &&
+        d.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden
+      ) {
+        continue;
+      }
       if (typeof d.trashedAt === "string" && d.trashedAt.length > 0) continue;
       const md = typeof d.contentMarkdown === "string" ? d.contentMarkdown : "";
       inputs.push({
