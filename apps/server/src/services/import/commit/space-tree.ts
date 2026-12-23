@@ -3,6 +3,7 @@ import {
   PROPERTY_SCHEMA_SCOPE_TYPES,
   asSpaceId,
   slugifyTitle,
+  type DocumentId,
   type PropertyFieldDefinition,
   type Space,
   type SpaceId,
@@ -21,10 +22,16 @@ import type {
  * created once, reusing existing children by name, and each CSV/Notion database schema plan is
  * merged into its target Space's property schema. Every mutation is audited and published.
  */
+export interface CreatedManifestSpaceRecord {
+  readonly spaceId: SpaceId;
+  readonly entry: InkadeWorkspaceSpaceManifestEntry;
+}
+
 export interface ImportSpaceTree {
   readonly ensureFolderSpace: (segments: readonly string[], rootSlug?: string) => Promise<Space>;
   readonly createdSpaceIds: readonly SpaceId[];
   readonly schemaUpdatedSpaceIds: readonly SpaceId[];
+  readonly createdManifestSpaces: readonly CreatedManifestSpaceRecord[];
 }
 
 /** Candidate → target Space, resolved by a deterministic pre-warm pass instead of during a chunk. */
@@ -38,6 +45,7 @@ const IMPORT_SPACE_ID_RE = /^spc_[A-Za-z0-9_-]+$/;
 async function materializeManifestSpaces(
   ctx: ImportCommitContext,
   createdSpaceIds: SpaceId[],
+  createdManifestSpaces: CreatedManifestSpaceRecord[],
 ): Promise<void> {
   const manifest = ctx.bundle.spaceManifest;
   if (!manifest || manifest.length === 0) return;
@@ -113,6 +121,7 @@ async function materializeManifestSpaces(
         ...(entry.icon ? { icon: entry.icon } : {}),
         ...(entry.color ? { color: entry.color } : {}),
         ...(entry.defaultKind ? { defaultKind: entry.defaultKind } : {}),
+        ...(entry.sortOrder !== undefined ? { sortOrder: entry.sortOrder } : {}),
       },
       requestedId ? { id: requestedId } : undefined,
     );
@@ -120,7 +129,64 @@ async function materializeManifestSpaces(
     ctx.allSpaces.push(created);
     bySlugPath.set(entry.slugPath.toLowerCase(), created);
     createdSpaceIds.push(created.id);
+    createdManifestSpaces.push({ spaceId: created.id, entry });
     await recordSpaceCreated(ctx, created.id, created.name);
+  }
+}
+
+/**
+ * Applies deferred manifest space metadata (`guidanceDocId` and `archivedAt`) strictly after all
+ * documents, schemas, tasks, projects, and relations have been committed, so archived parents and
+ * guidance articles resolve cleanly without falling back to root space or escalating trust tiers.
+ */
+export async function applyImportedSpaceMetadata(
+  ctx: ImportCommitContext,
+  createdManifestSpaces: readonly CreatedManifestSpaceRecord[],
+  resolveGuidanceDocRef: (
+    rawDocId: string,
+    entryPath: string,
+  ) => Promise<DocumentId | undefined>,
+): Promise<void> {
+  if (createdManifestSpaces.length === 0) return;
+
+  for (const { spaceId, entry } of createdManifestSpaces) {
+    if (!entry.guidanceDocId) continue;
+    const mappedDocId = await resolveGuidanceDocRef(entry.guidanceDocId, entry.slugPath);
+    if (!mappedDocId) continue;
+    const updated = await ctx.deps.kernel.workspaceAuth.updateSpace(
+      ctx.principal.workspaceId,
+      spaceId,
+      { guidanceDocId: mappedDocId },
+    );
+    const idx = ctx.allSpaces.findIndex((space) => space.id === spaceId);
+    if (idx >= 0) ctx.allSpaces[idx] = updated;
+  }
+
+  // Archive deepest children first so parent-child ordering stays consistent.
+  const toArchive = createdManifestSpaces
+    .filter(({ entry }) => typeof entry.archivedAt === "string" && entry.archivedAt.length > 0)
+    .sort((a, b) => {
+      const depthDiff =
+        b.entry.slugPath.split("/").filter(Boolean).length -
+        a.entry.slugPath.split("/").filter(Boolean).length;
+      return depthDiff !== 0 ? depthDiff : a.entry.slugPath.localeCompare(b.entry.slugPath);
+    });
+  for (const { spaceId, entry } of toArchive) {
+    const archivedAt = entry.archivedAt;
+    if (typeof archivedAt !== "string" || archivedAt.length === 0) continue;
+    const archived = await ctx.deps.kernel.workspaceAuth.archiveSpace(
+      ctx.principal.workspaceId,
+      spaceId,
+    );
+    ctx.deps.kernel.sqlite
+      .query("UPDATE spaces SET archived_at = ? WHERE workspace_id = ? AND id = ?")
+      .run(archivedAt, ctx.principal.workspaceId, spaceId);
+    ctx.deps.kernel.sqlite
+      .query("UPDATE objects SET trashed_at = ? WHERE workspace_id = ? AND type_id = 'space' AND id = ?")
+      .run(archivedAt, ctx.principal.workspaceId, spaceId);
+    const preserved = { ...archived, archivedAt };
+    const idx = ctx.allSpaces.findIndex((space) => space.id === spaceId);
+    if (idx >= 0) ctx.allSpaces[idx] = preserved;
   }
 }
 
@@ -200,7 +266,7 @@ function projectImportSpaceTree(input: ProjectImportSpaceTreeInput): ImportSpace
       color: entry.color ?? null,
       defaultKind: entry.defaultKind ?? null,
       guidanceDocId: null,
-      sortOrder: 0,
+      sortOrder: entry.sortOrder ?? 0,
       archivedAt: null,
       createdAt: "",
       updatedAt: "",
@@ -269,10 +335,11 @@ export function findSpaceBySlugPath(
 export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportSpaceTree> {
   const createdSpaceIds: SpaceId[] = [];
   const schemaUpdatedSpaceIds: SpaceId[] = [];
+  const createdManifestSpaces: CreatedManifestSpaceRecord[] = [];
   const spaceByFolderPath = new Map<string, Space>([["", ctx.rootSpace]]);
   const ensureFolderSpace = buildFolderSpaceEnsurer(ctx, spaceByFolderPath, createdSpaceIds);
 
-  await materializeManifestSpaces(ctx, createdSpaceIds);
+  await materializeManifestSpaces(ctx, createdSpaceIds, createdManifestSpaces);
 
   for (const schemaPlan of ctx.bundle.schemas) {
     if (schemaPlan.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
@@ -297,7 +364,7 @@ export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportS
     schemaUpdatedSpaceIds.push(targetSpace.id);
   }
 
-  return { ensureFolderSpace, createdSpaceIds, schemaUpdatedSpaceIds };
+  return { ensureFolderSpace, createdSpaceIds, schemaUpdatedSpaceIds, createdManifestSpaces };
 }
 
 /**

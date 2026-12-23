@@ -77,11 +77,12 @@ export function usePopupBootAndDraft() {
       article: ExtractedArticle,
       baseTags: readonly string[],
       commentList?: ClipLookupResult["comments"],
+      options?: { readonly forceReplace?: boolean | undefined },
     ) => {
-      if (userEditedFormRef.current) return;
+      if (!options?.forceReplace && userEditedFormRef.current) return;
       const { renderClipTemplate } = await import("@inkade/clipper-core/templates");
       // Re-check after the async template module import so edits made mid-load are never clobbered.
-      if (userEditedFormRef.current) return;
+      if (!options?.forceReplace && userEditedFormRef.current) return;
       const plan = renderClipTemplate(tpl, {
         article,
         doc: parseArticleSnapshotDocument(article.htmlSnapshot),
@@ -145,8 +146,10 @@ export function usePopupBootAndDraft() {
       tab: WebExtTab,
       catalog: readonly ClipperTemplate[],
       baseTags: readonly string[],
+      options?: { readonly forceReplace?: boolean | undefined },
     ): Promise<PageExtractionBundle | null> => {
       if (!tab.id) return null;
+      const forceReplace = options?.forceReplace === true;
       patch({ extraction: { status: "extracting" } });
       resumeDraftSaving();
       try {
@@ -155,7 +158,7 @@ export function usePopupBootAndDraft() {
           sendMessageEnsuringScript<PageExtractionBundle>(tab.id, "content-extractor.js", {
             type: CLIPPER_MESSAGES.extractBundle,
           }),
-          tab.url ? loadPopupDraft(tab.url) : Promise.resolve(null),
+          !forceReplace && tab.url ? loadPopupDraft(tab.url) : Promise.resolve(null),
         ]);
         patch({ missingHostPermission: !hasPerm });
 
@@ -176,15 +179,25 @@ export function usePopupBootAndDraft() {
           url: bundle.article.url,
           schemaTypes: bundle.article.meta.schemaTypes,
         });
-        if (!userEditedFormRef.current) {
+        if (forceReplace || !userEditedFormRef.current) {
           if (matched.template) {
             patch({
               selectedTemplateId: matched.template.id,
               ...(matched.autoMatched ? { autoMatchedTemplateId: matched.template.id } : {}),
             });
-            await applyTemplatePreview(matched.template, bundle.article, baseTags);
+            await applyTemplatePreview(
+              matched.template,
+              bundle.article,
+              baseTags,
+              undefined,
+              forceReplace ? { forceReplace: true } : undefined,
+            );
           } else {
-            patch({ title: bundle.article.title, tagsList: [...baseTags] });
+            patch({
+              title: bundle.article.title,
+              tagsList: [...baseTags],
+              ...(forceReplace ? { bodyOverride: "", bodyEditedManually: false } : {}),
+            });
           }
         } else if (matched.template) {
           patch({

@@ -8,6 +8,7 @@ import type {
   EntityLinkReanchorStatus,
   EntityLinkRelationKind,
   ImportManifestDiagnostic,
+  InkadeWorkspaceSpaceManifestEntry,
   OpenEntityType,
   PdfAnnotation,
   PdfExtractedPage,
@@ -116,16 +117,7 @@ export interface ParsedSchemaFieldPlan {
   readonly spaceSlugPath?: string | undefined;
 }
 
-/** Output of the per-format parsers; the only input the commit stage reads. */
-export interface InkadeWorkspaceSpaceManifestEntry {
-  readonly id?: string | undefined;
-  readonly slugPath: string;
-  readonly name: string;
-  readonly slug: string;
-  readonly icon?: string | undefined;
-  readonly color?: string | undefined;
-  readonly defaultKind?: DocumentKind | undefined;
-}
+export type { InkadeWorkspaceSpaceManifestEntry };
 
 export interface ParsedDocumentAssetMetadata {
   readonly attachmentId: string;

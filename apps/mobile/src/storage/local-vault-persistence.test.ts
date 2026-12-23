@@ -750,6 +750,29 @@ describe("local vault persistence layer (S4.2 · K08)", () => {
       }
       expect(bindErr).toBeInstanceOf(LocalVaultBlobIntegrityError);
 
+      // EXT-34: explicit bindBlobToEntity persists task/document entityType even without tsk_ prefix,
+      // while legacy NULL entity_type infers "task" for tsk_* and "document" otherwise.
+      await session.blobs.bindBlobToEntity("att_heal_1", "task", "custom_task_id");
+      const explicitTaskBlob = await session.blobs.getBlobRecord("att_heal_1");
+      expect(explicitTaskBlob?.entityType).toBe("task");
+      expect(explicitTaskBlob?.documentId).toBe("custom_task_id");
+
+      await session.blobs.bindBlobToDocument("att_heal_2", "doc_wrapped");
+      const wrappedDocBlob = await session.blobs.getBlobRecord("att_heal_2");
+      expect(wrappedDocBlob?.entityType).toBe("document");
+      expect(wrappedDocBlob?.documentId).toBe("doc_wrapped");
+
+      await session.stores.executor.run(
+        "UPDATE local_pending_blobs SET entity_type = NULL, document_id = ? WHERE attachment_id = ?",
+        ["tsk_legacy_1", "att_heal_1"],
+      );
+      await session.stores.executor.run(
+        "UPDATE local_pending_blobs SET entity_type = NULL, document_id = ? WHERE attachment_id = ?",
+        ["doc_legacy_1", "att_heal_2"],
+      );
+      expect((await session.blobs.getBlobRecord("att_heal_1"))?.entityType).toBe("task");
+      expect((await session.blobs.getBlobRecord("att_heal_2"))?.entityType).toBe("document");
+
       // L6-P2-23: live canWrite + throwing isWriteAllowed fails closed
       expect(session.principal.canWrite).toBe(true);
       session.handle.setFrozen(true);

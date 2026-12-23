@@ -17,7 +17,7 @@ import {
   openEntityTypeSchema,
   type OpenEntityType,
 } from "../open-objects/types.ts";
-import { documentVisibilitySchema, isoTimestampSchema } from "./common.ts";
+import { documentVisibilitySchema, isoTimestampSchema, type DocumentKind } from "./common.ts";
 import { propertyFieldDefinitionSchema } from "./property-schema.ts";
 import { contentTrustTierSchema } from "./trust.ts";
 
@@ -206,6 +206,20 @@ export const workspaceBackupManifestSchema = z
   })
   .strict();
 export type WorkspaceBackupManifest = z.infer<typeof workspaceBackupManifestSchema>;
+
+/** Canonical `_inkade/spaces.json` manifest entry shared by export and import. */
+export interface InkadeWorkspaceSpaceManifestEntry {
+  readonly id?: string | undefined;
+  readonly slugPath: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly icon?: string | undefined;
+  readonly color?: string | undefined;
+  readonly defaultKind?: DocumentKind | undefined;
+  readonly sortOrder?: number | undefined;
+  readonly archivedAt?: string | null | undefined;
+  readonly guidanceDocId?: string | null | undefined;
+}
 
 /** Result surface returned by `ImportService` for a standalone-object section. */
 export interface StandaloneObjectImportReport {

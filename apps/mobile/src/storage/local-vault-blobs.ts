@@ -1,4 +1,4 @@
-import { ignoreExpectedError, sha256Hex } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ignoreExpectedError, sha256Hex } from "@inkade/core";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
 import {
   formatLocalVaultBlobStorageRef,
@@ -13,8 +13,53 @@ import { LocalVaultReadOnlyError, type LocalVaultStoreHandle } from "./local-vau
 const DEFAULT_LOCAL_VAULT_MAX_SINGLE_BLOB_BYTES = 32 * 1024 * 1024;
 const DEFAULT_LOCAL_VAULT_MAX_TOTAL_BLOB_BYTES = 256 * 1024 * 1024;
 
+export type LocalVaultBlobEntityType = "document" | "task";
+
+export function inferLocalVaultBlobEntityType(
+  entityType: string | null | undefined,
+  documentId: string | null | undefined,
+): LocalVaultBlobEntityType | null {
+  if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    return CORE_ENTITY_TYPES.byKey.Document;
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
+    return CORE_ENTITY_TYPES.byKey.Task;
+  }
+  if (!documentId) return null;
+  return documentId.startsWith("tsk_")
+    ? CORE_ENTITY_TYPES.byKey.Task
+    : CORE_ENTITY_TYPES.byKey.Document;
+}
+
+const migratedBlobExecutors = new WeakMap<SqliteExecutor, Promise<void>>();
+
+/**
+ * Idempotently adds the backward-compatible `entity_type TEXT` column to `local_pending_blobs`
+ * so task attachments are distinguished from document attachments without modifying
+ * `packages/sync-engine` schema initialization.
+ */
+export async function ensureLocalVaultBlobColumns(executor: SqliteExecutor): Promise<void> {
+  let pending = migratedBlobExecutors.get(executor);
+  if (!pending) {
+    pending = (async () => {
+      const columns = await executor.all<{ readonly name?: unknown }>(
+        "PRAGMA table_info(local_pending_blobs)",
+      );
+      if (!columns.some((col) => col.name === "entity_type")) {
+        await executor.exec("ALTER TABLE local_pending_blobs ADD COLUMN entity_type TEXT;");
+      }
+    })().catch((err) => {
+      migratedBlobExecutors.delete(executor);
+      throw err;
+    });
+    migratedBlobExecutors.set(executor, pending);
+  }
+  await pending;
+}
+
 export interface LocalVaultBlobRecord {
   readonly attachmentId: string;
+  readonly entityType: LocalVaultBlobEntityType | null;
   readonly documentId: string | null;
   readonly filename: string;
   readonly mimeType: string;
@@ -182,6 +227,7 @@ export interface LocalVaultBlobStoreOptions {
 
 export interface PutLocalVaultBlobInput {
   readonly attachmentId: string;
+  readonly entityType?: LocalVaultBlobEntityType | null | undefined;
   readonly documentId?: string | null | undefined;
   readonly filename: string;
   readonly mimeType: string;
@@ -191,6 +237,7 @@ export interface PutLocalVaultBlobInput {
 
 interface PendingBlobRow {
   readonly attachment_id: string;
+  readonly entity_type?: string | null | undefined;
   readonly document_id: string | null;
   readonly filename: string;
   readonly mime_type: string;
@@ -204,6 +251,7 @@ interface PendingBlobRow {
 function mapBlobRow(row: PendingBlobRow): LocalVaultBlobRecord {
   return {
     attachmentId: row.attachment_id,
+    entityType: inferLocalVaultBlobEntityType(row.entity_type, row.document_id),
     documentId: row.document_id,
     filename: row.filename,
     mimeType: row.mime_type,
@@ -393,6 +441,7 @@ export class LocalVaultBlobStore {
   putBlob(input: PutLocalVaultBlobInput): Promise<LocalVaultBlobRecord> {
     return this.runExclusive(async () => {
       this.assertWritable();
+      await ensureLocalVaultBlobColumns(this.executor);
       const byteSize = input.bytes.byteLength;
       if (byteSize > this.maxSingleBlobBytes) {
         throw new LocalVaultBlobIntegrityError(
@@ -442,13 +491,16 @@ export class LocalVaultBlobStore {
 
       const blobStorageRef = formatLocalVaultBlobStorageRef(this.vaultId, sha256);
       const createdAt = input.createdAt ?? new Date().toISOString();
+      const targetId = input.documentId ?? null;
+      const entityType = targetId ? inferLocalVaultBlobEntityType(input.entityType, targetId) : null;
       await runInLocalVaultTx(this.executor, async (tx) => {
         await tx.run(
           `INSERT INTO local_pending_blobs (
-            attachment_id, document_id, filename, mime_type, byte_size, sha256,
+            attachment_id, entity_type, document_id, filename, mime_type, byte_size, sha256,
             bytes_blob, status, created_at, orphaned_at, last_error, blob_storage_ref
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'local_ready', ?, NULL, NULL, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'local_ready', ?, NULL, NULL, ?)
           ON CONFLICT(attachment_id) DO UPDATE SET
+            entity_type = excluded.entity_type,
             document_id = excluded.document_id,
             filename = excluded.filename,
             mime_type = excluded.mime_type,
@@ -461,7 +513,8 @@ export class LocalVaultBlobStore {
             blob_storage_ref = excluded.blob_storage_ref`,
           [
             input.attachmentId,
-            input.documentId ?? null,
+            entityType,
+            targetId,
             input.filename,
             input.mimeType,
             byteSize,
@@ -475,7 +528,8 @@ export class LocalVaultBlobStore {
 
       return {
         attachmentId: input.attachmentId,
-        documentId: input.documentId ?? null,
+        entityType,
+        documentId: targetId,
         filename: input.filename,
         mimeType: input.mimeType,
         byteSize,
@@ -487,28 +541,38 @@ export class LocalVaultBlobStore {
     });
   }
 
-  bindBlobToDocument(attachmentId: string, documentId: string): Promise<void> {
+  bindBlobToEntity(
+    attachmentId: string,
+    entityType: LocalVaultBlobEntityType,
+    entityId: string,
+  ): Promise<void> {
     return this.runExclusive(async () => {
       this.assertWritable();
+      await ensureLocalVaultBlobColumns(this.executor);
       await runInLocalVaultTx(this.executor, async (tx) => {
         const res = await tx.run(
-          "UPDATE local_pending_blobs SET document_id = ? WHERE attachment_id = ?",
-          [documentId, attachmentId],
+          "UPDATE local_pending_blobs SET entity_type = ?, document_id = ? WHERE attachment_id = ?",
+          [entityType, entityId, attachmentId],
         );
         if (res.changes !== 1) {
           throw new LocalVaultBlobIntegrityError(
             attachmentId,
             "missing_file",
-            `Cannot bind missing blob "${attachmentId}" to document "${documentId}"`,
+            `Cannot bind missing blob "${attachmentId}" to ${entityType} "${entityId}"`,
           );
         }
       });
     });
   }
 
+  bindBlobToDocument(attachmentId: string, documentId: string): Promise<void> {
+    return this.bindBlobToEntity(attachmentId, "document", documentId);
+  }
+
   async getBlobRecord(attachmentId: string): Promise<LocalVaultBlobRecord | null> {
+    await ensureLocalVaultBlobColumns(this.executor);
     const row = await this.executor.get<PendingBlobRow>(
-      `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,
+      `SELECT attachment_id, entity_type, document_id, filename, mime_type, byte_size, sha256,
               blob_storage_ref, status, created_at
        FROM local_pending_blobs WHERE attachment_id = ?`,
       [attachmentId],
@@ -517,8 +581,9 @@ export class LocalVaultBlobStore {
   }
 
   async listBlobs(): Promise<LocalVaultBlobRecord[]> {
+    await ensureLocalVaultBlobColumns(this.executor);
     const rows = await this.executor.all<PendingBlobRow>(
-      `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,
+      `SELECT attachment_id, entity_type, document_id, filename, mime_type, byte_size, sha256,
               blob_storage_ref, status, created_at
        FROM local_pending_blobs ORDER BY created_at ASC, attachment_id ASC`,
     );

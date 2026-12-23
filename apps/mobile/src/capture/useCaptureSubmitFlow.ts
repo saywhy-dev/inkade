@@ -374,7 +374,9 @@ export function useCaptureSubmitFlow(params: UseCaptureSubmitFlowParams) {
       return;
     }
     const clipUrlMode = isCaptureClipUrlMode(formState.form.mode, formState.form.target);
-    if (!clipUrlMode && !cleanContent && !formState.stagedShareAttachment) {
+    const hasTaskTitle =
+      formState.form.mode === "task" && formState.form.title.trim().length > 0;
+    if (!clipUrlMode && !cleanContent && !hasTaskTitle && !formState.stagedShareAttachment) {
       showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
       return;
     }

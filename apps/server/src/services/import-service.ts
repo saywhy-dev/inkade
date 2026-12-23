@@ -45,12 +45,16 @@ import {
   commitStandaloneObjects,
   type StandaloneObjectCommitDeps,
 } from "./import/commit/standalone-objects.ts";
-import { commitImportedTasksAndRelations } from "./import/commit/tasks-and-relations.ts";
+import {
+  commitImportedTasksAndRelations,
+  resolveImportedGuidanceDocRef,
+} from "./import/commit/tasks-and-relations.ts";
 import {
   validateStandaloneObjectArchive,
   type ValidatedStandaloneArchive,
 } from "./import/standalone-object-zip.ts";
 import {
+  applyImportedSpaceMetadata,
   createSpaceTree,
   prewarmImportFolderSpaces,
   type ImportSpaceTree,
@@ -344,6 +348,17 @@ export class ImportService {
     const tasksAndRelations = await commitImportedTasksAndRelations(
       commitCtx,
       standalone ? new Map(Object.entries(standalone.objectIdMap)) : null,
+    );
+    await applyImportedSpaceMetadata(
+      commitCtx,
+      spaceTree.createdManifestSpaces,
+      (rawDocId, entryPath) =>
+        resolveImportedGuidanceDocRef(this.deps.kernel, commitCtx, rawDocId, {
+          layerKind: "space",
+          manifestPath: "_inkade/spaces.json",
+          entryPath,
+          label: "Space",
+        }),
     );
     // One coalesced `import.committed` poke, published only after pass 2 made the rebinds durable.
     await commitCtx.postCommit.flush(flushDeps);

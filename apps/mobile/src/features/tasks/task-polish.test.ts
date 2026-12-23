@@ -5,6 +5,7 @@ import {
   asThreadBindingId,
   asWorkflowStateId,
   asWorkspaceId,
+  isTaskCompleted,
   type TaskRecord,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
@@ -16,6 +17,7 @@ import {
   isTaskRecordDone,
   resolveTaskRowMicroIndicators,
 } from "./task-helpers.ts";
+import { buildLocalVaultTaskUpsertInput } from "./useMobileTaskActions.ts";
 
 function makeTask(overrides: {
   readonly descriptionMarkdown?: string | undefined;
@@ -145,5 +147,72 @@ describe("Tasks zero-task empty state copy", () => {
       expect(enUS.mobile.tasks[key].trim().length).toBeGreaterThan(0);
     }
     expect(enUS.mobile.tasks.emptyDescription).not.toBe(enUS.mobile.tasks.emptyCreateCta);
+  });
+});
+
+describe("EXT-42: buildLocalVaultTaskUpsertInput keeps completedAt aligned with statusId", () => {
+  test("sets ISO completedAt on done/completed status, clears on open status, honors explicit completedAt, and matches isTaskCompleted", () => {
+    const fixedNow = "2026-12-23T08:00:00.000Z";
+    const openTask = makeTask({ completedAt: null });
+
+    const movedDone = buildLocalVaultTaskUpsertInput(
+      openTask,
+      { statusId: asWorkflowStateId("done") },
+      { nowIso: fixedNow },
+    );
+    expect(movedDone.completedAt).toBe(fixedNow);
+    expect(movedDone.canceledAt).toBeNull();
+    expect(isTaskCompleted(movedDone)).toBe(true);
+
+    const movedCustomCompleted = buildLocalVaultTaskUpsertInput(
+      openTask,
+      { statusId: asWorkflowStateId("wst_shipped") },
+      { statusCategory: "completed", nowIso: fixedNow },
+    );
+    expect(movedCustomCompleted.completedAt).toBe(fixedNow);
+    expect(isTaskCompleted(movedCustomCompleted)).toBe(true);
+
+    const explicitNullOverride = buildLocalVaultTaskUpsertInput(
+      openTask,
+      { statusId: asWorkflowStateId("done"), completedAt: null },
+      { nowIso: fixedNow },
+    );
+    expect(explicitNullOverride.completedAt).toBeNull();
+    expect(isTaskCompleted(explicitNullOverride)).toBe(false);
+
+    const completedTask = makeTask({ completedAt: "2026-12-20T00:00:00.000Z" });
+    const reopened = buildLocalVaultTaskUpsertInput(
+      completedTask,
+      { statusId: asWorkflowStateId("todo") },
+      { nowIso: fixedNow },
+    );
+    expect(reopened.completedAt).toBeNull();
+    expect(reopened.canceledAt).toBeNull();
+    expect(isTaskCompleted(reopened)).toBe(false);
+
+    const untouched = buildLocalVaultTaskUpsertInput(
+      completedTask,
+      { dueDate: "2026-12-30" },
+      { nowIso: fixedNow },
+    );
+    expect(untouched.completedAt).toBe("2026-12-20T00:00:00.000Z");
+
+    const canceled = buildLocalVaultTaskUpsertInput(
+      completedTask,
+      { statusId: asWorkflowStateId("canceled") },
+      { nowIso: fixedNow },
+    );
+    expect(canceled.completedAt).toBeNull();
+    expect(canceled.canceledAt).toBe(fixedNow);
+    expect(isTaskCompleted(canceled)).toBe(true);
+
+    const uncanceled = buildLocalVaultTaskUpsertInput(
+      { ...completedTask, completedAt: null, canceledAt: fixedNow },
+      { statusId: asWorkflowStateId("in_progress") },
+      { nowIso: fixedNow },
+    );
+    expect(uncanceled.completedAt).toBeNull();
+    expect(uncanceled.canceledAt).toBeNull();
+    expect(isTaskCompleted(uncanceled)).toBe(false);
   });
 });

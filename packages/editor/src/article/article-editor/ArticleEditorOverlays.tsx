@@ -190,6 +190,7 @@ export function ArticleEditorOverlays({
 
       {lookupSelectionRange && onAiLookupStream && (
         <InlineLookupPopover
+          documentId={documentId}
           editor={editor}
           onClose={onCloseLookup}
           onLookupStream={onAiLookupStream}

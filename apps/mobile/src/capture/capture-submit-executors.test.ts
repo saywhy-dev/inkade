@@ -356,6 +356,36 @@ describe("capture task executor validates content, offline state, and title/body
       tone: "warning",
     });
   });
+
+  test("EXT-41: allows title-only task creation when cleanContent is empty", async () => {
+    const toasts = createToastSpy();
+    const created: LocalFirstCreateTaskInput[] = [];
+
+    const result = await executeTaskCapture({
+      cleanContent: "   ",
+      rawTitle: "Buy milk",
+      tags: ["errand"],
+      defaultSpaceId: asSpaceId("spc_tasks"),
+      client: createClient(),
+      isOnline: true,
+      showToast: toasts.showToast,
+      t: inkadeT,
+      createTask: (vars) => {
+        created.push(vars);
+        return Promise.resolve({ task: { id: asTaskId("tsk_title_only_1") } });
+      },
+    });
+
+    expect(result).toEqual({ ok: true, taskId: asTaskId("tsk_title_only_1") });
+    expect(created).toHaveLength(1);
+    expect(created[0]?.input).toMatchObject({
+      spaceId: "spc_tasks",
+      title: "Buy milk",
+      descriptionMarkdown: "",
+      tags: ["errand"],
+      parseQuickSyntax: false,
+    });
+  });
 });
 
 describe("capture URL clip executor keeps strict URL/offline guards", () => {

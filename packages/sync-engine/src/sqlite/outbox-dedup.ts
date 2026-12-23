@@ -25,7 +25,7 @@ interface RpcDedupRow {
 
 export interface RpcDedupDecisionOptions {
   readonly requestId: string;
-  readonly sessionGeneration: number;
+  readonly sessionGeneration?: number | undefined;
   readonly sentAtMs: number;
   readonly activeSessionGeneration?: number | undefined;
   readonly retentionMs?: number | undefined;
@@ -144,10 +144,16 @@ function validateGenerationAndWindow(
   nowMs: number,
 ): void {
   const activeGen = options.activeSessionGeneration;
+  if (activeGen !== undefined && !isSafeNonNegativeInteger(activeGen)) {
+    throw new SqliteRpcError(
+      "RPC_STALE_GENERATION",
+      `Rejected invalid active RPC generation ${String(activeGen)} for request ${options.requestId}`,
+    );
+  }
   if (
-    !isSafeNonNegativeInteger(options.sessionGeneration) ||
-    (activeGen !== undefined &&
-      (!isSafeNonNegativeInteger(activeGen) || options.sessionGeneration < activeGen))
+    options.sessionGeneration !== undefined &&
+    (!isSafeNonNegativeInteger(options.sessionGeneration) ||
+      (activeGen !== undefined && options.sessionGeneration < activeGen))
   ) {
     throw new SqliteRpcError(
       "RPC_STALE_GENERATION",
@@ -222,13 +228,28 @@ export async function executeWithRpcDedupLedger<T>(
         `RPC request "${options.requestId}" dedup record expired after ${retentionMs}ms`,
       );
     }
-    if (
-      !isSafeNonNegativeInteger(existing.sessionGeneration) ||
-      existing.sessionGeneration !== options.sessionGeneration
-    ) {
+    if (!isSafeNonNegativeInteger(existing.sessionGeneration)) {
       throw new SqliteRpcError(
         "RPC_STALE_GENERATION",
-        `RPC request "${options.requestId}" generation ${options.sessionGeneration} mismatched ledger generation ${existing.sessionGeneration}`,
+        `RPC request "${options.requestId}" recorded invalid ledger generation ${String(existing.sessionGeneration)}`,
+      );
+    }
+    if (options.sessionGeneration !== undefined) {
+      if (existing.sessionGeneration !== options.sessionGeneration) {
+        throw new SqliteRpcError(
+          "RPC_STALE_GENERATION",
+          `RPC request "${options.requestId}" generation ${options.sessionGeneration} mismatched ledger generation ${existing.sessionGeneration}`,
+        );
+      }
+    } else if (
+      options.activeSessionGeneration !== undefined &&
+      existing.sessionGeneration < options.activeSessionGeneration
+    ) {
+      // Implicit (direct-path) retries align to the ledger generation when it is still active,
+      // while strictly rejecting records from an older superseded session generation.
+      throw new SqliteRpcError(
+        "RPC_STALE_GENERATION",
+        `RPC request "${options.requestId}" ledger generation ${existing.sessionGeneration} (< active ${options.activeSessionGeneration})`,
       );
     }
   }
@@ -254,7 +275,7 @@ export async function executeWithRpcDedupLedger<T>(
   if (ledger.putRpcDedup) {
     await ledger.putRpcDedup({
       requestId: options.requestId,
-      sessionGeneration: options.sessionGeneration,
+      sessionGeneration: options.sessionGeneration ?? options.activeSessionGeneration ?? 0,
       resultJson: JSON.stringify(result ?? null),
       createdAt: nowMs,
     });

@@ -1,6 +1,7 @@
 import {
   ACTOR_TYPES,
   AUDIT_PRINCIPAL_KINDS,
+  CONTENT_TRUST_TIERS,
   asDocumentId,
   asOutlineNodeId,
   asProjectId,
@@ -176,38 +177,55 @@ function resolveProjectDocumentRef(
   return undefined;
 }
 
-async function resolveProjectGuidanceDocRef(
+/**
+ * Shared zero-escalation guidance resolver for imported Projects and Spaces.
+ * Only an owner user importing an already `owner_authored` article whose sole rejection is
+ * `missing_attestation` may auto-attest; untrusted sources (`external_clip`, `agent_authored`, etc.)
+ * are never escalated and fail closed with an error diagnostic driving `completeness: "partial"`.
+ */
+export async function resolveImportedGuidanceDocRef(
   kernel: InkadeDbKernel,
   ctx: ImportCommitContext,
   rawDocId: string | undefined,
-  entryPath: string,
+  options: {
+    readonly layerKind: "space" | "project";
+    readonly manifestPath: ImportManifestDiagnostic["manifestPath"];
+    readonly entryPath: string;
+    readonly label: string;
+  },
 ): Promise<DocumentId | undefined> {
   if (!rawDocId) return undefined;
+  const recordDiag = (
+    code: ImportManifestDiagnostic["code"],
+    message: string,
+  ): void => {
+    recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+      manifestPath: options.manifestPath,
+      severity: "error",
+      code,
+      entryPath: options.entryPath,
+      message,
+    });
+  };
   const mapped = ctx.importedDocIdBySourceId.get(rawDocId);
   if (!mapped) {
-    recordTasksDiagnostic(
-      ctx,
-      entryPath,
-      "error",
+    recordDiag(
       "missing_document",
-      "Project referenced a guidance document absent from this backup; restored without that guidance link.",
+      `${options.label} referenced a guidance document absent from this backup; restored without that guidance link.`,
     );
     return undefined;
   }
   const doc = await kernel.proseTree.getDocumentById(ctx.principal.workspaceId, mapped);
   if (!doc || doc.trashedAt !== null || doc.kind !== DOCUMENT_KINDS.byKey.Article) {
-    recordTasksDiagnostic(
-      ctx,
-      entryPath,
-      "error",
+    recordDiag(
       "invalid_entry",
-      "Project guidance document is missing, trashed, or not an article; restored without that guidance link.",
+      `${options.label} guidance document is missing, trashed, or not an article; restored without that guidance link.`,
     );
     return undefined;
   }
   const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
   const rejection = validateGuidanceAttestation({
-    layerKind: "project",
+    layerKind: options.layerKind,
     scopeId: doc.id,
     docId: doc.id,
     title: doc.title,
@@ -220,13 +238,15 @@ async function resolveProjectGuidanceDocRef(
     documentKind: doc.kind,
   });
   if (!rejection) return mapped;
-  if (!isWorkspaceOwnerPrincipal(ctx.principal) || ctx.principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
-    recordTasksDiagnostic(
-      ctx,
-      entryPath,
-      "error",
+  const canAutoAttest =
+    rejection.reason === "missing_attestation" &&
+    doc.trustTier === CONTENT_TRUST_TIERS.byKey.OwnerAuthored &&
+    isWorkspaceOwnerPrincipal(ctx.principal) &&
+    ctx.principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User;
+  if (!canAutoAttest) {
+    recordDiag(
       "invalid_entry",
-      "Project guidance document is not owner-attested and cannot be attested by this importer; restored without that guidance link.",
+      `${options.label} guidance document rejected (${rejection.reason}) and cannot be auto-attested without escalating trust tier; restored without that guidance link.`,
     );
     return undefined;
   }
@@ -244,15 +264,26 @@ async function resolveProjectGuidanceDocRef(
     );
     return mapped;
   } catch (err) {
-    recordTasksDiagnostic(
-      ctx,
-      entryPath,
-      "error",
+    recordDiag(
       "invalid_entry",
-      `Project guidance document could not be restored: ${err instanceof Error ? err.message : String(err)}`,
+      `${options.label} guidance document could not be restored: ${err instanceof Error ? err.message : String(err)}`,
     );
     return undefined;
   }
+}
+
+async function resolveProjectGuidanceDocRef(
+  kernel: InkadeDbKernel,
+  ctx: ImportCommitContext,
+  rawDocId: string | undefined,
+  entryPath: string,
+): Promise<DocumentId | undefined> {
+  return resolveImportedGuidanceDocRef(kernel, ctx, rawDocId, {
+    layerKind: "project",
+    manifestPath: "_inkade/tasks.json",
+    entryPath,
+    label: "Project",
+  });
 }
 
 function orderTasksTopologically(

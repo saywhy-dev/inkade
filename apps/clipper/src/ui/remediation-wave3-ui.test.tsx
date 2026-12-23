@@ -478,4 +478,116 @@ describe("Wave 3B Lane 2 UI hook remediations", () => {
     expect(ctrl.capture.mirrorImages).toBe(prevMirror);
     webExt!.sync.set = origSyncSet;
   });
+
+  test("EXT-33: dirty form confirm-replace clears dirty flag before applying template or reextracting", async () => {
+    const env = setupDom();
+    restoreDom = env.restore;
+    const article = makeSampleArticle({ url: "https://example.com/ext33", title: "Fresh Extracted" });
+    usePopupStore.setState({
+      activeTab: { id: 7, url: article.url, title: article.title },
+      extraction: { status: "ready", article },
+      title: "Dirty User Title",
+      tagsList: ["dirty-tag"],
+      bodyOverride: "Dirty manual body",
+      bodyEditedManually: true,
+      selectedTemplateId: "tpl_a",
+      templates: [
+        { id: "tpl_a", name: "A" } as never,
+        { id: "tpl_b", name: "B" } as never,
+      ],
+      status: null,
+    });
+
+    const editedRef = createRef<boolean>() as MutableRefObject<boolean>;
+    editedRef.current = true;
+    let discardCalls = 0;
+    const seenTemplateCalls: Array<{
+      readonly refAtCall: boolean;
+      readonly forceReplace: boolean | undefined;
+    }> = [];
+    const seenExtractCalls: Array<{
+      readonly refAtCall: boolean;
+      readonly forceReplace: boolean | undefined;
+    }> = [];
+    let api!: ReturnType<typeof usePopupActions>;
+
+    function Harness() {
+      api = usePopupActions({
+        userEditedFormRef: editedRef,
+        markUserEdited: () => {
+          editedRef.current = true;
+        },
+        discardDraft: () => {
+          discardCalls += 1;
+        },
+        applyTemplatePreview: (_tpl, _art, _base, _comments, options) => {
+          seenTemplateCalls.push({
+            refAtCall: editedRef.current,
+            forceReplace: options?.forceReplace,
+          });
+          if (!options?.forceReplace && editedRef.current) return;
+          usePopupStore.getState().patch({
+            title: "Template B Title",
+            tagsList: ["tpl-b"],
+            bodyOverride: "",
+            bodyEditedManually: false,
+          });
+        },
+        extractFromTab: async (_tab, _catalog, _base, options) => {
+          seenExtractCalls.push({
+            refAtCall: editedRef.current,
+            forceReplace: options?.forceReplace,
+          });
+          if (options?.forceReplace || !editedRef.current) {
+            usePopupStore.getState().patch({
+              title: "Fresh Extracted",
+              tagsList: [],
+              bodyOverride: "",
+              bodyEditedManually: false,
+            });
+          }
+          return Promise.resolve({ article, selection: null, selectionMarkdown: "" });
+        },
+      });
+      return null;
+    }
+
+    root = createRoot(env.rootEl);
+    act(() => {
+      root?.render(<Harness />);
+    });
+
+    // Confirm template replace while dirty -> ref cleared BEFORE applyTemplatePreview runs.
+    act(() => {
+      api.handleSelectTemplate("tpl_b");
+    });
+    expect(api.pendingReplaceKind).toBe("template");
+    await act(async () => {
+      api.handleConfirmReplace();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(seenTemplateCalls).toEqual([{ refAtCall: false, forceReplace: true }]);
+    expect(usePopupStore.getState().title).toBe("Template B Title");
+    expect(usePopupStore.getState().tagsList).toEqual(["tpl-b"]);
+    expect(usePopupStore.getState().bodyEditedManually).toBe(false);
+    expect(api.pendingReplaceKind).toBeNull();
+
+    // Mark dirty again and confirm reextract -> ref cleared BEFORE extractFromTab runs and draft discarded.
+    editedRef.current = true;
+    usePopupStore.getState().patch({ title: "Dirty Again", bodyEditedManually: true });
+    act(() => {
+      api.handleRequestReextract();
+    });
+    expect(api.pendingReplaceKind).toBe("reextract");
+    await act(async () => {
+      api.handleConfirmReplace();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(seenExtractCalls).toEqual([{ refAtCall: false, forceReplace: true }]);
+    expect(usePopupStore.getState().title).toBe("Fresh Extracted");
+    expect(discardCalls).toBe(1);
+    expect(api.pendingReplaceKind).toBeNull();
+  });
 });

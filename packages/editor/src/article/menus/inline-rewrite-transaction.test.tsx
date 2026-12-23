@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInkadeBaseExtensions } from "../../index.ts";
 import { ArticleEditor } from "../ArticleEditor.tsx";
+import { ArticleEditorOverlays } from "../article-editor/ArticleEditorOverlays.tsx";
 import { createArticleEditorExtensions } from "../extensions/index.ts";
 import {
   flushEditorTasks,
@@ -814,5 +815,67 @@ describe("inline-rewrite-transaction & InlineLookupPopover", () => {
       await Promise.resolve();
     });
     expect(editor.getText()).toBe("Hello polished world.");
+  });
+
+  it("EXT-38: ArticleEditorOverlays forwards documentId to InlineLookupPopover so doc switches abort and close", async () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Lookup target sentence.</p>",
+    });
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    const surfaceRef = { current: editorHost };
+    let activeSignal: AbortSignal | null = null;
+    let closeCount = 0;
+
+    const renderOverlays = async (documentId: string) => {
+      await act(async () => {
+        mountRoot.render(
+          <InkadeI18nProvider locale="en-US">
+            <ArticleEditorOverlays
+              activeTriggerItems={[]}
+              aiSelectionRange={null}
+              contextMenuState={null}
+              creatingMentionDoc={false}
+              docTitle="Overlay Test"
+              documentId={documentId}
+              editor={editor!}
+              editorSurfaceRef={surfaceRef}
+              isMarqueeDragging={false}
+              lookupSelectionRange={{ from: 1, to: 7, text: "Lookup" }}
+              onAiLookupStream={({ signal }) => {
+                activeSignal = signal;
+                return new Promise<string>(() => undefined);
+              }}
+              onCloseAiMenu={() => {}}
+              onCloseContextMenu={() => {}}
+              onCloseLookup={() => {
+                closeCount += 1;
+              }}
+              onDraggingChange={() => {}}
+              onHoverTriggerIndex={() => {}}
+              onOpenAiMenu={() => {}}
+              onOpenLookup={() => {}}
+              onSelectTriggerIndex={() => {}}
+              triggerMatch={null}
+              triggerSelectedIdx={0}
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await renderOverlays("doc_ext38_a");
+    expect(activeSignal).not.toBeNull();
+    expect(activeSignal!.aborted).toBe(false);
+    expect(closeCount).toBe(0);
+
+    await renderOverlays("doc_ext38_b");
+    expect(activeSignal!.aborted).toBe(true);
+    expect(closeCount).toBe(1);
   });
 });

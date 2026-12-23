@@ -141,7 +141,7 @@ describe("replica inbox feed viewer filtering and count deltas", () => {
       thread_waiting: 1,
       comment_reply: 2,
       commentUnread: 1,
-      actionableCount: 3,
+      actionableCount: 5,
     });
   });
 
@@ -224,7 +224,112 @@ describe("replica inbox feed viewer filtering and count deltas", () => {
       thread_waiting: 0,
       comment_reply: 1,
       commentUnread: 1,
-      actionableCount: 1,
+      actionableCount: 2,
     });
+  });
+
+  test("EXT-37 read flips update actionableCount only for triage/thread_waiting, not agent_update", async () => {
+    const qc = makeQueryClient();
+    const replicaStore = new MemoryReplicaStore("inbox_feed_ext37_actionable");
+    const agentDocId = asDocumentId("doc_agent_upd");
+    const triageDocId = asDocumentId("doc_triage_flip");
+    const agentDocV1 = makeTestDocument({
+      id: agentDocId,
+      spaceId: SPACE_ID,
+      version: 1,
+      unreadAgentUpdate: true,
+    });
+    const triageDocV1 = makeTestDocument({
+      id: triageDocId,
+      spaceId: SPACE_ID,
+      version: 1,
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
+    });
+    const feedKey = inkadeQueryKeys.inboxFeed({});
+    qc.setQueryData<InboxFeedResponse>(feedKey, {
+      items: [
+        {
+          kind: "agent_update",
+          id: `agent_update:${agentDocId}`,
+          documentId: agentDocId,
+          spaceId: SPACE_ID,
+          documentKind: "article",
+          title: agentDocV1.title,
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+          document: agentDocV1,
+        },
+        {
+          kind: "triage",
+          id: `triage:${triageDocId}`,
+          documentId: triageDocId,
+          spaceId: SPACE_ID,
+          documentKind: "article",
+          title: triageDocV1.title,
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+          document: triageDocV1,
+        },
+      ],
+      nextCursor: null,
+      counts: {
+        total: 2,
+        unread: 2,
+        triage: 1,
+        agent_update: 1,
+        thread_waiting: 0,
+        comment_reply: 0,
+        commentUnread: 0,
+        actionableCount: 1,
+      },
+    });
+
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${agentDocId}`,
+        entityType: "document",
+        entityId: agentDocId,
+        spaceId: SPACE_ID,
+        scopeRootType: "document",
+        scopeRootId: agentDocId,
+        syncSeq: 2,
+        version: 2,
+        updatedAt: "2026-12-23T01:00:00.000Z",
+        data: { ...agentDocV1, version: 2, unreadAgentUpdate: false },
+      },
+    ]);
+    await syncInboxFeedCachesFromReplica(qc, replicaStore, {
+      online: true,
+      pulledDocumentIds: new Set([agentDocId]),
+    });
+    const afterAgentRead = qc.getQueryData<InboxFeedResponse>(feedKey);
+    expect(afterAgentRead?.counts.unread).toBe(1);
+    expect(afterAgentRead?.counts.actionableCount).toBe(1);
+
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${triageDocId}`,
+        entityType: "document",
+        entityId: triageDocId,
+        spaceId: SPACE_ID,
+        scopeRootType: "document",
+        scopeRootId: triageDocId,
+        syncSeq: 3,
+        version: 2,
+        updatedAt: "2026-12-23T02:00:00.000Z",
+        data: {
+          ...triageDocV1,
+          version: 2,
+          triage: { archived: true, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
+        },
+      },
+    ]);
+    await syncInboxFeedCachesFromReplica(qc, replicaStore, {
+      online: true,
+      pulledDocumentIds: new Set([triageDocId]),
+    });
+    const afterTriageRead = qc.getQueryData<InboxFeedResponse>(feedKey);
+    expect(afterTriageRead?.counts.unread).toBe(0);
+    expect(afterTriageRead?.counts.actionableCount).toBe(0);
   });
 });

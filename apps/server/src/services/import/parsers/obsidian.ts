@@ -62,6 +62,65 @@ interface InkadeExportIndex {
   readonly outlineNodeIdsByDocumentPath: ReadonlyMap<string, readonly string[]>;
 }
 
+function parseOptionalSpaceMeta(
+  item: Record<string, unknown>,
+  reportInvalid: (field: string) => void,
+): Pick<InkadeWorkspaceSpaceManifestEntry, "sortOrder" | "archivedAt" | "guidanceDocId"> {
+  const out: { sortOrder?: number; archivedAt?: string | null; guidanceDocId?: string | null } = {};
+  if (item.sortOrder !== undefined) {
+    if (typeof item.sortOrder === "number" && Number.isSafeInteger(item.sortOrder)) out.sortOrder = item.sortOrder;
+    else reportInvalid("sortOrder");
+  }
+  if (item.archivedAt === null) out.archivedAt = null;
+  else if (item.archivedAt !== undefined) {
+    if (typeof item.archivedAt === "string" && !Number.isNaN(Date.parse(item.archivedAt))) out.archivedAt = item.archivedAt;
+    else reportInvalid("archivedAt");
+  }
+  if (item.guidanceDocId === null) out.guidanceDocId = null;
+  else if (item.guidanceDocId !== undefined) {
+    if (typeof item.guidanceDocId === "string" && item.guidanceDocId.trim().length > 0) out.guidanceDocId = item.guidanceDocId.trim();
+    else reportInvalid("guidanceDocId");
+  }
+  return out;
+}
+
+function parseSpaceManifestEntry(
+  value: unknown,
+  index: number,
+  warnings: string[],
+  diagnostics: ImportManifestDiagnostic[],
+): InkadeWorkspaceSpaceManifestEntry | null {
+  const report = (entryPath: string, itemId: string | undefined, message: string): void =>
+    recordImportDiagnostic(diagnostics, warnings, {
+      manifestPath: INKADE_SPACE_MANIFEST_PATH, severity: "error", code: "invalid_entry", entryPath,
+      ...(itemId ? { itemId } : {}), message,
+    });
+  if (!isPlainRecord(value)) {
+    report(`[${index}]`, undefined, `Invalid space manifest entry at index ${index}: expected an object.`);
+    return null;
+  }
+  const slugPath = typeof value.slugPath === "string" ? value.slugPath.trim() : "";
+  const name = typeof value.name === "string" ? value.name.trim() : "";
+  const itemId = typeof value.id === "string" && value.id.trim() ? value.id.trim() : undefined;
+  if (!slugPath || !name) {
+    report(slugPath || `[${index}]`, itemId, `Invalid space manifest entry at index ${index}: missing slugPath or name.`);
+    return null;
+  }
+  const reportField = (field: string): void =>
+    report(slugPath, itemId, `Invalid space manifest ${field} at entry "${slugPath}".`);
+  const defaultKindParsed = value.defaultKind === undefined ? null : documentKindSchema.safeParse(value.defaultKind);
+  if (defaultKindParsed !== null && !defaultKindParsed.success) reportField("defaultKind");
+  const slug = typeof value.slug === "string" ? value.slug.trim() : "";
+  return {
+    ...(itemId ? { id: itemId } : {}),
+    slugPath, name, slug,
+    ...(typeof value.icon === "string" ? { icon: value.icon } : {}),
+    ...(typeof value.color === "string" ? { color: value.color } : {}),
+    ...(defaultKindParsed?.success ? { defaultKind: defaultKindParsed.data } : {}),
+    ...parseOptionalSpaceMeta(value, reportField),
+  };
+}
+
 /** Reads the optional manifest emitted by Inkade's own full-workspace ZIP exports. */
 function readInkadeSpaceManifest(
   entries: readonly ZipEntryFile[],
@@ -76,61 +135,8 @@ function readInkadeSpaceManifest(
     const bySlugPath = new Map<string, InkadeWorkspaceSpaceManifestEntry>();
     const manifestEntries: InkadeWorkspaceSpaceManifestEntry[] = [];
     for (let index = 0; index < parsed.length; index += 1) {
-      const value: unknown = parsed[index];
-      if (!isPlainRecord(value)) {
-        recordImportDiagnostic(diagnostics, warnings, {
-          manifestPath: INKADE_SPACE_MANIFEST_PATH,
-          severity: "error",
-          code: "invalid_entry",
-          entryPath: `[${index}]`,
-          message: `Invalid space manifest entry at index ${index}: expected an object.`,
-        });
-        continue;
-      }
-      const item = value;
-      if (
-        typeof item.slugPath !== "string" ||
-        !item.slugPath.trim() ||
-        typeof item.name !== "string" ||
-        !item.name.trim()
-      ) {
-        recordImportDiagnostic(diagnostics, warnings, {
-          manifestPath: INKADE_SPACE_MANIFEST_PATH,
-          severity: "error",
-          code: "invalid_entry",
-          entryPath: typeof item.slugPath === "string" && item.slugPath.trim()
-            ? item.slugPath.trim()
-            : `[${index}]`,
-          ...(typeof item.id === "string" && item.id.trim() ? { itemId: item.id.trim() } : {}),
-          message: `Invalid space manifest entry at index ${index}: missing slugPath or name.`,
-        });
-        continue;
-      }
-      const defaultKindParsed =
-        item.defaultKind === undefined ? null : documentKindSchema.safeParse(item.defaultKind);
-      if (defaultKindParsed !== null && !defaultKindParsed.success) {
-        recordImportDiagnostic(diagnostics, warnings, {
-          manifestPath: INKADE_SPACE_MANIFEST_PATH,
-          severity: "error",
-          code: "invalid_entry",
-          entryPath: item.slugPath.trim(),
-          ...(typeof item.id === "string" && item.id.trim() ? { itemId: item.id.trim() } : {}),
-          message: `Invalid space manifest defaultKind at entry "${item.slugPath.trim()}".`,
-        });
-      }
-      let itemSlug = "";
-      if (typeof item.slug === "string" && item.slug.trim()) {
-        itemSlug = item.slug.trim();
-      }
-      const entry: InkadeWorkspaceSpaceManifestEntry = {
-        ...(typeof item.id === "string" && item.id.trim() ? { id: item.id.trim() } : {}),
-        slugPath: item.slugPath.trim(),
-        name: item.name.trim(),
-        slug: itemSlug,
-        ...(typeof item.icon === "string" ? { icon: item.icon } : {}),
-        ...(typeof item.color === "string" ? { color: item.color } : {}),
-        ...(defaultKindParsed?.success ? { defaultKind: defaultKindParsed.data } : {}),
-      };
+      const entry = parseSpaceManifestEntry(parsed[index], index, warnings, diagnostics);
+      if (!entry) continue;
       bySlugPath.set(entry.slugPath.toLowerCase(), entry);
       manifestEntries.push(entry);
     }

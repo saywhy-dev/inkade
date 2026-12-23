@@ -507,6 +507,7 @@ function buildAuthorizedSpaceManifest(
   allSpaces: readonly Space[],
   spacePaths: ReadonlyMap<SpaceId, string>,
   exportedSpaceIds: ReadonlySet<SpaceId>,
+  exportedDocumentIds: ReadonlySet<DocumentId>,
 ): readonly InkadeWorkspaceSpaceManifestEntry[] {
   const isUnrestrictedScope = hasUnrestrictedEntityReadScope(principal);
   const allowedSpaceIds = isUnrestrictedScope ? "*" : resolveAllowedSpaceIds(principal.scope, allSpaces);
@@ -517,6 +518,13 @@ function buildAuthorizedSpaceManifest(
       slugPath: spacePaths.get(space.id) ?? space.slug,
       name: space.name,
       slug: space.slug,
+      sortOrder: space.sortOrder,
+      archivedAt: space.archivedAt,
+      guidanceDocId:
+        space.guidanceDocId !== null &&
+        (isUnrestrictedScope || exportedDocumentIds.has(space.guidanceDocId))
+          ? space.guidanceDocId
+          : null,
       ...(space.icon ? { icon: space.icon } : {}),
       ...(space.color ? { color: space.color } : {}),
       ...(space.defaultKind ? { defaultKind: space.defaultKind } : {}),
@@ -813,6 +821,7 @@ export class ExportService {
       allSpaces,
       spacePaths,
       exportedSpaceIds,
+      new Set(plannedDocs.map((planned) => planned.documentId)),
     );
     if (spaceManifest.length > 0) {
       files["_inkade/spaces.json"] = encoder.encode(JSON.stringify(spaceManifest, null, 2));

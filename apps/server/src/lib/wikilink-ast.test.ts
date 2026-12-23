@@ -41,4 +41,32 @@ describe("apps/server Obsidian WikiLink AST parser & rewriter", () => {
     expect(rewritten.markdown).toContain("`[[Should Stay Untouched]]`");
     expect(rewritten.markdown).toContain("[[Also Untouched Inside Fence]]");
   });
+
+  test("EXT-28 balanced scanning parses nested bracket aliases and HTML blocks/comments", () => {
+    const md = [
+      "Nested [[Secret Plan|see [note]]] and [[Secret Plan|[[Public Doc]]]].",
+      "",
+      "<p>[[Secret Plan]]</p>",
+      "",
+      "<!-- [[Comment Secret]] -->",
+    ].join("\n");
+
+    const parsedDefault = parseObsidianWikiLinks(md);
+    expect(parsedDefault.map((item) => ({ target: item.target, alias: item.alias }))).toEqual([
+      { target: "Secret Plan", alias: "see [note]" },
+      { target: "Secret Plan", alias: "[[Public Doc]]" },
+      { target: "Secret Plan", alias: null },
+    ]);
+
+    const parsedWithComments = parseObsidianWikiLinks(md, { includeHtmlComments: true });
+    expect(parsedWithComments.map((item) => item.target)).toEqual([
+      "Secret Plan",
+      "Secret Plan",
+      "Secret Plan",
+      "Comment Secret",
+    ]);
+
+    const unclosed = parseObsidianWikiLinks("[[unclosed [[Secret Plan]] and [[ ]][[Second Secret]]");
+    expect(unclosed.map((item) => item.target)).toEqual(["Secret Plan", "Second Secret"]);
+  });
 });

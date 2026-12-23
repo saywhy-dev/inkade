@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { asSpaceId, type Space, type WorkspaceSummary } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, createCookieFetch, startTestServer } from "../../test/harness.ts";
 
@@ -411,5 +412,70 @@ describe("GET /api/v1/session/boot (single-RTT 6-state contract)", () => {
     expect(forbiddenBody.authenticated).toBe(false);
     expect(forbiddenBody.authStatus).toBe("forbidden");
     assertNoPrivatePayloadLeak(forbiddenBody, forbiddenRaw, []);
+  });
+
+  test("EXT-32 allows creating/updating tokens with allowedTrustTiers: [] and enforces fail-closed deny-all", async () => {
+    const { baseUrl } = await startTestServer({
+      prefix: "inkade-ext32-trust-empty-",
+      localAutoAuth: true,
+    });
+    const docCreateRes = await fetch(`${baseUrl}/api/v1/documents`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "EXT32 Visible Owner Doc",
+        contentMarkdown: "Must be hidden from allowedTrustTiers: [] token.",
+      }),
+    });
+    expect(docCreateRes.status).toBe(201);
+
+    const createRes = await fetch(`${baseUrl}/api/v1/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "ext32-deny-all",
+        scope: {
+          permission: "read",
+          spaceIds: "*",
+          includeDescendants: true,
+          allowedTrustTiers: [],
+          denyHardDelete: true,
+        },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      readonly token: { readonly id: string; readonly scope: { readonly allowedTrustTiers?: readonly string[] } };
+      readonly rawToken: string;
+    };
+    expect(created.token.scope.allowedTrustTiers).toEqual([]);
+
+    const updateRes = await fetch(`${baseUrl}/api/v1/tokens/${created.token.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        scope: {
+          permission: "write",
+          spaceIds: "*",
+          includeDescendants: true,
+          allowedTrustTiers: [],
+          denyHardDelete: true,
+        },
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as {
+      readonly token: { readonly scope: { readonly allowedTrustTiers?: readonly string[] } };
+    };
+    expect(updated.token.scope.allowedTrustTiers).toEqual([]);
+
+    const listRes = await fetch(`${baseUrl}/api/v1/documents`, {
+      headers: { authorization: `Bearer ${created.rawToken}` },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { readonly documents: readonly unknown[] };
+    expect(listBody.documents).toEqual([]);
   });
 });

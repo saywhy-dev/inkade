@@ -1,4 +1,4 @@
-import { CORE_ENTITY_TYPES, ignoreExpectedError, sha256Hex } from "@inkade/core";
+import { ignoreExpectedError, sha256Hex } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   isSameMigrationBindingTuple,
@@ -7,7 +7,11 @@ import {
   type MigrationBlobMapRow,
   type MigrationRunRow,
 } from "../storage/first-bind-migration-store.ts";
-import type { LocalVaultBlobStore } from "../storage/local-vault-blobs.ts";
+import {
+  inferLocalVaultBlobEntityType,
+  type LocalVaultBlobEntityType,
+  type LocalVaultBlobStore,
+} from "../storage/local-vault-blobs.ts";
 import { resolveLocalVaultPaths, type LocalVaultId } from "../storage/local-vault-id.ts";
 import {
   readLocalVaultRegistry,
@@ -89,8 +93,9 @@ export interface FirstBindMigrationDeps {
   readonly bindBlob?: ((input: {
     readonly localBlobId: string;
     readonly remoteBlobId: string;
-    readonly localDocumentId: string;
-    readonly remoteDocumentId: string;
+    readonly entityType: LocalVaultBlobEntityType;
+    readonly localEntityId: string;
+    readonly remoteEntityId: string;
   }) => Promise<void>) | undefined;
   readonly commitEntity: (input: {
     readonly idempotencyKey: string;
@@ -100,6 +105,11 @@ export interface FirstBindMigrationDeps {
     readonly blobIdMap: ReadonlyMap<string, string>;
     readonly entityIdMap: ReadonlyMap<string, string>;
   }) => Promise<{ readonly remoteId: string }>;
+  readonly applyDeferredLifecycle?: ((input: {
+    readonly entities: readonly StoredSyncEntity[];
+    readonly blobIdMap: ReadonlyMap<string, string>;
+    readonly entityIdMap: ReadonlyMap<string, string>;
+  }) => Promise<void>) | undefined;
   readonly readbackCounts: () => Promise<MigrationEntityCounts>;
   readonly onAtomicSwitch?: ((binding: FirstBindMigrationBindingTuple) => Promise<void>) | undefined;
 }
@@ -383,24 +393,28 @@ async function runStageBindBlobs(
   for (const row of persistedMaps) {
     mapByLocalId.set(row.localBlobId, row);
   }
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
   for (const record of blobRecords) {
     if (!record.documentId) continue;
+    const entityType = inferLocalVaultBlobEntityType(record.entityType, record.documentId);
+    if (!entityType) continue;
     const prev = mapByLocalId.get(record.attachmentId);
     if (prev?.status === "bound" && prev.remoteBlobId) continue;
     const remoteBlobId = blobIdMap.get(record.attachmentId);
     if (!remoteBlobId) {
       throw new Error(`Missing remote blob mapping for local blob "${record.attachmentId}"`);
     }
-    const remoteDocumentId = entityIdMap.get(mapEntityKey(docType, record.documentId));
-    if (!remoteDocumentId) {
-      throw new Error(`Missing remote document mapping for local document "${record.documentId}"`);
+    const remoteEntityId = entityIdMap.get(mapEntityKey(entityType, record.documentId));
+    if (!remoteEntityId) {
+      throw new Error(
+        `Missing remote ${entityType} mapping for local ${entityType} "${record.documentId}"`,
+      );
     }
     await deps.bindBlob({
       localBlobId: record.attachmentId,
       remoteBlobId,
-      localDocumentId: record.documentId,
-      remoteDocumentId,
+      entityType,
+      localEntityId: record.documentId,
+      remoteEntityId,
     });
     const boundAt = deps.nowIso ? deps.nowIso() : new Date().toISOString();
     const boundRow: MigrationBlobMapRow = {
@@ -659,6 +673,13 @@ async function executeMigrationPipeline(
     const entityResult = await runStageCommitEntities(deps, allEntities, blobResult.blobIdMap);
     migratedEntities = entityResult.committedCount;
     await runStageBindBlobs(deps, blobResult.blobIdMap, entityResult.entityIdMap);
+    if (deps.applyDeferredLifecycle) {
+      await deps.applyDeferredLifecycle({
+        entities: allEntities,
+        blobIdMap: blobResult.blobIdMap,
+        entityIdMap: entityResult.entityIdMap,
+      });
+    }
 
     // Stage 5: verify_readback
     currentStage = "verify_readback";

@@ -15,6 +15,7 @@ import {
   type MigrationEntityMapRow,
   type MigrationRunRow,
 } from "../storage/first-bind-migration-store.ts";
+import { readKvString, writeKvStringStrict } from "../storage/kv.ts";
 import type { LocalVaultId } from "../storage/local-vault-id.ts";
 import {
   readFirstBindMigrationCheckpoint,
@@ -676,4 +677,63 @@ export function resolveMigrationWorkflowState(
     return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
   }
   return undefined;
+}
+
+const DEFERRED_LIFECYCLE_KV_PREFIX = "inkade.mobile.firstBind.deferred.";
+
+export interface DeferredLifecycleProgress {
+  readonly completedActions: string[];
+  readonly completedGuidanceSpaces: string[];
+  readonly verifiedOutlineNodeCounts: Record<string, number>;
+  readonly verifiedBlobIds: string[];
+}
+
+function emptyDeferredLifecycleProgress(): DeferredLifecycleProgress {
+  return {
+    completedActions: [],
+    completedGuidanceSpaces: [],
+    verifiedOutlineNodeCounts: {},
+    verifiedBlobIds: [],
+  };
+}
+
+function readStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function readCountRecord(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isPlainRecord(value)) return out;
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "number" && Number.isFinite(entry) && entry >= 0) {
+      out[key] = entry;
+    }
+  }
+  return out;
+}
+
+export function readDeferredLifecycleProgress(
+  runId: string,
+  readKey: (key: string) => string | null = readKvString,
+): DeferredLifecycleProgress {
+  const raw = readKey(`${DEFERRED_LIFECYCLE_KV_PREFIX}${runId}`);
+  if (!raw) return emptyDeferredLifecycleProgress();
+  const parsed: unknown = JSON.parse(raw);
+  if (!isPlainRecord(parsed)) {
+    throw new Error(`Corrupt deferred lifecycle progress for migration run "${runId}"`);
+  }
+  return {
+    completedActions: readStringList(parsed["completedActions"]),
+    completedGuidanceSpaces: readStringList(parsed["completedGuidanceSpaces"]),
+    verifiedOutlineNodeCounts: readCountRecord(parsed["verifiedOutlineNodeCounts"]),
+    verifiedBlobIds: readStringList(parsed["verifiedBlobIds"]),
+  };
+}
+
+export function writeDeferredLifecycleProgress(
+  runId: string,
+  progress: DeferredLifecycleProgress,
+  writeKey: (key: string, value: string) => void = writeKvStringStrict,
+): void {
+  writeKey(`${DEFERRED_LIFECYCLE_KV_PREFIX}${runId}`, JSON.stringify(progress));
 }

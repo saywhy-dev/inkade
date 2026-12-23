@@ -321,11 +321,6 @@ export async function executeTaskCapture(ctx: {
     vars: LocalFirstCreateTaskInput,
   ) => Promise<{ readonly task: { readonly id: TaskId } | null }>;
 }): Promise<TaskCaptureResult> {
-  if (!ctx.cleanContent.trim()) {
-    ctx.showToast({ message: ctx.t("mobile.capture.emptyError"), tone: "warning" });
-    return { ok: false };
-  }
-
   const fields = resolveTaskCaptureFields(ctx.rawTitle, ctx.cleanContent);
   if (!fields.title.trim()) {
     ctx.showToast({ message: ctx.t("mobile.capture.emptyError"), tone: "warning" });

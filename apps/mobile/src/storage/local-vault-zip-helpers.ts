@@ -8,7 +8,11 @@ import {
 } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import { type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
-import type { LocalVaultBlobRecord } from "./local-vault-blobs.ts";
+import {
+  ensureLocalVaultBlobColumns,
+  inferLocalVaultBlobEntityType,
+  type LocalVaultBlobRecord,
+} from "./local-vault-blobs.ts";
 import {
   readNumOr,
   readStr,
@@ -275,6 +279,7 @@ interface RawReplicaRow {
 
 interface RawPendingBlobRow {
   readonly attachment_id: string;
+  readonly entity_type?: string | null | undefined;
   readonly document_id: string | null;
   readonly filename: string;
   readonly mime_type: string;
@@ -298,6 +303,7 @@ export interface LocalVaultExportSnapshot {
 export async function readConsistentExportSnapshot(
   executor: SqliteExecutor,
 ): Promise<LocalVaultExportSnapshot> {
+  await ensureLocalVaultBlobColumns(executor);
   return runInLocalVaultTx(executor, async (tx) => {
     const seqRow = await tx.get<{ readonly value_text?: string }>(
       "SELECT value_text FROM local_outbox_meta WHERE key = ?",
@@ -329,13 +335,14 @@ export async function readConsistentExportSnapshot(
     }));
 
     const blobRows = await tx.all<RawPendingBlobRow>(
-      `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,
+      `SELECT attachment_id, entity_type, document_id, filename, mime_type, byte_size, sha256,
               blob_storage_ref, status, created_at
        FROM local_pending_blobs
        ORDER BY created_at ASC, attachment_id ASC`,
     );
     const blobRecords: LocalVaultBlobRecord[] = blobRows.map((row) => ({
       attachmentId: row.attachment_id,
+      entityType: inferLocalVaultBlobEntityType(row.entity_type, row.document_id),
       documentId: row.document_id,
       filename: row.filename,
       mimeType: row.mime_type,

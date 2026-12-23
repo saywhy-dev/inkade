@@ -202,7 +202,9 @@ async function runDirectRpcDedup<T>(
   }
   const outcome = await executeWithRpcDedupLedger(ledger, {
     requestId: input.requestId,
-    sessionGeneration: input.sessionGeneration ?? 0,
+    ...(input.sessionGeneration !== undefined
+      ? { sessionGeneration: input.sessionGeneration }
+      : {}),
     sentAtMs: input.sentAtMs ?? nowMs,
     retentionMs: DEFAULT_RPC_DEDUP_RETENTION_MS,
     nowMs,

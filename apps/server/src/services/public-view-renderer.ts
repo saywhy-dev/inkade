@@ -148,17 +148,51 @@ export function buildPublicWikilinkKeySet(
   return { publicDocKeys, privateDocKeys };
 }
 
-function failClosedWikilinkReplacement(link: ParsedObsidianWikiLink): string {
-  if (link.alias !== null) return link.alias;
+const MAX_WIKILINK_ALIAS_DEPTH = 8;
+
+function sanitizeWikilinkAlias(
+  alias: string,
+  keySet: PublicWikilinkKeySet,
+  preservePublicWikilink: boolean,
+  depth: number,
+): string {
+  if (!alias.includes("[[")) return alias;
+  if (depth >= MAX_WIKILINK_ALIAS_DEPTH) return "";
+  return sanitizePublicWikilinksInternal(alias, keySet, preservePublicWikilink, depth + 1);
+}
+
+function failClosedWikilinkReplacement(
+  link: ParsedObsidianWikiLink,
+  keySet: PublicWikilinkKeySet,
+  preservePublicWikilink: boolean,
+  depth: number,
+): string {
+  if (link.alias !== null) {
+    return sanitizeWikilinkAlias(link.alias, keySet, preservePublicWikilink, depth);
+  }
   return "";
 }
 
 function resolvePublicWikilinkValue(
   link: ParsedObsidianWikiLink,
+  keySet: PublicWikilinkKeySet,
   preservePublicWikilink: boolean,
+  depth: number,
 ): string | null {
-  if (preservePublicWikilink) return null;
-  if (link.alias !== null) return link.alias;
+  if (preservePublicWikilink) {
+    if (link.alias !== null && link.alias.includes("[[")) {
+      const safeAlias = sanitizeWikilinkAlias(link.alias, keySet, preservePublicWikilink, depth);
+      if (safeAlias !== link.alias) {
+        const prefix = link.isEmbed ? "!" : "";
+        const target = link.anchor ? `${link.target}#${link.anchor}` : link.target;
+        return `${prefix}[[${target}|${safeAlias}]]`;
+      }
+    }
+    return null;
+  }
+  if (link.alias !== null) {
+    return sanitizeWikilinkAlias(link.alias, keySet, preservePublicWikilink, depth);
+  }
   return link.anchor ? `${link.target}#${link.anchor}` : link.target;
 }
 
@@ -177,48 +211,63 @@ function resolvePublicWikilinkReplacement(
   link: ParsedObsidianWikiLink,
   keySet: PublicWikilinkKeySet,
   preservePublicWikilink: boolean,
+  depth: number,
 ): string | null {
   const targetLower = link.target.trim().toLowerCase();
   if (targetLower.startsWith("ade:")) {
-    return failClosedWikilinkReplacement(link);
+    return failClosedWikilinkReplacement(link, keySet, preservePublicWikilink, depth);
   }
   const { full, basename } = normalizeWikilinkTargetForms(targetLower);
   if (full.some((key) => keySet.publicDocKeys.has(key))) {
-    return resolvePublicWikilinkValue(link, preservePublicWikilink);
+    return resolvePublicWikilinkValue(link, keySet, preservePublicWikilink, depth);
   }
   const candidates = [...full, ...basename];
   if (candidates.some((key) => keySet.privateDocKeys.has(key))) {
-    return failClosedWikilinkReplacement(link);
+    return failClosedWikilinkReplacement(link, keySet, preservePublicWikilink, depth);
   }
   if (candidates.some((key) => keySet.publicDocKeys.has(key))) {
-    return resolvePublicWikilinkValue(link, preservePublicWikilink);
+    return resolvePublicWikilinkValue(link, keySet, preservePublicWikilink, depth);
   }
   if (isHiddenOrPathLikeWikilinkTarget(targetLower)) {
-    return failClosedWikilinkReplacement(link);
+    return failClosedWikilinkReplacement(link, keySet, preservePublicWikilink, depth);
   }
   if (link.isEmbed) {
     return null;
   }
-  if (link.alias !== null) return link.alias;
+  if (link.alias !== null) {
+    return sanitizeWikilinkAlias(link.alias, keySet, preservePublicWikilink, depth);
+  }
   return link.anchor ? `${link.target}#${link.anchor}` : link.target;
+}
+
+function sanitizePublicWikilinksInternal(
+  text: string,
+  keySet: PublicWikilinkKeySet,
+  preservePublicWikilink: boolean,
+  depth: number,
+): string {
+  if (!text || !text.includes("[[")) return text;
+  const { markdown } = rewriteObsidianWikiLinks(
+    text,
+    (link) => resolvePublicWikilinkReplacement(link, keySet, preservePublicWikilink, depth),
+    { includeHtmlComments: true },
+  );
+  return markdown;
 }
 
 /**
  * Removes wikilink targets pointing to unpublished/private/trashed/system documents and internal
- * ADE thread references from public Markdown or plain-text excerpts. Unresolved non-private
- * links downgrade to plain text so public readers never see dead wikilink creation prompts.
+ * ADE thread references from public Markdown, HTML blocks/comments, nested bracket aliases, or
+ * plain-text excerpts. Unresolved non-private links downgrade to plain text so public readers
+ * never see dead wikilink creation prompts.
  */
 export function sanitizePublicWikilinksInText(
   text: string,
   keySet: PublicWikilinkKeySet,
   options?: { readonly preservePublicWikilink?: boolean | undefined },
 ): string {
-  if (!text || !text.includes("[[")) return text;
   const preservePublicWikilink = options?.preservePublicWikilink !== false;
-  const { markdown } = rewriteObsidianWikiLinks(text, (link) =>
-    resolvePublicWikilinkReplacement(link, keySet, preservePublicWikilink),
-  );
-  return markdown;
+  return sanitizePublicWikilinksInternal(text, keySet, preservePublicWikilink, 0);
 }
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;

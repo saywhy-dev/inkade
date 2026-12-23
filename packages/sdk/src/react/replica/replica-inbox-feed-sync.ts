@@ -174,7 +174,6 @@ function removeInboxFeedItemFromCounts(
   const unread = !item.isRead;
   if (unread) {
     delta.unread -= 1;
-    delta.actionableCount -= 1;
   }
   switch (item.kind) {
     case INBOX_FEED_KINDS.byKey.CommentReply:
@@ -183,12 +182,14 @@ function removeInboxFeedItemFromCounts(
       break;
     case INBOX_FEED_KINDS.byKey.Triage:
       delta.triage -= 1;
+      if (unread) delta.actionableCount -= 1;
       break;
     case INBOX_FEED_KINDS.byKey.AgentUpdate:
       delta.agent_update -= 1;
       break;
     case INBOX_FEED_KINDS.byKey.ThreadWaiting:
       delta.thread_waiting -= 1;
+      if (unread) delta.actionableCount -= 1;
       break;
   }
 }
@@ -201,7 +202,12 @@ function adjustInboxFeedCountsForReadFlip(
   if (item.isRead === nextIsRead) return;
   const change = nextIsRead ? -1 : 1;
   delta.unread += change;
-  delta.actionableCount += change;
+  if (
+    item.kind === INBOX_FEED_KINDS.byKey.Triage ||
+    item.kind === INBOX_FEED_KINDS.byKey.ThreadWaiting
+  ) {
+    delta.actionableCount += change;
+  }
   if (item.kind === INBOX_FEED_KINDS.byKey.CommentReply) {
     delta.commentUnread += change;
   }

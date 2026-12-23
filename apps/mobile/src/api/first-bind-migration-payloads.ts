@@ -21,6 +21,7 @@ import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   resolveMigrationProjectStatus,
   resolveMigrationWorkflowState,
+  sortEntitiesTopologically,
   type MigrationWorkflowState,
 } from "./first-bind-migration-helpers.ts";
 
@@ -215,6 +216,119 @@ export function rewriteBlobReferences(
   return lines.join("\n");
 }
 
+export function isEntityAlreadyDeferredTrashed(
+  progress: { readonly completedActions: readonly string[] } | undefined,
+  entityType: "document" | "task",
+  localEntityId: string,
+): boolean {
+  if (!progress) return false;
+  const kind = entityType === CORE_ENTITY_TYPES.byKey.Task ? "trash_task" : "trash_document";
+  return progress.completedActions.includes(
+    formatDeferredLifecycleActionKey(kind, entityType, localEntityId),
+  );
+}
+
+export async function runDeferredLifecycleActions(params: {
+  readonly requestJson: (
+    method: "GET" | "POST" | "PATCH" | "DELETE",
+    path: string,
+    options?: { readonly body?: Record<string, unknown> | undefined },
+  ) => Promise<unknown>;
+  readonly actions: readonly DeferredLifecycleAction[];
+  readonly localEntities: readonly StoredSyncEntity[];
+  readonly localBlobs: readonly {
+    readonly attachmentId: string;
+    readonly entityType: "document" | "task" | null;
+    readonly documentId: string | null;
+  }[];
+  readonly blobIdMap: ReadonlyMap<string, string>;
+  readonly progress: {
+    readonly completedActions: string[];
+    readonly verifiedOutlineNodeCounts: Record<string, number>;
+    readonly verifiedBlobIds: string[];
+  };
+  readonly fetchBoundIds: (
+    entityType: "document" | "task",
+    remoteEntityId: string,
+  ) => Promise<Set<string>>;
+  readonly countNodes: (json: unknown) => number;
+  readonly inferEntityType: (
+    entityType: string | null | undefined,
+    documentId: string | null | undefined,
+  ) => "document" | "task" | null;
+  readonly persist: () => void;
+}): Promise<void> {
+  const completedSet = new Set(params.progress.completedActions);
+  const verifiedBlobSet = new Set(params.progress.verifiedBlobIds);
+  const docOutlineCount = new Map<string, number>();
+  for (const entity of params.localEntities) {
+    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
+    const data = isPlainRecord(entity.data) ? entity.data : {};
+    const docId = readNonEmptyStr(data, "documentId") ?? entity.scopeRootId;
+    if (docId) {
+      const prevCount = docOutlineCount.get(docId);
+      docOutlineCount.set(docId, prevCount !== undefined ? prevCount + 1 : 1);
+    }
+  }
+  for (const action of params.actions) {
+    if (completedSet.has(action.key)) continue;
+    if (action.kind !== "trash_document" && action.kind !== "trash_task") continue;
+    const outlineCount = docOutlineCount.get(action.localId);
+    if (
+      action.kind === "trash_document" &&
+      outlineCount !== undefined &&
+      outlineCount > 0 &&
+      params.progress.verifiedOutlineNodeCounts[action.localId] === undefined
+    ) {
+      const page = await params.requestJson(
+        "GET",
+        `/api/v1/documents/${encodeURIComponent(action.remoteId)}/nodes`,
+      );
+      params.progress.verifiedOutlineNodeCounts[action.localId] = params.countNodes(page);
+      params.persist();
+    }
+    const entityType: "document" | "task" = action.kind === "trash_task" ? "task" : "document";
+    const pendingBlobs = params.localBlobs.filter((record) => {
+      if (!record.documentId || record.documentId !== action.localId) return false;
+      return params.inferEntityType(record.entityType, record.documentId) === entityType &&
+        !verifiedBlobSet.has(record.attachmentId);
+    });
+    if (pendingBlobs.length === 0) continue;
+    const boundIds = await params.fetchBoundIds(entityType, action.remoteId);
+    let updated = false;
+    for (const record of pendingBlobs) {
+      const remoteBlobId = params.blobIdMap.get(record.attachmentId);
+      if (!remoteBlobId || !boundIds.has(remoteBlobId)) {
+        throw createHttpError(
+          409,
+          "READBACK_MISMATCH",
+          `Bound blob "${record.attachmentId}" missing on ${entityType} "${action.localId}" before trash`,
+        );
+      }
+      verifiedBlobSet.add(record.attachmentId);
+      params.progress.verifiedBlobIds.push(record.attachmentId);
+      updated = true;
+    }
+    if (updated) params.persist();
+  }
+  for (const action of params.actions) {
+    if (completedSet.has(action.key)) continue;
+    const encodedId = encodeURIComponent(action.remoteId);
+    if (action.kind === "trash_task") {
+      await params.requestJson("PATCH", `/api/v1/tasks/${encodedId}`, { body: { trashed: true } });
+    } else if (action.kind === "trash_document") {
+      await params.requestJson("DELETE", `/api/v1/documents/${encodedId}`);
+    } else if (action.kind === "archive_project") {
+      await params.requestJson("PATCH", `/api/v1/projects/${encodedId}`, { body: { archived: true } });
+    } else {
+      await params.requestJson("POST", `/api/v1/spaces/${encodedId}/archive`);
+    }
+    completedSet.add(action.key);
+    params.progress.completedActions.push(action.key);
+    params.persist();
+  }
+}
+
 export interface CommitRequestContext {
   readonly entityType: string;
   readonly entity: StoredSyncEntity;
@@ -228,11 +342,92 @@ export interface CommitRequestContext {
 export type CommitPostCreateAction =
   | { readonly kind: "complete_task" }
   | { readonly kind: "cancel_task" }
-  | { readonly kind: "trash_task" }
-  | { readonly kind: "archive_space" }
-  | { readonly kind: "archive_project" }
-  | { readonly kind: "trash_document" }
   | { readonly kind: "patch_entity_link"; readonly body: Record<string, unknown> };
+
+type DeferredLifecycleActionKind =
+  | "trash_task"
+  | "trash_document"
+  | "archive_project"
+  | "archive_space";
+
+export interface DeferredLifecycleAction {
+  readonly key: string;
+  readonly kind: DeferredLifecycleActionKind;
+  readonly entityType: string;
+  readonly localId: string;
+  readonly remoteId: string;
+}
+
+const DEFERRED_LIFECYCLE_ORDER: Readonly<Record<DeferredLifecycleActionKind, number>> = {
+  trash_task: 0,
+  trash_document: 1,
+  archive_project: 2,
+  archive_space: 3,
+};
+
+function formatDeferredLifecycleActionKey(
+  kind: DeferredLifecycleActionKind,
+  entityType: string,
+  localId: string,
+): string {
+  return `${kind}:${entityType}:${localId}`;
+}
+
+/**
+ * Derives blocking lifecycle transitions (`trash_task`, `trash_document`, `archive_project`,
+ * `archive_space`) strictly from committed `(entities, entityIdMap)` so fresh and resumed runs
+ * execute them bottom-up AFTER all child entity commits, blob bindings, and guidance patches.
+ */
+export function collectDeferredLifecycleActions(
+  entities: readonly StoredSyncEntity[],
+  entityIdMap: ReadonlyMap<string, string>,
+): DeferredLifecycleAction[] {
+  const ordered = sortEntitiesTopologically(entities);
+  const actions: Array<DeferredLifecycleAction & { readonly topoIndex: number }> = [];
+  const taskType = CORE_ENTITY_TYPES.byKey.Task;
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  const projectType = CORE_ENTITY_TYPES.byKey.Project;
+  const spaceType = CORE_ENTITY_TYPES.byKey.Space;
+
+  for (let i = 0; i < ordered.length; i += 1) {
+    const entity = ordered[i];
+    if (!entity || !isPlainRecord(entity.data)) continue;
+    const data = entity.data;
+    const remoteId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
+    if (!remoteId) continue;
+
+    let kind: DeferredLifecycleActionKind | null = null;
+    if (entity.entityType === taskType && readNonEmptyStr(data, "trashedAt")) {
+      kind = "trash_task";
+    } else if (entity.entityType === docType && readNonEmptyStr(data, "trashedAt")) {
+      kind = "trash_document";
+    } else if (entity.entityType === projectType) {
+      const rawStatus = readNonEmptyStr(data, "status") ?? readNonEmptyStr(data, "statusId");
+      if (readNonEmptyStr(data, "archivedAt") || rawStatus?.toLowerCase() === "archived") {
+        kind = "archive_project";
+      }
+    } else if (entity.entityType === spaceType && readNonEmptyStr(data, "archivedAt")) {
+      kind = "archive_space";
+    }
+    if (!kind) continue;
+    actions.push({
+      key: formatDeferredLifecycleActionKey(kind, entity.entityType, entity.entityId),
+      kind,
+      entityType: entity.entityType,
+      localId: entity.entityId,
+      remoteId,
+      topoIndex: i,
+    });
+  }
+
+  actions.sort((a, b) => {
+    const rankDiff = DEFERRED_LIFECYCLE_ORDER[a.kind] - DEFERRED_LIFECYCLE_ORDER[b.kind];
+    if (rankDiff !== 0) return rankDiff;
+    if (a.kind === "archive_space") return b.topoIndex - a.topoIndex;
+    return a.topoIndex - b.topoIndex;
+  });
+  return actions.map(({ topoIndex: _topoIndex, ...action }) => action);
+}
 
 export interface CommitRequestSpec {
   readonly path: string;
@@ -254,10 +449,6 @@ function requireMappedSpaceId(ctx: CommitRequestContext): string {
 
 function buildSpaceCommit(ctx: CommitRequestContext): CommitRequestSpec {
   const spaceType = CORE_ENTITY_TYPES.byKey.Space;
-  const postCreate: CommitPostCreateAction[] = [];
-  if (readNonEmptyStr(ctx.data, "archivedAt")) {
-    postCreate.push({ kind: "archive_space" });
-  }
   const body = compactRecord({
     name: readNonEmptyStr(ctx.data, "name") ?? ctx.entity.entityId,
     slug: readNonEmptyStr(ctx.data, "slug") ?? ctx.entity.entityId,
@@ -276,7 +467,6 @@ function buildSpaceCommit(ctx: CommitRequestContext): CommitRequestSpec {
     path: "/api/v1/spaces",
     body,
     extractId: (json) => extractNestedId(json, "space"),
-    ...(postCreate.length > 0 ? { postCreate } : {}),
   };
 }
 
@@ -289,10 +479,6 @@ function parseDocumentSlug(raw: string | undefined): string | undefined {
 
 function buildDocumentCommit(ctx: CommitRequestContext): CommitRequestSpec {
   const rawMd = readStrEmpty(ctx.data, "contentMarkdown");
-  const postCreate: CommitPostCreateAction[] = [];
-  if (readNonEmptyStr(ctx.data, "trashedAt")) {
-    postCreate.push({ kind: "trash_document" });
-  }
   const body = compactRecord({
     spaceId: requireMappedSpaceId(ctx),
     kind: readNonEmptyStr(ctx.data, "kind") ?? DOCUMENT_KINDS.byKey.Article,
@@ -312,7 +498,6 @@ function buildDocumentCommit(ctx: CommitRequestContext): CommitRequestSpec {
     path: "/api/v1/documents",
     body,
     extractId: (json) => extractNestedId(json, "document"),
-    ...(postCreate.length > 0 ? { postCreate } : {}),
   };
 }
 
@@ -341,6 +526,7 @@ function buildOutlineNodeCommit(ctx: CommitRequestContext): CommitRequestSpec {
     "outline_node.parentNodeId",
   );
   const orderKey = readNonEmptyStr(ctx.data, "orderKey");
+  const rawNoteMarkdown = readStr(ctx.data, "noteMarkdown");
   const body = compactRecord({
     documentId: mappedDocId,
     parentNodeId: mappedParentId,
@@ -349,7 +535,10 @@ function buildOutlineNodeCommit(ctx: CommitRequestContext): CommitRequestSpec {
       readStrEmpty(ctx.data, "contentMarkdown"),
       ctx.blobIdMap,
     ),
-    noteMarkdown: readStr(ctx.data, "noteMarkdown"),
+    noteMarkdown:
+      rawNoteMarkdown !== undefined
+        ? rewriteBlobReferences(rawNoteMarkdown, ctx.blobIdMap)
+        : undefined,
     checked: typeof ctx.data["checked"] === "boolean" ? ctx.data["checked"] : undefined,
   });
   return {
@@ -390,10 +579,6 @@ function mapOptionalDocumentId(
 
 function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
   const rawStatus = readNonEmptyStr(ctx.data, "status") ?? readNonEmptyStr(ctx.data, "statusId");
-  const postCreate: CommitPostCreateAction[] = [];
-  if (readNonEmptyStr(ctx.data, "archivedAt") || rawStatus?.toLowerCase() === "archived") {
-    postCreate.push({ kind: "archive_project" });
-  }
   const body = compactRecord({
     spaceId: requireMappedSpaceId(ctx),
     name:
@@ -418,7 +603,6 @@ function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
     path: "/api/v1/projects",
     body,
     extractId: (json) => extractNestedId(json, "project"),
-    ...(postCreate.length > 0 ? { postCreate } : {}),
   };
 }
 
@@ -502,7 +686,6 @@ function buildTaskCommit(ctx: CommitRequestContext): CommitRequestSpec {
   const postCreate: CommitPostCreateAction[] = [];
   if (shouldComplete) postCreate.push({ kind: "complete_task" });
   if (shouldCancel) postCreate.push({ kind: "cancel_task" });
-  if (readNonEmptyStr(ctx.data, "trashedAt")) postCreate.push({ kind: "trash_task" });
   const body = compactRecord({
     spaceId: requireMappedSpaceId(ctx),
     title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,

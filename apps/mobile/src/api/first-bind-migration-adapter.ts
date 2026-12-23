@@ -15,7 +15,11 @@ import {
 import type { FetchLike, WhoAmIScopeResponse } from "@inkade/sdk";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import { openFirstBindMigrationStore } from "../storage/first-bind-migration-store.ts";
-import type { LocalVaultBlobStore } from "../storage/local-vault-blobs.ts";
+import {
+  inferLocalVaultBlobEntityType,
+  type LocalVaultBlobEntityType,
+  type LocalVaultBlobStore,
+} from "../storage/local-vault-blobs.ts";
 import type { LocalVaultId } from "../storage/local-vault-id.ts";
 import {
   readFirstBindMigrationCheckpoint,
@@ -30,16 +34,22 @@ import {
   formatMigrationEntityIdempotencyKey,
   isSucceededBlobMapRow,
   isSucceededEntityMapRow,
+  readDeferredLifecycleProgress,
   runWithConcurrencyLimit,
+  writeDeferredLifecycleProgress,
+  type DeferredLifecycleProgress,
   type LossyFirstBindField,
   type MigrationWorkflowState,
 } from "./first-bind-migration-helpers.ts";
 import {
+  collectDeferredLifecycleActions,
   createHttpError,
   extractNestedId,
+  isEntityAlreadyDeferredTrashed,
   mapEntityIdOrThrow,
   readNonEmptyStr,
   resolveCommitRequest,
+  runDeferredLifecycleActions,
   type CommitPostCreateAction,
 } from "./first-bind-migration-payloads.ts";
 import {
@@ -450,12 +460,31 @@ async function countRemoteCustomObjects(
   );
 }
 
+async function fetchBoundAttachmentIdsForTarget(
+  requestJson: RequestJsonFn,
+  entityType: LocalVaultBlobEntityType,
+  remoteEntityId: string,
+): Promise<Set<string>> {
+  const page = await requestJson(
+    "GET",
+    `/api/v1/attachments?entityType=${encodeURIComponent(entityType)}&entityId=${encodeURIComponent(remoteEntityId)}`,
+  );
+  const ids = new Set<string>();
+  for (const item of requireArrayItems(page, "attachments", "/api/v1/attachments")) {
+    if (isPlainRecord(item) && typeof item["id"] === "string") {
+      ids.add(item["id"]);
+    }
+  }
+  return ids;
+}
+
 async function countVerifiedRemoteBlobs(
   requestJson: RequestJsonFn,
   blobsJson: unknown,
   localBlobs: Awaited<ReturnType<LocalVaultBlobStore["listBlobs"]>>,
   blobIdMap: ReadonlyMap<string, string>,
   entityIdMap: ReadonlyMap<string, string>,
+  deferredProgress?: DeferredLifecycleProgress,
 ): Promise<number> {
   const globalIds = new Set<string>();
   for (const item of requireArrayItems(blobsJson, "attachments", "/api/v1/attachments")) {
@@ -465,32 +494,40 @@ async function countVerifiedRemoteBlobs(
   }
   if (localBlobs.length === 0) return globalIds.size;
 
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const docIdsToQuery = new Set<string>();
+  const verifiedBlobSet = new Set(deferredProgress ? deferredProgress.verifiedBlobIds : []);
+  const targetsToQuery = new Map<
+    string,
+    { readonly entityType: LocalVaultBlobEntityType; readonly remoteEntityId: string }
+  >();
   for (const record of localBlobs) {
     const remoteBlobId = blobIdMap.get(record.attachmentId);
     if (!remoteBlobId || !globalIds.has(remoteBlobId) || !record.documentId) continue;
-    const remoteDocId = entityIdMap.get(`${docType}:${record.documentId}`);
-    if (remoteDocId) docIdsToQuery.add(remoteDocId);
+    const entityType = inferLocalVaultBlobEntityType(record.entityType, record.documentId);
+    if (!entityType) continue;
+    if (
+      isEntityAlreadyDeferredTrashed(deferredProgress, entityType, record.documentId) &&
+      verifiedBlobSet.has(record.attachmentId)
+    ) {
+      continue;
+    }
+    const remoteEntityId = entityIdMap.get(`${entityType}:${record.documentId}`);
+    if (remoteEntityId) {
+      targetsToQuery.set(`${entityType}:${remoteEntityId}`, { entityType, remoteEntityId });
+    }
   }
   const boundEntries = await runWithConcurrencyLimit(
-    Array.from(docIdsToQuery),
+    Array.from(targetsToQuery.entries()),
     READBACK_CONCURRENCY_LIMIT,
-    async (remoteDocId) => {
-      const page = await requestJson(
-        "GET",
-        `/api/v1/attachments?entityType=document&entityId=${encodeURIComponent(remoteDocId)}`,
+    async ([targetKey, target]) => {
+      const ids = await fetchBoundAttachmentIdsForTarget(
+        requestJson,
+        target.entityType,
+        target.remoteEntityId,
       );
-      const ids = new Set<string>();
-      for (const item of requireArrayItems(page, "attachments", "/api/v1/attachments")) {
-        if (isPlainRecord(item) && typeof item["id"] === "string") {
-          ids.add(item["id"]);
-        }
-      }
-      return [remoteDocId, ids] as const;
+      return [targetKey, ids] as const;
     },
   );
-  const boundIdsByRemoteDoc = new Map<string, Set<string>>(boundEntries);
+  const boundIdsByTarget = new Map<string, Set<string>>(boundEntries);
   const verifiedUniqueIds = new Set<string>();
   for (const record of localBlobs) {
     const remoteBlobId = blobIdMap.get(record.attachmentId);
@@ -499,9 +536,18 @@ async function countVerifiedRemoteBlobs(
       verifiedUniqueIds.add(remoteBlobId);
       continue;
     }
-    const remoteDocId = entityIdMap.get(`${docType}:${record.documentId}`);
-    if (!remoteDocId) continue;
-    if (boundIdsByRemoteDoc.get(remoteDocId)?.has(remoteBlobId)) {
+    const entityType = inferLocalVaultBlobEntityType(record.entityType, record.documentId);
+    if (!entityType) continue;
+    if (
+      isEntityAlreadyDeferredTrashed(deferredProgress, entityType, record.documentId) &&
+      verifiedBlobSet.has(record.attachmentId)
+    ) {
+      verifiedUniqueIds.add(remoteBlobId);
+      continue;
+    }
+    const remoteEntityId = entityIdMap.get(`${entityType}:${record.documentId}`);
+    if (!remoteEntityId) continue;
+    if (boundIdsByTarget.get(`${entityType}:${remoteEntityId}`)?.has(remoteBlobId)) {
       verifiedUniqueIds.add(remoteBlobId);
     }
   }
@@ -534,26 +580,6 @@ async function executePostCreateActions(params: {
       });
       continue;
     }
-    if (action.kind === "trash_task") {
-      await params.requestJson("PATCH", `/api/v1/tasks/${encodedId}`, {
-        body: { trashed: true },
-      });
-      continue;
-    }
-    if (action.kind === "archive_space") {
-      await params.requestJson("POST", `/api/v1/spaces/${encodedId}/archive`);
-      continue;
-    }
-    if (action.kind === "archive_project") {
-      await params.requestJson("PATCH", `/api/v1/projects/${encodedId}`, {
-        body: { archived: true },
-      });
-      continue;
-    }
-    if (action.kind === "trash_document") {
-      await params.requestJson("DELETE", `/api/v1/documents/${encodedId}`);
-      continue;
-    }
     await params.requestJson("PATCH", `/api/v1/entity-links/${encodedId}`, {
       body: action.body,
     });
@@ -572,11 +598,14 @@ async function applySpaceGuidancePatches(
   requestJson: RequestJsonFn,
   localEntities: readonly StoredSyncEntity[],
   entityIdMap: ReadonlyMap<string, string>,
+  completedSpaceIds?: Set<string>,
+  onSpacePatched?: (spaceId: string) => void,
 ): Promise<void> {
   const spaceType = CORE_ENTITY_TYPES.byKey.Space;
   const docType = CORE_ENTITY_TYPES.byKey.Document;
   for (const entity of localEntities) {
     if (entity.entityType !== spaceType) continue;
+    if (completedSpaceIds?.has(entity.entityId)) continue;
     const data = isPlainRecord(entity.data) ? entity.data : {};
     const localDocId = readNonEmptyStr(data, "guidanceDocId");
     if (!localDocId) continue;
@@ -603,6 +632,8 @@ async function applySpaceGuidancePatches(
       await requestJson("PATCH", `/api/v1/spaces/${encodeURIComponent(remoteSpaceId)}`, {
         body: { guidanceDocId: remoteDocId },
       });
+      completedSpaceIds?.add(entity.entityId);
+      onSpacePatched?.(entity.entityId);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       throw createHttpError(
@@ -612,6 +643,100 @@ async function applySpaceGuidancePatches(
       );
     }
   }
+}
+
+async function readRemoteMigrationCounts(params: {
+  readonly requestJson: RequestJsonFn;
+  readonly options: FirstBindMigrationHttpAdapterOptions;
+  readonly migrationStore: Awaited<ReturnType<typeof openFirstBindMigrationStore>>;
+}): Promise<MigrationEntityCounts> {
+  const { requestJson, options, migrationStore } = params;
+  const [localEntities, localBlobs, mappings, blobMaps] = await Promise.all([
+    options.sourceHandle.stores.replicaStore.listAllEntities(),
+    options.blobs.listBlobs(),
+    migrationStore.listEntityMaps(options.runId),
+    migrationStore.listBlobMaps(options.runId),
+  ]);
+  const entityIdMap = new Map<string, string>();
+  for (const row of mappings) {
+    if (isSucceededEntityMapRow(row)) {
+      entityIdMap.set(`${row.entityType}:${row.localId}`, row.remoteId);
+    }
+  }
+  const blobIdMap = new Map<string, string>();
+  for (const row of blobMaps) {
+    if (isSucceededBlobMapRow(row) && row.remoteBlobId) {
+      blobIdMap.set(row.localBlobId, row.remoteBlobId);
+    }
+  }
+  const deferredProgress = readDeferredLifecycleProgress(options.runId, options.readKey);
+  const [spaces, documents, projects, tasks, links, objects, attachments] = await Promise.all([
+    requestJson("GET", "/api/v1/spaces?includeArchived=true"),
+    requestJson("GET", "/api/v1/documents?limit=1&includeTrashed=true"),
+    requestJson("GET", "/api/v1/projects?includeArchived=true"),
+    requestJson("GET", "/api/v1/tasks?limit=1&includeCompleted=true&includeTrashed=true"),
+    requestJson("GET", `/api/v1/entity-links?limit=${ENTITY_LINK_PAGE_LIMIT}`),
+    requestJson("GET", "/api/v1/objects?limit=1&includeTrashed=true"),
+    requestJson("GET", "/api/v1/attachments"),
+  ]);
+  const localOutlineDocIds = new Set<string>();
+  for (const entity of localEntities) {
+    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
+    const data = isPlainRecord(entity.data) ? entity.data : {};
+    const docId = readNonEmptyStr(data, "documentId") ?? entity.scopeRootId;
+    if (docId) localOutlineDocIds.add(docId);
+  }
+  let remoteOutlineNodeCount = 0;
+  if (localOutlineDocIds.size > 0) {
+    const remoteDocIdsToQuery: string[] = [];
+    const seenRemoteDocIds = new Set<string>();
+    for (const localDocId of localOutlineDocIds) {
+      const cachedCount = deferredProgress.verifiedOutlineNodeCounts[localDocId];
+      if (
+        cachedCount !== undefined &&
+        isEntityAlreadyDeferredTrashed(deferredProgress, "document", localDocId)
+      ) {
+        remoteOutlineNodeCount += cachedCount;
+        continue;
+      }
+      const remoteDocId = entityIdMap.get(`${CORE_ENTITY_TYPES.byKey.Document}:${localDocId}`);
+      if (remoteDocId && !seenRemoteDocIds.has(remoteDocId)) {
+        seenRemoteDocIds.add(remoteDocId);
+        remoteDocIdsToQuery.push(remoteDocId);
+      }
+    }
+    const nodePages = await runWithConcurrencyLimit(
+      remoteDocIdsToQuery,
+      READBACK_CONCURRENCY_LIMIT,
+      (remoteDocId) =>
+        requestJson("GET", `/api/v1/documents/${encodeURIComponent(remoteDocId)}/nodes`),
+    );
+    for (const page of nodePages) {
+      remoteOutlineNodeCount += countListItems(page, "nodes");
+    }
+  }
+  const [linkCount, customObjectCount, blobCount] = await Promise.all([
+    countRemoteEntityLinks(requestJson, links, localEntities, entityIdMap),
+    countRemoteCustomObjects(requestJson, objects),
+    countVerifiedRemoteBlobs(
+      requestJson,
+      attachments,
+      localBlobs,
+      blobIdMap,
+      entityIdMap,
+      deferredProgress,
+    ),
+  ]);
+  return {
+    spaces: countListItems(spaces, "spaces"),
+    documents: countListItems(documents, "documents"),
+    outlineNodes: remoteOutlineNodeCount,
+    projects: countListItems(projects, "projects"),
+    tasks: countListItems(tasks, "tasks"),
+    links: linkCount,
+    customObjects: customObjectCount,
+    blobs: blobCount,
+  };
 }
 
 export async function executeFirstBindMigrationAdapter(
@@ -714,8 +839,8 @@ export async function executeFirstBindMigrationAdapter(
           `/api/v1/attachments/${encodeURIComponent(input.remoteBlobId)}/bind`,
           {
             body: {
-              entityType: CORE_ENTITY_TYPES.byKey.Document,
-              entityId: input.remoteDocumentId,
+              entityType: input.entityType,
+              entityId: input.remoteEntityId,
               role: "inline",
             },
           },
@@ -748,75 +873,40 @@ export async function executeFirstBindMigrationAdapter(
         }
         return { remoteId };
       },
-      readbackCounts: async (): Promise<MigrationEntityCounts> => {
-        const [localEntities, localBlobs, mappings, blobMaps] = await Promise.all([
-          options.sourceHandle.stores.replicaStore.listAllEntities(),
-          options.blobs.listBlobs(),
-          migrationStore.listEntityMaps(options.runId),
-          migrationStore.listBlobMaps(options.runId),
-        ]);
-        const entityIdMap = new Map<string, string>();
-        for (const row of mappings) {
-          if (isSucceededEntityMapRow(row)) {
-            entityIdMap.set(`${row.entityType}:${row.localId}`, row.remoteId);
-          }
-        }
-        const blobIdMap = new Map<string, string>();
-        for (const row of blobMaps) {
-          if (isSucceededBlobMapRow(row) && row.remoteBlobId) {
-            blobIdMap.set(row.localBlobId, row.remoteBlobId);
-          }
-        }
-        await applySpaceGuidancePatches(requestJson, localEntities, entityIdMap);
-        const [spaces, documents, projects, tasks, links, objects, attachments] = await Promise.all([
-          requestJson("GET", "/api/v1/spaces?includeArchived=true"),
-          requestJson("GET", "/api/v1/documents?limit=1&includeTrashed=true"),
-          requestJson("GET", "/api/v1/projects?includeArchived=true"),
-          requestJson("GET", "/api/v1/tasks?limit=1&includeCompleted=true&includeTrashed=true"),
-          requestJson("GET", `/api/v1/entity-links?limit=${ENTITY_LINK_PAGE_LIMIT}`),
-          requestJson("GET", "/api/v1/objects?limit=1&includeTrashed=true"),
-          requestJson("GET", "/api/v1/attachments"),
-        ]);
-        const localOutlineDocIds = new Set<string>();
-        for (const entity of localEntities) {
-          if (entity.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
-          const data = isPlainRecord(entity.data) ? entity.data : {};
-          const docId = readNonEmptyStr(data, "documentId") ?? entity.scopeRootId;
-          if (docId) localOutlineDocIds.add(docId);
-        }
-        let remoteOutlineNodeCount = 0;
-        if (localOutlineDocIds.size > 0) {
-          const remoteDocIds = new Set<string>();
-          for (const localDocId of localOutlineDocIds) {
-            const remoteDocId = entityIdMap.get(`${CORE_ENTITY_TYPES.byKey.Document}:${localDocId}`);
-            if (remoteDocId) remoteDocIds.add(remoteDocId);
-          }
-          const nodePages = await runWithConcurrencyLimit(
-            Array.from(remoteDocIds),
-            READBACK_CONCURRENCY_LIMIT,
-            (remoteDocId) =>
-              requestJson("GET", `/api/v1/documents/${encodeURIComponent(remoteDocId)}/nodes`),
-          );
-          for (const page of nodePages) {
-            remoteOutlineNodeCount += countListItems(page, "nodes");
-          }
-        }
-        const [linkCount, customObjectCount, blobCount] = await Promise.all([
-          countRemoteEntityLinks(requestJson, links, localEntities, entityIdMap),
-          countRemoteCustomObjects(requestJson, objects),
-          countVerifiedRemoteBlobs(requestJson, attachments, localBlobs, blobIdMap, entityIdMap),
-        ]);
-        return {
-          spaces: countListItems(spaces, "spaces"),
-          documents: countListItems(documents, "documents"),
-          outlineNodes: remoteOutlineNodeCount,
-          projects: countListItems(projects, "projects"),
-          tasks: countListItems(tasks, "tasks"),
-          links: linkCount,
-          customObjects: customObjectCount,
-          blobs: blobCount,
-        };
+      applyDeferredLifecycle: async (input) => {
+        const progress = readDeferredLifecycleProgress(options.runId, options.readKey);
+        const persist = () =>
+          writeDeferredLifecycleProgress(options.runId, progress, options.writeKey);
+        const completedGuidance = new Set(progress.completedGuidanceSpaces);
+        await applySpaceGuidancePatches(
+          requestJson,
+          input.entities,
+          input.entityIdMap,
+          completedGuidance,
+          (spaceId) => {
+            progress.completedGuidanceSpaces.push(spaceId);
+            persist();
+          },
+        );
+        const actions = collectDeferredLifecycleActions(input.entities, input.entityIdMap);
+        if (actions.length === 0) return;
+        const localBlobs = await options.blobs.listBlobs();
+        await runDeferredLifecycleActions({
+          requestJson,
+          actions,
+          localEntities: input.entities,
+          localBlobs,
+          blobIdMap: input.blobIdMap,
+          progress,
+          fetchBoundIds: (entityType, remoteEntityId) =>
+            fetchBoundAttachmentIdsForTarget(requestJson, entityType, remoteEntityId),
+          countNodes: (json) => countListItems(json, "nodes"),
+          inferEntityType: inferLocalVaultBlobEntityType,
+          persist,
+        });
       },
+      readbackCounts: (): Promise<MigrationEntityCounts> =>
+        readRemoteMigrationCounts({ requestJson, options, migrationStore }),
     };
 
     return mode === "resume"

@@ -1145,13 +1145,13 @@ describe("first-bind 6-phase migration runner (S4.2 · K09)", () => {
     const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
     const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
     const remote = createFakeRemote();
-    const bindCalls: string[] = [];
+    const bindCalls: Array<{ readonly localBlobId: string; readonly entityType: string; readonly remoteEntityId: string }> = [];
     let failSecondBind = true;
     try {
       const bindPaused = await runFirstBindMigration(
         buildDeps("run_bind_resume", vaultId, session, migrationStore, remote, {
-          bindBlob: ({ localBlobId }) => {
-            bindCalls.push(localBlobId);
+          bindBlob: ({ localBlobId, entityType, remoteEntityId }) => {
+            bindCalls.push({ localBlobId, entityType, remoteEntityId });
             if (failSecondBind && bindCalls.length === 2) {
               failSecondBind = false;
               return Promise.reject(new Error("bind timeout"));
@@ -1168,15 +1168,16 @@ describe("first-bind 6-phase migration runner (S4.2 · K09)", () => {
 
       const bindResumed = await resumeFirstBindMigration(
         buildDeps("run_bind_resume", vaultId, session, migrationStore, remote, {
-          bindBlob: ({ localBlobId }) => {
-            bindCalls.push(localBlobId);
+          bindBlob: ({ localBlobId, entityType, remoteEntityId }) => {
+            bindCalls.push({ localBlobId, entityType, remoteEntityId });
             return Promise.resolve();
           },
         }),
       );
       expect(bindResumed.phase).toBe("completed");
       // att_1 was already bound on attempt 1, so attempt 2 only binds att_2 (total 3 calls, not 4).
-      expect(bindCalls).toEqual(["att_1", "att_2", "att_2"]);
+      expect(bindCalls.map((c) => c.localBlobId)).toEqual(["att_1", "att_2", "att_2"]);
+      expect(bindCalls.every((c) => c.entityType === "document")).toBe(true);
 
       // in_flight entity row prevents false blocked_non_empty on crash resume and is excluded from migratedEntities.
       const inFlightVaultId = createLocalVaultId();

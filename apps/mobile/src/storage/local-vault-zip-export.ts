@@ -24,6 +24,7 @@ import {
 } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
+  inferLocalVaultBlobEntityType,
   LocalVaultBlobIntegrityError,
   type LocalVaultBlobRecord,
   type LocalVaultBlobStore,
@@ -317,17 +318,37 @@ function packageDocuments(
   return { docPathById, outlineNodesManifest };
 }
 
+interface LocalVaultTaskAttachmentBinding {
+  readonly entityType: "task";
+  readonly entityId: string;
+  readonly source: "entity_attachment";
+}
+
+type LocalVaultExportAttachmentBinding =
+  | WorkspaceAttachmentBinding
+  | LocalVaultTaskAttachmentBinding;
+
+interface LocalVaultExportAttachmentEntry extends Omit<WorkspaceAttachmentEntry, "bindings"> {
+  readonly bindings: readonly LocalVaultExportAttachmentBinding[];
+}
+
+interface LocalVaultExportAttachmentManifest
+  extends Omit<WorkspaceAttachmentManifest, "attachments"> {
+  readonly attachments: readonly LocalVaultExportAttachmentEntry[];
+}
+
 async function packageBlobs(
   collector: ZipFileCollector,
   blobRecords: readonly LocalVaultBlobRecord[],
   blobs: LocalVaultBlobStore,
   docPathById: ReadonlyMap<string, string>,
+  taskIdSet: ReadonlySet<string>,
   warnings: string[],
 ): Promise<{
-  readonly manifest: WorkspaceAttachmentManifest;
+  readonly manifest: LocalVaultExportAttachmentManifest;
   readonly missingBlobIds: readonly string[];
 }> {
-  const entries: WorkspaceAttachmentEntry[] = [];
+  const entries: LocalVaultExportAttachmentEntry[] = [];
   const missing: WorkspaceMissingAttachment[] = [];
   const missingBlobIds: string[] = [];
   const packedShaSet = new Set<string>();
@@ -340,16 +361,32 @@ async function packageBlobs(
         collector.add(entryPath, verified.bytes);
         packedShaSet.add(verified.record.sha256);
       }
-      const docPath = record.documentId ? docPathById.get(record.documentId) : undefined;
-      const bindings: WorkspaceAttachmentBinding[] = docPath
-        ? [
+      const targetEntityType = inferLocalVaultBlobEntityType(record.entityType, record.documentId);
+      let bindings: LocalVaultExportAttachmentBinding[] = [];
+      if (
+        record.documentId &&
+        targetEntityType === CORE_ENTITY_TYPES.byKey.Task &&
+        taskIdSet.has(record.documentId)
+      ) {
+        bindings = [
+          {
+            entityType: CORE_ENTITY_TYPES.byKey.Task,
+            entityId: record.documentId,
+            source: "entity_attachment",
+          },
+        ];
+      } else if (record.documentId && targetEntityType === CORE_ENTITY_TYPES.byKey.Document) {
+        const docPath = docPathById.get(record.documentId);
+        if (docPath) {
+          bindings = [
             {
               documentPath: docPath,
-              documentId: record.documentId !== null ? record.documentId : "",
+              documentId: record.documentId,
               source: "entity_attachment",
             },
-          ]
-        : [];
+          ];
+        }
+      }
       entries.push({
         attachmentId: record.attachmentId,
         entryPath,
@@ -444,11 +481,13 @@ export async function exportLocalVaultBackupZip(
   const assetsExport = buildDocumentAssetsExport(documentAssets, docPathById, warnings);
   collector.addJson("_inkade/document-assets.json", { version: 1, assets: assetsExport.assets });
 
+  const taskIdSet = new Set(tasks.map((task) => task.entityId));
   const blobExport = await packageBlobs(
     collector,
     snapshot.blobRecords,
     input.blobs,
     docPathById,
+    taskIdSet,
     warnings,
   );
   collector.addJson(INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH, blobExport.manifest);

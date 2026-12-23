@@ -74,6 +74,7 @@ async function authorizeWorkflowOrSchemaScope(
   scopeId: string | null,
   entityType: "workflow_state" | "entity_property_schema",
   allSpaces: readonly Space[],
+  notFoundMessage: string,
 ): Promise<SpaceId | null> {
   if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template || !scopeId) {
     assertAdminPrincipal(principal, allSpaces);
@@ -81,7 +82,12 @@ async function authorizeWorkflowOrSchemaScope(
   }
   if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
     const spaceId = asSpaceId(scopeId);
-    assertScope(principal.scope, "write", { entityType, spaceId }, allSpaces);
+    const scopeTarget = { entityType, spaceId };
+    // Visibility-first authorization MUST run before write-permission or existence checks to avoid oracles.
+    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
+    }
+    assertScope(principal.scope, "write", scopeTarget, allSpaces);
     return spaceId;
   }
   const { project } = await loadAuthorizedProject(
@@ -173,14 +179,23 @@ async function inspectWorkflowStateUndo(
   payload: Extract<AuditUndoPayload, { kind: "workflow_state_restore" | "workflow_state_delete" }>,
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
+  const notFoundMessage = `Workflow state "${payload.stateId}" not found`;
   const existing = await deps.kernel.work.getWorkflowStateById(principal.workspaceId, payload.stateId);
-  if (payload.kind === "workflow_state_delete" && !existing) {
-    throw new InkadeError("NOT_FOUND", `Workflow state "${payload.stateId}" not found`);
+  let scopeType: WorkflowScopeType | "template";
+  let scopeId: string | null;
+  if (payload.kind === "workflow_state_restore") {
+    scopeType = payload.scopeType;
+    scopeId = payload.scopeId;
+  } else if (existing) {
+    scopeType = existing.scopeType;
+    scopeId = existing.scopeId;
+  } else if (record.spaceId) {
+    scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space;
+    scopeId = record.spaceId;
+  } else {
+    scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace;
+    scopeId = null;
   }
-  const scopeType =
-    payload.kind === "workflow_state_restore" ? payload.scopeType : existing?.scopeType ?? "workspace";
-  const scopeId =
-    payload.kind === "workflow_state_restore" ? payload.scopeId : existing?.scopeId ?? null;
   const spaceId = await authorizeWorkflowOrSchemaScope(
     deps.kernel,
     principal,
@@ -188,14 +203,18 @@ async function inspectWorkflowStateUndo(
     scopeId,
     "workflow_state",
     allSpaces,
+    notFoundMessage,
   );
   assertHistoricalAuditEntrySpaceAccess(
     principal,
     [record],
     spaceId,
     allSpaces,
-    `Workflow state "${payload.stateId}" not found`,
+    notFoundMessage,
   );
+  if (payload.kind === "workflow_state_delete" && !existing) {
+    throw new InkadeError("NOT_FOUND", notFoundMessage);
+  }
   return {
     record,
     target: { entityType: "workflow_state", entityId: payload.stateId },
@@ -269,21 +288,30 @@ async function inspectLinkUndo(
   payload: Extract<AuditUndoPayload, { kind: "entity_link_restore" | "entity_link_delete" }>,
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
+  const notFoundMessage = `Entity link "${payload.linkId}" not found`;
   const existing = await deps.kernel.object.getLinkById(principal.workspaceId, payload.linkId);
-  if (payload.kind === "entity_link_delete" && !existing) {
-    throw new InkadeError("NOT_FOUND", `Entity link "${payload.linkId}" not found`);
-  }
   const spaceId =
     existing?.srcSpaceId ?? (payload.kind === "entity_link_restore" ? payload.srcSpaceId : record.spaceId);
-  if (spaceId) assertScope(principal.scope, "write", { entityType: "entity_link", spaceId }, allSpaces);
-  else assertAdminPrincipal(principal, allSpaces);
+  // Visibility-first authorization MUST run before existence or write-permission checks to avoid oracles.
+  if (spaceId) {
+    const scopeTarget = { entityType: "entity_link" as const, spaceId };
+    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
+    }
+    assertScope(principal.scope, "write", scopeTarget, allSpaces);
+  } else {
+    assertAdminPrincipal(principal, allSpaces);
+  }
   assertHistoricalAuditEntrySpaceAccess(
     principal,
     [record],
     spaceId,
     allSpaces,
-    `Entity link "${payload.linkId}" not found`,
+    notFoundMessage,
   );
+  if (payload.kind === "entity_link_delete" && !existing) {
+    throw new InkadeError("NOT_FOUND", notFoundMessage);
+  }
   return {
     record,
     target: { entityType: "entity_link", entityId: payload.linkId },
@@ -302,6 +330,7 @@ async function inspectSchemaUndo(
   payload: Extract<AuditUndoPayload, { kind: "entity_property_schema_restore" }>,
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
+  const notFoundMessage = `Entity property schema "${payload.schemaId}" not found`;
   const spaceId = await authorizeWorkflowOrSchemaScope(
     deps.kernel,
     principal,
@@ -309,13 +338,14 @@ async function inspectSchemaUndo(
     payload.scopeId,
     "entity_property_schema",
     allSpaces,
+    notFoundMessage,
   );
   assertHistoricalAuditEntrySpaceAccess(
     principal,
     [record],
     spaceId,
     allSpaces,
-    `Entity property schema "${payload.schemaId}" not found`,
+    notFoundMessage,
   );
   const currentSchema = await deps.kernel.object.getPropertySchema(principal.workspaceId, {
     entityType: payload.entityType,

@@ -165,7 +165,7 @@ describe("polymorphic capture creates real article/outline documents and routes 
     expect(firstNode.contentMarkdown).toBe("Outline root");
 
     await React.act(async () => {
-      loadedCtrl!.handleOutlineBatch({
+      await loadedCtrl!.handleOutlineBatch({
         documentId: createdDocId,
         operations: [
           {
@@ -243,6 +243,32 @@ describe("polymorphic capture task mode uses local-first task creation", () => {
           mutation.op.payload.title === "Offline capture task",
       ),
     ).toBe(true);
+    await screen.waitFor(() => screen.routerCalls.find((call) => call.method === "back"));
+  });
+
+  test("EXT-41: title-only task bypasses empty-body gate in capture submit flow", async () => {
+    const screen = await renderCapture({ routeParams: { target: "inbox" } });
+    const titleInput = screen.getByTestId("capture-inline-title-input") as HTMLInputElement;
+    await screen.changeText(titleInput, "Title-only remote task");
+    await selectMorph(screen, "task");
+
+    await screen.press(screen.getByTestId("capture-submit-btn"));
+    const taskMutation = await screen.waitFor(async () => {
+      const mutations = await screen.outboxStore.listMutations();
+      return mutations.find(
+        (mutation) =>
+          mutation.op.op === "object.upsert" &&
+          mutation.op.entityType === "task" &&
+          mutation.op.payload.title === "Title-only remote task",
+      );
+    });
+
+    expect(taskMutation.op.op).toBe("object.upsert");
+    expect(
+      useAppStore
+        .getState()
+        .toasts.some((toast) => toast.message === enUS.mobile.capture.emptyError),
+    ).toBe(false);
     await screen.waitFor(() => screen.routerCalls.find((call) => call.method === "back"));
   });
 });

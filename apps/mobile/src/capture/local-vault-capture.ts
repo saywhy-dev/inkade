@@ -273,12 +273,13 @@ export async function pickLocalVaultMediaAttachment(params: {
 
 async function bindLocalVaultPendingAttachments(
   session: LocalVaultSession,
-  documentId: string | undefined,
+  entityType: "document" | "task",
+  entityId: string | undefined,
   pendingAttachments: readonly CaptureUploadedAttachment[] | undefined,
 ): Promise<void> {
-  if (!documentId || !pendingAttachments || pendingAttachments.length === 0) return;
+  if (!entityId || !pendingAttachments || pendingAttachments.length === 0) return;
   for (const attachment of pendingAttachments) {
-    await session.blobs.bindBlobToDocument(attachment.attachmentId, documentId);
+    await session.blobs.bindBlobToEntity(attachment.attachmentId, entityType, entityId);
   }
 }
 
@@ -335,7 +336,7 @@ export async function runLocalVaultCaptureSubmit(params: {
       createdAt: nowIso,
       updatedAt: nowIso,
     });
-    await bindLocalVaultPendingAttachments(session, taskId, params.pendingAttachments);
+    await bindLocalVaultPendingAttachments(session, "task", taskId, params.pendingAttachments);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.capture.createdTaskToast"), tone: "success" });
     return { done: true, taskId };
@@ -381,7 +382,7 @@ export async function runLocalVaultCaptureSubmit(params: {
         })),
       );
     }
-    await bindLocalVaultPendingAttachments(session, documentId, params.pendingAttachments);
+    await bindLocalVaultPendingAttachments(session, "document", documentId, params.pendingAttachments);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({
       message: t(
@@ -402,7 +403,7 @@ export async function runLocalVaultCaptureSubmit(params: {
       contentMarkdown: cleanContent,
       defaultSpaceName,
     });
-    await bindLocalVaultPendingAttachments(session, dailyDocId, params.pendingAttachments);
+    await bindLocalVaultPendingAttachments(session, "document", dailyDocId, params.pendingAttachments);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.capture.savedDailyToast"), tone: "success" });
     return { done: true, bindDocumentId: dailyDocId };
@@ -423,7 +424,7 @@ export async function runLocalVaultCaptureSubmit(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
   });
-  await bindLocalVaultPendingAttachments(session, documentId, params.pendingAttachments);
+  await bindLocalVaultPendingAttachments(session, "document", documentId, params.pendingAttachments);
   void triggerOutcomeHaptic(hapticsEnabled, "success");
   showToast({ message: t("mobile.capture.savedInboxToast"), tone: "success" });
   return { done: true, bindDocumentId: documentId };

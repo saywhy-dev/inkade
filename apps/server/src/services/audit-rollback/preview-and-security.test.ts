@@ -574,4 +574,98 @@ describe("S5.1 blind-review adversarial security & preview parity regressions", 
       ),
     ).toBe(false);
   });
+
+  test("EXT-29: inspectLinkUndo and inspectWorkflowStateUndo return 404 for both existing and missing hidden-space entities", async () => {
+    const { kernel, rollbackService, spaceA, spaceB, makeToken } = await setupFixture();
+    const docB = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: spaceB.id,
+      kind: "article",
+      title: "Hidden Doc EXT29",
+      contentMarkdown: "secret",
+    });
+    const linkB = await kernel.object.createLink(DEFAULT_WORKSPACE_ID, {
+      srcType: "document",
+      srcId: docB.id,
+      srcSpaceId: spaceB.id,
+      dstType: "document",
+      dstId: docB.id,
+      dstSpaceId: spaceB.id,
+      relationKind: "relates_to",
+    });
+    const wfStateB = await kernel.work.createWorkflowState(DEFAULT_WORKSPACE_ID, {
+      scopeType: "space",
+      scopeId: spaceB.id,
+      name: "Hidden Stage",
+      category: "started",
+    });
+
+    const existingLinkLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "entity_link.create",
+      resource: `entity_link:${linkB.id}`,
+      spaceId: spaceB.id,
+      entityType: "entity_link",
+      entityId: linkB.id,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: { kind: "entity_link_delete", linkId: linkB.id },
+    });
+    const missingLinkLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "entity_link.create",
+      resource: "entity_link:lnk_does_not_exist",
+      spaceId: spaceB.id,
+      entityType: "entity_link",
+      entityId: "lnk_does_not_exist",
+      decision: "allowed",
+      reversible: true,
+      undoPayload: { kind: "entity_link_delete", linkId: "lnk_does_not_exist" as typeof linkB.id },
+    });
+    const existingWfLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "workflow_state.create",
+      resource: `workflow_state:${wfStateB.id}`,
+      spaceId: spaceB.id,
+      entityType: "workflow_state",
+      entityId: wfStateB.id,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: {
+        kind: "workflow_state_delete",
+        stateId: wfStateB.id,
+        fallbackStateId: wfStateB.id,
+      },
+    });
+    const missingWfLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "workflow_state.create",
+      resource: "workflow_state:wst_does_not_exist",
+      spaceId: spaceB.id,
+      entityType: "workflow_state",
+      entityId: "wst_does_not_exist",
+      decision: "allowed",
+      reversible: true,
+      undoPayload: {
+        kind: "workflow_state_delete",
+        stateId: "wst_does_not_exist" as typeof wfStateB.id,
+        fallbackStateId: wfStateB.id,
+      },
+    });
+
+    const writeA = makeToken("tok_write_a_ext29", [spaceA.id], "write");
+    for (const log of [existingLinkLog, missingLinkLog, existingWfLog, missingWfLog]) {
+      let caught: unknown;
+      try {
+        await rollbackService.rollback(writeA, log.id);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(InkadeError);
+      expect((caught as InkadeError).code).toBe("NOT_FOUND");
+    }
+  });
 });

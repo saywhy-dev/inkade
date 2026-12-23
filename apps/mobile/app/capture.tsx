@@ -126,12 +126,15 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
 
   const clipUrlMode = isCaptureClipUrlMode(submission.form.mode, submission.form.target);
   const isLocalOnly = sessionMode === "local_only";
+  const hasTaskTitle =
+    submission.form.mode === "task" && submission.form.title.trim().length > 0;
   const canSave =
     !submission.submitting &&
     (isLocalOnly || (connection.status === "connected" && !sessionExpired)) &&
     (clipUrlMode
       ? !isLocalOnly && submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0 ||
+        hasTaskTitle ||
         submission.hasStagedShareAttachment ||
         submission.isVoiceRecording ||
         submission.hasQueuedVoice);

@@ -547,4 +547,73 @@ describe("direct request RPC dedup SSOT fail-closed matrix", () => {
       db.close();
     }
   });
+
+  test("EXT-30 direct retry without sessionGeneration replays Tab-RPC gen=1 entry while explicit mismatches still reject", async () => {
+    const nowRef = { current: NOW_MS };
+    const { engine, outbox } = await createMemoryEngine(nowRef);
+    try {
+      const docId = makeDocId();
+      // First write simulates Tab-RPC host recording generation 1.
+      const first = await engine.enqueueMutationWithProjection({
+        op: makePatchOp(docId),
+        requestId: "req_shared_gen1",
+        sessionGeneration: 1,
+        sentAtMs: NOW_MS,
+      });
+      expect(await outbox.listMutations()).toHaveLength(1);
+
+      // Direct leader retry omitting sessionGeneration aligns to the ledger entry and replays cleanly.
+      const replayed = await engine.enqueueMutationWithProjection({
+        op: makePatchOp(docId),
+        requestId: "req_shared_gen1",
+        sentAtMs: NOW_MS,
+      });
+      expect(replayed.record.mutationId).toBe(first.record.mutationId);
+      expect(await outbox.listMutations()).toHaveLength(1);
+
+      // Explicit stale/mismatched generations remain strictly rejected.
+      for (const badGen of [0, 2]) {
+        const stale = await expectRejectedError(
+          engine.enqueueMutationWithProjection({
+            op: makePatchOp(docId),
+            requestId: "req_shared_gen1",
+            sessionGeneration: badGen,
+            sentAtMs: NOW_MS,
+          }),
+        );
+        expect(stale).toBeInstanceOf(SqliteRpcError);
+        expect((stale as SqliteRpcError).code).toBe("RPC_STALE_GENERATION");
+      }
+      expect(await outbox.listMutations()).toHaveLength(1);
+
+      // Low-level ledger with explicit activeSessionGeneration=2 still rejects gen=1 implicit replay.
+      const db = new Database(":memory:");
+      const executor = createBunSqliteExecutor(db);
+      try {
+        await new SqliteOutboxStore(executor, "ns_rpc_ext30").listMutations();
+        await runWithRpcDedup(executor, {
+          requestId: "req_superseded",
+          sessionGeneration: 1,
+          sentAtMs: NOW_MS,
+          nowMs: NOW_MS,
+          execute: () => ({ ok: true }),
+        });
+        const superseded = await expectRejectedError(
+          runWithRpcDedup(executor, {
+            requestId: "req_superseded",
+            activeSessionGeneration: 2,
+            sentAtMs: NOW_MS,
+            nowMs: NOW_MS,
+            execute: () => ({ ok: false }),
+          }),
+        );
+        expect(superseded).toBeInstanceOf(SqliteRpcError);
+        expect((superseded as SqliteRpcError).code).toBe("RPC_STALE_GENERATION");
+      } finally {
+        db.close();
+      }
+    } finally {
+      await engine.stop();
+    }
+  });
 });

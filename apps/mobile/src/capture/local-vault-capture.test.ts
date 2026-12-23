@@ -116,6 +116,7 @@ describe("local-vault-capture regressions (L6-P1-3, L6-P2-8/9, L6-P3-28/29/38)",
       expect(tasks).toHaveLength(1);
       expect(tasks[0]?.title).toBe("Title-only task");
       const boundBlob = await session.blobs.getBlobRecord("att_task_1");
+      expect(boundBlob?.entityType).toBe("task");
       expect(boundBlob?.documentId).toBe(tasks[0]?.id ?? null);
 
       await runLocalVaultCaptureSubmit({

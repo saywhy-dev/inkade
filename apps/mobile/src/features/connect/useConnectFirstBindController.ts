@@ -407,9 +407,22 @@ export function useConnectFirstBindController({
       });
       return;
     }
+    const vaultId =
+      pendingCheckpoint?.sourceVaultId ?? localVaultSession?.vaultId ?? activeLocalVaultId;
+    const shouldAbortBlockedRun = pendingCheckpoint?.phase === "blocked_non_empty";
     setMigrationBusy(true);
     try {
       await completeAtomicRemoteSwitch(verifiedTarget);
+      if (vaultId && shouldAbortBlockedRun) {
+        try {
+          await cancelFirstBindMigration(vaultId, {
+            errorCode: "LOGIN_WITHOUT_UPLOAD",
+            errorMessage: "User switched to non-empty remote workspace without uploading local vault",
+          });
+        } catch (cancelErr) {
+          console.warn("[connect] failed aborting residual blocked_non_empty run:", cancelErr);
+        }
+      }
       setNonEmptyPromptVisible(false);
       setPendingCheckpoint(null);
       setVerifiedTarget(null);
@@ -423,7 +436,17 @@ export function useConnectFirstBindController({
     } finally {
       setMigrationBusy(false);
     }
-  }, [completeAtomicRemoteSwitch, migrationBusy, showToast, t, verifiedTarget]);
+  }, [
+    activeLocalVaultId,
+    completeAtomicRemoteSwitch,
+    localVaultSession?.vaultId,
+    migrationBusy,
+    pendingCheckpoint?.phase,
+    pendingCheckpoint?.sourceVaultId,
+    showToast,
+    t,
+    verifiedTarget,
+  ]);
 
   const handleNonEmptyCancel = useCallback(() => {
     setVerifiedTarget(null);

@@ -515,4 +515,45 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
       await session.dispose();
     }
   });
+
+  test("EXT-34: exports task attachment binding with entityType 'task' and entityId instead of empty bindings", async () => {
+    const vaultId = createLocalVaultId();
+    const memFs = createMemoryFs();
+    const session = await createLocalVaultSession({ vaultId, blobFs: memFs.fs });
+    try {
+      await session.writer.upsertSpace({ id: "spc_tasks", slug: "tasks", name: "Tasks" });
+      await session.writer.upsertTask({ id: "tsk_with_file", spaceId: "spc_tasks", title: "Task with file" });
+      await session.blobs.putBlob({
+        attachmentId: "att_tsk_zip",
+        filename: "task-note.txt",
+        mimeType: "text/plain",
+        bytes: new TextEncoder().encode("task zip payload"),
+      });
+      await session.blobs.bindBlobToEntity("att_tsk_zip", "task", "tsk_with_file");
+
+      const exported = await exportLocalVaultBackupZip({
+        vaultId,
+        stores: session.stores,
+        blobs: session.blobs,
+      });
+      expect(exported.completeness).toBe("complete");
+      const unzipped = mobileZipArchiveCodec.unzip(exported.bytes);
+      const attManifest = readJsonEntry(unzipped, INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH) as {
+        readonly attachments: readonly {
+          readonly attachmentId: string;
+          readonly bindings: readonly Record<string, unknown>[];
+        }[];
+      };
+      const entry = attManifest.attachments.find((item) => item.attachmentId === "att_tsk_zip");
+      expect(entry?.bindings).toEqual([
+        {
+          entityType: "task",
+          entityId: "tsk_with_file",
+          source: "entity_attachment",
+        },
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  });
 });

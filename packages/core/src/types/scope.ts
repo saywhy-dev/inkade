@@ -39,7 +39,7 @@ export const tokenScopeSchema = z.object({
   includeDescendants: z.boolean().default(true),
   tagAllowlist: scopeTagAllowlistSchema.optional(),
   allowedEntityTypes: z.array(entityTypePatternSchema).optional(),
-  allowedTrustTiers: z.array(contentTrustTierSchema).min(1).max(5).optional(),
+  allowedTrustTiers: z.array(contentTrustTierSchema).max(5).optional(),
   denyHardDelete: z.boolean().default(true),
   allowGovernanceMutation: z.boolean().optional(),
 }).strict();

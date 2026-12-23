@@ -35,11 +35,25 @@ function splitTargetAndAnchor(rawTarget: string): {
   };
 }
 
+const PURE_HTML_COMMENT_RE = /^\s*<!--[\s\S]*?-->\s*$/;
+
 function collectTextSpans(
   node: Nodes,
   out: Array<{ readonly startOffset: number; readonly endOffset: number }>,
+  includeHtmlComments: boolean,
 ): void {
-  if (node.type === "code" || node.type === "inlineCode" || node.type === "html" || node.type === "yaml") {
+  if (node.type === "code" || node.type === "inlineCode" || node.type === "yaml") {
+    return;
+  }
+  if (node.type === "html") {
+    if (!includeHtmlComments && PURE_HTML_COMMENT_RE.test(node.value)) {
+      return;
+    }
+    const startOffset = node.position?.start?.offset;
+    const endOffset = node.position?.end?.offset;
+    if (typeof startOffset === "number" && typeof endOffset === "number" && endOffset > startOffset) {
+      out.push({ startOffset, endOffset });
+    }
     return;
   }
   if (node.type === "text") {
@@ -52,7 +66,7 @@ function collectTextSpans(
   }
   if ("children" in node && Array.isArray(node.children)) {
     for (const child of node.children) {
-      collectTextSpans(child, out);
+      collectTextSpans(child, out, includeHtmlComments);
     }
   }
 }
@@ -84,24 +98,69 @@ function parseWikiLinkInner(
   };
 }
 
+function findBalancedWikiLinkClose(text: string, contentStart: number): number {
+  let depth = 0;
+  for (let pos = contentStart; pos < text.length; pos += 1) {
+    const ch = text.charCodeAt(pos);
+    if (ch === 10) return -1;
+    if (ch === 91 /* [ */) {
+      depth += 1;
+      continue;
+    }
+    if (ch === 93 /* ] */) {
+      if (depth > 0) {
+        depth -= 1;
+        continue;
+      }
+      if (text.charCodeAt(pos + 1) === 93 /* ] */) {
+        return pos;
+      }
+    }
+  }
+  return -1;
+}
+
 /**
- * Splits a single Markdown text node into alternating plain text and parsed Obsidian `[[...]]` tokens.
- * Intended for Remark text visitors inside AST transforms where fenced/inline code has already been excluded.
+ * Splits a single Markdown text (or HTML) span into alternating plain text and parsed Obsidian
+ * `[[...]]` tokens using balanced-bracket scanning so nested aliases like `[[A|see [note]]]` or
+ * `[[A|[[B]]]]` are recognized as a single outer wikilink token.
  */
 export function splitObsidianWikiLinkTokens(text: string): readonly ObsidianWikiLinkSegment[] | null {
   if (!text || !text.includes("[[")) return null;
-  const pattern = /(!?)\[\[([^[\]\n]+)\]\]/g;
   const segments: ObsidianWikiLinkSegment[] = [];
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text)) !== null) {
-    const parsed = parseWikiLinkInner(match[0], match[1] === "!", match[2] ?? "", match.index);
-    if (!parsed) continue;
-    if (match.index > lastIndex) {
-      segments.push({ kind: "text", value: text.slice(lastIndex, match.index) });
+  let cursor = 0;
+  while (cursor < text.length) {
+    const openIdx = text.indexOf("[[", cursor);
+    if (openIdx < 0) break;
+    const nextClose = text.indexOf("]]", openIdx + 2);
+    if (nextClose < 0) break;
+    const nextNl = text.indexOf("\n", openIdx + 2);
+    if (nextNl >= 0 && nextClose > nextNl) {
+      cursor = nextNl + 1;
+      continue;
+    }
+    const closeIdx = findBalancedWikiLinkClose(text, openIdx + 2);
+    if (closeIdx < 0) {
+      cursor = openIdx + 2;
+      continue;
+    }
+    const isEmbed = openIdx > lastIndex && text.charCodeAt(openIdx - 1) === 33 /* ! */;
+    const startOffset = isEmbed ? openIdx - 1 : openIdx;
+    const endOffset = closeIdx + 2;
+    const raw = text.slice(startOffset, endOffset);
+    const inner = text.slice(openIdx + 2, closeIdx);
+    const parsed = parseWikiLinkInner(raw, isEmbed, inner, startOffset);
+    if (!parsed) {
+      cursor = openIdx + 2;
+      continue;
+    }
+    if (startOffset > lastIndex) {
+      segments.push({ kind: "text", value: text.slice(lastIndex, startOffset) });
     }
     segments.push({ kind: "wikilink", link: parsed });
-    lastIndex = match.index + match[0].length;
+    lastIndex = endOffset;
+    cursor = endOffset;
   }
   if (segments.length === 0) return null;
   if (lastIndex < text.length) {
@@ -110,18 +169,27 @@ export function splitObsidianWikiLinkTokens(text: string): readonly ObsidianWiki
   return segments;
 }
 
+export interface ObsidianWikiLinkParseOptions {
+  /** Include pure HTML comments (`<!-- ... -->`) in scanned spans (used for fail-closed public sanitization). */
+  readonly includeHtmlComments?: boolean | undefined;
+}
+
 /**
- * Parses Obsidian `[[target#anchor|alias]]` and `![[asset]]` tokens directly from Remark AST text spans
- * while excluding code fences, inline code, HTML comments, and YAML frontmatter.
+ * Parses Obsidian `[[target#anchor|alias]]` and `![[asset]]` tokens directly from Remark AST text
+ * and HTML spans while excluding code fences, inline code, YAML frontmatter, and (by default) pure
+ * HTML comments.
  */
-export function parseObsidianWikiLinks(markdown: string): ParsedObsidianWikiLink[] {
+export function parseObsidianWikiLinks(
+  markdown: string,
+  options?: ObsidianWikiLinkParseOptions,
+): ParsedObsidianWikiLink[] {
   if (!markdown || !markdown.includes("[[")) {
     return [];
   }
 
   const tree = obsidianWikiLinkProcessor.parse(markdown);
   const spans: Array<{ readonly startOffset: number; readonly endOffset: number }> = [];
-  collectTextSpans(tree, spans);
+  collectTextSpans(tree, spans, options?.includeHtmlComments === true);
 
   const byStartOffset = new Map<number, ParsedObsidianWikiLink>();
 
@@ -150,8 +218,9 @@ export function parseObsidianWikiLinks(markdown: string): ParsedObsidianWikiLink
 export function rewriteObsidianWikiLinks(
   markdown: string,
   resolver: (link: ParsedObsidianWikiLink) => string | null,
+  options?: ObsidianWikiLinkParseOptions,
 ): { readonly markdown: string; readonly rewrittenCount: number } {
-  const links = parseObsidianWikiLinks(markdown);
+  const links = parseObsidianWikiLinks(markdown, options);
   if (links.length === 0) {
     return { markdown, rewrittenCount: 0 };
   }

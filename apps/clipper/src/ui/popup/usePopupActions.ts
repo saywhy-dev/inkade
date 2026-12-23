@@ -27,11 +27,13 @@ interface PopupActionDeps {
     article: ExtractedArticle,
     baseTags: readonly string[],
     commentList?: ClipLookupResult["comments"],
+    options?: { readonly forceReplace?: boolean | undefined },
   ) => Promise<void> | void;
   readonly extractFromTab: (
     tab: WebExtTab,
     catalog: readonly ClipperTemplate[],
     baseTags: readonly string[],
+    options?: { readonly forceReplace?: boolean | undefined },
   ) => Promise<unknown>;
 }
 
@@ -121,7 +123,10 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
   );
 
   const applyTemplateNow = useCallback(
-    async (templateId: string): Promise<boolean> => {
+    async (
+      templateId: string,
+      options?: { readonly forceReplace?: boolean | undefined },
+    ): Promise<boolean> => {
       const state = usePopupStore.getState();
       const previousTemplateId = state.selectedTemplateId;
       const tpl = state.templates.find((item) => item.id === templateId);
@@ -133,6 +138,7 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
             state.extraction.article,
             defaultTags,
             state.existingLookup?.comments,
+            options,
           );
         } catch (error) {
           patch({
@@ -188,10 +194,14 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
     const kind = pendingReplaceKind;
     const templateId = pendingTemplateId;
     if (kind === "template" && templateId) {
+      const previousEdited = deps.userEditedFormRef.current;
+      deps.userEditedFormRef.current = false;
       void (async () => {
-        const applied = await applyTemplateNow(templateId);
-        if (!applied) return;
-        deps.userEditedFormRef.current = false;
+        const applied = await applyTemplateNow(templateId, { forceReplace: true });
+        if (!applied) {
+          deps.userEditedFormRef.current = previousEdited;
+          return;
+        }
         setPendingTemplateId(null);
         setPendingReplaceKind(null);
       })();
@@ -199,14 +209,22 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
     }
     if (kind === "reextract" && state.activeTab) {
       const activeTab = state.activeTab;
+      const previousEdited = deps.userEditedFormRef.current;
+      deps.userEditedFormRef.current = false;
       void (async () => {
         try {
-          const result = await deps.extractFromTab(activeTab, state.templates, defaultTags);
-          if (result === null) return;
-          deps.userEditedFormRef.current = false;
+          const result = await deps.extractFromTab(activeTab, state.templates, defaultTags, {
+            forceReplace: true,
+          });
+          if (result === null) {
+            deps.userEditedFormRef.current = previousEdited;
+            return;
+          }
+          deps.discardDraft();
           setPendingTemplateId(null);
           setPendingReplaceKind(null);
         } catch (error) {
+          deps.userEditedFormRef.current = previousEdited;
           patch({
             status: statusError(
               formatLocalizedClipperError(error, {

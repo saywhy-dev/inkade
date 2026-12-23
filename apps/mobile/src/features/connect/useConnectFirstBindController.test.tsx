@@ -445,4 +445,76 @@ describe("useConnectFirstBindController (Wave 3A Lane 2)", () => {
       db.close();
     }
   });
+
+  test("EXT-40: handleNonEmptyLoginWithoutUpload aborts residual blocked_non_empty run after switching remote", async () => {
+    const vaultId = createLocalVaultId();
+    const db = new Database(":memory:");
+    const handle = await openLocalVaultStore(vaultId, { executor: createInMemoryExecutor(db) });
+    const session = await createLocalVaultSessionFn({ vaultId, storeHandle: handle });
+    const target = makeVerifiedTarget("has_user_content");
+    let latestCtrl: ControllerReturn | null = null;
+
+    const migStoreMod = await import("../../storage/first-bind-migration-store.ts");
+    const screen = await mountControllerScreen(session, (ctrl) => {
+      latestCtrl = ctrl;
+    });
+    const migStore = await migStoreMod.openFirstBindMigrationStore(vaultId);
+    const openSpy = spyOn(migStoreMod, "openFirstBindMigrationStore").mockResolvedValue({
+      ...migStore,
+      close: () => Promise.resolve(),
+    });
+    try {
+      await migStore.upsertRun({
+        runId: "run_non_empty_abort",
+        sourceVaultId: vaultId,
+        binding: target.binding,
+        phase: "blocked_non_empty",
+        resumeFromPhase: "preflight",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: "TARGET_NON_EMPTY",
+        errorMessage: "Target workspace already has user content",
+        updatedAt: "2026-12-23T01:00:00.000Z",
+      });
+      act(() => {
+        registerLocalVault(vaultId);
+        writeActiveSessionModeIntent("local_only");
+        writeFirstBindMigrationCheckpoint({
+          version: 1,
+          runId: "run_non_empty_abort",
+          sourceVaultId: vaultId,
+          phase: "blocked_non_empty",
+          resumeFromPhase: "preflight",
+          binding: target.binding,
+          updatedAt: "2026-12-23T01:00:00.000Z",
+        });
+        useAppStore.getState().setLocalVaultSession(vaultId);
+        latestCtrl!.handleTargetVerified(target);
+      });
+      await screen.waitFor(() => latestCtrl?.pendingCheckpoint?.phase === "blocked_non_empty");
+
+      await act(async () => {
+        await latestCtrl!.handleNonEmptyLoginWithoutUpload();
+      });
+
+      expect(latestCtrl!.nonEmptyPromptVisible).toBe(false);
+      expect(latestCtrl!.pendingCheckpoint).toBeNull();
+      expect(readActiveSessionModeIntent()).toBe("remote");
+      const cp = readFirstBindMigrationCheckpoint();
+      expect(cp.status).toBe("ok");
+      if (cp.status === "ok") {
+        expect(cp.value.phase).toBe("aborted");
+        expect(cp.value.errorCode).toBe("LOGIN_WITHOUT_UPLOAD");
+      }
+      const runRow = await migStore.getRun("run_non_empty_abort");
+      expect(runRow?.phase).toBe("aborted");
+      expect(runRow?.errorCode).toBe("LOGIN_WITHOUT_UPLOAD");
+    } finally {
+      openSpy.mockRestore();
+      await migStore.close();
+      await session.dispose();
+      db.close();
+    }
+  });
 });

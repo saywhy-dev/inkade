@@ -40,18 +40,23 @@ describe("P1-07 — strict TokenScope contract", () => {
     expect(result.success).toBe(false);
   });
 
-  test("token schemas preserve allowedTrustTiers and reject invalid/empty allowlists", () => {
+  test("token schemas preserve allowedTrustTiers (including explicit empty deny-all) and reject invalid values", () => {
     const parsed = createApiTokenInputSchema.parse({
       name: "restricted",
       scope: { ...baseScope(), allowedTrustTiers: ["external_clip"] },
     });
     expect(parsed.scope.allowedTrustTiers).toEqual(["external_clip"]);
-    expect(
-      createApiTokenInputSchema.safeParse({
-        name: "restricted",
-        scope: { ...baseScope(), allowedTrustTiers: [] },
-      }).success,
-    ).toBe(false);
+    const emptyCreate = createApiTokenInputSchema.safeParse({
+      name: "deny-all-tiers",
+      scope: { ...baseScope(), allowedTrustTiers: [] },
+    });
+    expect(emptyCreate.success).toBe(true);
+    expect(emptyCreate.data?.scope.allowedTrustTiers).toEqual([]);
+    const emptyUpdate = updateApiTokenInputSchema.safeParse({
+      scope: { ...baseScope(), allowedTrustTiers: [] },
+    });
+    expect(emptyUpdate.success).toBe(true);
+    expect(emptyUpdate.data?.scope?.allowedTrustTiers).toEqual([]);
     expect(
       updateApiTokenInputSchema.safeParse({
         scope: { ...baseScope(), allowedTrustTiers: ["not_a_tier"] },

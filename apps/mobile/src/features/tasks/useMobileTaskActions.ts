@@ -1,12 +1,14 @@
 import {
   createClientDeterministicId,
   ID_PREFIXES,
+  WORKFLOW_STATE_CATEGORIES,
   type ProjectId,
   type ProjectMilestoneId,
   type SpaceId,
   type TaskPriority,
   type TaskRecord,
   type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -96,24 +98,83 @@ async function executeToggleTaskDone(
 
 type TaskUpdatePatch = Parameters<UseLocalFirstTaskMutationsResult["update"]["mutateAsync"]>[0]["patch"];
 
+export interface LocalVaultTaskPatch extends Partial<TaskUpdatePatch> {
+  readonly completedAt?: string | null | undefined;
+}
+
+export interface BuildLocalVaultTaskUpsertOptions {
+  readonly statusCategory?: WorkflowStateRecord["category"] | undefined;
+  readonly nowIso?: string | undefined;
+}
+
+function resolveLocalTaskStatusCategory(
+  statusId: string,
+  explicitCategory?: WorkflowStateRecord["category"],
+): WorkflowStateRecord["category"] {
+  if (explicitCategory) return explicitCategory;
+  const lower = statusId.trim().toLowerCase();
+  if (lower === "done" || lower === "completed") {
+    return WORKFLOW_STATE_CATEGORIES.byKey.Completed;
+  }
+  if (lower === "canceled" || lower === "cancelled") {
+    return WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
+  }
+  return WORKFLOW_STATE_CATEGORIES.byKey.Unstarted;
+}
+
+function resolveLocalTaskTimestamps(
+  task: TaskRecord,
+  patch: LocalVaultTaskPatch,
+  options?: BuildLocalVaultTaskUpsertOptions,
+): { readonly completedAt: string | null; readonly canceledAt: string | null } {
+  const nowIso = options?.nowIso ?? new Date().toISOString();
+  const statusCategory =
+    patch.statusId !== undefined
+      ? resolveLocalTaskStatusCategory(patch.statusId, options?.statusCategory)
+      : undefined;
+
+  let completedAt = task.completedAt;
+  if (patch.completedAt !== undefined) {
+    completedAt = patch.completedAt;
+  } else if (patch.completed === true) {
+    completedAt = task.completedAt ?? nowIso;
+  } else if (patch.completed === false) {
+    completedAt = null;
+  } else if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Completed) {
+    completedAt = task.completedAt ?? nowIso;
+  } else if (statusCategory !== undefined) {
+    completedAt = null;
+  }
+
+  let canceledAt = task.canceledAt;
+  if (patch.canceled === true) {
+    canceledAt = task.canceledAt ?? nowIso;
+  } else if (patch.canceled === false) {
+    canceledAt = null;
+  } else if (statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
+    canceledAt = task.canceledAt ?? nowIso;
+  } else if (statusCategory !== undefined) {
+    canceledAt = null;
+  }
+
+  return { completedAt, canceledAt };
+}
+
 /**
  * Merges a partial task update patch onto the full existing `TaskRecord` for `local_only`
- * persistence, preserving every field (including explicit `null` clears).
+ * persistence, preserving every field (including explicit `null` clears) and keeping
+ * `completedAt` / `canceledAt` aligned with `statusId` transitions.
  */
 export function buildLocalVaultTaskUpsertInput(
   task: TaskRecord,
-  patch: Partial<TaskUpdatePatch> = {},
+  patch: LocalVaultTaskPatch = {},
+  options?: BuildLocalVaultTaskUpsertOptions,
 ): LocalVaultTaskInput {
   const scheduledEndDate =
     patch.scheduledEndDate !== undefined
       ? patch.scheduledEndDate
       : (task.scheduledEndDate ?? null);
-  let canceledAt = task.canceledAt;
-  if (patch.canceled === true) {
-    canceledAt = task.canceledAt ?? new Date().toISOString();
-  } else if (patch.canceled === false) {
-    canceledAt = null;
-  }
+  const { completedAt, canceledAt } = resolveLocalTaskTimestamps(task, patch, options);
   return {
     id: task.id,
     spaceId: patch.spaceId ?? task.spaceId,
@@ -145,7 +206,7 @@ export function buildLocalVaultTaskUpsertInput(
         : task.descriptionMarkdown,
     properties: patch.properties !== undefined ? patch.properties : task.properties,
     tags: patch.tags !== undefined ? patch.tags : task.tags,
-    completedAt: task.completedAt,
+    completedAt,
     canceledAt,
     trashedAt: task.trashedAt,
   };
@@ -153,7 +214,8 @@ export function buildLocalVaultTaskUpsertInput(
 
 interface TaskUndoableUpdateSpec {
   readonly task: TaskRecord;
-  readonly patch: TaskUpdatePatch;
+  readonly patch: LocalVaultTaskPatch;
+  readonly statusCategory?: WorkflowStateRecord["category"] | undefined;
   readonly previousPatch: TaskUpdatePatch;
   readonly successMessage: string;
   readonly successTone?: "default" | "success" | undefined;
@@ -174,14 +236,17 @@ async function runTaskUpdateWithUndo(
   try {
     if (ctx.isLocalOnly && ctx.localVaultSession) {
       await ctx.localVaultSession.writer.upsertTask(
-        buildLocalVaultTaskUpsertInput(task, spec.patch),
+        buildLocalVaultTaskUpsertInput(task, spec.patch, {
+          statusCategory: spec.statusCategory,
+        }),
       );
       ctx.showToast({ message: spec.successMessage, tone: spec.successTone ?? "success", haptic: "none" });
       return true;
     }
+    const { completedAt: _completedAt, ...remotePatch } = spec.patch;
     const res = await ctx.taskMutations.update.mutateAsync({
       taskId: task.id,
-      patch: spec.patch,
+      patch: remotePatch,
       baseVersion: task.version,
     });
     const undoBaseVersion = res?.task?.version ?? task.version + 1;
@@ -416,10 +481,15 @@ export function useMobileTaskActions() {
   const deleteTask = useCallback((task: TaskRecord) => executeDeleteTask(baseCtx, task), [baseCtx]);
 
   const updateTaskStatus = useCallback(
-    (task: TaskRecord, statusId: WorkflowStateId): Promise<boolean> =>
+    (
+      task: TaskRecord,
+      statusId: WorkflowStateId,
+      statusCategory?: WorkflowStateRecord["category"],
+    ): Promise<boolean> =>
       runTaskUpdateWithUndo(baseCtx, {
         task,
         patch: { statusId },
+        statusCategory,
         previousPatch: { statusId: task.statusId },
         successMessage: t("mobile.tasks.statusUpdatedToast"),
         invalidateOnError: false,

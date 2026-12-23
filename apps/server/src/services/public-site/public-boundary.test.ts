@@ -859,4 +859,81 @@ describe("S5.3 public boundary adversarial invariants (W13-W15)", () => {
       instance.kernel.proseTree.listDocumentSummaries = originalList;
     }
   });
+
+  test("EXT-28 public site, share, RSS, and excerpts never leak nested-bracket aliases or HTML-block wikilinks", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const privateTitle = "Secret Plan";
+    const secondPrivateTitle = "Hidden Second Doc";
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: privateTitle,
+      contentMarkdown: "PRIVATE_EXT28_BODY",
+    });
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: secondPrivateTitle,
+      contentMarkdown: "PRIVATE_EXT28_SECOND",
+    });
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Public Doc",
+      contentMarkdown: "Safe public destination.",
+    });
+    const hostDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "EXT28 Public Host",
+      contentMarkdown: [
+        `[[${privateTitle}|see [note]]]`,
+        `[[${privateTitle}|[[Public Doc]]]]`,
+        `[[${privateTitle}|[[${secondPrivateTitle}]]]]`,
+        `<p>[[${privateTitle}]]</p>`,
+        `<!-- [[${privateTitle}]] -->`,
+        "[[Open Knowledge Graph]]",
+      ].join("\n\n"),
+    });
+
+    await adminSdk.publicSites.create({
+      slug: "ext28-garden",
+      title: "EXT28 Garden",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: true,
+      enabled: true,
+    });
+    const shareLink = await adminSdk.shareLinks.create({ documentId: hostDoc.id });
+
+    const siteText = await (await fetch(`${baseUrl}/api/v1/public/sites/ext28-garden`)).text();
+    const docText = await (
+      await fetch(`${baseUrl}/api/v1/public/sites/ext28-garden/docs/${hostDoc.slug}`)
+    ).text();
+    const feedText = await (await fetch(`${baseUrl}/site/ext28-garden/feed.xml`)).text();
+    const shareText = await (await fetch(`${baseUrl}/api/v1/public/shares/${shareLink.token}`)).text();
+
+    for (const payload of [siteText, docText, feedText]) {
+      expect(payload).not.toContain(privateTitle);
+      expect(payload).not.toContain(secondPrivateTitle);
+      expect(payload).toContain("Open Knowledge Graph");
+      expect(payload).toContain("Public Doc");
+      expect(payload).toContain("see [note]");
+    }
+    expect(shareText).not.toContain(privateTitle);
+    expect(shareText).not.toContain(secondPrivateTitle);
+    expect(shareText).not.toContain("Public Doc");
+    expect(shareText).toContain("Open Knowledge Graph");
+    expect(shareText).toContain("see [note]");
+    const shareJson = JSON.parse(shareText) as {
+      document: { contentMarkdown: string; excerpt: string };
+    };
+    expect(shareJson.document.excerpt).not.toContain(privateTitle);
+    expect(shareJson.document.excerpt).not.toContain(secondPrivateTitle);
+    expect(shareJson.document.contentMarkdown).not.toContain("[[");
+  });
 });

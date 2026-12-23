@@ -1304,4 +1304,237 @@ describe("first-bind-migration-adapter", () => {
     }
   });
 
+  test("EXT-39: buildOutlineNodeCommit rewrites attachment references in noteMarkdown outside fences", async () => {
+    const { resolveCommitRequest } = await import("./first-bind-migration-payloads.ts");
+    const spec = resolveCommitRequest({
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
+      entity: {
+        key: "outline_node:nod_note_1",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
+        entityId: "nod_note_1",
+        spaceId: asSpaceId("spc_loc"),
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
+        scopeRootId: "doc_loc",
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-12-23T00:00:00.000Z",
+        data: {
+          id: "nod_note_1",
+          documentId: "doc_loc",
+          orderKey: "a0",
+          contentMarkdown: "Main [img](/api/v1/attachments/att_local_1/download)",
+          noteMarkdown: [
+            "Note [file](/api/v1/attachments/att_local_1/download)",
+            "Proto [p](inkade-attachment://att_local_10)",
+            "```md",
+            "![fenced](/api/v1/attachments/att_local_1/download)",
+            "```",
+          ].join("\n"),
+        },
+      },
+      blobIdMap: new Map([
+        ["att_local_1", "att_remote_1"],
+        ["att_local_10", "att_remote_10"],
+      ]),
+      entityIdMap: new Map([
+        ["space:spc_loc", "spc_rem"],
+        ["document:doc_loc", "doc_rem"],
+      ]),
+      workflowStates: [],
+    });
+    expect(spec.body["contentMarkdown"]).toBe("Main [img](/api/v1/attachments/att_remote_1/download)");
+    expect(spec.body["noteMarkdown"]).toBe(
+      [
+        "Note [file](/api/v1/attachments/att_remote_1/download)",
+        "Proto [p](inkade-attachment://att_remote_10)",
+        "```md",
+        "![fenced](/api/v1/attachments/att_local_1/download)",
+        "```",
+      ].join("\n"),
+    );
+  });
+
+  test("EXT-34/EXT-35: binds task blobs as entityType 'task', defers trash/archive past child writes and guidance patches, and skips already-completed deferred actions on resume", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-ext34-35-"));
+    const fixture = await openTempVaultFixture(tmpDir);
+    const { vaultId, migDb, makeExecutor, handle, writer, blobs, readKey, writeKey, close } = fixture;
+    try {
+      await writer.upsertSpace({ id: "spc_loc", slug: "spc", name: "Space" });
+      await patchStoredEntityData(handle, "space", "spc_loc", {
+        archivedAt: "2026-12-20T00:00:00.000Z",
+        guidanceDocId: "doc_active",
+      });
+      await writer.upsertDocument({
+        id: "doc_active",
+        spaceId: "spc_loc",
+        kind: "article",
+        title: "Active Guidance",
+      });
+      await writer.upsertDocument({
+        id: "doc_trashed_out",
+        spaceId: "spc_loc",
+        kind: "outline",
+        title: "Trashed Outline",
+        trashedAt: "2026-12-21T00:00:00.000Z",
+      });
+      await writer.patchOutlineNodes("doc_trashed_out", [
+        { op: "upsert", node: { id: "nod_tr_1", orderKey: "a0", contentMarkdown: "Child of trashed doc" } },
+      ]);
+      await writer.upsertTask({
+        id: "tsk_with_att",
+        spaceId: "spc_loc",
+        title: "Task With Blob",
+      });
+      await blobs.putBlob({
+        attachmentId: "att_task_blob",
+        filename: "task.txt",
+        mimeType: "text/plain",
+        bytes: new TextEncoder().encode("task bytes"),
+      });
+      await blobs.bindBlobToEntity("att_task_blob", "task", "tsk_with_att");
+
+      const events: string[] = [];
+      let failArchiveOnce = true;
+      const fetchImpl: typeof globalThis.fetch = Object.assign(
+        (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(resolveRequestUrl(input));
+          const method = init?.method ?? "GET";
+          const bodyText = typeof init?.body === "string" ? init.body : null;
+          events.push(`${method} ${url.pathname}${url.search}`);
+          if (method === "GET" && url.pathname === "/api/v1/whoami") {
+            return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/migration/target-preflight") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  workspaceId: "ws_mig_target",
+                  state: "truly_empty",
+                  pristineSeedDocuments: [],
+                  userDocumentCount: 0,
+                  userTaskCount: 0,
+                  userProjectCount: 0,
+                }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "GET" && url.pathname === "/api/v1/workflow-states") {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ states: [{ id: "wst_todo", name: "Todo", category: "unstarted" }] }),
+                { status: 200 },
+              ),
+            );
+          }
+          if (method === "POST" && url.pathname === "/api/v1/attachments") {
+            return Promise.resolve(new Response(JSON.stringify({ attachment: { id: "att_rem_tsk" } }), { status: 201 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/attachments/att_rem_tsk/bind") {
+            expect(JSON.parse(bodyText ?? "{}")).toEqual({
+              entityType: "task",
+              entityId: "tsk_rem_1",
+              role: "inline",
+            });
+            return Promise.resolve(new Response(JSON.stringify({ binding: { id: "eb_tsk" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces") {
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_rem_1" } }), { status: 201 }));
+          }
+          if (method === "PATCH" && url.pathname === "/api/v1/spaces/spc_rem_1") {
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_rem_1" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/spaces/spc_rem_1/archive") {
+            if (failArchiveOnce) {
+              failArchiveOnce = false;
+              return Promise.resolve(new Response(JSON.stringify({ error: { code: "INTERNAL", message: "retry" } }), { status: 500 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_rem_1" } }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/documents") {
+            const parsed = JSON.parse(bodyText ?? "{}") as { title?: string };
+            const id = parsed.title === "Trashed Outline" ? "doc_rem_tr_out" : "doc_rem_active";
+            return Promise.resolve(new Response(JSON.stringify({ document: { id } }), { status: 201 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/outline-nodes") {
+            return Promise.resolve(new Response(JSON.stringify({ node: { id: "nod_rem_tr_1" } }), { status: 201 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/documents/doc_rem_tr_out/nodes") {
+            return Promise.resolve(new Response(JSON.stringify({ nodes: [{ id: "nod_rem_tr_1" }] }), { status: 200 }));
+          }
+          if (method === "DELETE" && url.pathname === "/api/v1/documents/doc_rem_tr_out") {
+            return Promise.resolve(new Response(JSON.stringify({ deleted: true }), { status: 200 }));
+          }
+          if (method === "POST" && url.pathname === "/api/v1/tasks") {
+            return Promise.resolve(new Response(JSON.stringify({ task: { id: "tsk_rem_1" } }), { status: 201 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/attachments") {
+            return Promise.resolve(new Response(JSON.stringify({ attachments: [{ id: "att_rem_tsk" }] }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/spaces") {
+            return Promise.resolve(new Response(JSON.stringify({ spaces: [{ id: "spc_rem_1" }] }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/documents") {
+            return Promise.resolve(new Response(JSON.stringify({ documents: [{ id: "doc_rem_active" }, { id: "doc_rem_tr_out" }], total: 2 }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/projects") {
+            return Promise.resolve(new Response(JSON.stringify({ projects: [], total: 0 }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/tasks") {
+            return Promise.resolve(new Response(JSON.stringify({ tasks: [{ id: "tsk_rem_1" }], total: 1 }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/entity-links") {
+            return Promise.resolve(new Response(JSON.stringify({ links: [], total: 0 }), { status: 200 }));
+          }
+          if (method === "GET" && url.pathname === "/api/v1/objects") {
+            return Promise.resolve(new Response(JSON.stringify({ objects: [], nextCursor: null }), { status: 200 }));
+          }
+          return Promise.resolve(new Response("{}", { status: 200 }));
+        },
+        { preconnect: () => undefined },
+      );
+
+      const migStore = await openFirstBindMigrationStore(vaultId, { executor: makeExecutor(migDb) });
+      const bunTest = await import("bun:test");
+      const spy = bunTest
+        .spyOn(await import("../storage/first-bind-migration-store.ts"), "openFirstBindMigrationStore")
+        .mockResolvedValue(migStore);
+      try {
+        const opts = {
+          runId: "run_ext34_35_resume",
+          baseUrl: "https://inkade.example.com",
+          authHeaders: { Authorization: "Bearer tok_mig_1" },
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: vaultId,
+          sourceHandle: handle,
+          blobs,
+          fetchImpl,
+          backupStorage: { writeBackup: () => Promise.resolve(), readBackupSha256: () => Promise.resolve(null) },
+          readKey,
+          writeKey,
+        };
+        const first = await executeFirstBindMigrationAdapter("start", opts);
+        expect(first.phase).toBe("paused_retryable");
+        const nodeIdx = events.indexOf("POST /api/v1/outline-nodes");
+        const bindIdx = events.indexOf("POST /api/v1/attachments/att_rem_tsk/bind");
+        const guidanceIdx = events.indexOf("PATCH /api/v1/spaces/spc_rem_1");
+        const trashIdx = events.indexOf("DELETE /api/v1/documents/doc_rem_tr_out");
+        expect(trashIdx).toBeGreaterThan(nodeIdx);
+        expect(trashIdx).toBeGreaterThan(bindIdx);
+        expect(trashIdx).toBeGreaterThan(guidanceIdx);
+
+        const resumed = await executeFirstBindMigrationAdapter("resume", opts);
+        expect(resumed.phase).toBe("completed");
+        // DELETE and guidance PATCH ran only once across crash/resume.
+        expect(events.filter((e) => e === "DELETE /api/v1/documents/doc_rem_tr_out")).toHaveLength(1);
+        expect(events.filter((e) => e === "PATCH /api/v1/spaces/spc_rem_1")).toHaveLength(1);
+        expect(events).toContain("GET /api/v1/attachments?entityType=task&entityId=tsk_rem_1");
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
