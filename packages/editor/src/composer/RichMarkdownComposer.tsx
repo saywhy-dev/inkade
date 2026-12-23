@@ -244,7 +244,7 @@ export const RichMarkdownComposer = forwardRef<
   );
 
   const showSelectionToolbar = Boolean(
-    editor && !readOnly && !triggers.triggerMatch && editorState?.hasSelection,
+    editor && !readOnly && !triggers.triggerMatch && (editorState?.hasSelection || linkEditOpen),
   );
   const triggerAnchorRect = triggers.computeAnchorRect(editor);
 

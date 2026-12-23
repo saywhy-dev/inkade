@@ -237,6 +237,7 @@ function EditArticleEditorSurface({
     <ArticleEditor
       activeCommentId={marginalia.activeCommentId}
       autosaveStatus={session.autosaveStatus} bindings={marginalia.bindings} borderless
+      bridgeSessions={marginalia.bridgeSessions}
       comments={marginalia.comments}
       defaultShowToolbar={false} document={doc}
       editorSessionKey={session.editorSessionKey} findOpen={session.findOpen}

@@ -1,5 +1,5 @@
 import { stripLeadingDuplicateTitle } from "@inkade/core/pure";
-import type { ReaderFontSizePref } from "@inkade/core";
+import type { BridgeSessionRecord, ReaderFontSizePref } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useResolvedTheme } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -21,6 +21,7 @@ import { resolveArticleMeasureClass, useArticleSurfaceEvents } from "./useArticl
 
 export interface ExtendedArticleEditorProps extends ArticleEditorProps {
   readonly fontSize?: ReaderFontSizePref | undefined;
+  readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onAiRewriteStream?: AdeInlineActionMenuProps["onAiRewriteStream"] | undefined;
   readonly onOpenAiSettings?: (() => void) | undefined;
   readonly suppressInnerSepiaBox?: boolean | undefined;

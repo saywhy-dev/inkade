@@ -2,6 +2,7 @@
 
 import type {
   AdeThreadBinding,
+  BridgeSessionRecord,
   CommentColor,
   DocumentId,
   HighlightColor,
@@ -56,6 +57,7 @@ export interface ArticleEditorOverlaysProps {
   readonly onHoverTriggerIndex: (index: number) => void;
   readonly onSelectTriggerIndex: (index: number) => void;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onHighlightSelection?: ((input: {
     readonly quote: string;
     readonly color: HighlightColor;
@@ -116,6 +118,7 @@ export function ArticleEditorOverlays({
   onCreateComment,
   onPromoteChecklistToTask,
   bindings,
+  bridgeSessions,
   onAskAgent,
   onExtractBlockToDocument,
   onDispatchAde,
@@ -149,6 +152,7 @@ export function ArticleEditorOverlays({
         onOpenAiMenu={onOpenAiMenu}
         onOpenLookup={onAiLookupStream ? onOpenLookup : undefined}
         onPromoteChecklistToTask={onPromoteChecklistToTask}
+        onlineBridgeSessions={bridgeSessions}
         showAiShortcuts={showAiShortcuts}
       />
       <LinkBubblePopover disabled={aiSelectionRange !== null || lookupSelectionRange !== null} editor={editor} />

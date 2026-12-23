@@ -24,6 +24,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
     const {
       document: doc,
       bindings = [],
+      bridgeSessions = [],
       templates = [],
       hasVersionConflict = false,
       saving = false,
@@ -139,6 +140,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     activeTriggerItems={ctrl.triggers.activeTriggerItems}
                     aiSelectionRange={ctrl.aiSelectionRange}
                     bindings={bindings}
+                    bridgeSessions={bridgeSessions}
                     contextMenuState={ctrl.surfaceEvents.contextMenuState}
                     creatingMentionDoc={ctrl.triggers.creatingMentionDoc}
                     docTitle={doc.title}

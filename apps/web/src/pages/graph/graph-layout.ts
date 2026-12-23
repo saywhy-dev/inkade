@@ -74,8 +74,8 @@ function relaxGraphNodeLabels(
     const nodeSize = typeof attrs.size === "number" && Number.isFinite(attrs.size) ? attrs.size : 8;
     nodesData.push({
       key,
-      x: typeof attrs.x === "number" ? attrs.x : 0,
-      y: typeof attrs.y === "number" ? attrs.y : 0,
+      x: typeof attrs.x === "number" && Number.isFinite(attrs.x) ? attrs.x : 0,
+      y: typeof attrs.y === "number" && Number.isFinite(attrs.y) ? attrs.y : 0,
       hw: labelLen * 4.1 + 30 + nodeSize * 0.5,
       hh: 46 + nodeSize,
     });

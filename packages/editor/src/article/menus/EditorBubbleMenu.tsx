@@ -2,6 +2,7 @@
 
 import type {
   AdeThreadBinding,
+  BridgeSessionRecord,
   CommentColor,
   HighlightColor,
   SelectionAnchor,
@@ -37,6 +38,7 @@ export interface EditorBubbleMenuProps {
   readonly editor: Editor;
   readonly disabled?: boolean | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onHighlightSelection?: ((input: { readonly quote: string; readonly color: HighlightColor }) => void) | undefined;
   readonly onCreateComment?: ((input: {
     readonly quote: string;
@@ -66,6 +68,7 @@ export function EditorBubbleMenu({
   editor,
   disabled = false,
   bindings,
+  onlineBridgeSessions = [],
   onHighlightSelection,
   onCreateComment,
   onAskAgent,
@@ -151,6 +154,7 @@ export function EditorBubbleMenu({
                 onClose={() => setDrawer(CLOSED_BUBBLE_DRAWER)}
                 onColorChange={setCommentColor}
                 onCreateComment={onCreateComment}
+                onlineBridgeSessions={onlineBridgeSessions}
               />
             ) : (
               <BubbleMenuDrawer

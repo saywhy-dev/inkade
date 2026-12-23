@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  asBridgeSessionId,
   asDocumentId,
   asSpaceId,
   asThreadBindingId,
@@ -399,6 +400,21 @@ describe("Track changes UI components", () => {
         <InkadeI18nProvider locale="en-US">
           <InlineTrackChangesViewer
             bindings={[binding]}
+            bridgeSessions={[
+              {
+                id: asBridgeSessionId("brs_hunk_1"),
+                workspaceId: asWorkspaceId("ws_default"),
+                harnessName: "codex",
+                adeKind: "codex",
+                externalThreadId: binding.externalThreadId,
+                workspacePath: null,
+                pid: null,
+                capabilities: {},
+                status: "online",
+                lastSeenAt: "2026-12-01T00:00:00.000Z",
+                createdAt: "2026-12-01T00:00:00.000Z",
+              },
+            ]}
             newMarkdown="New line\n"
             oldMarkdown="Old line\n"
             onCommentRework={(_hunk, comment) => submitted.push(comment)}

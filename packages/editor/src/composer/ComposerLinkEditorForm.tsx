@@ -10,6 +10,7 @@ export interface ComposerLinkEditorFormProps {
   readonly error: string | null;
   readonly onValueChange: (next: string) => void;
   readonly onClearError: () => void;
+  readonly onCancel?: (() => void) | undefined;
   readonly onSubmit: (event: React.FormEvent) => void;
 }
 
@@ -19,6 +20,7 @@ export function ComposerLinkEditorForm({
   error,
   onValueChange,
   onClearError,
+  onCancel,
   onSubmit,
 }: ComposerLinkEditorFormProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -32,6 +34,14 @@ export function ComposerLinkEditorForm({
             onChange={(event) => {
               onClearError();
               onValueChange(event.target.value);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Escape" && onCancel) {
+                event.preventDefault();
+                event.stopPropagation();
+                onCancel();
+              }
             }}
             placeholder={t("editor.bubbleLinkPlaceholder")}
             value={value}

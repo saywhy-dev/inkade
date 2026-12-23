@@ -321,31 +321,33 @@ export function SpaceSchemaDialog({
               </SegmentedControl>
             </div>
           ) : null}
-          <SpaceSchemaEditor
-            fields={currentFields}
-            key={`${entityType}:${scopeType}:${scopeId}`}
-            onSave={async (nextFields) => {
-              try {
-                await upsertMutation.mutateAsync({
-                  ...(matchedSchema ? { schemaId: matchedSchema.id } : {}),
-                  input: {
-                    entityType,
-                    scopeType,
-                    scopeId,
-                    spaceId,
-                    fields: [...nextFields],
-                  },
-                });
-                inkadeNotifier.success(t("schema.savedToast"));
-                onOpenChange(false);
-              } catch (err) {
-                inkadeNotifier.error(t("schema.saveFailedToast"), err);
-                throw err;
-              }
-            }}
-            readOnly={readOnly}
-            saving={upsertMutation.isPending}
-          />
+          {open ? (
+            <SpaceSchemaEditor
+              fields={currentFields}
+              key={`${entityType}:${scopeType}:${scopeId}`}
+              onSave={async (nextFields) => {
+                try {
+                  await upsertMutation.mutateAsync({
+                    ...(matchedSchema ? { schemaId: matchedSchema.id } : {}),
+                    input: {
+                      entityType,
+                      scopeType,
+                      scopeId,
+                      spaceId,
+                      fields: [...nextFields],
+                    },
+                  });
+                  inkadeNotifier.success(t("schema.savedToast"));
+                  onOpenChange(false);
+                } catch (err) {
+                  inkadeNotifier.error(t("schema.saveFailedToast"), err);
+                  throw err;
+                }
+              }}
+              readOnly={readOnly}
+              saving={upsertMutation.isPending}
+            />
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)} type="button" variant="outline">

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  asBridgeSessionId,
+  asDocumentId,
   asEntityCommentId,
   asSpaceId,
+  asThreadBindingId,
   asWorkspaceId,
   type EntityCommentRecord,
 } from "@inkade/core";
@@ -168,6 +171,53 @@ describe("MarginaliaInlinePopover & anchor badges", () => {
             </p>
             <MarginaliaInlineLayer
               activeCommentId={target?.commentId ?? null}
+              bindings={[
+                {
+                  id: asThreadBindingId("bnd_inline_1"),
+                  workspaceId: asWorkspaceId("ws_default"),
+                  spaceId: asSpaceId("spc_default"),
+                  target: { entityType: "document", entityId: asDocumentId("doc_1") },
+                  targetTitle: "Doc 1",
+                  anchor: { quote: "First quote" },
+                  adeKind: "codex",
+                  externalWorkspaceId: null,
+                  externalThreadId: "thr_inline_1",
+                  deepLink: null,
+                  title: "Codex Inline",
+                  status: "running",
+                  lastSummary: null,
+                  unreadResult: false,
+                  lastSyncedAt: "2026-12-10T00:00:00.000Z",
+                  createdAt: "2026-12-10T00:00:00.000Z",
+                  activities: [],
+                  lastAckAt: null,
+                  cancelRequestedAt: null,
+                  leaseExpiresAt: null,
+                  releasedAt: null,
+                  createdByTokenId: null,
+                  tokenScopeSummary: null,
+                  runningSince: null,
+                  parentBindingId: null,
+                  progressSteps: [],
+                  pendingApproval: null,
+                  steeringQueue: [],
+                },
+              ]}
+              bridgeSessions={[
+                {
+                  id: asBridgeSessionId("brs_inline_1"),
+                  workspaceId: asWorkspaceId("ws_default"),
+                  harnessName: "codex",
+                  adeKind: "codex",
+                  externalThreadId: "thr_inline_1",
+                  workspacePath: null,
+                  pid: null,
+                  capabilities: {},
+                  status: "online",
+                  lastSeenAt: "2026-12-10T00:00:00.000Z",
+                  createdAt: "2026-12-10T00:00:00.000Z",
+                },
+              ]}
               comments={[cmt1, cmt2, docDiscussion]}
               containerRef={containerRef}
               enabled={enabled}

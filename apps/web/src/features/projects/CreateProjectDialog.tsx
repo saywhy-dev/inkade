@@ -95,7 +95,7 @@ function hasProjectDraftContent(
       draft.startDate ||
       draft.targetDate ||
       draft.keyTouched ||
-      draft.spaceId !== initialSpaceId ||
+      (Boolean(draft.spaceId) && draft.spaceId !== initialSpaceId) ||
       draft.color !== PROPERTY_OPTION_COLORS.byKey.Indigo ||
       draft.status !== PROJECT_STATUSES.byKey.Planned,
   );

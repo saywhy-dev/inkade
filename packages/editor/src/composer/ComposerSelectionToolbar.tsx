@@ -6,7 +6,7 @@ import { Button, Separator } from "@inkade/ui";
 import { HighlighterIcon, Link2Icon } from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorPortal } from "../core/EditorPortal.tsx";
 import { computeFloatingPortalPosition } from "../core/FloatingTriggerMenu.tsx";
 import { SelectionActionBar } from "../core/SelectionActionBar.tsx";
@@ -152,6 +152,25 @@ export function ComposerSelectionToolbar({
     };
   }, [editor, editorState, hostRef, linkEditOpen, placement]);
 
+  useEffect(() => {
+    if (!linkEditOpen) return;
+    const ownerDoc = toolbarRef.current?.ownerDocument ?? hostRef?.current?.ownerDocument;
+    if (!ownerDoc) return;
+    const handlePointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (toolbarRef.current?.contains(target) || hostRef?.current?.contains(target)) {
+        return;
+      }
+      onLinkEditOpenChange(false);
+      onClearLinkError();
+    };
+    ownerDoc.addEventListener("pointerdown", handlePointerDown, true);
+    return () => {
+      ownerDoc.removeEventListener("pointerdown", handlePointerDown, true);
+    };
+  }, [hostRef, linkEditOpen, onClearLinkError, onLinkEditOpenChange]);
+
   return (
     <>
       <span aria-hidden="true" className="hidden" ref={anchorMarkerRef} />
@@ -173,6 +192,11 @@ export function ComposerSelectionToolbar({
               linkEditOpen ? (
                 <ComposerLinkEditorForm
                   error={linkError}
+                  onCancel={() => {
+                    onLinkEditOpenChange(false);
+                    onClearLinkError();
+                    if (!editor.isDestroyed) editor.chain().focus().run();
+                  }}
                   onClearError={onClearLinkError}
                   onSubmit={onApplyLink}
                   onValueChange={onLinkEditValueChange}

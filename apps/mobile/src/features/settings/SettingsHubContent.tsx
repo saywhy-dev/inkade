@@ -435,23 +435,21 @@ export function SettingsHubContent({
   };
 
   const onSignedOut = () => router.replace("/connect");
-  const handleRequestSignOut = async (): Promise<void> => {
+  const runInteractiveSignOut = async (forceDiscardUnsynced = false): Promise<void> => {
     try {
-      const outcome = await requestInteractiveMobileSignOut(onSignedOut);
-      if (outcome.remoteStatus === "blocked_unsynced") {
+      const outcome = await requestInteractiveMobileSignOut(
+        onSignedOut,
+        forceDiscardUnsynced ? { forceDiscardUnsynced: true } : undefined,
+      );
+      if (!forceDiscardUnsynced && outcome.remoteStatus === "blocked_unsynced") {
         setBlockedUnsyncedOutcome(outcome);
       }
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }
   };
-  const handleConfirmForceSignOut = async (): Promise<void> => {
-    try {
-      await requestInteractiveMobileSignOut(onSignedOut, { forceDiscardUnsynced: true });
-    } catch (error) {
-      showToast({ message: formatErrorMessage(error, t), tone: "error" });
-    }
-  };
+  const handleRequestSignOut = (): Promise<void> => runInteractiveSignOut(false);
+  const handleConfirmForceSignOut = (): Promise<void> => runInteractiveSignOut(true);
 
   const connectionTelemetryItems: readonly SettingsTelemetryItem[] = [
     {

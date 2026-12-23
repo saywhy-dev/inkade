@@ -135,7 +135,14 @@ function buildComposerEditorConfig(params: BuildEditorConfigParams) {
         setLinkError(null);
       }
     },
-    onBlur({ editor: activeEditor }: { editor: Editor }) {
+    onBlur({ editor: activeEditor, event }: { editor: Editor; event: FocusEvent }) {
+      const nextTarget = event.relatedTarget;
+      if (
+        nextTarget instanceof Element &&
+        nextTarget.closest('[data-slot="composer-selection-toolbar"]')
+      ) {
+        return;
+      }
       const blurCb = callbacksRef.current.onBlur;
       if (!blurCb || activeEditor.isDestroyed) return;
       const markdown = normalizeComposerMarkdown(

@@ -214,6 +214,7 @@ export function DigitalGardenDialog({
   const lastInitKeyRef = useRef<string | null>(null);
   const initKey = [
     initialSite ? initialSite.id : "",
+    matchedExistingSite ? matchedExistingSite.id : "",
     presetSource ? presetSource.sourceType : "",
     presetSource ? presetSource.sourceId : "",
     presetSource && presetSource.suggestedTitle !== undefined ? presetSource.suggestedTitle : "",

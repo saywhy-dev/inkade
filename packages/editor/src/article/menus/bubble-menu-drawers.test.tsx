@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  asBridgeSessionId,
   asDocumentId,
   asSpaceId,
   asThreadBindingId,
@@ -238,6 +239,21 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
           onNoteColorChange={setNoteColor}
           onNoteInputChange={setNoteInput}
           onToggleComposer={() => undefined}
+          onlineBridgeSessions={[
+            {
+              id: asBridgeSessionId("brs_note_1"),
+              workspaceId: asWorkspaceId("ws_default"),
+              harnessName: noteBinding.adeKind,
+              adeKind: noteBinding.adeKind,
+              externalThreadId: noteBinding.externalThreadId,
+              workspacePath: null,
+              pid: null,
+              capabilities: {},
+              status: "online",
+              lastSeenAt: "2026-12-01T00:00:00.000Z",
+              createdAt: "2026-12-01T00:00:00.000Z",
+            },
+          ]}
           overlayState={{
             mode: "composer",
             anchor: { quote: "Selected" },

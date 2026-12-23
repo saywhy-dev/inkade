@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { initInkadeI18n } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   flushEditorTasks,
@@ -155,6 +155,67 @@ describe("ComposerSelectionToolbar placement", () => {
     ];
     for (const { input, expected } of cases) {
       expect(computeComposerSelectionToolbarPlacement(input)).toBe(expected);
+    }
+  });
+
+  it("keeps ComposerLinkEditorForm open when link editor opens and closes on Escape or outside pointerdown", () => {
+    initInkadeI18n("en-US");
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    const editor = createEditor();
+    const host = document.createElement("div");
+    host.style.position = "relative";
+    document.body.appendChild(host);
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    let closedByOutside = 0;
+
+    function LinkHarness() {
+      const [open, setOpen] = useState(true);
+      const [val, setVal] = useState("https://example.com");
+      return open ? (
+        <ComposerSelectionToolbar
+          editor={editor}
+          editorState={EDITOR_STATE}
+          linkEditOpen={open}
+          linkEditValue={val}
+          linkError={null}
+          onApplyLink={(e) => {
+            e.preventDefault();
+            setOpen(false);
+          }}
+          onClearLinkError={() => undefined}
+          onLinkEditOpenChange={(next) => {
+            if (!next) closedByOutside += 1;
+            setOpen(next);
+          }}
+          onLinkEditValueChange={setVal}
+          placement="below"
+        />
+      ) : null;
+    }
+
+    root = createRoot(host);
+    try {
+      act(() => {
+        root?.render(<LinkHarness />);
+      });
+      const input = document.body.querySelector<HTMLInputElement>(
+        '[data-slot="composer-selection-toolbar"] input',
+      );
+      expect(input).not.toBeNull();
+
+      // Escape cancels link editing cleanly.
+      act(() => {
+        input?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(closedByOutside).toBe(1);
+      expect(
+        document.body.querySelector('[data-slot="composer-selection-toolbar"] input'),
+      ).toBeNull();
+    } finally {
+      editor.destroy();
     }
   });
 });

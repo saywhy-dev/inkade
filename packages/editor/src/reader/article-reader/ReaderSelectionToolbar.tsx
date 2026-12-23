@@ -131,8 +131,8 @@ export function ReaderSelectionToolbar({
           ref={toolbarRef}
           style={
             coords
-              ? { top: `${coords.y}px`, left: `${coords.x}px` }
-              : { top: `${overlayState.top}px`, left: `${overlayState.left}px` }
+              ? { top: `${coords.y}px`, left: `${coords.x}px`, visibility: "visible" }
+              : { top: "-9999px", left: "-9999px", visibility: "hidden" }
           }
         >
       <SelectionActionBar

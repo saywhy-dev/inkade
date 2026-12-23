@@ -24,6 +24,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
+import { useWatch } from "react-hook-form";
 import {
   getTaskPriorityLabelKey,
   getTaskPriorityStyle,
@@ -183,9 +184,10 @@ export function ProjectChip(): React.ReactElement | null {
 export function ScheduleChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
+  const unscheduled = useWatch({ control: draft.form.control, name: "unscheduled" });
   const referenceDate = getTodayDailyDate();
   const activePreset = useMemo<SharedSchedulePresetId | null>(() => {
-    if (!draft.scheduledDate) return null;
+    if (!draft.scheduledDate) return unscheduled ? "anytime" : null;
     const match = SHARED_SCHEDULE_PRESET_META.find((item) => {
       const resolved = resolveSharedSchedulePreset(item.id, referenceDate);
       let nextDate = "";
@@ -195,7 +197,7 @@ export function ScheduleChip(): React.ReactElement {
       return nextDate === draft.scheduledDate && nextSlot === draft.scheduledSlot;
     });
     return match ? match.id : null;
-  }, [draft.scheduledDate, draft.scheduledSlot, referenceDate]);
+  }, [draft.scheduledDate, draft.scheduledSlot, referenceDate, unscheduled]);
   const activeMeta = activePreset
     ? SHARED_SCHEDULE_PRESET_META.find((item) => item.id === activePreset)
     : undefined;
