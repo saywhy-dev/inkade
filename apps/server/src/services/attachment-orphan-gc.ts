@@ -34,7 +34,6 @@ function isTokenBoundaryChar(ch: string | undefined): boolean {
 }
 
 function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
-  if (attachmentId.length === 0) return false;
   let searchFrom = 0;
   for (let step = 0; step < text.length; step += 1) {
     const idx = text.indexOf(attachmentId, searchFrom);
@@ -179,9 +178,17 @@ export async function executeTransactionalOrphanCleanup(
   const candidates = await ctx.findAuthorizedOrphanCandidates(principal, nowIso, requestedIds);
   const candidateIds = candidates.map((candidate) => candidate.id);
 
-  // D4: crash-safe retry runs first, under the workspace lock owned by the injected callback.
+  // D4: crash-safe retry runs outside any SQLite write transaction to preserve the strict
+  // `withWorkspaceBlobLock -> tx mutex` lock order (no ABBA deadlock with `CommandPipeline` tx).
   if (ctx.retryPendingUnlinks !== undefined) {
-    await ctx.retryPendingUnlinks(principal.workspaceId, nowIso);
+    const postCommit = execCtx?.postCommit;
+    if (postCommit !== undefined) {
+      postCommit.enqueueCleanup("attachment.orphan_gc_retry_pending", () =>
+        ctx.retryPendingUnlinks!(principal.workspaceId, nowIso),
+      );
+    } else {
+      await ctx.retryPendingUnlinks(principal.workspaceId, nowIso);
+    }
   }
 
   const reclaimed =

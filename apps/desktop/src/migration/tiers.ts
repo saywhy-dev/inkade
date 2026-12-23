@@ -465,7 +465,7 @@ export function createDesktopSourcePlan(
           const overrideId = built.overrides?.get(opIdx);
           localIdBySentEntityKey.set(`${primary.type}:${sentId}`, overrideId === undefined ? record.id : overrideId);
           recordExpectedTargetEntity(ctx.state, primary.type, sentId);
-          const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: opCtx.mappedEntityId, action: op.op, batchIndex: opIdx });
+          const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
           if (ctx.state.completedMutationIds.has(mutId) && !seenPrimaryOps.has(mutId)) {
             seenPrimaryOps.add(mutId);
             incrementPushedEntityCount(ctx.state, primary.type, primary.count);

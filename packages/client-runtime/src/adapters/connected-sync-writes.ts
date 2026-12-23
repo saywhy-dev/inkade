@@ -57,13 +57,19 @@ async function wsIdOf(ctx: ConnectedWriteContext): Promise<WorkspaceId> {
   return FALLBACK_WS;
 }
 
-async function dailySpaceOf(ctx: ConnectedWriteContext): Promise<SpaceId> {
+async function findDefaultSpaceId(ctx: ConnectedWriteContext): Promise<SpaceId | null> {
   if (ctx.defaultSpaceId) return ctx.defaultSpaceId;
   if (ctx.replicaStore) {
     const spaces = await readReplicaSpaces(ctx.replicaStore, { includeArchived: false });
     const pick = spaces.find((s) => s.slug === "inbox") ?? spaces[0];
     if (pick) return pick.id;
   }
+  return null;
+}
+
+async function dailySpaceOf(ctx: ConnectedWriteContext): Promise<SpaceId> {
+  const spaceId = await findDefaultSpaceId(ctx);
+  if (spaceId) return spaceId;
   throw new Error("ConnectedSyncAdapter cannot create a daily document without a default space");
 }
 
@@ -321,7 +327,7 @@ export function createConnectedWrites(ctx: ConnectedWriteContext) {
       const now = new Date().toISOString();
       const byKey = new Map<string, EntityTagRecord>(existingTags.map((t) => [normalizeTagKey(t.tagKey), t]));
       const nextSet = new Set(cleaned.map(normalizeTagKey));
-      const spaceId = prevEnt?.spaceId ?? (await dailySpaceOf(ctx).catch(() => null));
+      const spaceId = prevEnt?.spaceId ?? (await findDefaultSpaceId(ctx));
       const ops: SyncMutationOp[] = [];
       const puts: StoredSyncEntity[] = [];
       const deletes: { readonly entityType: OpenEntityType; readonly entityId: string }[] = [];

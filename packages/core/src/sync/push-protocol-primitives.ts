@@ -307,7 +307,7 @@ export function packSyncPushBatches(input: PackSyncPushBatchesInput): SyncPushPa
   if (input.validateEnvelopes ?? true) {
     for (const env of input.envelopes) assertEnvelopeValid(env, env.mutationId);
   }
-  const manifestField = input.includeManifestHash === false ? undefined : manifestHash;
+  const manifestField = manifestHash;
   const packed: SyncPushPackedBatch[] = [];
   let cur: SyncMutationEnvelope[] = [];
   let curPayloadBytes = 0;
@@ -319,7 +319,13 @@ export function packSyncPushBatches(input: PackSyncPushBatchesInput): SyncPushPa
     const wireBytes = measureHeaderBytes(clientId, pv, curMaxSeq, manifestField) + curPayloadBytes + (cur.length - 1);
     packed.push({
       batchIndex: packed.length,
-      request: { clientId, protocolVersion: pv, ...(curMaxSeq !== undefined ? { clientSeq: curMaxSeq } : {}), entityTypeManifestHash: manifestHash, mutations: cur },
+      request: {
+        clientId,
+        protocolVersion: pv,
+        ...(curMaxSeq !== undefined ? { clientSeq: curMaxSeq } : {}),
+        entityTypeManifestHash: manifestHash,
+        mutations: cur,
+      },
       wireBytes, mutationCount: cur.length, groupIds: [...curGroups],
     });
     cur = []; curPayloadBytes = 0; curMaxSeq = undefined; curGroups = new Set<string>();
@@ -408,11 +414,25 @@ export function remapSyncEntityReferences<T>(value: T, idMap: ReadonlyMap<string
   const rewriteAtt = options?.rewriteAttachmentTokens ?? true;
   if (idMap.size === 0 && fallbackInbox === undefined) return value;
 
+  const resolveDirectString = (raw: string): string | undefined => {
+    const first = idMap.get(raw);
+    if (first === undefined) return undefined;
+    let current = first;
+    const seen = new Set<string>([raw]);
+    for (let hops = 0; hops < MAX_ID_MAP_HOPS; hops += 1) {
+      const next = idMap.get(current);
+      if (next === undefined || next === current || seen.has(next)) return current;
+      seen.add(current);
+      current = next;
+    }
+    return current;
+  };
+
   const visit = (cur: unknown, depth: number, key: string | null, seen: WeakSet<object>): unknown => {
     if (depth > maxDepth) return cur;
     if (typeof cur === "string") {
       if (key !== null && (options?.skipKeys?.has(key) || (options?.targetKeys && !options.targetKeys.has(key)))) return cur;
-      const exact = idMap.get(cur);
+      const exact = resolveDirectString(cur);
       if (exact !== undefined) return exact;
       if (fallbackInbox !== undefined && cur === localInbox) return fallbackInbox;
       return rewriteAtt ? rewriteSyncAttachmentTokens(cur, idMap) : cur;

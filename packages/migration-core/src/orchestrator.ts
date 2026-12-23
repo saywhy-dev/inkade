@@ -139,6 +139,11 @@ async function loadCheckpoint(input: RunMigrationOrchestratorInput, key: string,
   return createInitialCheckpoint({ runId: input.runId, clientId: input.clientId ?? `mig_${createClientDeterministicId(ID_PREFIXES.sandbox).slice(4)}`, mode: input.mode, updatedAt: nowIso() });
 }
 
+const BLANK_REMOTE_EMPTINESS_BLOCKERS = new Set<string>([
+  "REMOTE_WORKSPACE_NOT_EMPTY",
+  "REMOTE_WORKSPACE_PRISTINE_SEEDS",
+]);
+
 async function runPreflight(rt: Runtime, sourceEntities: readonly MigrationEntityRecord[]): Promise<{ readonly preflight: MigrationPreflightReport; readonly targetPreflight: MigrationTargetPreflightInfo }> {
   const { input } = rt;
   let targetPreflight = await input.target.getPreflightInfo();
@@ -148,8 +153,13 @@ async function runPreflight(rt: Runtime, sourceEntities: readonly MigrationEntit
     extraBlockingFields: input.extraBlockingFields, extraLossyFields: input.extraLossyFields,
   });
   let preflight = evalWith(input.blankRemoteSeedPolicy);
-  if (!rt.checkpoint.blankTargetVerified && !preflight.allowed) {
-    throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", preflight.blockers.map((b) => `${b.code}: ${b.message}`).join("; "), rt.checkpoint, { preflight });
+  // On resume (`blankTargetVerified === true`), exempt ONLY empty-target blockers (the target now
+  // holds partially migrated entities from this run); never bypass protocol/manifest/permission/field gates.
+  const activeBlockers = rt.checkpoint.blankTargetVerified
+    ? preflight.blockers.filter((b) => !BLANK_REMOTE_EMPTINESS_BLOCKERS.has(b.code))
+    : preflight.blockers;
+  if (activeBlockers.length > 0) {
+    throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", activeBlockers.map((b) => `${b.code}: ${b.message}`).join("; "), rt.checkpoint, { preflight });
   }
   if (input.mode === "blank_remote" && !rt.checkpoint.blankTargetVerified && preflight.requiresPristineSeedPurge) {
     if (!input.target.purgePristineSeeds) throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", "target.purgePristineSeeds is unavailable.", rt.checkpoint, { preflight });
@@ -178,7 +188,6 @@ async function uploadAttachments(rt: Runtime, idMap: Map<string, string>, attMap
       rt.skippedAttachments += 1;
       const mapped = attMap.get(att.localId) ?? att.mappedId ?? att.localId;
       attMap.set(att.localId, mapped); idMap.set(att.localId, mapped);
-      rt.checkpoint = recordUploadedAttachment(rt.checkpoint, { localId: att.localId, remoteId: mapped, skipped: true, updatedAt: rt.nowIso() });
       return;
     }
     const bytes = await readBytes(att.localId);
@@ -191,7 +200,7 @@ async function uploadAttachments(rt: Runtime, idMap: Map<string, string>, attMap
   });
 }
 
-function buildTierEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
+function buildUnitEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
   const envelopes: SyncMutationEnvelope[] = [];
   const meta = new Map<string, TargetMeta>();
   for (const record of records) {
@@ -207,7 +216,9 @@ function buildTierEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord
     const ops = toOpList(built);
     for (let opIdx = 0; opIdx < ops.length; opIdx += 1) {
       const op = ops[opIdx]; if (!op) continue;
-      const mutationId = buildSyncMigrationMutationId({ runId: rt.input.runId, entityType: record.entityType, entityId: mappedEntityId, action: op.op, batchIndex: opIdx });
+      // Key deterministic mutationId by immutable source `record.id` (never post-redirect `mappedEntityId`)
+      // so resume reliably skips already-committed redirected mutations without duplicate pushes.
+      const mutationId = buildSyncMigrationMutationId({ runId: rt.input.runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
       if (rt.completedMutations.has(mutationId)) continue;
       envelopes.push(buildSyncMutationEnvelope({ mutationId, clientId: rt.checkpoint.clientId, clientSeq: rt.nextClientSeq, createdAt: rt.nowIso(), groupId: record.groupId, op }));
       rt.nextClientSeq += 1;
@@ -215,6 +226,21 @@ function buildTierEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord
     }
   }
   return { envelopes, meta };
+}
+
+function groupTierEntityUnits(records: readonly MigrationEntityRecord[]): MigrationEntityRecord[][] {
+  const units: MigrationEntityRecord[][] = [];
+  const groupUnitById = new Map<string, MigrationEntityRecord[]>();
+  for (const record of records) {
+    if (record.groupId !== undefined) {
+      const existing = groupUnitById.get(record.groupId);
+      if (existing) existing.push(record);
+      else { const unit = [record]; groupUnitById.set(record.groupId, unit); units.push(unit); }
+    } else {
+      units.push([record]);
+    }
+  }
+  return units;
 }
 
 function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): void {
@@ -248,6 +274,38 @@ function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushRespo
   });
 }
 
+async function flushTierPending(
+  rt: Runtime,
+  tier: number,
+  pendingEnvelopes: SyncMutationEnvelope[],
+  pendingMeta: Map<string, TargetMeta>,
+  plan: MergeCollisionPlan,
+): Promise<void> {
+  if (pendingEnvelopes.length === 0) return;
+  const batches = packSyncPushBatches({
+    clientId: rt.checkpoint.clientId,
+    envelopes: pendingEnvelopes,
+    maxBatchSize: rt.input.maxBatchSize,
+    maxBatchBytes: rt.input.maxBatchBytes,
+    validateEnvelopes: false,
+  });
+  for (const batch of batches) {
+    const batchIndex = rt.committedBatchCursor;
+    rt.committedBatchCursor += 1;
+    const idempotencyKey = buildSyncPushIdempotencyKey({
+      runId: rt.input.runId,
+      entityType: `tier_${tier}`,
+      localId: batch.request.mutations[0]?.mutationId ?? String(batchIndex),
+      action: "batch",
+    });
+    const response = await rt.input.target.pushBatch(batch.request, { idempotencyKey, batchIndex, tier });
+    applyBatchResults(rt, batch.request, response, pendingMeta, plan.idMap);
+    await rt.persist();
+  }
+  pendingEnvelopes.length = 0;
+  pendingMeta.clear();
+}
+
 async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): Promise<void> {
   await rt.setPhase("pushing_entities");
   const byTier = new Map<number, MigrationEntityRecord[]>();
@@ -257,16 +315,47 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
   }
   for (const tier of [...byTier.keys()].sort((a, b) => a - b)) {
     const tierEntities = byTier.get(tier); if (!tierEntities) continue;
-    const { envelopes, meta } = buildTierEnvelopes(rt, tierEntities, plan, attMap, workspaceId);
-    if (envelopes.length === 0) continue;
-    const batches = packSyncPushBatches({ clientId: rt.checkpoint.clientId, envelopes, maxBatchSize: rt.input.maxBatchSize, maxBatchBytes: rt.input.maxBatchBytes });
-    await runBounded(batches, rt.input.pushConcurrency ?? 1, async (batch) => {
-      const batchIndex = rt.committedBatchCursor; rt.committedBatchCursor += 1;
-      const idempotencyKey = buildSyncPushIdempotencyKey({ runId: rt.input.runId, entityType: `tier_${tier}`, localId: batch.request.mutations[0]?.mutationId ?? String(batchIndex), action: "batch" });
-      const response = await rt.input.target.pushBatch(batch.request, { idempotencyKey, batchIndex, tier });
-      applyBatchResults(rt, batch.request, response, meta, plan.idMap);
-      await rt.persist();
-    });
+    // Push strictly sequentially in topological order and materialize each batch lazily against the
+    // live `plan.idMap` so parent->child order is preserved and same-tier server redirects propagate
+    // into subsequent batches' foreign keys and Markdown links.
+    const pendingEnvelopes: SyncMutationEnvelope[] = [];
+    const pendingMeta = new Map<string, TargetMeta>();
+    for (const unit of groupTierEntityUnits(tierEntities)) {
+      const seqBeforeUnit = rt.nextClientSeq;
+      let built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
+      if (built.envelopes.length === 0) continue;
+
+      if (pendingEnvelopes.length > 0) {
+        const combined = packSyncPushBatches({
+          clientId: rt.checkpoint.clientId,
+          envelopes: [...pendingEnvelopes, ...built.envelopes],
+          maxBatchSize: rt.input.maxBatchSize,
+          maxBatchBytes: rt.input.maxBatchBytes,
+          validateEnvelopes: false,
+        });
+        if (combined.length > 1) {
+          // Restore contiguous clientSeq before flushing pending, then re-materialize `unit` with
+          // any canonical redirects returned by the flushed batch.
+          rt.nextClientSeq = seqBeforeUnit;
+          await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+          built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
+          if (built.envelopes.length === 0) continue;
+        }
+      }
+      pendingEnvelopes.push(...built.envelopes);
+      for (const [k, v] of built.meta) pendingMeta.set(k, v);
+      const pendingPacked = packSyncPushBatches({
+        clientId: rt.checkpoint.clientId,
+        envelopes: pendingEnvelopes,
+        maxBatchSize: rt.input.maxBatchSize,
+        maxBatchBytes: rt.input.maxBatchBytes,
+        validateEnvelopes: false,
+      });
+      if (pendingPacked.length > 1) {
+        await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+      }
+    }
+    await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
   }
 }
 
@@ -275,11 +364,23 @@ export async function runMigrationOrchestrator(input: RunMigrationOrchestratorIn
   const nowIso = (): string => (input.nowIso ? input.nowIso() : new Date().toISOString());
   const key = input.checkpointKey ?? input.runId;
   const initCp = await loadCheckpoint(input, key, nowIso);
+  let persistChain: Promise<void> = Promise.resolve();
   const rt: Runtime = {
     input, nowIso, warnings: [], checkpoint: initCp, nextClientSeq: initCp.nextClientSeq, committedBatchCursor: initCp.committedBatchCursor,
     newlyCommittedMutations: 0, uploadedAttachments: 0, skippedAttachments: 0,
     completedMutations: new Set(initCp.completedMutationIds), completedAttachments: new Set(initCp.completedAttachmentIds),
-    async persist() { if (input.checkpointStore) await input.checkpointStore.save(key, rt.checkpoint); },
+    persist() {
+      if (!input.checkpointStore) return Promise.resolve();
+      const store = input.checkpointStore;
+      // Serialize every checkpoint write monotonically so concurrent attachment uploads can never
+      // let an older snapshot overwrite a newer checkpoint.
+      const nextWrite = persistChain.then(
+        () => store.save(key, rt.checkpoint),
+        () => store.save(key, rt.checkpoint),
+      );
+      persistChain = nextWrite;
+      return nextWrite;
+    },
     async setPhase(phase, detail) { rt.checkpoint = advanceCheckpointPhase(rt.checkpoint, phase, nowIso(), detail); input.onPhaseChange?.(phase, rt.checkpoint); await rt.persist(); },
   };
   try {

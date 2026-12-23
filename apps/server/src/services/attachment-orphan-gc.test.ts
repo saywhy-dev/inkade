@@ -119,7 +119,21 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
         return Promise.resolve();
       },
     };
-    const outcome = await executeTransactionalOrphanCleanup(ctx, owner, []);
+    let retryCalls = 0;
+    const postCommit = createPostCommitQueue();
+    const ctxWithRetry: AttachmentOrphanGcContext = {
+      ...ctx,
+      retryPendingUnlinks: () => {
+        retryCalls += 1;
+        return Promise.resolve();
+      },
+    };
+    const outcome = await executeTransactionalOrphanCleanup(
+      ctxWithRetry,
+      owner,
+      [],
+      createExecutionContext({ transport: "rest", postCommit }),
+    );
     expect(outcome).toEqual({
       deletedCount: 0,
       freedBytes: 0,
@@ -128,6 +142,15 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
       skippedIds: [],
     });
     expect(deleteCalls).toBe(0);
+    // Under CommandPipeline (`postCommit` present), retryPendingUnlinks is deferred outside the tx
+    // so `withWorkspaceBlobLock` never runs while holding the SQLite write lock.
+    expect(retryCalls).toBe(0);
+    expect(postCommit.pendingCounts().cleanups).toBe(1);
+    await postCommit.flush({
+      syncAudit: harness.instance.kernel.syncAudit,
+      publish: () => undefined,
+    });
+    expect(retryCalls).toBe(1);
   });
 
   test("executeTransactionalOrphanCleanup cleans FTS inside tx, persists DO NOTHING intent, and self-heals on restart after simulated crash before PostCommitQueue.flush", async () => {

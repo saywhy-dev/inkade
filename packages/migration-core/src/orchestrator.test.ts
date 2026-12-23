@@ -313,4 +313,89 @@ describe("migration-core orchestrator", () => {
     // Tier 1 pushed strictly before Tier 4; both >280KB docs split into separate batches.
     expect(seenTiers).toEqual([1, 4, 4]);
   });
+
+  test("Review #8 P1-1/2/3 & P2-8: redirected resume never duplicates committed mutation, same-tier redirects propagate into later batches, and resume still enforces security preflight", async () => {
+    const store = new InMemoryMigrationCheckpointStore();
+    const pushedMutationIds: string[] = [];
+    const pushedDocsByEntityId = new Map<string, string>();
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([["doc_a", "doc_canonical_a"]]),
+      failOnBatch: 3, // batch 1 = space, batch 2 = doc_a (redirected!), batch 3 = doc_b (fails once!)
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          pushedMutationIds.push(env.mutationId);
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            pushedDocsByEntityId.set(env.op.entityId, env.op.payload.contentMarkdown ?? "");
+          }
+        }
+      },
+    });
+
+    const source = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      { entityType: "document", id: "doc_a", data: { spaceId: "spc_inbox" }, markdown: "Daily A" },
+      {
+        entityType: "document",
+        id: "doc_b",
+        data: { spaceId: "spc_inbox" },
+        markdown: "Link to [[doc_a]] and inkade://doc/doc_a",
+      },
+    ]);
+
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_redirect_resume",
+        maxBatchSize: 1,
+        pushConcurrency: 4,
+        source,
+        target: target.adapter,
+        checkpointStore: store,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+      expect.unreachable("Expected batch 3 failure after doc_a redirect");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+    }
+
+    // P2-8: Even with blankTargetVerified=true in checkpoint, resume MUST fail closed if write permission is revoked.
+    const readonlyTarget = makeFakeTarget({
+      preflight: { canWrite: false, targetSpaceIds: ["spc_inbox"] },
+    });
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_redirect_resume",
+        maxBatchSize: 1,
+        source,
+        target: readonlyTarget.adapter,
+        checkpointStore: store,
+        nowIso: () => "2026-12-24T00:00:01.000Z",
+      });
+      expect.unreachable("Expected FORBIDDEN preflight block on resume");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+      expect(String(error)).toContain("FORBIDDEN");
+    }
+
+    // Resume completes doc_b without re-pushing doc_a (P1-1), and doc_b's Markdown reflects doc_canonical_a (P1-3).
+    const resumed = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_redirect_resume",
+      maxBatchSize: 1,
+      pushConcurrency: 4,
+      source,
+      target: target.adapter,
+      checkpointStore: store,
+      nowIso: () => "2026-12-24T00:00:02.000Z",
+    });
+
+    expect(resumed.reconciliation.verified).toBe(true);
+    expect(resumed.checkpoint.phase).toBe("complete");
+    // Exactly 3 unique mutations pushed across both attempts (space, doc_a, doc_b) — zero duplicate push of doc_a!
+    expect(pushedMutationIds.length).toBe(3);
+    expect(new Set(pushedMutationIds).size).toBe(3);
+    expect(pushedDocsByEntityId.get("doc_b")).toBe("Link to [[doc_canonical_a]] and inkade://doc/doc_canonical_a");
+  });
 });
