@@ -1,4 +1,5 @@
 import {
+  ACCENT_PRESETS as CORE_ACCENT_PRESETS,
   type AdeKind,
   asSpaceId,
   type CommentColor,
@@ -7,8 +8,9 @@ import {
   DEFAULT_SERVER_URL,
   ICON_PACK_PREFERENCES,
   ignoreExpectedError,
-  isEnumValue,
   normalizeHostKind,
+  READER_FONT_FAMILIES,
+  TYPESET_PRESETS,
   UI_SKIN_IDS,
 } from "@inkade/core/clipper-lite";
 import { DEFAULT_LOCALE, normalizeInkadeLocale } from "@inkade/i18n/locale";
@@ -74,13 +76,13 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   autoClosePopupOnClip: false,
   readerTheme: "sepia",
   readerFontSize: CLIPPER_READER_FONT_SIZE.default,
-  readerFontFamily: "sans",
-  readerLineHeight: "standard",
+  readerFontFamily: READER_FONT_FAMILIES.byKey.Sans,
+  readerLineHeight: TYPESET_PRESETS.byKey.Standard,
   readerWidth: "default",
   surfaceTheme: "system",
-  accentPreset: "mono",
-  uiSkinId: "inkade",
-  iconPackPreference: "auto",
+  accentPreset: CORE_ACCENT_PRESETS.byKey.Mono,
+  uiSkinId: UI_SKIN_IDS.byKey.Inkade,
+  iconPackPreference: ICON_PACK_PREFERENCES.byKey.Auto,
   disabledToolbarDomains: [],
   locale: DEFAULT_LOCALE,
   aiProvider: DEFAULT_AI_PROVIDER,
@@ -187,15 +189,15 @@ function sanitizeReaderPreferences(
     readerTheme,
     readerFontSize: clampReaderFontSize(raw.readerFontSize),
     readerFontFamily:
-      raw.readerFontFamily === "serif" ||
-      raw.readerFontFamily === "sans" ||
-      raw.readerFontFamily === "mono"
+      raw.readerFontFamily === READER_FONT_FAMILIES.byKey.Serif ||
+      raw.readerFontFamily === READER_FONT_FAMILIES.byKey.Sans ||
+      raw.readerFontFamily === READER_FONT_FAMILIES.byKey.Mono
         ? raw.readerFontFamily
         : DEFAULT_CLIPPER_SETTINGS.readerFontFamily,
     readerLineHeight:
-      raw.readerLineHeight === "compact" ||
-      raw.readerLineHeight === "standard" ||
-      raw.readerLineHeight === "relaxed"
+      raw.readerLineHeight === TYPESET_PRESETS.byKey.Compact ||
+      raw.readerLineHeight === TYPESET_PRESETS.byKey.Standard ||
+      raw.readerLineHeight === TYPESET_PRESETS.byKey.Relaxed
         ? raw.readerLineHeight
         : DEFAULT_CLIPPER_SETTINGS.readerLineHeight,
     readerWidth:
@@ -238,10 +240,10 @@ function sanitizeAppearancePreferences(
     highlightColor,
     surfaceTheme,
     accentPreset,
-    uiSkinId: isEnumValue(UI_SKIN_IDS, raw.uiSkinId)
+    uiSkinId: UI_SKIN_IDS.is(raw.uiSkinId)
       ? raw.uiSkinId
       : DEFAULT_CLIPPER_SETTINGS.uiSkinId,
-    iconPackPreference: isEnumValue(ICON_PACK_PREFERENCES, raw.iconPackPreference)
+    iconPackPreference: ICON_PACK_PREFERENCES.is(raw.iconPackPreference)
       ? raw.iconPackPreference
       : DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
   };

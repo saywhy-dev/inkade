@@ -1,11 +1,11 @@
-import { escapeHtml, READER_FONT_SIZES } from "@inkade/core/pure";
+import { escapeHtml, READER_FONT_FAMILIES, READER_FONT_SIZES, READER_PAPER_MODES } from "@inkade/core/pure";
 import type { ReaderFontFamilyPref, ReaderFontSizePref, ReaderPaperModePref } from "@inkade/core";
 
 function resolveFontStack(font: ReaderFontFamilyPref): string {
-  if (font === "serif") {
+  if (font === READER_FONT_FAMILIES.byKey.Serif) {
     return 'Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif';
   }
-  if (font === "mono") {
+  if (font === READER_FONT_FAMILIES.byKey.Mono) {
     return '"SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace';
   }
   return '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif';
@@ -30,7 +30,7 @@ export function resolveSurfacePalette(
   theme: "light" | "dark",
   paperMode: ReaderPaperModePref,
 ): ExportSurfacePalette {
-  if (paperMode === "sepia") {
+  if (paperMode === READER_PAPER_MODES.byKey.Sepia) {
     if (theme === "dark") {
       return {
         bg: "#161411",

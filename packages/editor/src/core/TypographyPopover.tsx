@@ -1,5 +1,5 @@
 import type { ReaderTypographyPrefs } from "@inkade/core";
-import { READER_FONT_SIZES } from "@inkade/core/pure";
+import { READER_FONT_FAMILIES, READER_FONT_SIZES, READER_PAPER_MODES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TextFormatIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -9,10 +9,10 @@ import type { InkadeTranslate, InkadeTranslationKey } from "./editor-formatters.
 export type { ReaderTypographyPrefs };
 
 export const DEFAULT_TYPOGRAPHY_PREFS: ReaderTypographyPrefs = {
-  fontFamily: "sans",
+  fontFamily: READER_FONT_FAMILIES.byKey.Sans,
   fontSize: READER_FONT_SIZES.byKey.Base,
   measure: "72ch",
-  paper: "default",
+  paper: READER_PAPER_MODES.byKey.Default,
 };
 
 export interface TypographyPopoverProps {
@@ -48,9 +48,9 @@ const TYPOGRAPHY_GROUPS: readonly [
     gridClass: "grid grid-cols-3 gap-1.5",
     buttonClass: "flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-xs",
     options: [
-      { id: "sans", labelKey: "reader.fontSans", previewClass: "font-sans" },
-      { id: "serif", labelKey: "reader.fontSerif", previewClass: "font-serif" },
-      { id: "mono", labelKey: "reader.fontMono", previewClass: "font-mono" },
+      { id: READER_FONT_FAMILIES.byKey.Sans, labelKey: "reader.fontSans", previewClass: "font-sans" },
+      { id: READER_FONT_FAMILIES.byKey.Serif, labelKey: "reader.fontSerif", previewClass: "font-serif" },
+      { id: READER_FONT_FAMILIES.byKey.Mono, labelKey: "reader.fontMono", previewClass: "font-mono" },
     ],
   },
   {
@@ -83,12 +83,12 @@ const TYPOGRAPHY_GROUPS: readonly [
     buttonClass: "flex items-center justify-center gap-2 px-2.5 py-1.5 text-xs",
     options: [
       {
-        id: "default",
+        id: READER_PAPER_MODES.byKey.Default,
         labelKey: "reader.paperCrisp",
         swatchClass: "bg-[#ffffff] border-neutral-300 dark:bg-[#141517] dark:border-neutral-700",
       },
       {
-        id: "sepia",
+        id: READER_PAPER_MODES.byKey.Sepia,
         labelKey: "reader.paperSepia",
         swatchClass: "bg-[#fbf8f1] border-[#d8cbb0] dark:bg-[#161411] dark:border-[#4b3e2b]",
       },
@@ -194,7 +194,7 @@ export function TypographyPopover({
         aria-label={t("reader.typographyButtonAria")}
         className={cn(
           "inline-flex h-7 items-center gap-1 rounded-md border border-border/70 bg-background/80 px-2 text-xs font-medium text-foreground/85 outline-none transition-colors duration-[var(--duration-quick)] hover:border-border hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-          value.paper === "sepia" &&
+          value.paper === READER_PAPER_MODES.byKey.Sepia &&
             "border-[#d7c9ab] bg-[#f4ecdb]/80 dark:border-[#3e3427] dark:bg-[#221d16]",
           className,
         )}

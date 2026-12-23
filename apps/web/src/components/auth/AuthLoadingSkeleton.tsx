@@ -1,3 +1,4 @@
+import { SHELL_STYLES } from "@inkade/core";
 import { cn, Skeleton } from "@inkade/ui";
 import type React from "react";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
@@ -66,7 +67,7 @@ export function readAuthSkeletonChrome(): {
         ? widthRaw
         : defaultWidth;
     return {
-      isInset: prefState.shellStyle !== "flush",
+      isInset: prefState.shellStyle !== SHELL_STYLES.byKey.Flush,
       sidebarCollapsed: prefState.sidebarCollapsed,
       sidebarWidth: resolvedWidth,
     };

@@ -1,5 +1,6 @@
 "use client";
 
+import { READER_PAPER_MODES } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
@@ -58,7 +59,7 @@ export interface EditorSurfaceContextValue {
 
 const DEFAULT_SURFACE_CTX: EditorSurfaceContextValue = {
   theme: "light",
-  paperMode: "default",
+  paperMode: READER_PAPER_MODES.byKey.Default,
   readOnly: false,
   workspaceDocs: [],
   spaces: [],

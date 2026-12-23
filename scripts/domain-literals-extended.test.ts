@@ -11,6 +11,14 @@ import { buildHealthReport } from "./check-code-health.ts";
 import { auditDomainLiterals } from "./check-domain-literals.ts";
 import { auditRatchetLockSnapshots } from "./check-ratchet-lock.ts";
 import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
+import {
+  DOMAIN_FIELD_NAMES,
+  EXCLUDED_DOMAIN_LITERAL_DIRS,
+  EXCLUDED_DOMAIN_LITERAL_FILES,
+  isZeroCoreDependencyPackage,
+  ZERO_CORE_DEPENDENCY_PREFIXES,
+} from "./lib/domain-literal-analysis.ts";
+import { OPEN_STRING_REGISTRY } from "./lib/domain-literal-open-strings.ts";
 import { getDomainLiteralCatalog } from "./lib/domain-literal-catalog.ts";
 import {
   analyzeDomainTypeUnion,
@@ -198,10 +206,19 @@ export const BUILT = defineLiteralSet(["outline", "article"]);
     );
     expect(i18nMsgs).toEqual([]);
 
-    // Existing comparison/subset audit must still match all 3 UI + 1 i18n OPEN_STRING_REGISTRY entries.
+    // Zero-@inkade/core packages are excluded wholesale; all ui_package_boundary entries were removed.
     const uiAudit = auditDomainLiterals(REPO_ROOT, ["packages/ui", "packages/i18n"]);
+    expect(uiAudit.scannedFiles).toBe(0);
     expect(uiAudit.staleRegistryEntries).toEqual([]);
-    expect(uiAudit.matchedRegistryCount).toBe(4);
+    expect(uiAudit.matchedRegistryCount).toBe(0);
+    expect(OPEN_STRING_REGISTRY.some((entry) => entry.category === "ui_package_boundary")).toBe(
+      false,
+    );
+    expect(ZERO_CORE_DEPENDENCY_PREFIXES).toEqual(["packages/ui/", "packages/i18n/"]);
+    expect(isZeroCoreDependencyPackage("packages/ui/src/appearance/appearance-types.ts")).toBe(true);
+    expect(isZeroCoreDependencyPackage("packages/i18n/src/locale.ts")).toBe(true);
+    expect(isZeroCoreDependencyPackage("packages/sdk/src/index.ts")).toBe(false);
+    expect(isZeroCoreDependencyPackage("apps/web/src/App.tsx")).toBe(false);
   });
 });
 
@@ -464,6 +481,47 @@ void PRIVATE_ARR;
     expect(mobileFontSizes?.isAliasOf).toBe("READER_FONT_SIZES");
     expect(mobileFontSizes?.rootCanonicalName).toBe("READER_FONT_SIZES");
   });
+
+  test("Wave L2D appearance LiteralSets are registered in catalog with expected entrypoint visibility", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const waveL2DPure = [
+      "UI_SKIN_IDS",
+      "ICON_PACK_PREFERENCES",
+      "ACCENT_PRESETS",
+      "TYPESET_PRESETS",
+      "MOTION_PROFILES",
+      "READER_FONT_FAMILIES",
+      "READER_PAPER_MODES",
+      "SHELL_STYLES",
+    ] as const;
+    for (const name of waveL2DPure) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.isDerivedSubset).toBe(false);
+    }
+    for (const clipperName of [
+      "UI_SKIN_IDS",
+      "ICON_PACK_PREFERENCES",
+      "ACCENT_PRESETS",
+      "TYPESET_PRESETS",
+      "READER_FONT_FAMILIES",
+      "SHELL_STYLES",
+    ] as const) {
+      expect(catalog.byName.get(clipperName)?.exportedInClipperLite).toBe(true);
+    }
+    for (const pureName of [
+      "UI_SKIN_IDS",
+      "ICON_PACK_PREFERENCES",
+      "ACCENT_PRESETS",
+      "TYPESET_PRESETS",
+      "MOTION_PROFILES",
+      "READER_FONT_FAMILIES",
+      "READER_PAPER_MODES",
+    ] as const) {
+      expect(catalog.byName.get(pureName)?.exportedInPure).toBe(true);
+    }
+  });
 });
 
 describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {
@@ -489,6 +547,45 @@ describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcem
     expect(
       auditRatchetLockSnapshots({}, { domainLiterals: baseLiterals }).passed,
     ).toBe(true);
+
+    const baseAnalysis = [
+      'export const DOMAIN_FIELD_NAMES = ["kind"] as const;',
+      'export const EXCLUDED_DOMAIN_LITERAL_DIRS = ["dist"] as const;',
+      'export const EXCLUDED_DOMAIN_LITERAL_FILES = ["x.ts"] as const;',
+      'export const ZERO_CORE_DEPENDENCY_PREFIXES = ["packages/ui/", "packages/i18n/"] as const;',
+      "",
+    ].join("\n");
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralAnalysis: baseAnalysis },
+        { domainLiteralAnalysis: baseAnalysis },
+      ).passed,
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralAnalysis: baseAnalysis },
+        {
+          domainLiteralAnalysis: baseAnalysis.replace(
+            '"packages/i18n/"',
+            '"packages/i18n/", "packages/sdk/"',
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralAnalysis: baseAnalysis },
+        {
+          domainLiteralAnalysis: baseAnalysis.replace(
+            '"packages/i18n/"',
+            '"packages/i18n/", "apps/web/"',
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    expect(DOMAIN_FIELD_NAMES).toContain("kind");
+    expect(EXCLUDED_DOMAIN_LITERAL_DIRS).toContain("node_modules");
+    expect(EXCLUDED_DOMAIN_LITERAL_FILES).toContain("packages/core/src/domain-literals.ts");
 
     const baseExtended = [
       'export const WRITE_SITE_EXEMPT_PREFIXES = ["packages/ui/"] as const;',

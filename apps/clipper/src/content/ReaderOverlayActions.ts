@@ -1,4 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
+import { READER_FONT_FAMILIES, TYPESET_PRESETS } from "@inkade/core/clipper-lite";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef, useState } from "react";
 import { CLIPPER_READER_FONT_SIZE } from "../shared/clipper-catalog.ts";
@@ -82,8 +83,8 @@ export function useReaderOverlayActions({
     emitPrefs({
       readerTheme: "sepia",
       readerFontSize: CLIPPER_READER_FONT_SIZE.default,
-      readerFontFamily: "sans",
-      readerLineHeight: "standard",
+      readerFontFamily: READER_FONT_FAMILIES.byKey.Sans,
+      readerLineHeight: TYPESET_PRESETS.byKey.Standard,
       readerWidth: "default",
     });
     setZenMode(false);

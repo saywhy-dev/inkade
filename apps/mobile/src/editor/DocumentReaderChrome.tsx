@@ -1,4 +1,4 @@
-import type { DocumentKind, Space, SpaceId } from "@inkade/core";
+import { MOBILE_PAPER_MODES, type DocumentKind, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
@@ -63,7 +63,9 @@ function resolveReadSyncDotColor(
 }
 
 function resolveReaderSurfaceBg(theme: MobileTheme): string {
-  return theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  return theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+    ? theme.colors.paper.background
+    : theme.colors.canvas;
 }
 
 function ReadHeaderActionCapsule({

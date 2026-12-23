@@ -1,5 +1,6 @@
-import type {
-  MobileCanvasThemePayload,
+import {
+  MOBILE_PAPER_MODES,
+  type MobileCanvasThemePayload,
   MobilePaperMode,
   MobileReaderFont,
   MobileReaderFontSize,
@@ -69,7 +70,9 @@ function TypographySampleBanner(): React.ReactElement {
     [theme],
   );
   const sampleBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.subtleSurface;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.subtleSurface;
 
   return (
     <View

@@ -1,6 +1,7 @@
 import {
   ACCENT_PRESETS,
   type AccentPreset,
+  ICON_PACK_PREFERENCES,
   type SurfaceTheme,
 } from "@inkade/core";
 import {
@@ -95,7 +96,7 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
       icon: <PaletteIcon className="size-4" />,
       keywords: ["accent", "color", "theme", ...commandKeywords(t, "cmdk.keywordAccent")],
       onSelect: () => undefined,
-      submenu: ACCENT_PRESETS.map((preset) => ({
+      submenu: ACCENT_PRESETS.values.map((preset) => ({
         id: `accent-${preset}`,
         label: accentLabels[preset],
         icon: <PaletteIcon className="size-4" />,
@@ -149,8 +150,8 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
           label: t("settings.iconPackAuto"),
           icon: <SparklesIcon className="size-4" />,
           keywords: ["auto", "match", ...commandKeywords(t, "cmdk.keywordIconPackAuto")],
-          active: iconPackPref === "auto",
-          onSelect: () => setIconPackPreference("auto"),
+          active: iconPackPref === ICON_PACK_PREFERENCES.byKey.Auto,
+          onSelect: () => setIconPackPreference(ICON_PACK_PREFERENCES.byKey.Auto),
         },
         ...INKADE_ICON_PACK_IDS.map((id: InkadeIconPackId) => ({
           id: `icon-pack-${id}`,

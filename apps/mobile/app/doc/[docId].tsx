@@ -1,4 +1,10 @@
-import { asDocumentId, MOBILE_CANVAS_MODES, MOBILE_PDF_STUDY_VIEWS, type DocumentId } from "@inkade/core";
+import {
+  asDocumentId,
+  MOBILE_CANVAS_MODES,
+  MOBILE_PAPER_MODES,
+  MOBILE_PDF_STUDY_VIEWS,
+  type DocumentId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef } from "react";
@@ -147,7 +153,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   }
 
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
   const editDockState = resolveEditBottomDockState({
     mode: ctrl.mode,
     findOpen: ctrl.findOpen,

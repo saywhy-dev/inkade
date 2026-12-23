@@ -33,7 +33,7 @@ import {
   toPublicShareOutlineNodes,
 } from "./public/public-mappers.ts";
 
-const TYPESET_LABEL_KEYS: Readonly<Record<(typeof TYPESET_PRESETS)[number], string>> = {
+const TYPESET_LABEL_KEYS: Readonly<Record<(typeof TYPESET_PRESETS.values)[number], string>> = {
   compact: "settings.typesetCompact",
   standard: "settings.typesetStandard",
   relaxed: "settings.typesetRelaxed",
@@ -226,8 +226,11 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
   const outlineNodes = toPublicShareOutlineNodes(shared.document.id, shared.nodes ?? []);
   const progressRounded = Math.round(scrollProgress);
   const cycleTypeset = (): void => {
-    const idx = TYPESET_PRESETS.indexOf(typesetPreset);
-    setTypesetPreset(TYPESET_PRESETS[(idx + 1) % TYPESET_PRESETS.length] ?? "standard");
+    const idx = TYPESET_PRESETS.values.indexOf(typesetPreset);
+    setTypesetPreset(
+      TYPESET_PRESETS.values[(idx + 1) % TYPESET_PRESETS.values.length] ??
+        TYPESET_PRESETS.byKey.Standard,
+    );
   };
 
   return (

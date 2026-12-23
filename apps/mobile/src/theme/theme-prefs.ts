@@ -32,18 +32,18 @@ export const THEME_PREF_SPECS = {
   } satisfies ThemePrefSpec<SurfacePreference>,
   accent: {
     key: MOBILE_KV_KEYS.accent,
-    allowed: MOBILE_ACCENT_PRESETS,
-    fallback: "mono",
+    allowed: MOBILE_ACCENT_PRESETS.values,
+    fallback: MOBILE_ACCENT_PRESETS.byKey.Mono,
   } satisfies ThemePrefSpec<MobileAccentPreset>,
   paper: {
     key: MOBILE_KV_KEYS.paper,
-    allowed: MOBILE_PAPER_MODES,
-    fallback: "default",
+    allowed: MOBILE_PAPER_MODES.values,
+    fallback: MOBILE_PAPER_MODES.byKey.Default,
   } satisfies ThemePrefSpec<MobilePaperMode>,
   readerFont: {
     key: MOBILE_KV_KEYS.readerFont,
-    allowed: MOBILE_READER_FONTS,
-    fallback: "sans",
+    allowed: MOBILE_READER_FONTS.values,
+    fallback: MOBILE_READER_FONTS.byKey.Sans,
   } satisfies ThemePrefSpec<MobileReaderFont>,
   fontSize: {
     key: MOBILE_KV_KEYS.readerFontSize,
@@ -52,13 +52,13 @@ export const THEME_PREF_SPECS = {
   } satisfies ThemePrefSpec<MobileReaderFontSize>,
   typeset: {
     key: MOBILE_KV_KEYS.typeset,
-    allowed: MOBILE_TYPESET_PRESETS,
-    fallback: "standard",
+    allowed: MOBILE_TYPESET_PRESETS.values,
+    fallback: MOBILE_TYPESET_PRESETS.byKey.Standard,
   } satisfies ThemePrefSpec<MobileTypesetPreset>,
   motionProfile: {
     key: MOBILE_KV_KEYS.motionProfile,
-    allowed: MOBILE_MOTION_PROFILES,
-    fallback: "comfort",
+    allowed: MOBILE_MOTION_PROFILES.values,
+    fallback: MOBILE_MOTION_PROFILES.byKey.Comfort,
   } satisfies ThemePrefSpec<MobileMotionProfile>,
 } as const;
 

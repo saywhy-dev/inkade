@@ -1,3 +1,4 @@
+import { SHELL_STYLES, TYPESET_PRESETS } from "@inkade/core/clipper-lite";
 import { applyUiAppearanceToDocument, PREFERS_DARK_MEDIA_QUERY } from "@inkade/ui/appearance";
 import type {
   ClipperAccentPreset,
@@ -32,8 +33,8 @@ export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): (
         preferredLightSurface: surfacePref === "light-dimmed" ? "light-dimmed" : "light",
         preferredDarkSurface: surfacePref === "dark-dimmed" ? "dark-dimmed" : "dark",
         accentPreset: preferences?.accentPreset ?? "mono",
-        shellStyle: "inset",
-        typesetPreset: "standard",
+        shellStyle: SHELL_STYLES.byKey.Inset,
+        typesetPreset: TYPESET_PRESETS.byKey.Standard,
         motionProfile: reducedMotionQuery.matches ? "reduced-pulse" : "comfort",
       },
       { root, freezeTransitions },

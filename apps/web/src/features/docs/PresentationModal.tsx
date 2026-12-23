@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  READER_PAPER_MODES,
   splitMarkdownIntoSlides,
   type AdeThreadBinding,
   type ArtifactSandboxTicket,
@@ -160,14 +161,14 @@ function PresentationSlideViewport({
           aria-label={activeSlide.title}
           className={cn(
             "relative flex aspect-video max-h-full w-full max-w-[min(100%,calc((100vh-11.5rem)*16/9))] flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-[var(--elevation-raised)] transition-colors duration-[var(--duration-fast)]",
-            paperMode === "sepia" && "inkade-paper-sepia",
+            paperMode === READER_PAPER_MODES.byKey.Sepia && "inkade-paper-sepia",
           )}
-          data-paper={paperMode === "sepia" ? "sepia" : undefined}
+          data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
           data-slide-index={safeIndex}
           data-testid="presentation-slide-stage"
         >
           <div className="flex min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:py-7">
-            <div className="inkade-prose my-auto w-full min-w-0" data-font={resolvedTypography.fontFamily} data-measure="full" data-paper={paperMode === "sepia" ? "sepia" : undefined} data-size={resolvedTypography.fontSize}>
+            <div className="inkade-prose my-auto w-full min-w-0" data-font={resolvedTypography.fontFamily} data-measure="full" data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined} data-size={resolvedTypography.fontSize}>
               <MemoizedMarkdownProse
                 bindings={resolvedBindings} docsByKey={docsByKey} embeddedViewSnapshots={embeddedViewSnapshots}
                 onIssueArtifactTicket={onIssueArtifactTicket} onOpenDocument={onOpenDocument}
@@ -266,7 +267,7 @@ export function PresentationStage(props: PresentationStageProps): React.ReactEle
     <div
       className="flex h-full min-h-0 w-full flex-col bg-[var(--studio-ground,var(--muted))] text-foreground outline-none"
       data-fullscreen={isFullscreen ? "true" : "false"}
-      data-paper={paperMode === "sepia" ? "sepia" : undefined}
+      data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
       data-testid="presentation-stage-root"
       ref={stageRootRef}
       tabIndex={-1}

@@ -1,11 +1,14 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type {
+  AccentPreset,
   AdeKind,
   ClipperTemplateBehavior,
   CommentColor,
   DocumentId,
   IconPackPreferencePref,
+  ReaderFontFamilyPref,
   SpaceId,
+  TypesetPreset,
   UiSkinIdPref,
 } from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
@@ -13,11 +16,11 @@ import type { InkadeLocale } from "@inkade/i18n/locale";
 export type ClipExtractionMode = "client-dom" | "server-ingest";
 export type ClipperAiProviderKind = "openai-compatible" | "anthropic" | "gemini";
 export type ClipperReaderTheme = "light" | "sepia" | "dimmed" | "dark";
-export type ClipperReaderFontFamily = "sans" | "serif" | "mono";
-export type ClipperReaderLineHeight = "compact" | "standard" | "relaxed";
+export type ClipperReaderFontFamily = ReaderFontFamilyPref;
+export type ClipperReaderLineHeight = TypesetPreset;
 export type ClipperReaderWidth = "narrow" | "default" | "wide";
 export type ClipperSurfaceTheme = "system" | "light" | "light-dimmed" | "dark" | "dark-dimmed";
-export type ClipperAccentPreset = "mono" | "indigo" | "sage" | "terracotta";
+export type ClipperAccentPreset = AccentPreset;
 
 export interface ClipperAiProviderConfig {
   readonly enabled: boolean;

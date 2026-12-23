@@ -198,6 +198,23 @@ export const EXCLUDED_DOMAIN_LITERAL_DIRS = [
   "src/test",
 ] as const;
 
+/**
+ * Pure-data prefixes for workspace packages physically barred from importing `@inkade/core`
+ * (`.dependency-cruiser.cjs` `ui-pure-of-domain-and-router`). Locked only-shrink by
+ * `check:ratchet-lock`; never add any package allowed to depend on `@inkade/core`.
+ */
+export const ZERO_CORE_DEPENDENCY_PREFIXES = [
+  "packages/ui/",
+  "packages/i18n/",
+] as const;
+
+export function isZeroCoreDependencyPackage(relPath: string): boolean {
+  const norm = relPath.replaceAll("\\", "/").replace(/^\.?\//, "");
+  return ZERO_CORE_DEPENDENCY_PREFIXES.some(
+    (prefix) => norm.startsWith(prefix) || norm.includes(`/${prefix}`),
+  );
+}
+
 /** Pure-data excluded file names/paths locked monotonic by `check:ratchet-lock`. */
 export const EXCLUDED_DOMAIN_LITERAL_FILES = [
   "packages/core/src/domain-literals.ts",
@@ -227,6 +244,7 @@ export function isExcludedDomainLiteralFile(relPath: string): boolean {
   if (!/\.[cm]?tsx?$/.test(norm) || norm.endsWith(".d.ts")) return true;
   if (/\.(?:test|spec)\.[cm]?tsx?$/.test(norm)) return true;
   if (EXCLUDED_DOMAIN_LITERAL_DIR_RE.test(norm)) return true;
+  if (isZeroCoreDependencyPackage(norm)) return true;
   const baseName = norm.slice(norm.lastIndexOf("/") + 1);
   if (EXCLUDED_DOMAIN_LITERAL_FILE_SET.has(baseName)) return true;
   for (const file of EXCLUDED_DOMAIN_LITERAL_FILES) {

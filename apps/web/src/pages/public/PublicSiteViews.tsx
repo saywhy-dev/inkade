@@ -1,4 +1,12 @@
-import type { PublicSiteDocDetail, PublicSiteDocSummary, PublicSiteMeta } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  READER_PAPER_MODES,
+  type PublicSiteDocDetail,
+  type PublicSiteDocSummary,
+  type PublicSiteMeta,
+  type ReaderFontFamilyPref,
+  type ReaderPaperModePref,
+} from "@inkade/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
@@ -23,7 +31,6 @@ import {
   toPublicSiteDocumentSummary,
   toPublicSiteSyntheticSpaces,
 } from "./public-mappers.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
 
 export function PublicSiteHeader({
   site,
@@ -35,7 +42,7 @@ export function PublicSiteHeader({
 }: {
   readonly site: PublicSiteMeta;
   readonly rssHref: string;
-  readonly paper: "default" | "sepia";
+  readonly paper: ReaderPaperModePref;
   readonly effectiveTheme: "light" | "dark";
   readonly onTogglePaper: () => void;
   readonly onToggleTheme: () => void;
@@ -59,7 +66,7 @@ export function PublicSiteHeader({
               <span>{t("garden.publicRssSubscribe")}</span>
             </a>
           ) : null}
-          <Button aria-label={t("settings.appearancePaperTitle")} onClick={onTogglePaper} size="icon-xs" variant={paper === "sepia" ? "secondary" : "ghost"}>
+          <Button aria-label={t("settings.appearancePaperTitle")} onClick={onTogglePaper} size="icon-xs" variant={paper === READER_PAPER_MODES.byKey.Sepia ? "secondary" : "ghost"}>
             <BookMarkedIcon />
           </Button>
           <Button aria-label={effectiveTheme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")} onClick={onToggleTheme} size="icon-xs" variant="ghost">
@@ -161,7 +168,7 @@ export function PublicSiteArticleView({
   readonly propertyBadges: readonly ExposedPropertyBadge[];
   readonly syntheticSpaces: ReturnType<typeof toPublicSiteSyntheticSpaces>;
   readonly syntheticWorkspaceDocs: ReturnType<typeof toPublicSiteDocumentSummary>[];
-  readonly readerFont: "serif" | "mono" | "sans";
+  readonly readerFont: ReaderFontFamilyPref;
   readonly readerMeasure: ComponentProps<typeof ArticleReader>["readerMeasure"];
   readonly effectiveTheme: "light" | "dark";
   readonly onOpenWikilink: (target: string) => void;

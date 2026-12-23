@@ -1,6 +1,5 @@
 import {
   cloneDefaultUserPreferences,
-  isEnumValue,
   isPlainRecord,
   mergeUserPreferences,
   MOBILE_PAPER_MODES,
@@ -83,13 +82,13 @@ export function extractThemePrefsFromUserPreferences(
   const patch: MutableThemePrefPatch = {};
   const { reader } = preferences;
 
-  if (isEnumValue(MOBILE_READER_FONTS, reader.fontFamily)) {
+  if (MOBILE_READER_FONTS.is(reader.fontFamily)) {
     patch.readerFont = reader.fontFamily;
   }
   if (MOBILE_READER_FONT_SIZES.is(reader.fontSize)) {
     patch.fontSize = reader.fontSize;
   }
-  if (isEnumValue(MOBILE_PAPER_MODES, reader.paper)) {
+  if (MOBILE_PAPER_MODES.is(reader.paper)) {
     patch.paper = reader.paper;
   }
 

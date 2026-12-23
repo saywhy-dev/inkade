@@ -1,3 +1,4 @@
+import { MOBILE_PAPER_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
@@ -174,7 +175,9 @@ export function DocumentInNoteFindBar({
   else if (counter.kind === "matches") counterColor = theme.colors.actionTint;
 
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
 
   return (
     <View pointerEvents="box-none" style={styles.root}>

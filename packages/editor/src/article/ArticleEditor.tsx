@@ -1,5 +1,6 @@
 "use client";
 
+import { READER_PAPER_MODES } from "@inkade/core/pure";
 import { cn, Textarea } from "@inkade/ui";
 import { EditorContent } from "@tiptap/react";
 import type React from "react";
@@ -64,7 +65,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           borderless
             ? "bg-transparent text-foreground"
             : "rounded-lg border bg-card text-card-foreground",
-          paperMode === "sepia" &&
+          paperMode === READER_PAPER_MODES.byKey.Sepia &&
             !suppressInnerSepiaBox &&
             "inkade-paper-sepia rounded-lg border px-6 py-5 sm:px-8",
           className,
@@ -183,7 +184,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                   )}
                   data-font={readerFont}
                   data-measure={readerMeasure}
-                  data-paper={paperMode === "sepia" ? "sepia" : undefined}
+                  data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
                   data-size={fontSize}
                 >
                   <EditorContent editor={ctrl.editor} />

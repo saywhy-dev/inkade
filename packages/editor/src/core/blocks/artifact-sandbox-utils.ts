@@ -3,6 +3,7 @@ import {
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
   clamp,
+  READER_PAPER_MODES,
 } from "@inkade/core/pure";
 import type { ReaderPaperModePref } from "@inkade/core";
 import { useEffect, useState } from "react";
@@ -73,7 +74,7 @@ export function buildSandboxThemePayload(theme: "light" | "dark", paper: ReaderP
       },
     };
   }
-  if (paper === "sepia") {
+  if (paper === READER_PAPER_MODES.byKey.Sepia) {
     return {
       mode: "light" as const,
       paper,
@@ -123,17 +124,24 @@ export function formatArtifactSourceTime(iso: string): string {
 
 export function useArtifactPaperMode(explicitPaperMode?: ReaderPaperModePref): ReaderPaperModePref {
   const [domPaperMode, setDomPaperMode] = useState<ReaderPaperModePref>(() => {
-    if (typeof document !== "undefined" && document.documentElement.dataset.paper === "sepia") {
-      return "sepia";
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement.dataset.paper === READER_PAPER_MODES.byKey.Sepia
+    ) {
+      return READER_PAPER_MODES.byKey.Sepia;
     }
-    return "default";
+    return READER_PAPER_MODES.byKey.Default;
   });
 
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
     const sync = () => {
-      setDomPaperMode(root.dataset.paper === "sepia" ? "sepia" : "default");
+      setDomPaperMode(
+        root.dataset.paper === READER_PAPER_MODES.byKey.Sepia
+          ? READER_PAPER_MODES.byKey.Sepia
+          : READER_PAPER_MODES.byKey.Default,
+      );
     };
     sync();
     if (typeof MutationObserver === "undefined") return;
@@ -142,5 +150,8 @@ export function useArtifactPaperMode(explicitPaperMode?: ReaderPaperModePref): R
     return () => observer.disconnect();
   }, []);
 
-  return explicitPaperMode === "sepia" || domPaperMode === "sepia" ? "sepia" : "default";
+  return explicitPaperMode === READER_PAPER_MODES.byKey.Sepia ||
+    domPaperMode === READER_PAPER_MODES.byKey.Sepia
+    ? READER_PAPER_MODES.byKey.Sepia
+    : READER_PAPER_MODES.byKey.Default;
 }

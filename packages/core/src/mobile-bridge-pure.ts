@@ -486,15 +486,15 @@ function parseThemePayload(raw: unknown): MobileCanvasThemePayload | null {
   if (!isPlainObject(raw)) return null;
   if (
     !isEnumValue(MOBILE_SURFACE_THEMES, raw.surface) ||
-    !isEnumValue(MOBILE_ACCENT_PRESETS, raw.accent) ||
-    !isEnumValue(MOBILE_PAPER_MODES, raw.paperMode) ||
-    !isEnumValue(MOBILE_READER_FONTS, raw.readerFont) ||
+    !MOBILE_ACCENT_PRESETS.is(raw.accent) ||
+    !MOBILE_PAPER_MODES.is(raw.paperMode) ||
+    !MOBILE_READER_FONTS.is(raw.readerFont) ||
     !MOBILE_READER_FONT_SIZES.is(raw.fontSize)
   ) {
     return null;
   }
-  const typeset = optEnum(raw, "typeset", MOBILE_TYPESET_PRESETS);
-  const motionProfile = optEnum(raw, "motionProfile", MOBILE_MOTION_PROFILES);
+  const typeset = optEnum(raw, "typeset", MOBILE_TYPESET_PRESETS.values);
+  const motionProfile = optEnum(raw, "motionProfile", MOBILE_MOTION_PROFILES.values);
   let fontScale: Maybe<number>;
   if (raw.fontScale !== undefined) {
     fontScale = isFiniteNum(raw.fontScale, 0.8, 1.6) ? raw.fontScale : INVALID;

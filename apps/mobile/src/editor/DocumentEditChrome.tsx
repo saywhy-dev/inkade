@@ -1,4 +1,4 @@
-import type { MobileCanvasBreadcrumbItem } from "@inkade/core";
+import { MOBILE_PAPER_MODES, type MobileCanvasBreadcrumbItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
@@ -86,7 +86,9 @@ export function DocumentEditHeader({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
   const dividerColor = theme.colors.hairline;
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
   const topPadding = resolveMobileHeaderTopPadding({
@@ -211,7 +213,9 @@ export function OutlineZoomBreadcrumbStrip({
   if (items.length === 0) return null;
 
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
   const crumbHitSlop = resolveCompactHitSlop(34, resolveMobileTouchTarget(theme), 4);
 
   return (

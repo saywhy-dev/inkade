@@ -1,9 +1,11 @@
-import type {
-  MotionProfile,
-  ReaderFontFamilyPref,
-  ReaderFontSizePref,
-  ReaderMeasurePref,
-  WorkspaceCanvasWidth,
+import {
+  MOTION_PROFILES,
+  READER_PAPER_MODES,
+  type MotionProfile,
+  type ReaderFontFamilyPref,
+  type ReaderFontSizePref,
+  type ReaderMeasurePref,
+  type WorkspaceCanvasWidth,
 } from "@inkade/core";
 import { SUPPORTED_LOCALES, type InkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -129,7 +131,7 @@ export function DescriptorSettingRows({
       onChange: (checked) => updatePreferences({ layout: { enableWorkspaceTabs: Boolean(checked) } }),
     },
     "paper-mode": {
-      value: paperMode === "sepia",
+      value: paperMode === READER_PAPER_MODES.byKey.Sepia,
       onChange: (checked) => setPaperMode(checked ? "sepia" : "default"),
     },
     "reader-font": {
@@ -184,7 +186,7 @@ export function DescriptorSettingRows({
             descriptor.control === "select" && descriptor.showMotionBadge ? (
               <Badge size="sm" variant="secondary">
                 <StatusDot size="xs" tone="success" />
-                {motionProfile === "reduced-pulse"
+                {motionProfile === MOTION_PROFILES.byKey.ReducedPulse
                   ? t("settings.motionReducedExplain")
                   : t("settings.appearanceSmoothStreamBadge")}
               </Badge>

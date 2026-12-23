@@ -1,3 +1,4 @@
+import { SHELL_STYLES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -336,7 +337,8 @@ function AppShellInner(): React.ReactElement {
   }, [webSync]);
 
   const hideQuickCapture = embedConfig.hideQuickCapture || embedConfig.readonly;
-  const isInsetDesktop = shellStyle === "inset" && !isSettingsRoute && !embedConfig.embed;
+  const isInsetDesktop =
+    shellStyle === SHELL_STYLES.byKey.Inset && !isSettingsRoute && !embedConfig.embed;
   const renderSidebar = useAppShellSidebarRenderer({
     effectiveTheme, sidebarWidth: sidebarPane.width, isSettingsRoute, pathname, searchStr,
     realtimeState: lifecycle.realtime.state, reconnectAttempt: lifecycle.realtime.reconnectAttempt,

@@ -3,6 +3,7 @@ import {
   INKADE_WIKILINK_REGEX,
   mapMarkdownOutsideCode,
   MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
   parseWikilinkInner,
 } from "@inkade/core";
 import type React from "react";
@@ -58,9 +59,9 @@ export function resolveReaderProseMetrics(
   const lineHeightRatio = options.compact ? 1.52 : 1.65;
   const lineHeight = Math.round(fontSize * lineHeightRatio);
   let fontFamily: string | undefined;
-  if (theme.readerFont === "serif") {
+  if (theme.readerFont === MOBILE_READER_FONTS.byKey.Serif) {
     fontFamily = resolvePlatformSerifFont(options.platformOs);
-  } else if (theme.readerFont === "mono") {
+  } else if (theme.readerFont === MOBILE_READER_FONTS.byKey.Mono) {
     fontFamily = resolvePlatformMonoFont(options.platformOs);
   }
 

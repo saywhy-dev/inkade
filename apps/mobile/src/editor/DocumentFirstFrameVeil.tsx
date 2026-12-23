@@ -1,6 +1,7 @@
 import {
   DOCUMENT_KINDS,
   MOBILE_CANVAS_MODES,
+  MOBILE_PAPER_MODES,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
   type MobileCanvasMode,
@@ -131,7 +132,7 @@ export function DocumentFirstFrameVeil({
 }: DocumentFirstFrameVeilProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const usePaperPalette = theme.paperMode === "sepia";
+  const usePaperPalette = theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia;
   const canvasBg = usePaperPalette ? theme.colors.paper.background : theme.colors.canvas;
   const textColor = usePaperPalette ? theme.colors.paper.foreground : theme.colors.foreground;
   const mutedColor = usePaperPalette

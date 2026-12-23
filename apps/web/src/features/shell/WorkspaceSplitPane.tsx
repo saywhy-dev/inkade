@@ -41,13 +41,15 @@ import {
   useScopedFindShortcut,
 } from "./useScopedFindShortcut.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS, READER_FONT_FAMILIES } from "@inkade/core";
 
 const EMPTY_DOCS: readonly DocumentSummary[] = [];
 const EMPTY_SPACES: readonly Space[] = [];
 
-function resolveReaderFont(pref: ReaderFontFamilyPref): "sans" | "serif" | "mono" {
-  return pref === "serif" || pref === "mono" ? pref : "sans";
+function resolveReaderFont(pref: ReaderFontFamilyPref): ReaderFontFamilyPref {
+  return pref === READER_FONT_FAMILIES.byKey.Serif || pref === READER_FONT_FAMILIES.byKey.Mono
+    ? pref
+    : READER_FONT_FAMILIES.byKey.Sans;
 }
 
 export interface WorkspaceSplitPaneProps {

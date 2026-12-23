@@ -5,6 +5,7 @@ import type {
   DocumentSummary,
   OutlineBatchOperation,
   OutlineNode,
+  ReaderFontFamilyPref,
   ReaderMeasurePref,
   Space,
 } from "@inkade/core";
@@ -46,7 +47,7 @@ export interface SplitPaneBodyProps {
   readonly readerContentRef: React.RefObject<HTMLDivElement | null>;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly spaces: readonly Space[];
-  readonly readerFont: "sans" | "serif" | "mono";
+  readonly readerFont: ReaderFontFamilyPref;
   readonly readerMeasure: ReaderMeasurePref;
   readonly effectiveTheme: "light" | "dark";
   readonly onBatchDaily: (ops: readonly OutlineBatchOperation[]) => Promise<BatchOutlineNodesResult | void>;

@@ -2,6 +2,8 @@ import {
   CANONICAL_ACCENT_PALETTES,
   CANONICAL_PAPER_SEPIA,
   CANONICAL_SURFACE_PALETTES,
+  MOBILE_ACCENT_PRESETS,
+  MOBILE_PAPER_MODES,
   MOBILE_TYPOGRAPHY_SCALE,
   type CanonicalPaperPalette,
   type MobileAccentPreset,
@@ -187,7 +189,7 @@ export function resolvePaperPalette(
   paperMode: MobilePaperMode,
   palette: SurfacePalette,
 ): PaperPalette {
-  if (paperMode === "sepia") {
+  if (paperMode === MOBILE_PAPER_MODES.byKey.Sepia) {
     return palette.isDark ? PAPER_SEPIA_DARK : PAPER_SEPIA_LIGHT;
   }
   return {
@@ -212,7 +214,7 @@ function resolveActionTintTokens(
   accentPreset: MobileAccentPreset,
   accent: AccentPalette,
 ): Pick<MobileBorderlessTokens, "actionTint" | "actionTintOnSolid" | "actionTintSubtle"> {
-  if (accentPreset === "mono") {
+  if (accentPreset === MOBILE_ACCENT_PRESETS.byKey.Mono) {
     return isDark ? STYLE1_MONO_ACTION_DARK : STYLE1_MONO_ACTION_LIGHT;
   }
   return {

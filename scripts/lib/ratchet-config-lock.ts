@@ -432,6 +432,7 @@ function lockDomainLiteralAnalysisConfig(
   lockStringListSuperset(file, "DOMAIN_FIELD_NAMES", baseSrc, curSrc, label, violations);
   lockSubsetList(file, "EXCLUDED_DOMAIN_LITERAL_DIRS", baseSrc, curSrc, label, violations, "array");
   lockSubsetList(file, "EXCLUDED_DOMAIN_LITERAL_FILES", baseSrc, curSrc, label, violations, "array");
+  lockSubsetList(file, "ZERO_CORE_DEPENDENCY_PREFIXES", baseSrc, curSrc, label, violations, "array");
 }
 
 function lockDomainLiteralOpenStringsConfig(

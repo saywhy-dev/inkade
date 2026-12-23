@@ -1,6 +1,6 @@
 "use client";
 
-import { asThreadBindingId } from "@inkade/core/pure";
+import { asThreadBindingId, READER_PAPER_MODES } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   BridgeSessionRecord,
@@ -182,7 +182,7 @@ function ArticleReaderBodySection({
     <article
       className={cn(
         "min-w-0 max-w-full rounded-xl transition-colors",
-        paperMode === "sepia" && !suppressInnerSepiaBox && "inkade-paper-sepia border px-6 py-5 sm:px-8",
+        paperMode === READER_PAPER_MODES.byKey.Sepia && !suppressInnerSepiaBox && "inkade-paper-sepia border px-6 py-5 sm:px-8",
       )}
     >
       <div
@@ -234,7 +234,7 @@ function ArticleReaderBodySection({
           className="inkade-prose min-w-0 max-w-full"
           data-font={ctrl.activeFontFamily}
           data-measure={ctrl.activeMeasure}
-          data-paper={paperMode === "sepia" ? "sepia" : undefined}
+          data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
           data-size={ctrl.activeFontSize}
         >
           <MemoizedMarkdownProse

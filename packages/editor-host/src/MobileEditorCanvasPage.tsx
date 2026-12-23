@@ -1,4 +1,9 @@
-import { DOCUMENT_KINDS, isSafeExternalUrl, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
+import {
+  DOCUMENT_KINDS,
+  isSafeExternalUrl,
+  MOBILE_CANVAS_MODES,
+  READER_PAPER_MODES,
+} from "@inkade/core/pure";
 import type { DocumentKind } from "@inkade/core";
 import { ArticleEditor } from "@inkade/editor/article";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
@@ -355,7 +360,7 @@ function MobileEditorCanvasContent({
   );
 
   const isPrewarming = !state.hasReceivedDocument || isPreloadDocId(state.documentId);
-  const isSepia = theme.paperMode === "sepia";
+  const isSepia = theme.paperMode === READER_PAPER_MODES.byKey.Sepia;
 
   return (
     <InkadeSkinBoundary skin={CANVAS_INKADE_SKIN}>

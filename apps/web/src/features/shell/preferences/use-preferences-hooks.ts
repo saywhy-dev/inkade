@@ -1,4 +1,5 @@
 import {
+  READER_PAPER_MODES,
   resolveEffectiveSurfaceTheme,
   resolveEffectiveTheme,
   resolveToggledSurfaceTheme,
@@ -161,7 +162,11 @@ function createWorkspacePreferencesHooks(useStore: PreferencesStoreHook) {
       })),
     );
     const togglePaperMode = useCallback(() => {
-      setPaperMode(paperMode === "sepia" ? "default" : "sepia");
+      setPaperMode(
+        paperMode === READER_PAPER_MODES.byKey.Sepia
+          ? READER_PAPER_MODES.byKey.Default
+          : READER_PAPER_MODES.byKey.Sepia,
+      );
     }, [paperMode, setPaperMode]);
     return { paperMode, setPaperMode, togglePaperMode };
   }

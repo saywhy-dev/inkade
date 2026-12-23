@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from "@inkade/core";
+import { normalizeBaseUrl, READER_PAPER_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
@@ -175,8 +175,8 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
   return (
     <div
-      className={cn("flex min-h-screen flex-col bg-background text-foreground", paperMode === "sepia" && "inkade-paper-sepia")}
-      data-paper={paperMode === "sepia" ? "sepia" : undefined}
+      className={cn("flex min-h-screen flex-col bg-background text-foreground", paperMode === READER_PAPER_MODES.byKey.Sepia && "inkade-paper-sepia")}
+      data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
     >
       <PublicSiteHeader
         effectiveTheme={effectiveTheme}

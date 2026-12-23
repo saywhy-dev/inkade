@@ -1,4 +1,5 @@
 import {
+  MOBILE_MOTION_PROFILES,
   MOBILE_TYPOGRAPHY_SCALE,
   type MobileSurfaceTheme,
 } from "@inkade/core";
@@ -151,7 +152,8 @@ export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
   const typesetPreset = input.typesetPreset ?? "standard";
   const motionProfile = input.motionProfile ?? "comfort";
   const effectiveReducedMotion =
-    motionProfile === "reduced-pulse" || Boolean(input.systemReduceMotion);
+    motionProfile === MOBILE_MOTION_PROFILES.byKey.ReducedPulse ||
+    Boolean(input.systemReduceMotion);
 
   return {
     preference: input.preference,

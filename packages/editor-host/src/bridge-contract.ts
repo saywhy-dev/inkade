@@ -36,12 +36,12 @@ export const MOBILE_KEYBOARD_INSET_CSS_VAR = "--inkade-mobile-keyboard-inset" as
 
 export const DEFAULT_MOBILE_CANVAS_THEME: MobileCanvasThemePayload = {
   surface: "light",
-  accent: "indigo",
-  paperMode: "default",
-  readerFont: "sans",
+  accent: MOBILE_ACCENT_PRESETS.byKey.Indigo,
+  paperMode: MOBILE_PAPER_MODES.byKey.Default,
+  readerFont: MOBILE_READER_FONTS.byKey.Sans,
   fontSize: MOBILE_READER_FONT_SIZES.byKey.Base,
-  typeset: "standard",
-  motionProfile: "comfort",
+  typeset: MOBILE_TYPESET_PRESETS.byKey.Standard,
+  motionProfile: MOBILE_MOTION_PROFILES.byKey.Comfort,
   fontScale: 1,
 };
 
@@ -570,12 +570,12 @@ export function parseInitialThemeFromSearch(
   if (!search) return DEFAULT_MOBILE_CANVAS_THEME;
   const params = new URLSearchParams(search);
   const surface = parseQueryEnum(params.get("surface"), MOBILE_SURFACE_THEMES);
-  const accent = parseQueryEnum(params.get("accent"), MOBILE_ACCENT_PRESETS);
-  const paperMode = parseQueryEnum(params.get("paper"), MOBILE_PAPER_MODES);
-  const readerFont = parseQueryEnum(params.get("font"), MOBILE_READER_FONTS);
+  const accent = parseQueryEnum(params.get("accent"), MOBILE_ACCENT_PRESETS.values);
+  const paperMode = parseQueryEnum(params.get("paper"), MOBILE_PAPER_MODES.values);
+  const readerFont = parseQueryEnum(params.get("font"), MOBILE_READER_FONTS.values);
   const fontSize = parseQueryEnum(params.get("size"), MOBILE_READER_FONT_SIZES.values);
-  const typeset = parseQueryEnum(params.get("typeset"), MOBILE_TYPESET_PRESETS);
-  const motionProfile = parseQueryEnum(params.get("motion"), MOBILE_MOTION_PROFILES);
+  const typeset = parseQueryEnum(params.get("typeset"), MOBILE_TYPESET_PRESETS.values);
+  const motionProfile = parseQueryEnum(params.get("motion"), MOBILE_MOTION_PROFILES.values);
   const rawScale = params.get("scale");
   const parsedScale = rawScale !== null ? Number(rawScale) : undefined;
 

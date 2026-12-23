@@ -38,10 +38,18 @@ export {
   stripTagPrefix,
 } from "./normalizers-pure.ts";
 export {
+  ACCENT_PRESETS,
   ICON_PACK_PREFERENCES,
+  READER_FONT_FAMILIES,
+  SHELL_STYLES,
+  TYPESET_PRESETS,
   UI_SKIN_IDS,
   isEnumValue,
+  type AccentPreset,
   type IconPackPreferencePref,
+  type ReaderFontFamilyPref,
+  type ShellStyle,
+  type TypesetPreset,
   type UiSkinIdPref,
 } from "./preferences-pure.ts";
 export {

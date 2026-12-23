@@ -1,4 +1,5 @@
 import {
+  READER_FONT_FAMILIES,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentId,
@@ -182,7 +183,14 @@ function DetailScrollCanvas({
             data-reader-font={stage.typographyPrefs.fontFamily}
             data-reader-measure={stage.typographyPrefs.measure}
             ref={stage.primaryContentRef}
-            style={{ fontFamily: stage.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : stage.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}
+            style={{
+              fontFamily:
+                stage.typographyPrefs.fontFamily === READER_FONT_FAMILIES.byKey.Serif
+                  ? "var(--font-serif)"
+                  : stage.typographyPrefs.fontFamily === READER_FONT_FAMILIES.byKey.Mono
+                    ? "var(--font-mono)"
+                    : undefined,
+            }}
           >
             <DocumentDetailStage
               doc={doc}

@@ -5,7 +5,7 @@
 import type { LibrarySortField, LibraryViewMode, SortDirection } from "./domain-constants-pure.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
 
-export const UI_SKIN_IDS = [
+export const UI_SKIN_IDS = /*#__PURE__*/ defineLiteralSet([
   "inkade",
   "minimal",
   "modern-apple",
@@ -16,39 +16,58 @@ export const UI_SKIN_IDS = [
   "rig",
   "xp",
   "windows-98",
-] as const;
-export type UiSkinIdPref = (typeof UI_SKIN_IDS)[number];
+]);
+export type UiSkinIdPref = (typeof UI_SKIN_IDS.values)[number];
 
-export const ICON_PACK_PREFERENCES = [
+export const ICON_PACK_PREFERENCES = /*#__PURE__*/ defineLiteralSet([
   "auto",
   "solar-linear",
   "solar-duotone",
   "lucide",
   "phosphor",
   "pixel",
-] as const;
-export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES)[number];
+]);
+export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES.values)[number];
 
-export const ACCENT_PRESETS = ["indigo", "sage", "terracotta", "mono"] as const;
-export type AccentPreset = (typeof ACCENT_PRESETS)[number];
+export const ACCENT_PRESETS = /*#__PURE__*/ defineLiteralSet([
+  "indigo",
+  "sage",
+  "terracotta",
+  "mono",
+]);
+export type AccentPreset = (typeof ACCENT_PRESETS.values)[number];
 
 export const SURFACE_THEMES = ["light", "light-dimmed", "dark", "dark-dimmed"] as const;
 export type SurfaceTheme = (typeof SURFACE_THEMES)[number];
 
-export const TYPESET_PRESETS = ["compact", "standard", "relaxed"] as const;
-export type TypesetPreset = (typeof TYPESET_PRESETS)[number];
+export const SHELL_STYLES = /*#__PURE__*/ defineLiteralSet(["inset", "flush"]);
+export type ShellStyle = (typeof SHELL_STYLES.values)[number];
 
-export const MOTION_PROFILES = ["comfort", "reduced-pulse"] as const;
-export type MotionProfile = (typeof MOTION_PROFILES)[number];
+export const TYPESET_PRESETS = /*#__PURE__*/ defineLiteralSet([
+  "compact",
+  "standard",
+  "relaxed",
+]);
+export type TypesetPreset = (typeof TYPESET_PRESETS.values)[number];
 
-export const READER_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
-export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES)[number];
+export const MOTION_PROFILES = /*#__PURE__*/ defineLiteralSet([
+  "comfort",
+  "reduced-pulse",
+]);
+export type MotionProfile = (typeof MOTION_PROFILES.values)[number];
+
+export const READER_FONT_FAMILIES = /*#__PURE__*/ defineLiteralSet([
+  "sans",
+  "serif",
+  "mono",
+]);
+export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES.values)[number];
 
 export const READER_FONT_SIZES = /*#__PURE__*/ defineLiteralSet(["sm", "base", "lg"]);
 export type ReaderFontSizePref = (typeof READER_FONT_SIZES.values)[number];
 
-export const READER_PAPER_MODES = ["default", "sepia"] as const;
-export type ReaderPaperModePref = (typeof READER_PAPER_MODES)[number];
+export const READER_PAPER_MODES = /*#__PURE__*/ defineLiteralSet(["default", "sepia"]);
+export type ReaderPaperModePref = (typeof READER_PAPER_MODES.values)[number];
 
 export const AGENDA_COLOR_MODES = /*#__PURE__*/ defineLiteralSet([
   "space",
@@ -347,10 +366,10 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       showAiShortcuts: true,
     },
     reader: {
-      fontFamily: "sans",
+      fontFamily: READER_FONT_FAMILIES.byKey.Sans,
       fontSize: READER_FONT_SIZES.byKey.Base,
       measure: "72ch",
-      paper: "default",
+      paper: READER_PAPER_MODES.byKey.Default,
     },
     sidebar: {
       primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS.values],

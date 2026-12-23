@@ -5,6 +5,7 @@ import {
   type ReaderFontFamilyPref,
   type ReaderFontSizePref,
   type ReaderMeasurePref,
+  READER_PAPER_MODES,
   type ShellStyle,
   type SurfaceTheme,
   TYPESET_PRESETS,
@@ -104,7 +105,7 @@ function AppearanceReadingSampleCard(): React.ReactElement {
     <div
       className={cn(
         "rounded-[var(--radius-panel)] border border-border/70 px-5 py-4 transition-colors",
-        paperMode === "sepia" ? "inkade-paper-sepia bg-card text-foreground" : "bg-card/50 text-foreground",
+        paperMode === READER_PAPER_MODES.byKey.Sepia ? "inkade-paper-sepia bg-card text-foreground" : "bg-card/50 text-foreground",
       )}
       data-paper-mode={paperMode}
       data-testid="appearance-reading-sample"
@@ -269,7 +270,7 @@ function AppearanceCustomizeRows({
             <SelectValue>{accentLabels[accent]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {ACCENT_PRESETS.map((preset) => (
+            {ACCENT_PRESETS.values.map((preset) => (
               <SelectItem key={preset} value={preset}>{accentLabels[preset]}</SelectItem>
             ))}
           </SelectPopup>
@@ -287,7 +288,7 @@ function AppearanceCustomizeRows({
             <SelectValue>{typesetLabels[typesetPreset]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {TYPESET_PRESETS.map((preset) => (
+            {TYPESET_PRESETS.values.map((preset) => (
               <SelectItem key={preset} value={preset}>{typesetLabels[preset]}</SelectItem>
             ))}
           </SelectPopup>

@@ -1,6 +1,7 @@
 import {
   isDocumentSavedView,
   normalizePrimaryNavOrder,
+  SHELL_STYLES,
   SIDEBAR_SECTION_IDS,
   type PrimaryNavItemId,
   type SavedView,
@@ -326,7 +327,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const realtimeVisual = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
   let surfaceClass = "bg-sidebar";
   if (isPeek) surfaceClass = "bg-sidebar/95";
-  else if (shellStyle === "inset") surfaceClass = "bg-sidebar lg:bg-transparent";
+  else if (shellStyle === SHELL_STYLES.byKey.Inset) surfaceClass = "bg-sidebar lg:bg-transparent";
 
   const handleOpenSavedView = (view: SavedView): void => {
     onCloseDrawers();

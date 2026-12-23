@@ -1,3 +1,4 @@
+import { MOBILE_PAPER_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatRoundQuoteIcon } from "@solar-icons/react-native/linear/chat-round-quote";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
@@ -194,7 +195,9 @@ export function DocumentReaderFloatingBar({
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
   const btnRadius = 21;
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
   const clampedProgress = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
 
   return (

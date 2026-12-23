@@ -149,16 +149,16 @@ describe("packages/core theme/appearance-tokens parity with @inkade/ui tokens-su
       });
     }
 
-    for (const accent of ACCENT_PRESETS) {
+    for (const accent of ACCENT_PRESETS.values) {
       expect(CANONICAL_ACCENT_PALETTES.light[accent].primary).toMatch(/^#[0-9a-f]{6}$/i);
       expect(CANONICAL_ACCENT_PALETTES.dark[accent].primary).toMatch(/^#[0-9a-f]{6}$/i);
     }
   });
 
   it("maps all 10 UI_SKIN_IDS cleanly and honors mobile typography ergonomics floors", () => {
-    expect(Object.keys(CANONICAL_SKIN_TOKENS).sort()).toEqual([...UI_SKIN_IDS].sort());
+    expect(Object.keys(CANONICAL_SKIN_TOKENS).sort()).toEqual([...UI_SKIN_IDS.values].sort());
 
-    for (const skinId of UI_SKIN_IDS) {
+    for (const skinId of UI_SKIN_IDS.values) {
       const token = CANONICAL_SKIN_TOKENS[skinId];
       expect(token.id).toBe(skinId);
       expect(token.radiusScale).toBeGreaterThanOrEqual(0);

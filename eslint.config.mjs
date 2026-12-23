@@ -870,6 +870,8 @@ export default [
       "packages/core/src/domain-literals.ts",
       "packages/db/src/schema/sqlite/**",
       "packages/db/src/migrations-inline.ts",
+      "packages/ui/**",
+      "packages/i18n/**",
     ],
     rules: {
       "inkade-arch/no-domain-literal": "error",

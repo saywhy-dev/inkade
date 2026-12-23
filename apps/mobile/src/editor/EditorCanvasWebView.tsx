@@ -1,4 +1,5 @@
 import {
+  MOBILE_PAPER_MODES,
   type AdeThreadBinding,
   type DocumentRecord,
   type EntityCommentRecord,
@@ -762,7 +763,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     );
 
     const canvasBg =
-      theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+      theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+        ? theme.colors.paper.background
+        : theme.colors.canvas;
 
     // Security & lifecycle gate: immediately destroy/unmount the WebView on app background,
     // workspace switch, sign-out, or 401 TOKEN_REVOKED so zero cross-account residue stays alive.

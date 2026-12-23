@@ -304,11 +304,12 @@ export function clean(
     expect(messages).toEqual([]);
   });
 
-  test("exempts OPEN_STRING_REGISTRY entries, defineLiteralSet definitions, SQL schema files, and release-probes wide checks", async () => {
+  test("exempts zero-core packages (packages/ui, packages/i18n), OPEN_STRING_REGISTRY entries, defineLiteralSet definitions, SQL schema files, and release-probes wide checks", async () => {
     const uiMirrorMsgs = await lintVirtualFile(
       fixture,
       "packages/ui/src/composites/notifier.ts",
-      `export const UI_ERROR_CATEGORIES = [
+      `import type { DocumentKind } from "@inkade/core";
+export const UI_ERROR_CATEGORIES = [
   "retryable",
   "permanent",
   "protocol",
@@ -316,9 +317,19 @@ export function clean(
   "conflict",
   "not_found",
 ] as const;
+export function check(kind: DocumentKind): boolean {
+  return kind === "outline";
+}
 `,
     );
     expect(uiMirrorMsgs).toEqual([]);
+
+    const i18nMsgs = await lintVirtualFile(
+      fixture,
+      "packages/i18n/src/locale.ts",
+      `export const SUPPORTED_LOCALES = ["zh-CN", "en-US"] as const;\n`,
+    );
+    expect(i18nMsgs).toEqual([]);
 
     const idempotencyMsgs = await lintVirtualFile(
       fixture,
@@ -524,16 +535,14 @@ function makeWorkspaceTsconfig(): string {
 describe("auditDomainLiterals (check-domain-literals.ts)", () => {
   const fixture = createTypeAwareLintFixture();
 
-  test("detects stale OPEN_STRING_REGISTRY entries (missing file and narrowed symbol) while passing real repo entry", () => {
-    const missingUiRepo = createTempAuditRepo({
-      "packages/ui/tsconfig.json": makeWorkspaceTsconfig(),
-      "packages/ui/src/clean.ts": "export const ok = 1;\n",
+  test("detects stale OPEN_STRING_REGISTRY entries (missing file and narrowed symbol) and excludes zero-core UI/i18n packages", () => {
+    const missingDbRepo = createTempAuditRepo({
+      "packages/db/tsconfig.json": makeWorkspaceTsconfig(),
+      "packages/db/src/clean.ts": "export const ok = 1;\n",
     });
-    const missingReport = auditDomainLiterals(missingUiRepo, ["packages/ui"]);
+    const missingReport = auditDomainLiterals(missingDbRepo, ["packages/db"]);
     expect(missingReport.staleRegistryEntries.map((e) => e.symbol)).toEqual([
-      "UI_ERROR_CATEGORIES",
-      "SEMANTIC_HUES",
-      "UI_HOST_BADGE_TONES",
+      "row.status",
     ]);
 
     const narrowedDbRepo = createTempAuditRepo({
@@ -546,9 +555,10 @@ describe("auditDomainLiterals (check-domain-literals.ts)", () => {
       "row.status",
     ]);
 
-    const realUiReport = auditDomainLiterals(REPO_ROOT, ["packages/ui"]);
+    const realUiReport = auditDomainLiterals(REPO_ROOT, ["packages/ui", "packages/i18n"]);
+    expect(realUiReport.scannedFiles).toBe(0);
     expect(realUiReport.staleRegistryEntries).toEqual([]);
-    expect(realUiReport.matchedRegistryCount).toBe(3);
+    expect(realUiReport.matchedRegistryCount).toBe(0);
   });
 
   test("detects missingExhaustiveSwitches, records ambiguous membership samples, and exempts SQL schema files", () => {

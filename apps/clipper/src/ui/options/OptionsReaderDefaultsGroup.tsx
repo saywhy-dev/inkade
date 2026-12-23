@@ -1,3 +1,4 @@
+import { READER_FONT_FAMILIES, TYPESET_PRESETS } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SettingRow, SettingsGroup, StepperNumberInput } from "@inkade/ui/composites";
 import {
@@ -74,20 +75,20 @@ export function OptionsReaderDefaultsGroup({
             </span>
             <SegmentedControl aria-labelledby="opt-reader-font-family-label" size="sm">
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "sans" })}
-                pressed={capture.readerFontFamily === "sans"}
+                onClick={() => onUpdatePatch({ readerFontFamily: READER_FONT_FAMILIES.byKey.Sans })}
+                pressed={capture.readerFontFamily === READER_FONT_FAMILIES.byKey.Sans}
               >
                 {t("clipper.readerFontSans")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "serif" })}
-                pressed={capture.readerFontFamily === "serif"}
+                onClick={() => onUpdatePatch({ readerFontFamily: READER_FONT_FAMILIES.byKey.Serif })}
+                pressed={capture.readerFontFamily === READER_FONT_FAMILIES.byKey.Serif}
               >
                 {t("clipper.readerFontSerif")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "mono" })}
-                pressed={capture.readerFontFamily === "mono"}
+                onClick={() => onUpdatePatch({ readerFontFamily: READER_FONT_FAMILIES.byKey.Mono })}
+                pressed={capture.readerFontFamily === READER_FONT_FAMILIES.byKey.Mono}
               >
                 {t("clipper.readerFontMono")}
               </SegmentedControlItem>
@@ -100,20 +101,20 @@ export function OptionsReaderDefaultsGroup({
             </span>
             <SegmentedControl aria-labelledby="opt-reader-line-height-label" size="sm">
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "compact" })}
-                pressed={capture.readerLineHeight === "compact"}
+                onClick={() => onUpdatePatch({ readerLineHeight: TYPESET_PRESETS.byKey.Compact })}
+                pressed={capture.readerLineHeight === TYPESET_PRESETS.byKey.Compact}
               >
                 {t("clipper.readerLineHeightCompact")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "standard" })}
-                pressed={capture.readerLineHeight === "standard"}
+                onClick={() => onUpdatePatch({ readerLineHeight: TYPESET_PRESETS.byKey.Standard })}
+                pressed={capture.readerLineHeight === TYPESET_PRESETS.byKey.Standard}
               >
                 {t("clipper.readerLineHeightStandard")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "relaxed" })}
-                pressed={capture.readerLineHeight === "relaxed"}
+                onClick={() => onUpdatePatch({ readerLineHeight: TYPESET_PRESETS.byKey.Relaxed })}
+                pressed={capture.readerLineHeight === TYPESET_PRESETS.byKey.Relaxed}
               >
                 {t("clipper.readerLineHeightRelaxed")}
               </SegmentedControlItem>

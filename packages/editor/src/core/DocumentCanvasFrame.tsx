@@ -1,3 +1,4 @@
+import { READER_PAPER_MODES } from "@inkade/core/pure";
 import type { ReaderFontFamilyPref, ReaderMeasurePref } from "@inkade/core";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
@@ -113,12 +114,12 @@ export function DocumentCanvasFrame({
     <div
       className={cn(
         "min-h-full w-full min-w-0 max-w-full",
-        paper === "sepia" && "inkade-paper-sepia",
+        paper === READER_PAPER_MODES.byKey.Sepia && "inkade-paper-sepia",
         className,
       )}
       data-doc-measure={effectiveMeasure}
       data-has-margin-rail={effectiveHasMarginRail ? "true" : "false"}
-      data-paper={paper === "sepia" ? "sepia" : undefined}
+      data-paper={paper === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
       data-reader-font={fontFamily}
       data-slot="document-canvas"
       ref={canvasRef}

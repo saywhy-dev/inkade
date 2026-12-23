@@ -1,5 +1,6 @@
 import {
   HIGHLIGHT_COLORS,
+  MOBILE_PAPER_MODES,
   type DocumentAsset,
   type HighlightColor,
   type MobilePdfStudyView,
@@ -70,7 +71,9 @@ function DefaultSdkPdfPageSurface({
         styles.pageCard,
         {
           backgroundColor:
-            theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.surface,
+            theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+              ? theme.colors.paper.background
+              : theme.colors.surface,
           borderColor: theme.colors.surfaceRim,
           borderRadius: theme.radii.card,
         },

@@ -1,5 +1,4 @@
 import {
-  isEnumValue,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
@@ -67,7 +66,7 @@ export function computeRemoteThemePrefPatch(
   const { reader } = remoteRecord.preferences;
 
   if (
-    isEnumValue(MOBILE_READER_FONTS, reader.fontFamily) &&
+    MOBILE_READER_FONTS.is(reader.fontFamily) &&
     !skipLocalOverride("readerFont") &&
     reader.fontFamily !== currentPrefs.readerFont
   ) {
@@ -83,7 +82,7 @@ export function computeRemoteThemePrefPatch(
   }
 
   if (
-    isEnumValue(MOBILE_PAPER_MODES, reader.paper) &&
+    MOBILE_PAPER_MODES.is(reader.paper) &&
     !skipLocalOverride("paper") &&
     reader.paper !== currentPrefs.paper
   ) {

@@ -2,6 +2,7 @@ import {
   CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
   CORE_ENTITY_TYPES,
+  MOBILE_ACCENT_PRESETS,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
@@ -45,15 +46,15 @@ export const SETTINGS_SURFACE_PRESET_OPTIONS: readonly Exclude<SurfacePreference
 ];
 
 export const ACCENT_OPTIONS: readonly MobileAccentPreset[] = [
-  "mono",
-  "indigo",
-  "sage",
-  "terracotta",
+  MOBILE_ACCENT_PRESETS.byKey.Mono,
+  MOBILE_ACCENT_PRESETS.byKey.Indigo,
+  MOBILE_ACCENT_PRESETS.byKey.Sage,
+  MOBILE_ACCENT_PRESETS.byKey.Terracotta,
 ];
 
 export const FONT_SIZE_OPTIONS: readonly MobileReaderFontSize[] = MOBILE_READER_FONT_SIZES.values;
-export const PAPER_OPTIONS: readonly MobilePaperMode[] = MOBILE_PAPER_MODES;
-export const READER_FONT_OPTIONS: readonly MobileReaderFont[] = MOBILE_READER_FONTS;
+export const PAPER_OPTIONS: readonly MobilePaperMode[] = MOBILE_PAPER_MODES.values;
+export const READER_FONT_OPTIONS: readonly MobileReaderFont[] = MOBILE_READER_FONTS.values;
 
 export type SettingsSheetKey =
   | "appearance"
@@ -234,24 +235,24 @@ export function resolveSurfacePreviewTokens(surface: SurfacePreference): Surface
 
 export function resolveAccentLabelKey(accent: MobileAccentPreset): AccentLabelKey {
   switch (accent) {
-    case "mono":
+    case MOBILE_ACCENT_PRESETS.byKey.Mono:
       return "settings.accentMono";
-    case "indigo":
+    case MOBILE_ACCENT_PRESETS.byKey.Indigo:
       return "settings.accentIndigo";
-    case "sage":
+    case MOBILE_ACCENT_PRESETS.byKey.Sage:
       return "settings.accentSage";
-    case "terracotta":
+    case MOBILE_ACCENT_PRESETS.byKey.Terracotta:
       return "settings.accentTerracotta";
   }
 }
 
 export function resolveReaderFontLabelKey(font: MobileReaderFont): ReaderFontLabelKey {
   switch (font) {
-    case "sans":
+    case MOBILE_READER_FONTS.byKey.Sans:
       return "mobile.settings.readerFontSans";
-    case "serif":
+    case MOBILE_READER_FONTS.byKey.Serif:
       return "mobile.settings.readerFontSerif";
-    case "mono":
+    case MOBILE_READER_FONTS.byKey.Mono:
       return "mobile.settings.readerFontMono";
   }
 }
@@ -319,7 +320,9 @@ export function resolveServerHostLabel(baseUrl: string | null | undefined): stri
 }
 
 export function resolvePaperLabelKey(paper: MobilePaperMode): PaperLabelKey {
-  return paper === "sepia" ? "mobile.settings.paperSepia" : "mobile.settings.paperDefault";
+  return paper === MOBILE_PAPER_MODES.byKey.Sepia
+    ? "mobile.settings.paperSepia"
+    : "mobile.settings.paperDefault";
 }
 
 export function resolveWorkspaceRoleLabelKey(role: WorkspaceRole): WorkspaceRoleLabelKey {

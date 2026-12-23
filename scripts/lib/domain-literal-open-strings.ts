@@ -16,42 +16,15 @@ export interface OpenStringRegistryEntry {
 
 /**
  * Explicit registry of legitimate open-string boundaries, third-party unions, untyped
- * deserialization guards, local non-core states, and the zero-`@inkade/core` UI package mirror.
+ * deserialization guards, and local non-core states. Zero-`@inkade/core` packages (`packages/ui/`,
+ * `packages/i18n/`) are excluded by `ZERO_CORE_DEPENDENCY_PREFIXES` in
+ * `scripts/lib/domain-literal-analysis.ts`.
  *
  * Narrowable Bucket B sites (e.g. `task-query-spec.ts`, `workspace-stats-service.ts`,
  * `delegation.ts`, `deep-link-mapper.ts`, `clipper/sync-protocol.ts`) are intentionally NOT
  * registered here and must be narrowed during W5-B.
  */
 export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
-  // Zero-@inkade/core package boundary mirror locked 1:1 by error-metadata-parity.test.ts.
-  {
-    file: "packages/ui/src/composites/notifier.ts",
-    symbol: "UI_ERROR_CATEGORIES",
-    category: "ui_package_boundary",
-    reason:
-      "@inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router); 1:1 parity with INKADE_ERROR_CATEGORIES is locked by error-metadata-parity.test.ts.",
-  },
-  {
-    file: "packages/ui/src/theme/semantic-palette.ts",
-    symbol: "SEMANTIC_HUES",
-    category: "ui_package_boundary",
-    reason:
-      "@inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router); 10-hue semantic CSS palette is owned by the UI design system.",
-  },
-  {
-    file: "packages/ui/src/primitives/domain-badges.tsx",
-    symbol: "UI_HOST_BADGE_TONES",
-    category: "ui_package_boundary",
-    reason:
-      "@inkade/ui must not import @inkade/core (ui-pure-of-domain-and-router); deterministic host badge tone hash order is a UI presentation palette.",
-  },
-  {
-    file: "packages/i18n/src/locale.ts",
-    symbol: "SUPPORTED_LOCALES",
-    category: "ui_package_boundary",
-    reason:
-      "@inkade/i18n has zero internal workspace dependencies and cannot import @inkade/core; zh-CN/en-US locale symmetry is enforced by check:i18n.",
-  },
   // Core Zod pre-dispatch over unvalidated unknown wire payload.
   {
     file: "packages/core/src/sync/schemas-ops.ts",

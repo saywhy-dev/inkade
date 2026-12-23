@@ -1,4 +1,8 @@
-import { PRIMARY_NAV_ITEM_IDS, stripLeadingDuplicateExcerptTitle } from "@inkade/core";
+import {
+  MOBILE_PAPER_MODES,
+  PRIMARY_NAV_ITEM_IDS,
+  stripLeadingDuplicateExcerptTitle,
+} from "@inkade/core";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   computeFloatingDockClearance,
@@ -301,7 +305,7 @@ export function resolveBlockquoteTextColor(
   theme: MobileTheme,
   usePaperPalette: boolean,
 ): string {
-  const isSepia = usePaperPalette && theme.paperMode === "sepia";
+  const isSepia = usePaperPalette && theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia;
   return isSepia
     ? theme.colors.blockquoteSepiaForeground
     : theme.colors.blockquoteForeground;

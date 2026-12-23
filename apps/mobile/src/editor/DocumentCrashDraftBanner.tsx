@@ -1,3 +1,4 @@
+import { MOBILE_PAPER_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";
 import React, { useMemo, useState } from "react";
@@ -39,7 +40,9 @@ export function DocumentCrashDraftBanner({
   );
 
   const surfaceBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+    theme.paperMode === MOBILE_PAPER_MODES.byKey.Sepia
+      ? theme.colors.paper.background
+      : theme.colors.canvas;
   const pillRadius = theme.radii.pill === 0 ? 0 : 999;
 
   return (

@@ -1,4 +1,4 @@
-import type { CommentColor } from "@inkade/core/clipper-lite";
+import { ACCENT_PRESETS as CORE_ACCENT_PRESETS, type CommentColor } from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 import type {
   ClipExtractionMode,
@@ -65,10 +65,10 @@ export const SURFACE_THEMES = [
 ] as const satisfies readonly CatalogOption<ClipperSurfaceTheme>[];
 
 export const ACCENT_PRESETS = [
-  { id: "mono", labelKey: "clipper.accentMono" },
-  { id: "indigo", labelKey: "clipper.accentIndigo" },
-  { id: "sage", labelKey: "clipper.accentSage" },
-  { id: "terracotta", labelKey: "clipper.accentTerracotta" },
+  { id: CORE_ACCENT_PRESETS.byKey.Mono, labelKey: "clipper.accentMono" },
+  { id: CORE_ACCENT_PRESETS.byKey.Indigo, labelKey: "clipper.accentIndigo" },
+  { id: CORE_ACCENT_PRESETS.byKey.Sage, labelKey: "clipper.accentSage" },
+  { id: CORE_ACCENT_PRESETS.byKey.Terracotta, labelKey: "clipper.accentTerracotta" },
 ] as const satisfies readonly CatalogOption<ClipperAccentPreset>[];
 
 export const CLIPPER_LOCALES = [

@@ -1,4 +1,4 @@
-import type { AccentPreset, SurfaceTheme, UiSkinIdPref } from "../preferences.ts";
+import { UI_SKIN_IDS, type AccentPreset, type SurfaceTheme, type UiSkinIdPref } from "../preferences.ts";
 
 /**
  * Canonical zero-DOM surface, accent, sepia paper, Control UI skin, and mobile typography tokens.
@@ -256,17 +256,17 @@ export interface CanonicalSkinToken {
 
 export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinToken>> = {
   inkade: {
-    id: "inkade",
+    id: UI_SKIN_IDS.byKey.Inkade,
     radiusScale: 1,
     borderWidth: 1,
   },
   minimal: {
-    id: "minimal",
+    id: UI_SKIN_IDS.byKey.Minimal,
     radiusScale: 0.65,
     borderWidth: 1,
   },
   "modern-apple": {
-    id: "modern-apple",
+    id: UI_SKIN_IDS.byKey.ModernApple,
     radiusScale: 1.15,
     borderWidth: 1,
     light: {
@@ -287,7 +287,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   linear: {
-    id: "linear",
+    id: UI_SKIN_IDS.byKey.Linear,
     radiusScale: 0.8,
     borderWidth: 1,
     light: {
@@ -308,7 +308,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   sketch: {
-    id: "sketch",
+    id: UI_SKIN_IDS.byKey.Sketch,
     radiusScale: 0.55,
     borderWidth: 1.5,
     light: {
@@ -329,7 +329,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   cuicui: {
-    id: "cuicui",
+    id: UI_SKIN_IDS.byKey.Cuicui,
     radiusScale: 1.1,
     borderWidth: 1,
     light: {
@@ -350,7 +350,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   mastra: {
-    id: "mastra",
+    id: UI_SKIN_IDS.byKey.Mastra,
     radiusScale: 1,
     borderWidth: 1,
     light: {
@@ -371,7 +371,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   rig: {
-    id: "rig",
+    id: UI_SKIN_IDS.byKey.Rig,
     radiusScale: 0,
     borderWidth: 1.5,
     light: {
@@ -392,7 +392,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   xp: {
-    id: "xp",
+    id: UI_SKIN_IDS.byKey.Xp,
     radiusScale: 0.3,
     borderWidth: 1,
     light: {
@@ -413,7 +413,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
     },
   },
   "windows-98": {
-    id: "windows-98",
+    id: UI_SKIN_IDS.byKey.Windows98,
     radiusScale: 0,
     borderWidth: 1,
     forceLightMode: true,
@@ -435,7 +435,7 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
  */
 export function resolveCanonicalSurfaceWithSkin(
   surface: SurfaceTheme,
-  skinId: UiSkinIdPref = "inkade",
+  skinId: UiSkinIdPref = UI_SKIN_IDS.byKey.Inkade,
 ): CanonicalSurfacePalette {
   const skin = CANONICAL_SKIN_TOKENS[skinId];
   const baseSurface: SurfaceTheme = skin.forceLightMode ? "light" : surface;
