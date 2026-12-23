@@ -82,6 +82,16 @@ describe("picker-size-contract (A3.3)", () => {
     );
 
     expect(collectHeightOverrideViolations(harness.container)).toEqual([]);
+
+    // All default domain pickers must bind the unified single-layer field surface contract
+    // (never Button outline's darker border / transparent fill) so they match adjacent Inputs & Selects.
+    for (const id of ["sc-space", "sc-project", "sc-member", "sc-doc", "sc-status", "sc-enum", "sc-priority"]) {
+      const trigger = harness.container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      expect(trigger, `${id} trigger should exist`).not.toBeNull();
+      expect(trigger?.getAttribute("data-inkade-field")).toBe("surface");
+      expect(trigger?.getAttribute("data-inkade-size")).toBe("xs");
+      expect(trigger?.getAttribute("data-inkade-variant")).toBeNull();
+    }
   });
 
   it("opens picker popovers without hardcoded h-6 / h-7 / sm:h-7 overrides", async () => {

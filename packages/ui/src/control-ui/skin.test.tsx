@@ -738,7 +738,14 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
       const css = readUiFile(file);
       expect(css).not.toMatch(/--cui-card-border-width\s*:\s*0(?:px|rem|em)?\s*;/i);
     }
-    for (const file of cardSkinFiles.slice(0, 4)) {
+    // Zero Double-Rim Invariant: Inkade default cards render a crisp single 1px border (flat = no shadow;
+    // raised = pure diffusion elevation shadow without stacking --skin-edge on top of a solid CSS border).
+    expect(inkadeSkinCss).toContain("--cui-card-border-width: 1px;");
+    expect(inkadeSkinCss).toContain("--cui-card-shadow: none;");
+    expect(inkadeSkinCss).toContain('[data-control-family="card"][data-slot="root"][data-elevation="raised"]');
+    expect(inkadeSkinCss).toContain("--cui-card-shadow: var(--skin-elevation-shadow);");
+    expect(inkadeSkinCss).not.toMatch(/\[data-control-family="card"\]\[data-slot="root"\]\s*\{[^}]*--skin-surface-shadow/);
+    for (const file of cardSkinFiles.slice(1, 4)) {
       expect(readUiFile(file)).toMatch(/--cui-card-border-width\s*:\s*var\(--control-rim-width/);
     }
 
@@ -977,6 +984,8 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
     expect(proseCss).not.toContain(".inkade-block-drop-indicator");
     expect(proseCss).toContain(".prosemirror-dropcursor-block");
     expect(baseCss).toContain('[data-inkade-variant="outline"]');
+    expect(baseCss).toContain("--cui-button-border-color: var(--input);");
+    expect(baseCss).toContain('[data-inkade-field="surface"][data-inkade-size="sm"]');
     expect(baseCss).toContain('[data-inkade-variant="secondary"]');
     expect(baseCss).toContain('[data-field-kind="input-group"][data-slot="input"]');
     // Negative boundary: never emit an unguarded :where(...) fallback that leaks into excluded retro/chamfer skins or inverse toolbars.

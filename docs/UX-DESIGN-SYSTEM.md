@@ -200,7 +200,8 @@ packages/ui/src/
 ### 4.5 Wave 0–4 收敛后的关键设计不变量（永久门禁基准）
 
 1. **10 皮肤 Card / Badge 与 Contrast 契约**：
-   - 卡片边界非零且单层内边距：`inkade`、`linear`、`mastra`、`sketch`、`cuicui` 等所有皮肤均禁止 `--cui-card-border-width: 0px`，统一锚定 `var(--control-rim-width, 1px)`（`sketch` 为 `1.5px`，`cuicui` 为 `1px`）；外层 `<Card className="p-0">` 只承担外框与圆角，内边距由 `<CardContent>` 独占，杜绝双倍 padding；
+   - 卡片单层清晰边界（Zero Double-Rim Invariant）：`inkade`、`linear`、`mastra`、`sketch`、`cuicui`、`modern-apple` 等皮肤均禁止 `--cui-card-border-width: 0px`，且禁止在非零实体 `border` 上叠加 `0 0 0 <rim>` 的 `box-shadow` 双层描边；默认 `inkade` 皮肤卡片采用与 `field` 同线宽的单层 `1px solid var(--border)`（`elevation="flat"` 零阴影、`elevation="raised"` 仅叠纯漫反射 `--skin-elevation-shadow`）；外层 `<Card className="p-0">` 只承担外框与圆角，内边距由 `<CardContent>` 独占，杜绝双倍 padding；
+   - 三阶单线边框与选值器统一契约：全站输入控件（`Input` / `SelectTrigger` / `DatePicker` / `AutocompleteInput` / `StepperNumberInput` / `TagChipsInput`）与全部 8 个领域选择器（`PickerSelectTrigger` 默认态）统一绑定 `data-inkade-field="surface"`（`1px solid var(--input)` + `var(--card)` 填充 + 统一响应式 `data-inkade-size` 高度，严禁借用 `Button outline` 导致边框偏暗或透明透底）；普通次级动作按钮 `Button[data-inkade-variant="outline"]` 静态边框同步对齐 `var(--input)` 色阶，由 `skin.test.tsx` 与 `picker-size-contract.test.tsx` 守卫；
    - `linear` 皮肤 Badge 防白底白字：`linear-surfaces.css` 按 `[data-color="neutral"][data-variant="default"]` 与 `[data-color="primary"][data-variant="default"]` 显式分流（`--cui-badge-foreground: var(--primary-foreground)`），保证 `/settings/tokens-scope` 权限徽章亮/暗模式均清晰可读；
    - `xp` / `windows-98` 固定色板补全 9 种语义色 Badge（`neutral` / `primary` / `red` / `orange` / `yellow` / `green` / `blue` / `purple` / `pink`），通过 `--badge-*-foreground` 锁定 WCAG AA 对比度；`sketch` 皮肤显式覆盖 `[aria-current="page"]` 与 `.bg-surface-active` 选中态。
 2. **`inkade` 暗色 4 级景深阶梯**：

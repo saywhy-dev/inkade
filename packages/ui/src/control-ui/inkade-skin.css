@@ -132,12 +132,12 @@
   --skin-edge-rim: oklch(from var(--shadow-color) l c h / calc(0.12 * var(--ring-opacity)));
   --skin-floating-rim: oklch(from var(--shadow-color) l c h / calc(0.07 * var(--ring-opacity)));
   --skin-edge: 0 0 0 var(--control-rim-width) var(--skin-edge-rim);
-  --skin-surface-shadow:
-    var(--skin-edge),
+  --skin-elevation-shadow:
     0 calc(1px * var(--shadow-size)) calc(2px * var(--shadow-size)) calc(-1px * var(--shadow-size))
     oklch(from var(--shadow-color) l c h / calc(0.06 * var(--shadow-opacity))),
     0 calc(2px * var(--shadow-size)) calc(4px * var(--shadow-size))
     oklch(from var(--shadow-color) l c h / calc(0.04 * var(--shadow-opacity)));
+  --skin-surface-shadow: var(--skin-edge), var(--skin-elevation-shadow);
   --skin-control-shadow: var(--skin-surface-shadow);
   --skin-floating-shadow:
     0 0 0 var(--control-rim-width) var(--skin-floating-rim),
@@ -157,14 +157,14 @@
     inset 0 calc(1px * min(var(--shadow-size), 1)) oklch(from var(--shadow-highlight) l c h / calc(alpha * var(--shadow-opacity))),
     inset 0 0 0 var(--control-rim-width) var(--skin-edge-rim),
     0 0 0 var(--control-rim-width) oklch(from var(--shadow-color) l c h / calc(0.1 * var(--ring-opacity)));
-  --skin-surface-shadow:
-    var(--skin-edge),
+  --skin-elevation-shadow:
     0 calc(2px * var(--shadow-size)) calc(2px * var(--shadow-size))
     oklch(from var(--shadow-color) l c h / calc(0.1 * var(--shadow-opacity))),
     0 calc(4px * var(--shadow-size)) calc(4px * var(--shadow-size))
     oklch(from var(--shadow-color) l c h / calc(0.1 * var(--shadow-opacity))),
     0 calc(8px * var(--shadow-size)) calc(8px * var(--shadow-size))
     oklch(from var(--shadow-color) l c h / calc(0.1 * var(--shadow-opacity)));
+  --skin-surface-shadow: var(--skin-edge), var(--skin-elevation-shadow);
   --skin-control-shadow:
     var(--skin-edge),
     0 calc(1px * var(--shadow-size)) calc(2px * var(--shadow-size)) calc(-1px * var(--shadow-size))
@@ -251,9 +251,13 @@
   }
 
   [data-skin="inkade"] :where([data-control-family="card"][data-slot="root"]) {
-    --cui-card-border-width: var(--control-rim-width, 1px);
+    --cui-card-border-width: 1px;
     --cui-card-border-color: var(--border);
-    --cui-card-shadow: var(--skin-surface-shadow);
+    --cui-card-shadow: none;
+  }
+
+  [data-skin="inkade"] :where([data-control-family="card"][data-slot="root"][data-elevation="raised"]) {
+    --cui-card-shadow: var(--skin-elevation-shadow);
   }
 
   [data-skin="inkade"] :where([data-control-family="tool-approval"][data-slot="root"]) {

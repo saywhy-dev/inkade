@@ -123,24 +123,56 @@
     aspect-ratio: 1;
   }
 
-  /* Inkade responsive Input ramp (xs: 28/24, sm: 32/28, default: 36/32, lg: 40/36). */
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *)),
-  :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin] *)) {
+  /* Default raised card elevation fallback for skins that do not override [data-elevation="raised"]. */
+  :where([data-control-family="card"][data-slot="root"][data-elevation="raised"]:not([data-inkade-surface="embedded"])) {
+    --cui-card-shadow: var(--shadow-card);
+  }
+
+  /* Base skin-agnostic size tokens for custom field surfaces; Inkade responsive overrides follow below. */
+  :where([data-inkade-field="surface"][data-inkade-size="xs"]) {
+    --cui-field-height: var(--control-h-xs, 1.5rem);
+    --cui-field-padding-inline: calc(var(--padding-x, 0.75rem) * 0.6);
+    --cui-field-font-size: var(--text-caption, 0.75rem);
+  }
+  :where([data-inkade-field="surface"][data-inkade-size="sm"]) {
+    --cui-field-height: var(--control-h-sm, 1.75rem);
+    --cui-field-padding-inline: calc(var(--padding-x, 0.75rem) * 0.75);
+    --cui-field-font-size: var(--text-label, 0.8125rem);
+  }
+  :where([data-inkade-field="surface"][data-inkade-size="default"]) {
+    --cui-field-height: var(--control-h-md, 2rem);
+    --cui-field-padding-inline: var(--padding-x, 0.75rem);
+    --cui-field-font-size: var(--text-body, 0.875rem);
+  }
+  :where([data-inkade-field="surface"][data-inkade-size="lg"]) {
+    --cui-field-height: var(--control-h-lg, 2.25rem);
+    --cui-field-padding-inline: calc(var(--padding-x, 0.75rem) * 1.25);
+    --cui-field-font-size: var(--text-body, 0.875rem);
+  }
+  :where([data-inkade-field="surface"][data-inkade-size]) {
+    block-size: var(--cui-field-height);
+    padding-inline: var(--cui-field-padding-inline);
+    font-size: var(--cui-field-font-size);
+  }
+
+  /* Inkade responsive Input & custom Field surface ramp (xs: 28/24, sm: 32/28, default: 36/32, lg: 40/36). */
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *)),
+  :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="xs"]:not([data-skin] *)) {
     --cui-field-height: 1.75rem;
     --cui-field-font-size: 0.75rem;
   }
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *)),
-  :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin] *)) {
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *)),
+  :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="sm"]:not([data-skin] *)) {
     --cui-field-height: 2rem;
     --cui-field-font-size: 0.875rem;
   }
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *)),
-  :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin] *)) {
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *)),
+  :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="default"]:not([data-skin] *)) {
     --cui-field-height: 2.25rem;
     --cui-field-font-size: 1rem;
   }
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *)),
-  :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin] *)) {
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *)),
+  :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="lg"]:not([data-skin] *)) {
     --cui-field-height: 2.5rem;
     --cui-field-font-size: 1rem;
   }
@@ -167,21 +199,21 @@
       --cui-button-height: 2.5rem;
     }
 
-    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *)),
-    :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin] *)) {
+    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="xs"]:not([data-skin]:not([data-skin="inkade"]) *)),
+    :where([data-control-family="field"][data-control="true"][data-inkade-size="xs"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="xs"]:not([data-skin] *)) {
       --cui-field-height: 1.5rem;
     }
-    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *)),
-    :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin] *)) {
+    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="sm"]:not([data-skin]:not([data-skin="inkade"]) *)),
+    :where([data-control-family="field"][data-control="true"][data-inkade-size="sm"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="sm"]:not([data-skin] *)) {
       --cui-field-height: 1.75rem;
     }
-    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *)),
-    :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin] *)) {
+    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="default"]:not([data-skin]:not([data-skin="inkade"]) *)),
+    :where([data-control-family="field"][data-control="true"][data-inkade-size="default"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="default"]:not([data-skin] *)) {
       --cui-field-height: 2rem;
       --cui-field-font-size: 0.875rem;
     }
-    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *)),
-    :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin] *)) {
+    [data-skin="inkade"] :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *), [data-inkade-field="surface"][data-inkade-size="lg"]:not([data-skin]:not([data-skin="inkade"]) *)),
+    :where([data-control-family="field"][data-control="true"][data-inkade-size="lg"]:not([data-skin] *), [data-inkade-field="surface"][data-inkade-size="lg"]:not([data-skin] *)) {
       --cui-field-height: 2.25rem;
       --cui-field-font-size: 0.875rem;
     }
@@ -231,11 +263,11 @@
     --cui-button-background-image: none;
     --cui-button-foreground: var(--foreground);
     --cui-button-border-width: 1px;
-    --cui-button-border-color: color-mix(in oklab, var(--border) 82%, var(--foreground) 12%);
+    --cui-button-border-color: var(--input);
     --cui-button-shadow: 0 0 transparent;
     --cui-button-hover-background: var(--hover-fill);
     --cui-button-hover-foreground: var(--foreground);
-    --cui-button-hover-border-color: color-mix(in oklab, var(--border) 64%, var(--foreground) 28%);
+    --cui-button-hover-border-color: color-mix(in oklab, var(--input) 80%, var(--foreground) 20%);
     --cui-button-hover-shadow: 0 0 transparent;
     --cui-button-press-background: var(--active-fill);
     --cui-button-active-background: oklch(from var(--primary) l c h / 0.1);
@@ -280,8 +312,8 @@
     --cui-button-border-width: 0px;
     --cui-button-background: transparent;
     --cui-button-foreground: var(--foreground);
-    --cui-button-shadow: inset 0 0 0 var(--control-rim-width) color-mix(in oklab, var(--border) 82%, var(--foreground) 12%);
-    --cui-button-hover-shadow: inset 0 0 0 var(--control-rim-width) color-mix(in oklab, var(--border) 64%, var(--foreground) 28%);
+    --cui-button-shadow: inset 0 0 0 var(--control-rim-width) var(--input);
+    --cui-button-hover-shadow: inset 0 0 0 var(--control-rim-width) color-mix(in oklab, var(--input) 80%, var(--foreground) 20%);
   }
 
   [data-skin="rig"]
@@ -306,12 +338,14 @@
     --cui-field-background: var(--card);
     --cui-field-border-color: var(--input);
     --cui-field-border-width: 1px;
+    --cui-field-shadow: none;
     --cui-field-focus-border-color: var(--border-focus);
     border-width: var(--cui-field-border-width);
     border-style: solid;
     border-color: var(--cui-field-border-color);
     border-radius: var(--cui-field-radius);
     background-color: var(--cui-field-background);
+    box-shadow: var(--cui-field-shadow);
     transition-property: color, border-color, background-color, opacity;
     transition-duration: var(--duration-fast);
     transition-timing-function: var(--ease-standard);

@@ -90,7 +90,7 @@ function ProjectListCard({
 
   return (
     <EntityContextMenu items={menuItems}>
-      <Card className="p-0 transition-colors hover:border-border hover:bg-accent/30 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-ring">
+      <Card className="p-0 transition-colors hover:border-foreground/15 hover:bg-accent/30 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-ring">
         <button
           className="flex h-full w-full cursor-pointer flex-col gap-2.5 p-4 text-left focus-visible:outline-none"
           data-testid={`project-card-${project.id}`}
