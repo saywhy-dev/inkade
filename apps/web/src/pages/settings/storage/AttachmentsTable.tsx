@@ -79,7 +79,7 @@ export function AttachmentsTable({
                     {binding
                       ? `${t(
                         isCustomEntityType(binding.entityType)
-                          ? "entities.document"
+                          ? "common.customEntityLabel"
                           : `entities.${binding.entityType}`,
                       )} · ${t("settings.attachmentLinkedBadge")}`
                       : t("settings.attachmentLinkedBadge")}

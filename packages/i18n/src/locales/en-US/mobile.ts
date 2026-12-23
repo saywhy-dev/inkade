@@ -323,6 +323,8 @@ export const mobileEnUS = {
     commentsTitle: "Comments",
     commentsEmpty: "No comments yet",
     commentsLoadFailed: "Failed to load comments. Please retry.",
+    spaceFallback: "Unknown space",
+    assigneeFallback: "Member",
     commentPlaceholder: "Add a comment…",
     commentSubmit: "Send",
     commentAdded: "Comment added",

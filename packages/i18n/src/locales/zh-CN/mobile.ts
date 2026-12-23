@@ -323,6 +323,8 @@ export const mobileZhCN = {
     commentsTitle: "评论",
     commentsEmpty: "暂无评论",
     commentsLoadFailed: "评论加载失败，请重试",
+    spaceFallback: "未知空间",
+    assigneeFallback: "成员",
     commentPlaceholder: "添加评论…",
     commentSubmit: "发送",
     commentAdded: "已添加评论",

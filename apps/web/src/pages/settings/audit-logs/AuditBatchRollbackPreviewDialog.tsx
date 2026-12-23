@@ -1,6 +1,8 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   BATCH_ROLLBACK_IRREVERSIBLE_REASONS,
   type AuditBatchId,
+  type AuditPrincipalKind,
   type BatchRollbackCompensationMode,
   type BatchRollbackConflict,
   type BatchRollbackIrreversibleReason,
@@ -150,6 +152,13 @@ const IRREVERSIBLE_REASON_LABEL_KEYS: Readonly<
   ENTITY_NOT_FOUND: "settings.auditPreviewReasonNotFound",
   NON_EMPTY_SPACE: "settings.auditPreviewReasonNonEmptySpace",
   UNSUPPORTED_ACTION: "settings.auditPreviewReasonUnsupported",
+};
+
+const ACTOR_KIND_LABEL_KEYS: Readonly<
+  Record<AuditPrincipalKind, "common.principalUser" | "common.principalToken">
+> = {
+  [AUDIT_PRINCIPAL_KINDS.byKey.User]: "common.principalUser",
+  [AUDIT_PRINCIPAL_KINDS.byKey.Token]: "common.principalToken",
 };
 
 function isCoreEntityType(value: string): value is EntityType {
@@ -333,7 +342,13 @@ export function AuditBatchRollbackPreviewDialog({
                     actors:
                       preview.actorNames.length > 0
                         ? preview.actorNames.join(", ")
-                        : preview.actorKinds.join(", "),
+                        : preview.actorKinds
+                            .map((kind) =>
+                              Object.hasOwn(ACTOR_KIND_LABEL_KEYS, kind)
+                                ? t(ACTOR_KIND_LABEL_KEYS[kind])
+                                : t("common.unspecified"),
+                            )
+                            .join(", "),
                     permission: getCallerPermissionLabel(preview.callerPermission, t),
                   })}
                 </span>

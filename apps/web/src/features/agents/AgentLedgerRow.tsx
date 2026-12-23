@@ -1,8 +1,14 @@
 "use client";
 
-import { AUDIT_DECISIONS, AUDIT_PRINCIPAL_KINDS, isCustomEntityType } from "@inkade/core";
-
-import type { AuditLogId, AuditLogRecord } from "@inkade/core";
+import {
+  AUDIT_DECISIONS,
+  AUDIT_PRINCIPAL_KINDS,
+  AUDIT_TRANSPORTS,
+  isCustomEntityType,
+  type AuditLogId,
+  type AuditLogRecord,
+  type AuditTransport,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, StatusDot } from "@inkade/ui";
 import { LockIcon, RotateCcwIcon } from "@inkade/ui/icons";
@@ -61,13 +67,21 @@ export interface AgentLedgerRowProps {
   readonly className?: string | undefined;
 }
 
+const TRANSPORT_LABEL_KEYS: Readonly<
+  Record<AuditTransport, "common.transportRest" | "common.transportMcp" | "common.transportSystem">
+> = {
+  [AUDIT_TRANSPORTS.byKey.Rest]: "common.transportRest",
+  [AUDIT_TRANSPORTS.byKey.Mcp]: "common.transportMcp",
+  [AUDIT_TRANSPORTS.byKey.System]: "common.transportSystem",
+};
+
 function resolveLedgerDotClass(options: {
   readonly cascadeStatus: AgentLedgerCascadeStatus;
   readonly canRollback: boolean;
   readonly decision: AuditLogRecord["decision"];
 }): string {
   if (options.cascadeStatus === "downstream_review") return "bg-warning";
-  if (options.canRollback) return "bg-emerald-500";
+  if (options.canRollback) return "bg-success";
   if (options.decision === AUDIT_DECISIONS.byKey.Denied) return "bg-destructive";
   if (options.decision === AUDIT_DECISIONS.byKey.Failed) return "bg-warning";
   return "bg-muted-foreground/50";
@@ -188,15 +202,18 @@ export function AgentLedgerRow({
     entry.tokenName ??
     (entry.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
       ? t("settings.ledgerPrincipalUser")
-      : entry.transport.toUpperCase());
+      : t(TRANSPORT_LABEL_KEYS[entry.transport]));
   const entityLabel = entry.entityType
     ? t(
         isCustomEntityType(entry.entityType)
-          ? "entities.document"
+          ? "common.customEntityLabel"
           : `entities.${entry.entityType}`,
       )
     : null;
-  const contextLabel = documentLabel ?? entry.summary ?? (entityLabel ? `${entityLabel} · ${entry.entityId ?? entry.resource}` : entry.resource);
+  const contextLabel =
+    documentLabel ??
+    entry.summary ??
+    (entityLabel ? `${entityLabel} · ${entry.entityId ?? entry.resource}` : entry.resource);
   let restoreLabel = t("settings.ledgerRestoreAction");
   if (rollingBack) {
     restoreLabel = t("settings.ledgerRestoring");

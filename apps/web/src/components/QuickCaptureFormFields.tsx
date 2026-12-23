@@ -10,6 +10,7 @@ import {
   type WorkspaceTagEntry,
 } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
@@ -132,7 +133,11 @@ function resolveBodyPlaceholder(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
   if (intent === QUICK_CAPTURE_INTENTS.byKey.Task) return t("composer.bodyTaskPlaceholder");
-  if (destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) return t("desktop.contentPlaceholder");
+  if (destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) {
+    return t("desktop.contentPlaceholder", {
+      modKey: detectPlatform() === "mac" ? "⌘" : "Ctrl",
+    });
+  }
   return t("dialogs.thoughtPlaceholder");
 }
 

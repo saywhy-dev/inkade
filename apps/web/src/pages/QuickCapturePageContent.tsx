@@ -1,6 +1,7 @@
 import { SUPPORTED_LOCALES, todayLocalDateString, type SpaceId, DOCUMENT_KINDS } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT, toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
@@ -325,7 +326,11 @@ export function QuickCapturePageContent({
               setStatus({ kind: "success", text: t("desktop.captureSuccessDoc", { title: res.document.title }) });
               return { title: res.document.title, docId: res.document.id };
             } : undefined}
-            onSubmit={() => void handleSubmit()} placeholder={t("desktop.contentPlaceholder")} preset="composer" spaces={spaces} testId="quick-capture-page-composer" value={composer.content}
+            onSubmit={() => void handleSubmit()}
+            placeholder={t("desktop.contentPlaceholder", {
+              modKey: detectPlatform() === "mac" ? "⌘" : "Ctrl",
+            })}
+            preset="composer" spaces={spaces} testId="quick-capture-page-composer" value={composer.content}
           />
           {composer.mode !== "daily" ? (
             <div className="flex items-start gap-2">

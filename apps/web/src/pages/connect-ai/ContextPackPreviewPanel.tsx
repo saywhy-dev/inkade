@@ -95,7 +95,7 @@ function PackBreakdownList({
               <Badge size="sm" variant="outline">
                 {t(
                   isCustomEntityType(entry.target.entityType)
-                    ? "entities.document"
+                    ? "common.customEntityLabel"
                     : `entities.${entry.target.entityType}`,
                 )}
               </Badge>

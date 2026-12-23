@@ -13,6 +13,7 @@ import {
 import { AtSignIcon, SendIcon, SlashIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { getDocumentKindLabel } from "../shell/document-kind-ui-registry.ts";
 import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { ComposerDocumentOption, ComposerTemplateOption } from "./AgentComposerPanel.tsx";
@@ -119,8 +120,8 @@ function ComposerMentionsPopover({
             value: doc.id,
             label: doc.title,
             trailing: (
-              <span className="font-mono text-[11px] uppercase text-muted-foreground">
-                {doc.kind}
+              <span className="text-[11px] text-muted-foreground">
+                {getDocumentKindLabel(doc.kind, t)}
               </span>
             ),
           }))}

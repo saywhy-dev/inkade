@@ -1,6 +1,25 @@
-import type { AgentActivityItem } from "@inkade/core";
+import { AGENT_ACTIVITY_KINDS, type AgentActivityItem, type AgentActivityKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { formatLocalHmTimestamp } from "../shared/formatters.ts";
+
+const ACTIVITY_KIND_LABEL_KEYS: Readonly<
+  Record<
+    AgentActivityKind,
+    | "common.activityThought"
+    | "common.activityAction"
+    | "common.activityPlan"
+    | "common.activityElicitation"
+    | "common.activityResponse"
+    | "common.activityError"
+  >
+> = {
+  [AGENT_ACTIVITY_KINDS.byKey.Thought]: "common.activityThought",
+  [AGENT_ACTIVITY_KINDS.byKey.Action]: "common.activityAction",
+  [AGENT_ACTIVITY_KINDS.byKey.Plan]: "common.activityPlan",
+  [AGENT_ACTIVITY_KINDS.byKey.Elicitation]: "common.activityElicitation",
+  [AGENT_ACTIVITY_KINDS.byKey.Response]: "common.activityResponse",
+  [AGENT_ACTIVITY_KINDS.byKey.Error]: "common.activityError",
+};
 
 export interface ApprovalActivitySectionProps {
   readonly activities: readonly AgentActivityItem[];
@@ -19,8 +38,8 @@ export function ApprovalActivitySection({
           <details>
             <summary className="flex cursor-pointer items-start justify-between gap-2 text-left">
               <span className="min-w-0 flex-1 text-foreground/85">
-                <span className="mr-1.5 rounded bg-muted px-1 py-0.5 font-mono text-[11px] uppercase text-muted-foreground">
-                  {activity.kind}
+                <span className="mr-1.5 rounded bg-muted px-1 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {t(ACTIVITY_KIND_LABEL_KEYS[activity.kind])}
                 </span>
                 {activity.summary}
               </span>

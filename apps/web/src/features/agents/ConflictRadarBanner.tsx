@@ -2,6 +2,7 @@
 
 import {
   getHostInitials,
+  isCustomEntityType,
   THREAD_CONFLICT_SCOPES,
   type AdeKind,
   type AdeThreadBinding,
@@ -74,6 +75,7 @@ function isStringReadonlyMap(
 
 function resolveConflictTargetName(
   conflict: ThreadConflictItem,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
   map?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
 ): string {
   const entityKey = conflict.entityKey;
@@ -89,7 +91,9 @@ function resolveConflictTargetName(
   }
   const bindingTitle = conflict.bindings.find((b) => b.targetTitle?.trim())?.targetTitle?.trim();
   if (bindingTitle) return bindingTitle;
-  return entityId;
+  return isCustomEntityType(conflict.target.entityType)
+    ? t("common.customEntityLabel")
+    : t(`entities.${conflict.target.entityType}`);
 }
 
 /**
@@ -112,7 +116,7 @@ export function ConflictRadarBanner({
   const allBindings = conflicts.flatMap((c) => c.bindings);
   const { visible, overflowCount } = summarizeConflictHosts(allBindings, 4);
 
-  const targetName = resolveConflictTargetName(primary, documentTitlesById);
+  const targetName = resolveConflictTargetName(primary, t, documentTitlesById);
   const isDelegateRace = primary.scope === THREAD_CONFLICT_SCOPES.byKey.DelegateRace;
   const summaryText =
     conflicts.length === 1
@@ -144,7 +148,7 @@ export function ConflictRadarBanner({
             "inline-flex size-[22px] shrink-0 items-center justify-center rounded-md",
             isDelegateRace
               ? "bg-destructive/12 text-destructive-text"
-              : "bg-warning/12 text-warning-text dark:bg-warning/15 dark:text-warning",
+              : "bg-warning/12 text-warning-text dark:bg-warning/15",
           )}
         >
           <AlertTriangleIcon className="size-3.5" />

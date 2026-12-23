@@ -4,6 +4,7 @@ import {
   type AiProviderPreset,
   type AiSettingsRecord,
 } from "@inkade/core";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -142,6 +143,7 @@ function AiGatewayEndpointRow({
 
 export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const modKey = detectPlatform() === "mac" ? "⌘" : "Ctrl";
   const highlightedSettingId = useHighlightedSettingId();
   const { form, canReindex, aiEnabled, aiProvider, isLlmConfigured, onProviderChange } = props;
 
@@ -160,7 +162,7 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
   };
 
   return (
-    <SettingsGroup description={t("settings.aiGroupDesc")} title={t("settings.aiGroupTitle")}>
+    <SettingsGroup description={t("settings.aiGroupDesc", { modKey })} title={t("settings.aiGroupTitle")}>
       <SettingRow
         badge={
           isLlmConfigured ? (

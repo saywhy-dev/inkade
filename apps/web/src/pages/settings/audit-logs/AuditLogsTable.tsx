@@ -1,4 +1,12 @@
-import type { AuditDecision, AuditLogRecord } from "@inkade/core";
+import {
+  AUDIT_DECISIONS,
+  AUDIT_PRINCIPAL_KINDS,
+  AUDIT_TRANSPORTS,
+  type AuditDecision,
+  type AuditLogRecord,
+  type AuditPrincipalKind,
+  type AuditTransport,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -11,7 +19,21 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
-import { AUDIT_DECISIONS } from "@inkade/core";
+
+const TRANSPORT_LABEL_KEYS: Readonly<
+  Record<AuditTransport, "common.transportRest" | "common.transportMcp" | "common.transportSystem">
+> = {
+  [AUDIT_TRANSPORTS.byKey.Rest]: "common.transportRest",
+  [AUDIT_TRANSPORTS.byKey.Mcp]: "common.transportMcp",
+  [AUDIT_TRANSPORTS.byKey.System]: "common.transportSystem",
+};
+
+const PRINCIPAL_KIND_LABEL_KEYS: Readonly<
+  Record<AuditPrincipalKind, "common.principalUser" | "common.principalToken">
+> = {
+  [AUDIT_PRINCIPAL_KINDS.byKey.User]: "common.principalUser",
+  [AUDIT_PRINCIPAL_KINDS.byKey.Token]: "common.principalToken",
+};
 
 export interface AuditLogsTableProps {
   readonly logs: readonly AuditLogRecord[];
@@ -55,10 +77,12 @@ export function AuditLogsTable({
             </TableCell>
             <TableCell>
               <Badge size="sm" variant="outline">
-                <span className="font-mono uppercase">{entry.transport}</span>
+                <span>{t(TRANSPORT_LABEL_KEYS[entry.transport])}</span>
               </Badge>
             </TableCell>
-            <TableCell className="text-xs">{entry.tokenName ?? entry.principalKind}</TableCell>
+            <TableCell className="text-xs">
+              {entry.tokenName ?? t(PRINCIPAL_KIND_LABEL_KEYS[entry.principalKind])}
+            </TableCell>
             <TableCell>
               <div className="flex flex-col gap-0.5">
                 <code className="font-mono text-xs font-medium text-foreground">

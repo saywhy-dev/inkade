@@ -227,7 +227,7 @@ export function TemplateFormDialog({
   const renderedPreview = useMemo(() => {
     const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
     const firstSpace = spaces[0];
-    const spaceName = firstSpace ? firstSpace.name : "Research";
+    const spaceName = firstSpace ? firstSpace.name : t("settings.templateSampleSpaceFallback");
     const trimmedName = watchedName.trim();
     const docTitle = trimmedName.length > 0 ? trimmedName : t("common.untitled");
     return watchedContent
@@ -273,7 +273,9 @@ export function TemplateFormDialog({
                         onChange={field.onChange}
                         placeholder={t("settings.templateContentPlaceholder")}
                         preset="document"
-                        sampleValues={{ space: spaces[0]?.name ?? "Research" }}
+                        sampleValues={{
+                          space: spaces[0]?.name ?? t("settings.templateSampleSpaceFallback"),
+                        }}
                         testId="template-visual-composer"
                         value={field.value}
                       />

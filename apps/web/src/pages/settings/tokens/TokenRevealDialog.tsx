@@ -17,6 +17,7 @@ import { CheckCircleIcon, CopyIcon, ShieldWarningIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { buildMcpConfigSnippet } from "../../../features/connect/mcp-snippet.ts";
+import { copyTextWithHostFallback } from "../../../features/shell/embed-host-bridge.ts";
 import { getApiBaseUrl } from "../../../lib/api.ts";
 
 export interface TokenRevealDialogProps {
@@ -46,8 +47,9 @@ export function TokenRevealDialog({
   const mcpSnippet = useMemo(() => {
     if (!revealedToken) return "";
     if (snippetText) return snippetText;
+    const fallbackOrigin = typeof window !== "undefined" ? window.location.origin : "";
     return buildMcpConfigSnippet({
-      baseUrl: getApiBaseUrl() || "http://localhost:3456",
+      baseUrl: getApiBaseUrl() || fallbackOrigin,
       token: revealedToken.rawToken,
     });
   }, [revealedToken, snippetText]);
@@ -55,12 +57,8 @@ export function TokenRevealDialog({
   const handleCopySecret = async (): Promise<void> => {
     if (!revealedToken?.rawToken) return;
     try {
-      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-        setCopyState("failed");
-        return;
-      }
-      await navigator.clipboard.writeText(revealedToken.rawToken);
-      setCopyState("copied");
+      const copied = await copyTextWithHostFallback(revealedToken.rawToken);
+      setCopyState(copied ? "copied" : "failed");
     } catch {
       setCopyState("failed");
     }
@@ -113,7 +111,7 @@ export function TokenRevealDialog({
               </span>
             ) : null}
             {copyState === "failed" ? (
-              <span className="text-[11px] text-destructive" data-testid="token-reveal-copy-failed">
+              <span className="text-[11px] text-destructive-text" data-testid="token-reveal-copy-failed">
                 {t("settings.tokenCopyFailedHint")}
               </span>
             ) : null}

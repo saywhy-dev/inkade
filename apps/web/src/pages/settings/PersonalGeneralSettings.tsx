@@ -6,6 +6,7 @@ import {
   type SendMessageKey,
   type WeekStartDay,
 } from "@inkade/core";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -25,6 +26,7 @@ import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function PersonalGeneralSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const modKey = detectPlatform() === "mac" ? "⌘" : "Ctrl";
   const highlightedSettingId = useHighlightedSettingId();
   const { preferences, updatePreferences } = useUserPreferences();
 
@@ -37,7 +39,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
   };
 
   const sendKeyLabels: Readonly<Record<SendMessageKey, string>> = {
-    "mod-enter": t("settings.generalSendKeyModEnter"),
+    "mod-enter": t("settings.generalSendKeyModEnter", { modKey }),
     enter: t("settings.generalSendKeyEnter"),
   };
 
@@ -60,7 +62,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
 
   const sendKeyPreviewText =
     preferences.layout.sendMessageKey === SEND_MESSAGE_KEYS.byKey.ModEnter
-      ? t("settings.generalSendKeyPreviewModEnter")
+      ? t("settings.generalSendKeyPreviewModEnter", { modKey })
       : t("settings.generalSendKeyPreviewEnter");
 
   return (
@@ -140,7 +142,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
           badge={
             preferences.layout.sendMessageKey === SEND_MESSAGE_KEYS.byKey.ModEnter ? (
               <Badge size="sm" variant="secondary">
-                {t("settings.generalSendKeyModEnter")}
+                {t("settings.generalSendKeyModEnter", { modKey })}
               </Badge>
             ) : undefined
           }

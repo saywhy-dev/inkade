@@ -96,7 +96,7 @@ function TaskDetailSpaceRow({
         inset="none"
         showDivider={showDivider}
         title={t("mobile.tasks.spaceLabel")}
-        subtitle={currentSpace ? currentSpace.name : task.spaceId}
+        subtitle={currentSpace ? currentSpace.name : t("mobile.tasks.spaceFallback")}
         leading={<LayersIcon size={17} color={theme.colors.statusIconForeground} />}
         trailing={
           editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined

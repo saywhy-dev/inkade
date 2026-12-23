@@ -3,6 +3,7 @@ import {
   BRIDGE_SESSION_STATUSES,
   connectHostToHarnessName,
   normalizeBaseUrl,
+  type AuditDecision,
   type ConnectHostKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -21,6 +22,17 @@ export interface BridgeDiagnosticsSectionProps {
   readonly selectedHost: ConnectHostKind;
   readonly hostLabelMap: Readonly<Record<ConnectHostKind, string>>;
 }
+
+const AUDIT_DECISION_LABEL_KEYS: Readonly<
+  Record<
+    AuditDecision,
+    "settings.decisionAllowed" | "settings.decisionDenied" | "settings.decisionFailed"
+  >
+> = {
+  [AUDIT_DECISIONS.byKey.Allowed]: "settings.decisionAllowed",
+  [AUDIT_DECISIONS.byKey.Denied]: "settings.decisionDenied",
+  [AUDIT_DECISIONS.byKey.Failed]: "settings.decisionFailed",
+};
 
 function BridgeTelemetryRows({
   isLoopbackOrigin,
@@ -95,7 +107,7 @@ function BridgeTelemetryRows({
                           : "warning"
                     }
                   >
-                    {call.decision}
+                    {t(AUDIT_DECISION_LABEL_KEYS[call.decision])}
                   </Badge>
                   <span className="font-mono font-medium text-foreground">{call.action}</span>
                   <span className="truncate text-muted-foreground">{call.resource}</span>

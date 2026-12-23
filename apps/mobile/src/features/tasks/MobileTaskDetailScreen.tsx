@@ -334,7 +334,7 @@ export function MobileTaskDetailScreen({
   const project = resolveTaskProject(task, projectsById);
   const delegatedBinding = resolveTaskBinding(task, bindingsById);
   const assigneeName = task.assigneeId
-    ? (memberNameById.get(task.assigneeId) ?? task.assigneeId)
+    ? (memberNameById.get(task.assigneeId) ?? t("mobile.tasks.assigneeFallback"))
     : null;
   const isCompleted = isTaskRecordDone(task, workflowState);
   const overdue = isTaskOverdue(

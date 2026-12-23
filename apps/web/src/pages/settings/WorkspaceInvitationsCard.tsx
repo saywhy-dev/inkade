@@ -146,12 +146,12 @@ function InvitationCreateRow({
             value={String(expiresInDays)}
           >
             <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="w-full text-xs" size="sm">
-              <SelectValue>{`${expiresInDays}d`}</SelectValue>
+              <SelectValue>{t("common.daysShort", { count: expiresInDays })}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {EXPIRY_DAY_OPTIONS.map((days) => (
                 <SelectItem key={days} value={String(days)}>
-                  {`${days}d`}
+                  {t("common.daysShort", { count: days })}
                 </SelectItem>
               ))}
             </SelectPopup>
