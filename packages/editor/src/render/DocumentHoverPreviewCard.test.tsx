@@ -105,7 +105,7 @@ describe("DocumentHoverPreviewCard", () => {
     }
   });
 
-  it("renders md (24px) TagPills with resolveTagColor injection and safe fallback", () => {
+  it("renders sm (20px) TagPills with resolveTagColor injection and safe fallback", () => {
     const html = renderToStaticMarkup(
       <InkadeI18nProvider locale="en-US">
         <DocumentHoverPreviewCard
@@ -125,8 +125,8 @@ describe("DocumentHoverPreviewCard", () => {
       </InkadeI18nProvider>,
     );
 
-    expect(html).toContain("h-6 px-2.5 text-xs");
-    expect(html).not.toContain("h-5 px-2 text-[11px]");
+    expect(html).toContain("h-5 px-2 text-[11px]");
+    expect(html).not.toContain("h-6 px-2.5 text-xs");
     expect(html).toContain('data-tag-color="rose"');
   });
 });

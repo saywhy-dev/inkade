@@ -337,13 +337,18 @@ function BacklinkGroupCard({
               }}
               type="button"
             >
-              <div className="flex w-full items-center justify-between gap-2 text-xs">
+              <div className="relative flex w-full items-center gap-2 text-xs">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
                   {sourceNodeId ? <ListTreeIcon className="size-3.5 shrink-0" /> : <Link2Icon className="size-3.5 shrink-0" />}
                   <span className="truncate">{sourceNode?.contentText || (anchorText ? `#${anchorText}` : t("reader.documentMention"))}</span>
                 </div>
                 {targetDocId ? (
-                  <ArrowUpRightIcon className="pointer-events-none size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
+                  <span
+                    className="pointer-events-none absolute right-0 top-1/2 inline-flex -translate-y-1/2 items-center rounded-sm bg-gradient-to-l from-muted via-muted/95 to-transparent pl-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                    data-slot="backlink-arrow-overlay"
+                  >
+                    <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
+                  </span>
                 ) : null}
               </div>
               {snippet ? (

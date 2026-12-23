@@ -1,18 +1,53 @@
-import { defineLiteralSet, type TaskPriority } from "@inkade/core";
+import { defineLiteralSet, TASK_PRIORITIES, type TaskPriority } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  cn,
   Kbd,
   MenuItem,
   SegmentedControl,
   SegmentedControlItem,
-  StatusDot,
 } from "@inkade/ui";
-import { CheckIcon } from "@inkade/ui/icons";
+import {
+  AlertCircleIcon,
+  ArrowDownIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  MinusIcon,
+  type InkadeIconComponent,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { TASK_PRIORITY_META } from "../../shared/task-presenters.ts";
 import { EnumOptionPicker, type EnumOptionItem } from "./EnumOptionPicker.tsx";
+
+const PRIORITY_ICON_META: Readonly<
+  Record<TaskPriority, { readonly iconName: string; readonly Icon: InkadeIconComponent; readonly fallbackClass: string }>
+> = {
+  [TASK_PRIORITIES.byKey.P1]: { iconName: "alert-circle", Icon: AlertCircleIcon, fallbackClass: "" },
+  [TASK_PRIORITIES.byKey.P2]: { iconName: "arrow-up", Icon: ArrowUpIcon, fallbackClass: "" },
+  [TASK_PRIORITIES.byKey.P3]: { iconName: "arrow-right", Icon: ArrowRightIcon, fallbackClass: "" },
+  [TASK_PRIORITIES.byKey.P4]: { iconName: "arrow-down", Icon: ArrowDownIcon, fallbackClass: "" },
+  [TASK_PRIORITIES.byKey.None]: { iconName: "minus", Icon: MinusIcon, fallbackClass: "text-muted-foreground/60" },
+};
+
+function TaskPriorityGlyph({
+  priority,
+  iconClass,
+}: {
+  readonly priority: TaskPriority;
+  readonly iconClass: string;
+}): React.ReactElement {
+  const { iconName, Icon, fallbackClass } = PRIORITY_ICON_META[priority];
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn("size-3.5 shrink-0", iconClass || fallbackClass)}
+      data-priority-icon={iconName}
+    />
+  );
+}
 
 export const INLINE_PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
 type InlinePriorityLayoutMode = (typeof INLINE_PRIORITY_LAYOUT_MODES.values)[number];
@@ -90,7 +125,7 @@ export function TaskPriorityPicker({
         value: meta.priority,
         label: t(meta.labelKey),
         keywords: `${meta.priority} ${meta.shortcut} ${t(meta.shortLabelKey)}`,
-        leading: <StatusDot className={meta.dotClass} size="sm" />,
+        leading: <TaskPriorityGlyph iconClass={meta.iconClass} priority={meta.priority} />,
         shortcut: meta.shortcut,
         dataAttributes: { "data-priority-option": meta.priority },
       })),
@@ -129,7 +164,7 @@ export function TaskPriorityPicker({
               {isGrid ? (
                 <>
                   <span className="inline-flex items-center gap-1">
-                    <StatusDot className={meta.dotClass} size="sm" />
+                    <TaskPriorityGlyph iconClass={meta.iconClass} priority={meta.priority} />
                     <span className="truncate font-medium">{shortLabel}</span>
                   </span>
                   {semanticLabel ? (
@@ -140,7 +175,7 @@ export function TaskPriorityPicker({
                 </>
               ) : (
                 <>
-                  <StatusDot className={meta.dotClass} size="sm" />
+                  <TaskPriorityGlyph iconClass={meta.iconClass} priority={meta.priority} />
                   <span className="truncate">{shortLabel}</span>
                 </>
               )}
@@ -169,7 +204,7 @@ export function TaskPriorityPicker({
             pressed={value === meta.priority}
             title={t(meta.labelKey)}
           >
-            <StatusDot className={meta.dotClass} size="sm" />
+            <TaskPriorityGlyph iconClass={meta.iconClass} priority={meta.priority} />
             <span>{t(meta.shortLabelKey)}</span>
           </SegmentedControlItem>
         ))}
@@ -189,7 +224,7 @@ export function TaskPriorityPicker({
               key={meta.priority}
               onClick={() => onChange(meta.priority)}
             >
-              <StatusDot className={meta.dotClass} size="sm" />
+              <TaskPriorityGlyph iconClass={meta.iconClass} priority={meta.priority} />
               <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
               {selected ? <CheckIcon className="size-3.5 shrink-0 text-primary" /> : null}
               <Kbd aria-hidden="true" className="shrink-0 font-mono text-[11px] text-muted-foreground/80">

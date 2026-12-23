@@ -107,11 +107,11 @@ function CustomPropertyRowValue({
   const cancelledRef = useRef(false);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="relative flex min-w-0 items-center">
       {isEditing ? (
         <Input
           autoFocus
-          className="h-6 min-w-0 flex-1 text-xs font-medium"
+          className="h-6 min-w-0 flex-1 pr-6 text-xs font-medium"
           onBlur={() => {
             if (cancelledRef.current) {
               cancelledRef.current = false;
@@ -163,7 +163,7 @@ function CustomPropertyRowValue({
       {!isReadOnly ? (
         <Button
           aria-label={t("document.removePropertyAria", { key: propKey })}
-          className="size-5 shrink-0 opacity-100 transition-opacity duration-[var(--duration-quick)] hover:text-destructive-text focus-visible:opacity-100 md:opacity-0 md:group-hover/prop:opacity-100 md:group-focus-within/prop:opacity-100"
+          className="absolute right-0 top-1/2 z-10 size-5 -translate-y-1/2 bg-gradient-to-l from-background via-background/95 to-transparent opacity-100 transition-opacity duration-[var(--duration-quick)] hover:text-destructive-text focus-visible:pointer-events-auto focus-visible:opacity-100 md:pointer-events-none md:opacity-0 md:group-hover/prop:pointer-events-auto md:group-hover/prop:opacity-100 md:group-focus-within/prop:pointer-events-auto md:group-focus-within/prop:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
           onClick={() => {
             cancelledRef.current = true;
             setEditingKey(null);

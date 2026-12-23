@@ -1,11 +1,48 @@
-import { asSpaceId, type ProjectStatus, type Space, type SpaceId } from "@inkade/core";
+import { asSpaceId, PROJECT_STATUSES, type ProjectStatus, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, FilterSelect, Switch } from "@inkade/ui";
-import { PlusIcon } from "@inkade/ui/icons";
+import { Button, cn, FilterSelect, Switch, type SelectOption } from "@inkade/ui";
+import {
+  CalendarIcon,
+  CheckCircleIcon,
+  CircleDashedIcon,
+  CloseCircleIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  type InkadeIconComponent,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import { WorkspaceSearchInput } from "../shell/WorkspaceSearchInput.tsx";
 import { getProjectStatusLabelKey, PROJECT_STATUS_ORDER } from "./project-presenters.ts";
+
+const PROJECT_STATUS_ICON_META: Readonly<
+  Record<ProjectStatus, { readonly iconName: string; readonly Icon: InkadeIconComponent; readonly iconClass: string }>
+> = {
+  [PROJECT_STATUSES.byKey.Backlog]: { iconName: "circle-dashed", Icon: CircleDashedIcon, iconClass: "text-muted-foreground" },
+  [PROJECT_STATUSES.byKey.Planned]: { iconName: "calendar", Icon: CalendarIcon, iconClass: "text-info-text" },
+  [PROJECT_STATUSES.byKey.InProgress]: { iconName: "play", Icon: PlayIcon, iconClass: "text-primary" },
+  [PROJECT_STATUSES.byKey.Paused]: { iconName: "pause", Icon: PauseIcon, iconClass: "text-warning-text" },
+  [PROJECT_STATUSES.byKey.Completed]: { iconName: "check-circle", Icon: CheckCircleIcon, iconClass: "text-success-text" },
+  [PROJECT_STATUSES.byKey.Canceled]: { iconName: "close-circle", Icon: CloseCircleIcon, iconClass: "text-destructive-text" },
+};
+
+function buildProjectStatusOptions(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): readonly SelectOption<ProjectStatus>[] {
+  return PROJECT_STATUS_ORDER.map((status) => {
+    const { iconName, Icon, iconClass } = PROJECT_STATUS_ICON_META[status];
+    return {
+      value: status,
+      label: (
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", iconClass)} data-project-status-icon={iconName} />
+          <span className="truncate">{t(getProjectStatusLabelKey(status))}</span>
+        </span>
+      ),
+    };
+  });
+}
 
 interface ProjectsToolbarBaseProps {
   readonly searchQuery: string;
@@ -71,10 +108,7 @@ export function ProjectsFilterToolbar({
           allLabel={t("projects.statusAll")}
           className="w-full min-w-0 sm:w-32 lg:w-36"
           onValueChange={(next) => onStatusFilterChange(next ?? "all")}
-          options={PROJECT_STATUS_ORDER.map((s) => ({
-            value: s,
-            label: t(getProjectStatusLabelKey(s)),
-          }))}
+          options={buildProjectStatusOptions(t)}
           placeholder={t("projects.statusAll")}
           size="sm"
           value={statusFilter === "all" ? null : statusFilter}
@@ -128,10 +162,7 @@ export function EmbeddedProjectsHeader({
           allLabel={t("projects.statusAll")}
           className="w-full min-w-0 sm:w-32 xl:w-36"
           onValueChange={(next) => onStatusFilterChange(next ?? "all")}
-          options={PROJECT_STATUS_ORDER.map((s) => ({
-            value: s,
-            label: t(getProjectStatusLabelKey(s)),
-          }))}
+          options={buildProjectStatusOptions(t)}
           placeholder={t("projects.statusAll")}
           size="sm"
           value={statusFilter === "all" ? null : statusFilter}

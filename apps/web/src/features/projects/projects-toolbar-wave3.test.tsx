@@ -1,8 +1,10 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asSpaceId, type Space } from "@inkade/core";
+import { act } from "react";
 import {
   installWebDomHarness,
+  waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
@@ -107,5 +109,42 @@ describe("Wave 3A Projects toolbar narrow-width compatibility", () => {
     const select = header?.querySelector<HTMLButtonElement>('button[role="combobox"]');
     expect(select?.className).toContain("w-full");
     expect(select?.className).toContain("sm:w-32");
+  });
+
+  it("renders mutually distinct semantic icons for all project status filter options (W2-10)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    rendered = await renderWithApp(
+      <ProjectsFilterToolbar
+        includeArchived={false}
+        isReadOnly={false}
+        onIncludeArchivedChange={() => undefined}
+        onOpenCreate={() => undefined}
+        onSearchQueryChange={() => undefined}
+        onSpaceFilterChange={() => undefined}
+        onStatusFilterChange={() => undefined}
+        scopedSpaceId={undefined}
+        searchQuery=""
+        spaceFilter={null}
+        spaces={[SPACE]}
+        statusFilter="all"
+      />,
+      { container: harness.container },
+    );
+
+    const statusTrigger = harness.container.querySelector<HTMLButtonElement>('button[role="combobox"]');
+    expect(statusTrigger).not.toBeNull();
+    act(() => {
+      statusTrigger?.click();
+    });
+
+    await waitForCondition(
+      () => harness!.document.body.querySelectorAll("[data-project-status-icon]").length === 6,
+      { label: "project status icons rendered in filter select popup" },
+    );
+    const icons = Array.from(
+      harness.document.body.querySelectorAll("[data-project-status-icon]"),
+    ).map((el) => el.getAttribute("data-project-status-icon"));
+    expect(icons).toHaveLength(6);
+    expect(new Set(icons).size).toBe(6);
   });
 });

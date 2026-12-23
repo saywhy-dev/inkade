@@ -18,8 +18,7 @@ import { EntityContextMenu } from "../../shell/EntityContextMenu.tsx";
 import type { EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";
 import { useAppNavigation } from "../../shell/navigation.ts";
-import { formatLibraryCompactDate, type LibraryCardViewModel } from "../document-presenters.ts";
-import { DocAdeBadge } from "../LibrarySharedControls.tsx";
+import { formatLibraryCompactDate, type AdeSummary, type LibraryCardViewModel } from "../document-presenters.ts";
 import type { LibraryDisplayOptions } from "../types.ts";
 
 export interface LibraryListRowItemProps {
@@ -37,6 +36,38 @@ export interface LibraryListRowItemProps {
   readonly contextMenuItems: readonly EntityContextMenuEntry[];
 }
 
+function LibraryAdeAttentionDot({
+  summary,
+}: {
+  readonly summary: AdeSummary | null;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (!summary) return null;
+  const hasWaiting = summary.waitingCount > 0;
+  const hasFailed = summary.failedCount > 0;
+  if (!hasWaiting && !hasFailed) return null;
+  let label: string;
+  if (hasWaiting && hasFailed) {
+    label = t("library.adeAttentionTooltip", {
+      waiting: summary.waitingCount,
+      failed: summary.failedCount,
+    });
+  } else if (hasWaiting) {
+    label = t("library.adeWaitingCount", { count: summary.waitingCount });
+  } else {
+    label = t("library.adeFailedCount", { count: summary.failedCount });
+  }
+  return (
+    <StatusDot
+      aria-label={label}
+      data-testid="library-row-ade-attention-dot"
+      size="xs"
+      title={label}
+      tone={hasWaiting ? "warning" : "danger"}
+    />
+  );
+}
+
 function LibraryListRowTrailingMeta({
   card,
   displayOptions,
@@ -50,7 +81,7 @@ function LibraryListRowTrailingMeta({
 
   return (
     <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-      {displayOptions.showAdeBadge && <DocAdeBadge summary={adeSummary} />}
+      {displayOptions.showAdeBadge && <LibraryAdeAttentionDot summary={adeSummary} />}
       {displayOptions.showProperties && propsInfo.sourceDomain ? (
         <span
           className="hidden items-center gap-1 sm:inline-flex"
@@ -74,9 +105,8 @@ function LibraryListRowTrailingMeta({
 
 /**
  * Linear-grade high-signal document row: one primary axis
- * `[hover checkbox] [muted kind icon] [title + pin + tags] … [ADE] [space dot] [short date]`
- * plus an optional single excerpt line. Row-level property actions live exclusively in the
- * right-click menu, never as a floating button strip.
+ * `[hover checkbox] [muted kind icon] [title + pin + tags] … [attention dot?] [space dot] [short date]`
+ * with a zero-width hover peek overlay and optional single excerpt line.
  */
 export function LibraryListRowItem({
   card,
@@ -197,21 +227,25 @@ export function LibraryListRowItem({
           </div>
 
           <LibraryListRowTrailingMeta card={card} displayOptions={displayOptions} />
-          <Button
-            aria-label={t("document.openInSidePeek")}
-            className="shrink-0 opacity-0 transition-opacity pointer-events-none group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-            data-testid={`library-list-row-peek-${doc.id}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              navigation.openSidePeek(doc.id);
-            }}
-            size="icon-xs"
-            title={t("document.openInSidePeek")}
-            type="button"
-            variant="ghost"
+          <div
+            className="pointer-events-none absolute right-0 top-1/2 z-10 flex -translate-y-1/2 items-center bg-gradient-to-l from-background via-background/95 to-transparent pl-6 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+            onClick={(event) => event.stopPropagation()}
           >
-            <SidebarRightIcon className="size-3" />
-          </Button>
+            <Button
+              aria-label={t("document.openInSidePeek")}
+              data-testid={`library-list-row-peek-${doc.id}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                navigation.openSidePeek(doc.id);
+              }}
+              size="icon-xs"
+              title={t("document.openInSidePeek")}
+              type="button"
+              variant="ghost"
+            >
+              <SidebarRightIcon className="size-3" />
+            </Button>
+          </div>
         </div>
 
         {displayOptions.showExcerpt && excerpt ? (

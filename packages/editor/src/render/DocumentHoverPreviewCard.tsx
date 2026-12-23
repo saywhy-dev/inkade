@@ -203,7 +203,7 @@ export function DocumentHoverPreviewCard({
                 color={tagColor}
                 key={tag}
                 onClick={onClickTag ? () => onClickTag(tag) : undefined}
-                size="md"
+                size="sm"
                 tag={tag}
               />
             );

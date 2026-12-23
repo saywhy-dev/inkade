@@ -81,17 +81,17 @@ function SpaceTreeRowActions({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center">
       {docCount > 0 ? (
-        <span className="px-0.5 font-mono text-[11px] tabular-nums text-muted-foreground group-hover:hidden group-focus-within:hidden group-has-data-popup-open:hidden">
+        <span className="px-0.5 font-mono text-[11px] tabular-nums text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 group-has-data-popup-open:opacity-0 [@media(hover:none)]:opacity-0">
           {docCount}
         </span>
       ) : null}
       {!isReadOnly ? (
-        <>
+        <div className="pointer-events-none absolute right-1.5 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-r-md bg-gradient-to-l from-sidebar-accent via-sidebar-accent/95 to-transparent pl-5 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-has-data-popup-open:pointer-events-auto group-has-data-popup-open:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
           <Button
             aria-label={t("nav.quickCreateInSpace", { name: space.name })}
-            className="hidden size-5 shrink-0 text-muted-foreground active:scale-95 group-hover:inline-flex group-focus-within:inline-flex group-has-data-popup-open:inline-flex"
+            className="size-5 shrink-0 text-muted-foreground active:scale-95"
             onClick={() => onCreateDoc(space)}
             size="icon-xs"
             title={t("nav.quickCreateInSpace", { name: space.name })}
@@ -105,7 +105,7 @@ function SpaceTreeRowActions({
               render={
                 <Button
                   aria-label={t("nav.spaceActions")}
-                  className="hidden size-5 shrink-0 text-muted-foreground data-popup-open:inline-flex group-hover:inline-flex group-focus-within:inline-flex"
+                  className="size-5 shrink-0 text-muted-foreground"
                   size="icon-xs"
                   type="button"
                   variant="ghost"
@@ -116,7 +116,7 @@ function SpaceTreeRowActions({
             </MenuTrigger>
             <MenuPopup align="end">{renderEntityActionEntries(menuEntries, "menu")}</MenuPopup>
           </Menu>
-        </>
+        </div>
       ) : null}
     </div>
   );

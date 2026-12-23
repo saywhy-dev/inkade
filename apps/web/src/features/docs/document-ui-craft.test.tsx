@@ -107,7 +107,7 @@ describe("document UI craft wave 2.2 behaviors", () => {
     harness = null;
   });
 
-  it("keeps empty Hero identity controls zero-height until group/hero hover/focus and adds touch expand to tag delete", async () => {
+  it("keeps Hero identity controls in fixed inline slots scaled to H1 without vertical jumping and adds touch expand to tag delete", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;
     const blankDoc = makeTestDoc({ id: asDocumentId("doc_hero_empty"), icon: null, docStatus: null, tags: ["design"] });
@@ -172,10 +172,16 @@ describe("document UI craft wave 2.2 behaviors", () => {
 
     expect(emptyHeroHtml).toContain("group/hero");
     expect(emptyHeroHtml).toContain('data-empty="true"');
-    expect(emptyHeroHtml).toContain("absolute bottom-full left-0");
-    expect(emptyHeroHtml).toContain("pb-0.5");
-    expect(emptyHeroHtml).toContain("group-hover/hero:opacity-100");
-    expect(emptyHeroHtml).toContain("group-focus-within/hero:opacity-100");
+    const emptyWrapperMatch = emptyHeroHtml.match(/<div[^>]*data-testid="doc-hero-identity-controls"[^>]*>/);
+    expect(emptyWrapperMatch?.[0] ?? "").not.toContain("absolute bottom-full");
+    expect(emptyWrapperMatch?.[0] ?? "").toContain("shrink-0");
+    const emptyIconBtnMatch = emptyHeroHtml.match(/<button[^>]*data-testid="doc-hero-icon-trigger"[^>]*>/);
+    expect(emptyIconBtnMatch?.[0] ?? "").not.toContain("absolute");
+    expect(emptyIconBtnMatch?.[0] ?? "").toContain("size-9");
+    const emptyStatusBtnMatch = emptyHeroHtml.match(/<button[^>]*data-testid="doc-hero-status-trigger"[^>]*>/);
+    expect(emptyStatusBtnMatch?.[0] ?? "").not.toContain("absolute");
+    expect(emptyStatusBtnMatch?.[0] ?? "").toContain("group-hover/hero:opacity-80");
+    expect(emptyStatusBtnMatch?.[0] ?? "").toContain("group-focus-within/hero:opacity-100");
 
     const filledHeroHtml = renderToStaticMarkup(
       <InkadeI18nProvider locale="en-US">
@@ -240,8 +246,10 @@ describe("document UI craft wave 2.2 behaviors", () => {
     expect(filledWrapperMatch?.[0] ?? "").not.toContain("absolute bottom-full");
     const filledIconBtnMatch = filledHeroHtml.match(/<button[^>]*data-testid="doc-hero-icon-trigger"[^>]*>/);
     expect(filledIconBtnMatch?.[0] ?? "").not.toContain("absolute");
+    expect(filledIconBtnMatch?.[0] ?? "").toContain("size-9");
+    expect(filledHeroHtml).toContain("font-size:24px");
     const filledStatusBtnMatch = filledHeroHtml.match(/<button[^>]*data-testid="doc-hero-status-trigger"[^>]*>/);
-    expect(filledStatusBtnMatch?.[0] ?? "").toContain("absolute bottom-full left-0");
+    expect(filledStatusBtnMatch?.[0] ?? "").not.toContain("absolute");
     expect(filledStatusBtnMatch?.[0] ?? "").not.toContain(" hidden ");
 
     let nextTags: readonly string[] = ["design"];

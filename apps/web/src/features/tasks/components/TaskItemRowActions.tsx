@@ -49,9 +49,11 @@ export function TaskItemRowActions({
   const { t } = useInkadeTranslation();
   const listSlotClass = !compact
     ? cn(
+        "sm:absolute sm:right-0 sm:z-10 sm:rounded-r-md sm:bg-gradient-to-l sm:from-background sm:via-background/95 sm:to-transparent sm:pl-6 group-hover:sm:from-accent group-hover:sm:via-accent/95",
+        singleLine ? "sm:top-1/2 sm:-translate-y-1/2" : "sm:top-0",
         schedulePopoverOpen
           ? "sm:pointer-events-auto sm:opacity-100"
-          : "sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 [@media(hover:none)]:sm:opacity-100",
+          : "sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 focus-within:sm:pointer-events-auto focus-within:sm:opacity-100 [@media(hover:none)]:sm:pointer-events-auto [@media(hover:none)]:sm:opacity-100",
       )
     : "";
 

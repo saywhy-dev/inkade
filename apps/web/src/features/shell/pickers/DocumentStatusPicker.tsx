@@ -1,16 +1,46 @@
 import { DOCUMENT_STATUSES, type DocumentStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge } from "@inkade/ui";
-import { FileTextIcon } from "@inkade/ui/icons";
+import { Badge, cn } from "@inkade/ui";
+import {
+  ArchiveIcon,
+  CircleDashedIcon,
+  PencilIcon,
+  SparklesIcon,
+  type InkadeIconComponent,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { EnumOptionPicker, type EnumOptionItem } from "./EnumOptionPicker.tsx";
 
 const DOCUMENT_STATUS_META = {
-  draft: { labelKey: "document.statusDraft", variant: "outline" },
-  active: { labelKey: "document.statusActive", variant: "info" },
-  evergreen: { labelKey: "document.statusEvergreen", variant: "success" },
-  archived: { labelKey: "document.statusArchived", variant: "secondary" },
+  draft: {
+    labelKey: "document.statusDraft",
+    variant: "outline",
+    iconName: "pencil",
+    Icon: PencilIcon,
+    iconClass: "text-muted-foreground",
+  },
+  active: {
+    labelKey: "document.statusActive",
+    variant: "info",
+    iconName: "circle-dashed",
+    Icon: CircleDashedIcon,
+    iconClass: "text-info-text",
+  },
+  evergreen: {
+    labelKey: "document.statusEvergreen",
+    variant: "success",
+    iconName: "sparkles",
+    Icon: SparklesIcon,
+    iconClass: "text-success-text",
+  },
+  archived: {
+    labelKey: "document.statusArchived",
+    variant: "secondary",
+    iconName: "archive",
+    Icon: ArchiveIcon,
+    iconClass: "text-muted-foreground",
+  },
 } as const satisfies Record<
   DocumentStatus,
   {
@@ -20,6 +50,9 @@ const DOCUMENT_STATUS_META = {
       | "document.statusEvergreen"
       | "document.statusArchived";
     readonly variant: "outline" | "info" | "success" | "secondary";
+    readonly iconName: string;
+    readonly Icon: InkadeIconComponent;
+    readonly iconClass: string;
   }
 >;
 
@@ -70,12 +103,22 @@ export function DocumentStatusPicker({
 
   const options = useMemo<readonly EnumOptionItem<DocumentStatus>[]>(
     () =>
-      DOCUMENT_STATUSES.values.map((status) => ({
-        value: status,
-        label: t(DOCUMENT_STATUS_META[status].labelKey),
-        leading: <FileTextIcon className="size-3 text-muted-foreground" />,
-        dataAttributes: { "data-status-option": status },
-      })),
+      DOCUMENT_STATUSES.values.map((status) => {
+        const meta = DOCUMENT_STATUS_META[status];
+        const Icon = meta.Icon;
+        return {
+          value: status,
+          label: t(meta.labelKey),
+          leading: (
+            <Icon
+              aria-hidden="true"
+              className={cn("size-3.5 shrink-0", meta.iconClass)}
+              data-status-icon={meta.iconName}
+            />
+          ),
+          dataAttributes: { "data-status-option": status },
+        };
+      }),
     [t],
   );
 
@@ -118,9 +161,11 @@ export function DocumentStatusBadge({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const meta = DOCUMENT_STATUS_META[status];
+  const Icon = meta.Icon;
   return (
     <Badge size="sm" variant={meta.variant}>
-      {t(meta.labelKey)}
+      <Icon aria-hidden="true" className="size-3 shrink-0" data-status-icon={meta.iconName} />
+      <span>{t(meta.labelKey)}</span>
     </Badge>
   );
 }

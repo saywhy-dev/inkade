@@ -69,7 +69,7 @@ function LibraryGridCardHeader({
   const shiftClick = useShiftClickCapture();
 
   return (
-    <div className="flex items-start justify-between gap-2">
+    <div className="relative flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-start gap-2">
         <div
           className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center"
@@ -116,17 +116,34 @@ function LibraryGridCardHeader({
         {doc.unreadAgentUpdate ? <span className="sr-only">{t("library.unreadAgentUpdate")}</span> : null}
       </div>
 
+      {doc.pinned ? (
+        <span
+          className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0"
+          data-testid={`library-grid-card-pinned-indicator-${doc.id}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            aria-label={t("library.unpinAction")}
+            className="group/pin"
+            onClick={() => onTogglePin(doc.id, false)}
+            size="icon-xs"
+            title={t("library.unpinAction")}
+            variant="ghost"
+          >
+            <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
+            <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
+          </Button>
+        </span>
+      ) : null}
+
       <div
-        className="flex shrink-0 items-center gap-1"
+        className="pointer-events-none absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md bg-gradient-to-l from-card via-card/95 to-transparent pl-6 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        data-testid={`library-grid-card-actions-${doc.id}`}
         onClick={(e) => e.stopPropagation()}
       >
         <Button
           aria-label={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
-          className={cn(
-            "group/pin transition-opacity focus-visible:opacity-100",
-            !doc.pinned &&
-              "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-          )}
+          className="group/pin"
           onClick={() => onTogglePin(doc.id, !doc.pinned)}
           size="icon-xs"
           title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
@@ -144,7 +161,6 @@ function LibraryGridCardHeader({
         {isLgUp && (
           <Button
             aria-label={t("library.openInSplitPane")}
-            className="pointer-events-none opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
             onClick={() => onSplit(doc)}
             size="icon-xs"
             title={t("library.openInSplitPane")}
@@ -155,7 +171,6 @@ function LibraryGridCardHeader({
         )}
         <Button
           aria-label={t("document.openInSidePeek")}
-          className="pointer-events-none opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
           data-testid={`library-grid-card-peek-${doc.id}`}
           onClick={() => navigation.openSidePeek(doc.id)}
           size="icon-xs"

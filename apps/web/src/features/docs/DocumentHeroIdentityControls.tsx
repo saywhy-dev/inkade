@@ -39,14 +39,12 @@ export interface DocumentHeroIdentityControlsProps {
 function DocumentIconPickerControl({
   currentIcon,
   isReadOnly,
-  inlineSiblingEmpty,
   open,
   onOpenChange,
   onSelectIcon,
 }: {
   readonly currentIcon: string | null | undefined;
   readonly isReadOnly: boolean;
-  readonly inlineSiblingEmpty: boolean;
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly onSelectIcon?: ((next: string | null) => void) | undefined;
@@ -61,31 +59,26 @@ function DocumentIconPickerControl({
         disabled={isReadOnly || !onSelectIcon}
         render={
           <Button
+            aria-label={hasIcon ? t("document.addIconBtn") : t("document.addIconBtn")}
             className={cn(
-              "h-6 gap-1 px-1.5 text-[11px] transition-opacity duration-[var(--duration-quick)]",
+              "size-9 shrink-0 p-0 transition-opacity duration-[var(--duration-quick)]",
               hasIcon
-                ? "text-foreground"
-                : inlineSiblingEmpty
-                  ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 text-muted-foreground hover:text-foreground group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
-                  : "text-muted-foreground hover:text-foreground group-hover/hero:opacity-100 group-focus-within/hero:opacity-100",
-              !hasIcon && !open && "opacity-0",
-              !hasIcon && inlineSiblingEmpty && open && "pointer-events-auto",
-              open && "opacity-100",
+                ? "text-foreground hover:bg-accent/70"
+                : "text-muted-foreground opacity-35 hover:bg-accent/70 hover:text-foreground hover:opacity-100 group-hover/hero:opacity-80 group-focus-within/hero:opacity-100",
+              open && "bg-accent/70 opacity-100",
             )}
             data-testid="doc-hero-icon-trigger"
-            size="xs"
+            size="icon-sm"
+            title={t("document.addIconBtn")}
             type="button"
             variant="ghost"
           />
         }
       >
         {hasIcon ? (
-          <SpaceIcon icon={currentIcon} size="xs" tone="mono" />
+          <SpaceIcon icon={currentIcon} size={28} tone="mono" />
         ) : (
-          <>
-            <SparklesIcon className="size-3" />
-            <span>{t("document.addIconBtn")}</span>
-          </>
+          <SparklesIcon className="size-4" />
         )}
       </PopoverTrigger>
       {!isReadOnly && onSelectIcon ? (
@@ -134,14 +127,12 @@ function DocumentIconPickerControl({
 function DocumentStatusPickerControl({
   currentStatus,
   isReadOnly,
-  inlineSiblingEmpty,
   open,
   onOpenChange,
   onSelectStatus,
 }: {
   readonly currentStatus: DocumentStatus | null | undefined;
   readonly isReadOnly: boolean;
-  readonly inlineSiblingEmpty: boolean;
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly onSelectStatus?: ((next: DocumentStatus | null) => void) | undefined;
@@ -152,29 +143,25 @@ function DocumentStatusPickerControl({
 
   const triggerButton = (
     <Button
+      aria-label={hasStatus ? undefined : t("document.addStatusBtn")}
       className={cn(
-        "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
-        !hasStatus &&
-          (inlineSiblingEmpty
-            ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
-            : "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100"),
-        !hasStatus && !open && "opacity-0",
-        !hasStatus && inlineSiblingEmpty && open && "pointer-events-auto",
+        "shrink-0 transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
+        hasStatus
+          ? "h-7 gap-1 px-1.5 text-[11px] text-muted-foreground"
+          : "size-7 p-0 text-muted-foreground opacity-35 hover:opacity-100 group-hover/hero:opacity-80 group-focus-within/hero:opacity-100",
         open && "opacity-100",
       )}
       data-testid="doc-hero-status-trigger"
       disabled={isReadOnly || !onSelectStatus}
-      size="xs"
+      size={hasStatus ? "xs" : "icon-xs"}
+      title={t("document.addStatusBtn")}
       type="button"
       variant="ghost"
     >
       {currentStatus ? (
         <DocumentStatusBadge status={currentStatus} />
       ) : (
-        <>
-          <CheckCircleIcon className="size-3" />
-          <span>{t("document.addStatusBtn")}</span>
-        </>
+        <CheckCircleIcon className="size-3.5" />
       )}
     </Button>
   );
@@ -208,27 +195,18 @@ export function DocumentHeroIdentityControls({
   const hasIcon = Boolean(doc.icon);
   const hasStatus = Boolean(doc.docStatus);
   const isEmpty = !hasIcon && !hasStatus;
-  const isPopoverOpen = iconOpen || statusOpen;
   if (isEmpty && (isReadOnly || !onUpdateIdentity)) {
     return null;
   }
 
   return (
     <div
-      className={cn(
-        "flex items-center gap-1.5 text-xs transition-[opacity,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        isEmpty ? "absolute bottom-full left-0 z-10 flex-wrap pb-0.5" : "shrink-0",
-        isEmpty &&
-          !isPopoverOpen &&
-          "pointer-events-none translate-y-0.5 opacity-0 group-hover/hero:pointer-events-auto group-hover/hero:translate-y-0 group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:translate-y-0 group-focus-within/hero:opacity-100",
-        isEmpty && isPopoverOpen && "pointer-events-auto translate-y-0 opacity-100",
-      )}
+      className="flex shrink-0 items-center gap-1 text-xs"
       data-empty={isEmpty ? "true" : undefined}
       data-testid="doc-hero-identity-controls"
     >
       <DocumentIconPickerControl
         currentIcon={doc.icon}
-        inlineSiblingEmpty={!isEmpty}
         isReadOnly={isReadOnly}
         onOpenChange={setIconOpen}
         onSelectIcon={onUpdateIdentity ? (icon) => onUpdateIdentity({ icon }) : undefined}
@@ -236,7 +214,6 @@ export function DocumentHeroIdentityControls({
       />
       <DocumentStatusPickerControl
         currentStatus={doc.docStatus}
-        inlineSiblingEmpty={!isEmpty}
         isReadOnly={isReadOnly}
         onOpenChange={setStatusOpen}
         onSelectStatus={onUpdateIdentity ? (docStatus) => onUpdateIdentity({ docStatus }) : undefined}

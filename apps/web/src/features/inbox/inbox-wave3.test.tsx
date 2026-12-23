@@ -676,7 +676,13 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         `[data-testid="inbox-row-more-apr:${qBinding.id}"]`,
       );
       expect(moreTrigger).not.toBeNull();
-      expect(moreTrigger?.parentElement?.className).not.toContain("absolute");
+      expect(moreTrigger?.parentElement?.className).toContain("absolute");
+      expect(moreTrigger?.parentElement?.className).toContain("bg-gradient-to-l");
+      expect(moreTrigger?.parentElement?.className).toContain("pointer-events-none");
+      expect(moreTrigger?.parentElement?.className).toContain("opacity-0");
+      expect(moreTrigger?.parentElement?.className).toContain("group-hover/row:opacity-100");
+      expect(moreTrigger?.parentElement?.className).toContain("group-focus-within/row:opacity-100");
+      expect(moreTrigger?.parentElement?.className).toContain("[@media(hover:none)]:opacity-100");
       act(() => {
         moreTrigger!.click();
       });

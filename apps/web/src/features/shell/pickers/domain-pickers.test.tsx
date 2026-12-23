@@ -22,6 +22,7 @@ import { DocumentStatusPicker } from "./DocumentStatusPicker.tsx";
 import { EnumOptionPicker } from "./EnumOptionPicker.tsx";
 import { MemberPicker } from "./MemberPicker.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
+import { SchedulePresetPicker } from "./SchedulePresetPicker.tsx";
 import { SpacePicker } from "./SpacePicker.tsx";
 import { TaskPriorityPicker } from "./TaskPriorityPicker.tsx";
 
@@ -501,5 +502,59 @@ describe("Unified domain pickers (SpacePicker, ProjectPicker, MemberPicker, Docu
     );
     expect(filterChip?.textContent).toContain("j");
     expect(spaceSelected).toEqual([]);
+  });
+
+  it("renders mutually distinct semantic icons for DocumentStatusPicker, SchedulePresetPicker, and TaskPriorityPicker (W2-10)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    rendered = await renderWithApp(
+      <div>
+        <DocumentStatusPicker onChange={() => undefined} open testId="distinct-status" value="active" />
+        <SchedulePresetPicker
+          onSelect={() => undefined}
+          open
+          referenceDate="2026-12-24"
+          testId="distinct-schedule"
+          value="today"
+        />
+        <TaskPriorityPicker mode="popover" onChange={() => undefined} open testId="distinct-prio" value="p1" />
+        <TaskPriorityPicker mode="segmented" onChange={() => undefined} testId="distinct-prio-seg" value="p1" />
+        <TaskPriorityPicker
+          inlineLayout="grid"
+          mode="inline-buttons"
+          onChange={() => undefined}
+          testId="distinct-prio-inline"
+          value="p1"
+        />
+      </div>,
+      { container: harness.container },
+    );
+
+    const statusIcons = Array.from(
+      harness.document.body.querySelectorAll('[data-testid="distinct-status-popover"] [data-status-icon]'),
+    ).map((el) => el.getAttribute("data-status-icon"));
+    expect(statusIcons).toHaveLength(4);
+    expect(new Set(statusIcons).size).toBe(4);
+
+    const scheduleIcons = Array.from(
+      harness.document.body.querySelectorAll('[data-testid="distinct-schedule-popover"] [data-preset-icon]'),
+    ).map((el) => el.getAttribute("data-preset-icon"));
+    expect(scheduleIcons).toHaveLength(5);
+    expect(new Set(scheduleIcons).size).toBe(5);
+
+    const prioIcons = Array.from(
+      harness.document.body.querySelectorAll('[data-testid="distinct-prio-popover"] [data-priority-icon]'),
+    ).map((el) => el.getAttribute("data-priority-icon"));
+    expect(prioIcons).toHaveLength(5);
+    expect(new Set(prioIcons).size).toBe(5);
+
+    const segIcons = Array.from(
+      harness.container.querySelectorAll('[data-testid="distinct-prio-seg"] [data-priority-icon]'),
+    ).map((el) => el.getAttribute("data-priority-icon"));
+    expect(new Set(segIcons).size).toBe(5);
+
+    const inlineIcons = Array.from(
+      harness.container.querySelectorAll('[data-testid="distinct-prio-inline"] [data-priority-icon]'),
+    ).map((el) => el.getAttribute("data-priority-icon"));
+    expect(new Set(inlineIcons).size).toBe(5);
   });
 });

@@ -48,7 +48,7 @@ export function InlineTagEditorCell({
           render={
             <button
               aria-label={t("library.quickEditTagsAria")}
-              className="group/tagbtn flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted disabled:cursor-default"
+              className="group/tagbtn relative flex w-full min-w-0 cursor-pointer items-center rounded px-1 py-0.5 text-left transition-colors hover:bg-muted disabled:cursor-default"
               data-testid={`library-inline-tags-${doc.id}`}
               disabled={isReadOnly}
               type="button"
@@ -65,7 +65,9 @@ export function InlineTagEditorCell({
             />
           </div>
           {!isReadOnly && (
-            <PlusIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
+            <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center rounded-sm bg-gradient-to-l from-muted via-muted/95 to-transparent pl-3 opacity-0 transition-opacity group-hover/tagbtn:opacity-100 group-focus-visible/tagbtn:opacity-100 [@media(hover:none)]:opacity-100">
+              <PlusIcon className="size-3 text-muted-foreground" />
+            </span>
           )}
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-64 p-2.5" density="flush">

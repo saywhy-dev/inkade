@@ -179,10 +179,11 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
       'button[aria-label="Remove property color"]',
     );
     expect(deleteBtn).not.toBeUndefined();
-    expect(deleteBtn?.className).toContain("shrink-0");
-    expect(deleteBtn?.className).not.toContain("absolute");
+    expect(deleteBtn?.className).toContain("absolute");
+    expect(deleteBtn?.className).toContain("right-0");
+    expect(deleteBtn?.className).toContain("bg-gradient-to-l");
     expect(deleteBtn?.className).toContain("md:opacity-0");
-    expect(deleteBtn?.parentElement?.className).toContain("flex");
+    expect(deleteBtn?.parentElement?.className).toContain("relative");
     act(() => {
       deleteBtn?.click();
     });
@@ -236,11 +237,11 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
     );
     const backlinkButton = dom.container.querySelector<HTMLButtonElement>("button.group");
     expect(backlinkButton).not.toBeNull();
-    const backlinkArrow = backlinkButton?.querySelector("svg.shrink-0:last-child");
-    expect(backlinkArrow?.getAttribute("class")).not.toContain("absolute");
-    expect(backlinkArrow?.getAttribute("class")).toContain("opacity-0");
-    expect(backlinkArrow?.getAttribute("class")).toContain("group-hover:opacity-100");
-    expect(backlinkArrow?.getAttribute("class")).toContain("[@media(hover:none)]:opacity-100");
+    const backlinkArrow = backlinkButton?.querySelector<HTMLElement>('[data-slot="backlink-arrow-overlay"]');
+    expect(backlinkArrow?.className).toContain("absolute");
+    expect(backlinkArrow?.className).toContain("opacity-0");
+    expect(backlinkArrow?.className).toContain("group-hover:opacity-100");
+    expect(backlinkArrow?.className).toContain("[@media(hover:none)]:opacity-100");
 
     const relationButton = Array.from(dom.container.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => button.textContent?.includes("Outbound Target"),

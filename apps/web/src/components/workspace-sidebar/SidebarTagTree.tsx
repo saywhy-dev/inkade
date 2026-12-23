@@ -91,7 +91,7 @@ function SidebarSavedViewsGroup({
                     <SpaceIcon color={view.color ?? "slate"} icon={view.icon ?? "Bookmark"} size="xs" tone="mono" />
                     <span className="truncate">{view.name}</span>
                   </button>
-                  <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                  <div className="pointer-events-none absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-r-md bg-gradient-to-l from-sidebar-accent via-sidebar-accent/95 to-transparent pl-5 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                     {onPublishSavedView ? (
                       <Button aria-label={t("garden.publishAction")} className="size-5 text-muted-foreground" onClick={() => onPublishSavedView(view)} size="icon-xs" title={t("garden.publishAction")} type="button" variant="ghost">
                         <GlobeIcon className="size-3" />

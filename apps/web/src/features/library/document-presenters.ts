@@ -143,6 +143,7 @@ export function formatDocumentPriorityLabel(
 export interface AdeSummary {
   readonly total: number;
   readonly waitingCount: number;
+  readonly failedCount: number;
   readonly primaryStatus: AdeThreadStatus;
 }
 
@@ -152,9 +153,11 @@ export function summarizeDocAde(
 ): AdeSummary | null {
   if (!bindings || bindings.length === 0) return null;
   let waitingCount = 0;
+  let failedCount = 0;
   let primaryStatus: AdeThreadStatus = bindings[0]!.status;
   for (const binding of bindings) {
     if (binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) waitingCount += 1;
+    if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) failedCount += 1;
     if (ADE_STATUS_META[binding.status].priority < ADE_STATUS_META[primaryStatus].priority) {
       primaryStatus = binding.status;
     }
@@ -162,6 +165,7 @@ export function summarizeDocAde(
   return {
     total: bindings.length,
     waitingCount,
+    failedCount,
     primaryStatus,
   };
 }

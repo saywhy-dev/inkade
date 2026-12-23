@@ -116,7 +116,7 @@ function SubtaskListRow({
   });
 
   return (
-    <div className="group flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40" data-testid={`task-subtask-row-${subtask.id}`}>
+    <div className="group relative flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40" data-testid={`task-subtask-row-${subtask.id}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Checkbox aria-label={t("tasks.toggleTaskAria", { title: subtask.title })} checked={done} disabled={readonly} onCheckedChange={(checked) => onToggle(subtask, Boolean(checked))} />
         {renaming ? (
@@ -157,7 +157,7 @@ function SubtaskListRow({
         )}
       </div>
       {!readonly && !renaming ? (
-        <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        <div className="pointer-events-none absolute right-1 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-r-md bg-gradient-to-l from-background via-background/95 to-transparent pl-5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:from-muted group-hover:via-muted/95 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
           <Button
             aria-label={t("tasks.subtaskRename")}
             data-testid={`task-subtask-rename-${subtask.id}`}

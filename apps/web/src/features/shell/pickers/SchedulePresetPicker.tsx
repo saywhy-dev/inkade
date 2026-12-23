@@ -1,5 +1,13 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CalendarIcon } from "@inkade/ui/icons";
+import { cn } from "@inkade/ui";
+import {
+  CalendarIcon,
+  CalendarMarkIcon,
+  InboxIcon,
+  MoonIcon,
+  SunIcon,
+  type InkadeIconComponent,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { EnumOptionPicker, type EnumOptionItem } from "./EnumOptionPicker.tsx";
@@ -9,6 +17,17 @@ import {
   type ResolvedSharedSchedulePreset,
   type SharedSchedulePresetId,
 } from "./schedule-presets-shared.ts";
+
+const SCHEDULE_PRESET_ICON_META = {
+  today: { iconName: "sun", Icon: SunIcon, iconClass: "text-warning-text" },
+  tonight: { iconName: "moon", Icon: MoonIcon, iconClass: "text-primary" },
+  tomorrow: { iconName: "calendar-mark", Icon: CalendarMarkIcon, iconClass: "text-info-text" },
+  this_week: { iconName: "calendar", Icon: CalendarIcon, iconClass: "text-foreground/75" },
+  anytime: { iconName: "inbox", Icon: InboxIcon, iconClass: "text-muted-foreground" },
+} as const satisfies Record<
+  SharedSchedulePresetId,
+  { readonly iconName: string; readonly Icon: InkadeIconComponent; readonly iconClass: string }
+>;
 
 export interface SchedulePresetPickerProps {
   readonly referenceDate: string;
@@ -56,11 +75,18 @@ export function SchedulePresetPicker({
     const allowed = presetIds ? new Set(presetIds) : null;
     return SHARED_SCHEDULE_PRESET_META.filter((item) => !allowed || allowed.has(item.id)).map((item) => {
       const resolved = resolveSharedSchedulePreset(item.id, referenceDate);
+      const { iconName, Icon, iconClass } = SCHEDULE_PRESET_ICON_META[item.id];
       return {
         value: item.id,
         label: t(item.labelKey),
         description: resolved.scheduledDate ?? undefined,
-        leading: <CalendarIcon className="size-3 text-muted-foreground" />,
+        leading: (
+          <Icon
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0", iconClass)}
+            data-preset-icon={iconName}
+          />
+        ),
         dataAttributes: { "data-schedule-preset": item.id },
       };
     });

@@ -132,12 +132,84 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     expect(iconClass).not.toMatch(/dark:text-(?:amber|indigo|teal)-/);
 
     const peekBtn = container.querySelector<HTMLElement>('[data-testid="library-list-row-peek-doc_touch_pill"]');
+    const peekOverlay = peekBtn?.parentElement;
+    expect(peekBtn).not.toBeNull();
     expect(peekBtn?.className).not.toContain("absolute");
-    expect(peekBtn?.className).toContain("shrink-0");
-    expect(peekBtn?.className).toContain("pointer-events-none");
-    expect(peekBtn?.className).toContain("group-hover/row:opacity-100");
-    expect(peekBtn?.className).toContain("group-hover/row:pointer-events-auto");
-    expect(peekBtn?.className).toContain("[@media(hover:none)]:opacity-100");
+    expect(peekBtn?.className).not.toContain("pointer-events-auto");
+    expect(peekOverlay?.className).not.toContain("shrink-0");
+    expect(peekOverlay?.className).toContain("absolute");
+    expect(peekOverlay?.className).toContain("bg-gradient-to-l");
+    expect(peekOverlay?.className).toContain("pointer-events-none");
+    expect(peekOverlay?.className).toContain("opacity-0");
+    expect(peekOverlay?.className).toContain("group-hover/row:opacity-100");
+    expect(peekOverlay?.className).toContain("group-hover/row:pointer-events-auto");
+    expect(peekOverlay?.className).toContain("group-focus-within/row:opacity-100");
+    expect(peekOverlay?.className).toContain("[@media(hover:none)]:opacity-100");
+  });
+
+  it("D3: hides ADE tag on normal sessions and shows minimal semantic StatusDot only for waiting_input or failed", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const renderWithAde = async (
+      ade: { total: number; waitingCount: number; failedCount: number; primaryStatus: "running" | "waiting_input" | "failed" | "completed" },
+    ) => {
+      await rendered?.unmount();
+      const card = presentLibraryCard({ doc: DOC, space: SPACE, ade, priorityField: null });
+      rendered = await renderWithApp(
+        <LibraryListRowItem
+          card={card}
+          contextMenuItems={[...CONTEXT_ITEMS]}
+          displayOptions={DISPLAY_OPTIONS}
+          hasAnyBulkSelected={false}
+          isBulkSelected={false}
+          isCompact={false}
+          onSelectRow={() => undefined}
+          onToggleSelection={() => undefined}
+          rowRef={() => undefined}
+          virtualIndex={0}
+          virtualStart={0}
+        />,
+      );
+      return rendered.container;
+    };
+
+    const runningContainer = await renderWithAde({
+      total: 2,
+      waitingCount: 0,
+      failedCount: 0,
+      primaryStatus: "running",
+    });
+    expect(runningContainer.querySelector('[data-testid="library-row-ade-attention-dot"]')).toBeNull();
+    expect(runningContainer.textContent).not.toContain("2 sessions");
+
+    const waitingContainer = await renderWithAde({
+      total: 2,
+      waitingCount: 1,
+      failedCount: 0,
+      primaryStatus: "waiting_input",
+    });
+    const waitingDot = waitingContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
+    expect(waitingDot?.getAttribute("data-tone")).toBe("warning");
+    expect(waitingDot?.getAttribute("aria-label")).toBe("1 waiting");
+
+    const failedContainer = await renderWithAde({
+      total: 2,
+      waitingCount: 0,
+      failedCount: 1,
+      primaryStatus: "running",
+    });
+    const failedDot = failedContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
+    expect(failedDot?.getAttribute("data-tone")).toBe("danger");
+    expect(failedDot?.getAttribute("aria-label")).toBe("1 failed");
+
+    const bothContainer = await renderWithAde({
+      total: 3,
+      waitingCount: 1,
+      failedCount: 2,
+      primaryStatus: "waiting_input",
+    });
+    const bothDot = bothContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
+    expect(bothDot?.getAttribute("data-tone")).toBe("warning");
+    expect(bothDot?.getAttribute("aria-label")).toBe("1 waiting · 2 failed");
   });
 
   it("renders PinIcon for pinned docs, preserves >= / > / -> in excerpts, and formats compact dates", async () => {
