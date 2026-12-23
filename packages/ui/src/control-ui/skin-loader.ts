@@ -26,17 +26,8 @@ async function importSkinStylesheet(skinId: InkadeSkinId): Promise<void> {
     case "minimal":
       await import("./skins/minimal.ts");
       return;
-    case "modern-apple":
-      await import("./skins/modern-apple.ts");
-      return;
     case "linear":
       await import("./skins/linear.ts");
-      return;
-    case "mastra":
-      await import("./skins/mastra.ts");
-      return;
-    case "rig":
-      await import("./skins/rig.ts");
       return;
   }
 }

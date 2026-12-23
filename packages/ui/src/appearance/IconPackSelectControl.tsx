@@ -32,9 +32,7 @@ type IconPackSettingsKey =
   | "settings.iconPackLucide"
   | "settings.iconPackTagLucide"
   | "settings.iconPackPhosphor"
-  | "settings.iconPackTagPhosphor"
-  | "settings.iconPackPixel"
-  | "settings.iconPackTagPixel";
+  | "settings.iconPackTagPhosphor";
 
 export interface IconPackMetaEntry {
   readonly labelKey: IconPackSettingsKey;
@@ -62,14 +60,6 @@ export const INKADE_ICON_PACK_META: Readonly<Record<InkadeIconPackId, IconPackMe
     labelKey: "settings.iconPackPhosphor",
     tagKey: "settings.iconPackTagPhosphor",
     swatch: { backgroundColor: "#16a34a" },
-  },
-  pixel: {
-    labelKey: "settings.iconPackPixel",
-    tagKey: "settings.iconPackTagPixel",
-    swatch: {
-      background: "linear-gradient(135deg, #000080 50%, #008080 50%)",
-      borderRadius: "1px",
-    },
   },
 };
 

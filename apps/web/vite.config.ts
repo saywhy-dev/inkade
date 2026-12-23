@@ -314,13 +314,6 @@ function resolveIconManualChunk(normalized: string): string | undefined {
     return "icon-pack-phosphor";
   }
   if (
-    normalized.includes("/packages/ui/src/icons/packs/pixel.") ||
-    normalized.includes("/packages/ui/src/icons/PixelCustomIcons.") ||
-    normalized.includes("node_modules/pixelarticons/")
-  ) {
-    return "icon-pack-pixel";
-  }
-  if (
     normalized.includes("/packages/ui/src/icons/packs/solar-duotone.") ||
     (normalized.includes("node_modules/@solar-icons/react/dist/icons/bold-duotone/") &&
       !/\/bold-duotone\/(?:calendar|chat-square-code|checklist-minimalistic|inbox|library|plug-circle)\./.test(

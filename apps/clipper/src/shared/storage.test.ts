@@ -181,6 +181,27 @@ describe("@inkade/clipper shared storage", () => {
     expect(reloaded.aiProvider.apiKey).toBe("sk-ant-secret");
   });
 
+  test("loadClipperSettings falls back all 7 removed skin IDs to inkade and pixel icon pack to auto", async () => {
+    activeWebExt = installWebExtMock();
+    for (const removedSkin of [
+      "sketch",
+      "xp",
+      "windows-98",
+      "cuicui",
+      "modern-apple",
+      "mastra",
+      "rig",
+    ] as const) {
+      activeWebExt.sync.store[CLIPPER_STORAGE_KEY] = {
+        uiSkinId: removedSkin,
+        iconPackPreference: "pixel",
+      };
+      const loaded = await loadClipperSettings();
+      expect(loaded.uiSkinId).toBe("inkade");
+      expect(loaded.iconPackPreference).toBe("auto");
+    }
+  });
+
   test("hosted webpages never read or write clipper settings/secrets through window.localStorage", async () => {
     activeWebExt = installWebExtMock();
     // A page-owned localStorage holding attacker-controlled values for the clipper keys.

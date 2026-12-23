@@ -41,8 +41,6 @@ const FORBIDDEN_INJECTED_MARKERS = [
   "diffArrays",
   "inkade-icon--lucide",
   "inkade-icon--phosphor",
-  "inkade-icon--pixel",
-  "PixelBoldGlyph",
   "cl100k_base",
   "tiptap-editor",
   "prosemirror-view",

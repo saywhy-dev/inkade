@@ -2,8 +2,6 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { PopupCloseButton, popupBackdropStyle } from "@ctrl-ui/react/popup-parts";
-import { skinAdornment } from "@ctrl-ui/react/skin";
-import { useSkin } from "@ctrl-ui/react/skin-provider";
 import {
   Dialog as CuDialog,
   DialogBody as CuDialogBody,
@@ -97,7 +95,6 @@ export function DialogPopup({
   children,
   ...props
 }: DialogPopupProps): React.ReactElement {
-  const skin = useSkin();
   const labels = useControlUiLabels();
   const modal = useContext(DialogModalContext);
   const { scopeAttrs, modalDepth } = useInkadePortalScope({ anchor, paperSepia });
@@ -139,7 +136,6 @@ export function DialogPopup({
         )}
         style={popupStyle}
       >
-        {skinAdornment(skin, "dialog", "titlebar", {})}
         <InkadeModalDepthContext value={modalDepth + 1}>{children}</InkadeModalDepthContext>
         {showCloseButton ? (
           <DialogPrimitive.Close

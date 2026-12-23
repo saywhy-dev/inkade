@@ -230,9 +230,17 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(state.iconPackPreference).toBe("auto");
   });
 
-  test("rehydrate falls back removed W1-03a skin IDs to inkade even when in-memory skin is linear", async () => {
+  test("rehydrate falls back all 7 removed skin IDs to inkade and removed pixel icon pack to auto even from non-default memory state", async () => {
     const { store } = installMemoryDom(false);
-    for (const removedSkin of ["sketch", "xp", "windows-98", "cuicui"] as const) {
+    for (const removedSkin of [
+      "sketch",
+      "xp",
+      "windows-98",
+      "cuicui",
+      "modern-apple",
+      "mastra",
+      "rig",
+    ] as const) {
       resetPreferencesStoreForTests();
       usePreferencesStore.getState().setUiSkinId("linear");
       expect(usePreferencesStore.getState().uiSkinId).toBe("linear");
@@ -246,14 +254,28 @@ describe("apps/web unified Zustand preferences store", () => {
       await usePreferencesStore.persist.rehydrate();
       expect(usePreferencesStore.getState().uiSkinId).toBe("inkade");
     }
+
+    // Cold-start + rehydrate for deprecated pixel icon pack
+    resetPreferencesStoreForTests();
+    usePreferencesStore.getState().setIconPackPreference("phosphor");
+    expect(usePreferencesStore.getState().iconPackPreference).toBe("phosphor");
+    store.set(
+      USER_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        state: { iconPackPreference: "pixel" },
+      }),
+    );
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().iconPackPreference).toBe("auto");
   });
 
   test("persists iconPackPreference and falls back to auto on invalid stored values", async () => {
     const { store } = installMemoryDom(false);
 
     expect(usePreferencesStore.getState().iconPackPreference).toBe("auto");
-    usePreferencesStore.getState().setPreviewIconPackPreference("pixel");
-    expect(usePreferencesStore.getState().previewIconPackPreference).toBe("pixel");
+    usePreferencesStore.getState().setPreviewIconPackPreference("solar-duotone");
+    expect(usePreferencesStore.getState().previewIconPackPreference).toBe("solar-duotone");
 
     usePreferencesStore.getState().setIconPackPreference("lucide");
     expect(usePreferencesStore.getState().iconPackPreference).toBe("lucide");

@@ -372,7 +372,7 @@ describe("AgendaEventPopover title editing guard", () => {
     const handle = await renderWithApp(
       <InkadeSkinBoundary skin={linearSkin}>
         <InkadePaperScopeProvider sepia>
-          <div data-icon-pack="pixel" data-skin="linear">
+          <div data-icon-pack="lucide" data-skin="linear">
             <button data-testid="skin-anchor-btn" type="button">
               Anchor
             </button>
@@ -403,7 +403,7 @@ describe("AgendaEventPopover title editing guard", () => {
       await handle.rerender(
         <InkadeSkinBoundary skin={linearSkin}>
           <InkadePaperScopeProvider sepia>
-            <div data-icon-pack="pixel" data-skin="linear">
+            <div data-icon-pack="lucide" data-skin="linear">
               <button data-testid="skin-anchor-btn" type="button">
                 Anchor
               </button>
@@ -433,7 +433,7 @@ describe("AgendaEventPopover title editing guard", () => {
       expect(portalHost).not.toBeNull();
       expect(portalHost?.getAttribute("data-skin")).toBe("linear");
       expect(portalHost?.getAttribute("data-fixed-light")).toBeNull();
-      expect(portalHost?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(portalHost?.getAttribute("data-icon-pack")).toBe("lucide");
       expect(portalHost?.classList.contains("inkade-paper-sepia")).toBe(true);
       expect(portalHost?.getAttribute("data-inkade-ui-overlay")).toBe("true");
     } finally {

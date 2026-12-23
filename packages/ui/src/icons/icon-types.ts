@@ -5,8 +5,7 @@ export type InkadeIconPackId =
   | "solar-linear"
   | "solar-duotone"
   | "lucide"
-  | "phosphor"
-  | "pixel";
+  | "phosphor";
 
 export type InkadeIconPackPreference = "auto" | InkadeIconPackId;
 

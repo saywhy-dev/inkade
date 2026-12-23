@@ -42,14 +42,6 @@ const ATTRIBUTION_ITEMS: readonly AttributionSpec[] = [
     repoUrl: "https://github.com/phosphor-icons/react",
   },
   {
-    key: "pixelart",
-    titleKey: "settings.openSourcePixelTitle",
-    descKey: "settings.openSourcePixelDesc",
-    badgeKey: "settings.openSourceMitBadge",
-    badgeVariant: "secondary",
-    repoUrl: "https://github.com/halfmage/pixelarticons",
-  },
-  {
     key: "kubai",
     titleKey: "settings.openSourceKubaiTitle",
     descKey: "settings.openSourceKubaiDesc",

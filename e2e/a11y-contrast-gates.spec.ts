@@ -163,10 +163,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     const auditedSkins = [
       "inkade",
       "minimal",
-      "modern-apple",
       "linear",
-      "mastra",
-      "rig",
     ] as const;
     const routes = ["/settings/appearance", "/library", `/docs/${doc.id}`] as const;
     const failures: Array<{ skin: string; route: string; theme: string; violations: FormattedViolation[] }> = [];

@@ -15,13 +15,12 @@ import {
 import { IconPackProvider, loadIconPack } from "./packs.tsx";
 
 describe("Inkade switchable icon pack engine", () => {
-  it("loads all 5 icon packs with 100% catalog key symmetry", async () => {
+  it("loads all 4 icon packs with 100% catalog key symmetry", async () => {
     expect(INKADE_ICON_PACK_IDS).toEqual([
       "solar-linear",
       "solar-duotone",
       "lucide",
       "phosphor",
-      "pixel",
     ]);
 
     for (const packId of INKADE_ICON_PACK_IDS) {
@@ -40,13 +39,11 @@ describe("Inkade switchable icon pack engine", () => {
     expect(resolveEffectiveIconPackId("auto", "inkade")).toBe("solar-linear");
     expect(resolveEffectiveIconPackId("auto", "minimal")).toBe("lucide");
     expect(resolveEffectiveIconPackId("auto", "linear")).toBe("lucide");
-    expect(resolveEffectiveIconPackId("auto", "modern-apple")).toBe("solar-duotone");
-    expect(resolveEffectiveIconPackId("auto", "mastra")).toBe("lucide");
-    expect(resolveEffectiveIconPackId("pixel", "linear")).toBe("pixel");
-    expect(resolveEffectiveIconPackId("lucide", "rig")).toBe("lucide");
+    expect(resolveEffectiveIconPackId("phosphor", "linear")).toBe("phosphor");
+    expect(resolveEffectiveIconPackId("lucide", "inkade")).toBe("lucide");
   });
 
-  it("falls back to solar-linear without a provider and switches semantic + Control UI icons synchronously across all 5 packs", async () => {
+  it("falls back to solar-linear without a provider and switches semantic + Control UI icons synchronously across all 4 packs", async () => {
     const defaultHtml = renderToStaticMarkup(<SearchIcon className="size-4" />);
     expect(defaultHtml).toContain("inkade-icon--solar-linear");
     expect(defaultHtml).toContain('aria-hidden="true"');
@@ -75,18 +72,7 @@ describe("Inkade switchable icon pack engine", () => {
     }
   });
 
-  it("renders crisp pixel geometry and clean duotone emphasis without leaking custom props to SVG DOM", async () => {
-    const pixelPack = await loadIconPack("pixel");
-    const pixelHtml = renderToStaticMarkup(
-      <IconPackProvider initialPack={pixelPack} packId="pixel">
-        <SearchIcon className="size-4" duotone size={18} />
-        <Heading1Icon className="size-4" />
-      </IconPackProvider>,
-    );
-    expect(pixelHtml).toContain('shape-rendering="crispEdges"');
-    expect(pixelHtml).toContain("inkade-icon--pixel");
-    expect(pixelHtml).not.toContain("duotone=");
-
+  it("renders clean duotone emphasis without leaking custom props to SVG DOM", async () => {
     const solarPack = await loadIconPack("solar-linear");
     const navDuotoneHtml = renderToStaticMarkup(
       <IconPackProvider initialPack={solarPack} packId="solar-linear">

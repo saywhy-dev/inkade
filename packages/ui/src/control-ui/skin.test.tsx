@@ -64,10 +64,7 @@ describe("Control UI skin contract", () => {
     expect(INKADE_SKIN_IDS).toEqual([
       "inkade",
       "minimal",
-      "modern-apple",
       "linear",
-      "mastra",
-      "rig",
     ]);
   });
 
@@ -99,7 +96,7 @@ function readResolvedStylesheet(file: string): string {
 }
 
 describe("Control UI closed stylesheet", () => {
-  it("control-ui.css imports only core recipes + default inkade skin while all-skins.css aggregates the 5 lazy skins", () => {
+  it("control-ui.css imports only core recipes + default inkade skin while all-skins.css aggregates the 2 lazy skins", () => {
     const rawCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
     const allSkinsCss = readFileSync(join(controlUiDir, "all-skins.css"), "utf8");
     const css = readResolvedStylesheet("control-ui.css");
@@ -154,7 +151,6 @@ describe("Control UI closed stylesheet", () => {
     }
     expect(css).toContain("pointer-events: none");
     expect(css).toContain("[data-ending-style]");
-    expect(css).toContain('[data-skin="modern-apple"][data-skin]');
     expect(skinBlock).toContain("--cui-field-shadow: none;");
     expect(skinBlock).not.toContain("--cui-field-shadow: 0 0 0 1px");
     expect(skinBlock).toContain('[data-inkade-field="surface"]');
@@ -290,11 +286,11 @@ describe("Control UI lazy skin loader", () => {
   });
 
   it("preloads skins on demand without throwing and loads every registered skin cleanly", async () => {
-    preloadControlUiSkinCss("mastra");
-    await loadControlUiSkinCss("mastra");
-    expect(isControlUiSkinLoaded("mastra")).toBe(true);
+    preloadControlUiSkinCss("minimal");
+    await loadControlUiSkinCss("minimal");
+    expect(isControlUiSkinLoaded("minimal")).toBe(true);
 
-    for (const skinId of ["minimal", "modern-apple", "linear", "rig"] as const) {
+    for (const skinId of ["minimal", "linear"] as const) {
       await loadControlUiSkinCss(skinId);
       expect(isControlUiSkinLoaded(skinId)).toBe(true);
     }
@@ -359,11 +355,10 @@ describe("InkadeSkinBoundary DOM scope", () => {
   it("auto-loads non-default skins on mount and switch", async () => {
     const container = dom.window.document.getElementById("root") as HTMLElement;
     const root = createRoot(container);
-    expect(isControlUiSkinLoaded("mastra")).toBe(false);
-    expect(isControlUiSkinLoaded("rig")).toBe(false);
+    expect(isControlUiSkinLoaded("minimal")).toBe(false);
     expect(isControlUiSkinLoaded("linear")).toBe(false);
 
-    const flushSkinLoad = async (skinId: "mastra" | "rig" | "linear"): Promise<void> => {
+    const flushSkinLoad = async (skinId: "minimal" | "linear"): Promise<void> => {
       for (let i = 0; i < 20 && !isControlUiSkinLoaded(skinId); i += 1) {
         await new Promise((resolveTick) => setTimeout(resolveTick, 5));
       }
@@ -371,29 +366,16 @@ describe("InkadeSkinBoundary DOM scope", () => {
 
     act(() => {
       root.render(
-        <InkadeSkinBoundary skin={createInkadeSkin({ id: "mastra" })}>
-          <span data-testid="mastra-child">mastra-ready</span>
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "minimal" })}>
+          <span data-testid="minimal-child">minimal-ready</span>
         </InkadeSkinBoundary>,
       );
     });
     await act(async () => {
-      await flushSkinLoad("mastra");
+      await flushSkinLoad("minimal");
     });
-    expect(isControlUiSkinLoaded("mastra")).toBe(true);
-    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("mastra");
-
-    act(() => {
-      root.render(
-        <InkadeSkinBoundary skin={createInkadeSkin({ id: "rig" })}>
-          <span data-testid="rig-child">rig-ready</span>
-        </InkadeSkinBoundary>,
-      );
-    });
-    await act(async () => {
-      await flushSkinLoad("rig");
-    });
-    expect(isControlUiSkinLoaded("rig")).toBe(true);
-    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("rig");
+    expect(isControlUiSkinLoaded("minimal")).toBe(true);
+    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("minimal");
 
     act(() => {
       root.render(
@@ -605,8 +587,6 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
     const cardSkinFiles = [
       "control-ui/inkade-skin.css",
       "vendor/skins/linear/linear-surfaces.css",
-      "vendor/skins/mastra/skin.css",
-      "vendor/skins/modern-apple/modern-apple-surfaces.css",
     ];
     for (const file of cardSkinFiles) {
       const css = readUiFile(file);
@@ -619,9 +599,9 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
     expect(inkadeSkinCss).toContain('[data-control-family="card"][data-slot="root"][data-elevation="raised"]');
     expect(inkadeSkinCss).toContain("--cui-card-shadow: var(--skin-elevation-shadow);");
     expect(inkadeSkinCss).not.toMatch(/\[data-control-family="card"\]\[data-slot="root"\]\s*\{[^}]*--skin-surface-shadow/);
-    for (const file of cardSkinFiles.slice(1, 3)) {
-      expect(readUiFile(file)).toMatch(/--cui-card-border-width\s*:\s*var\(--control-rim-width/);
-    }
+    expect(readUiFile("vendor/skins/linear/linear-surfaces.css")).toMatch(
+      /--cui-card-border-width\s*:\s*var\(--control-rim-width/,
+    );
 
     const darkBlockMatch = /\.dark\[data-skin="inkade"\][^{]*\{([\s\S]*?)\n\}/.exec(inkadeSkinCss);
     expect(darkBlockMatch?.[1]).toBeTruthy();
@@ -713,7 +693,7 @@ function parseChipTextToken(cls: string, dark: boolean): string {
 }
 
 describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", () => {
-  it("meets >= 4.5:1 WCAG AA for all 10 hues across 6 skins, light, dark, light-dimmed, sepia, and modern-apple dark popover", () => {
+  it("meets >= 4.5:1 WCAG AA for all 10 hues across 3 skins, light, dark, light-dimmed, and sepia", () => {
     const surfacesCss = readFileSync(join(repoRoot, "packages/ui/src/theme/tokens-surfaces.css"), "utf8");
     const rootBlock = /^:root\s*\{([\s\S]*?)\n\}/m.exec(surfacesCss)?.[1] ?? "";
     const darkBlock = /^\.dark\s*\{([\s\S]*?)\n\}/m.exec(surfacesCss)?.[1] ?? "";
@@ -770,7 +750,7 @@ describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", (
       }
     }
 
-    expect(cases.some((c) => c.label === "modern-apple:dark:--popover")).toBe(true);
+    expect(cases.some((c) => c.label === "linear:dark:--popover")).toBe(true);
     expect(cases.some((c) => c.label.startsWith("light-dimmed:"))).toBe(true);
     expect(cases.some((c) => c.label.startsWith("sepia-light:"))).toBe(true);
 
@@ -817,9 +797,7 @@ describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", (
     expect(baseCss).not.toContain(
       ':where([data-control-family="button"][data-control="true"][data-variant="surface"]:not([data-tone="danger"])[data-inkade-variant="secondary"])',
     );
-    expect(baseCss).toContain('[data-skin="rig"] *');
     expect(baseCss).toContain('[data-variant="inverse"][data-control-family="toolbar"] *');
-    expect(baseCss).toContain("--cui-button-border-width: 0px;");
   });
 
   it("enforces L1 pill scale, semantic boundary tokens, same-layer --pill-radius across remaining skins, and scoped Button/Input heights", () => {
@@ -907,8 +885,6 @@ describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", (
 
     const expectedSkins: ReadonlyArray<readonly [string, string]> = [
       ["vendor/skins/linear/linear-surfaces.css", "9999px"],
-      ["vendor/skins/mastra/skin.css", "calc(var(--radius) * 1.75)"],
-      ["vendor/skins/rig/skin.css", "0px"],
     ];
     for (const [rel, expectedVal] of expectedSkins) {
       const layer = extractComponentsLayer(readUi(rel));

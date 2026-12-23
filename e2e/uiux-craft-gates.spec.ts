@@ -10,10 +10,7 @@ import {
 const ALL_SKINS = [
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-  "mastra",
-  "rig",
 ] as const;
 
 interface WindowWithClsTracking extends Window {

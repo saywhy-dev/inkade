@@ -130,7 +130,7 @@ async function buildExtensionUiPages(): Promise<void> {
     minify: !isDev,
     plugins: [
       {
-        // Extension UI pages compile all 10 skins statically into `styles.css` via
+        // Extension UI pages compile all 3 skins statically into `styles.css` via
         // `@inkade/ui/control-ui/all-skins.css`. Replace the Vite-oriented lazy CSS
         // loader with an eager no-op so Bun.build emits zero orphaned skin CSS/JS chunks.
         name: "clipper-static-skins",

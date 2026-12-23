@@ -11,6 +11,7 @@ import {
   type UserPreferencesPatch,
 } from "@inkade/core";
 import {
+  DEFAULT_INKADE_ICON_PACK_PREFERENCE,
   DEFAULT_INKADE_SKIN_ID,
   isInkadeIconPackPreference,
   isInkadeSkinId,
@@ -185,7 +186,7 @@ export function mergePersistedPreferencesState(
     uiSkinId: isInkadeSkinId(raw.uiSkinId) ? raw.uiSkinId : DEFAULT_INKADE_SKIN_ID,
     iconPackPreference: isInkadeIconPackPreference(raw.iconPackPreference)
       ? raw.iconPackPreference
-      : currentState.iconPackPreference,
+      : DEFAULT_INKADE_ICON_PACK_PREFERENCE,
     typesetPreset: isTypesetPreset(raw.typesetPreset)
       ? raw.typesetPreset
       : currentState.typesetPreset,

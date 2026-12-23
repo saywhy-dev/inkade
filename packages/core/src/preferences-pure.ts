@@ -66,10 +66,7 @@ export type SidebarMode = (typeof SIDEBAR_MODES.values)[number];
 export const UI_SKIN_IDS = /*#__PURE__*/ defineLiteralSet([
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-  "mastra",
-  "rig",
 ]);
 export type UiSkinIdPref = (typeof UI_SKIN_IDS.values)[number];
 
@@ -79,7 +76,6 @@ export const ICON_PACK_PREFERENCES = /*#__PURE__*/ defineLiteralSet([
   "solar-duotone",
   "lucide",
   "phosphor",
-  "pixel",
 ]);
 export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES.values)[number];
 

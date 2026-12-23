@@ -138,7 +138,7 @@
 
 /* Highlighted popup/command/menu/select items must force descendant utility text colors
    (.text-foreground, .text-muted-foreground, .text-primary) to inherit the skin's highlight foreground
-   so skins that paint highlighted rows with var(--primary) (modern-apple) keep WCAG AA contrast. */
+   so highlighted rows keep WCAG AA contrast across all skins. */
 [data-skin]
   [data-control-family="popup"][data-popup-part="item"]:is(
     [data-highlighted],
@@ -268,15 +268,6 @@
 
 [data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] [data-control-family="tabs"][data-slot="indicator"] {
   display: none;
-}
-
-/* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent.
- * Tripled [data-skin] specificity stays load-order-independent when skin CSS chunks load lazily. */
-[data-skin="modern-apple"][data-skin][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 3.5%, var(--background));
-}
-.dark [data-skin="modern-apple"][data-skin][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
 }
 
 /* Concentric nested-radius binding on Control UI embedded cards using container radius when available. */

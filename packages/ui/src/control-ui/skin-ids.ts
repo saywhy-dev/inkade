@@ -1,10 +1,7 @@
 export const INKADE_SKIN_IDS = [
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-  "mastra",
-  "rig",
 ] as const;
 
 export type InkadeSkinId = (typeof INKADE_SKIN_IDS)[number];

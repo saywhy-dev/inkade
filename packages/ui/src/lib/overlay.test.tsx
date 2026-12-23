@@ -309,7 +309,7 @@ describe("useOverlayDismiss", () => {
   });
 
   it("propagates data-skin, data-icon-pack, data-inkade-ui-overlay, inkade-paper-sepia, and modal-safe z-index through InkadePortal, useSkinScopeAttributes, and all Control UI overlay adapters", async () => {
-    await loadIconPack("pixel");
+    await loadIconPack("lucide");
     const container = dom.window.document.getElementById("root") as HTMLElement;
     activeRoot = createRoot(container);
     const linearSkin = createInkadeSkin({ id: "linear" });
@@ -322,7 +322,7 @@ describe("useOverlayDismiss", () => {
 
     act(() => {
       activeRoot!.render(
-        <IconPackProvider packId="pixel">
+        <IconPackProvider packId="lucide">
           <SkinProvider skin={linearSkin}>
             <InkadePaperScopeProvider>
               <ScopeReader />
@@ -402,7 +402,7 @@ describe("useOverlayDismiss", () => {
 
     expect(capturedAttrs).toEqual({
       "data-skin": "linear",
-      "data-icon-pack": "pixel",
+      "data-icon-pack": "lucide",
       "data-inkade-ui-overlay": "true",
       className: "inkade-paper-sepia",
     });
@@ -425,7 +425,7 @@ describe("useOverlayDismiss", () => {
       expect(node).not.toBeNull();
       expect(node?.getAttribute("data-skin")).toBe("linear");
       expect(node?.getAttribute("data-fixed-light")).toBeNull();
-      expect(node?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(node?.getAttribute("data-icon-pack")).toBe("lucide");
       expect(node?.getAttribute("data-inkade-ui-overlay")).toBe("true");
       expect(node?.classList.contains("inkade-paper-sepia")).toBe(true);
     }
@@ -434,7 +434,7 @@ describe("useOverlayDismiss", () => {
     const toastViewport = dom.window.document.querySelector('[data-popup-kind="toast"][data-slot="viewport"]');
     expect(toastViewport?.getAttribute("data-skin")).toBe("linear");
     expect(toastViewport?.getAttribute("data-fixed-light")).toBeNull();
-    expect(toastViewport?.getAttribute("data-icon-pack")).toBe("pixel");
+    expect(toastViewport?.getAttribute("data-icon-pack")).toBe("lucide");
     expect(toastViewport?.classList.contains("inkade-paper-sepia")).toBe(true);
     toastManager.close("non-existent");
 
@@ -661,13 +661,13 @@ describe("useOverlayDismiss", () => {
   });
 
   it("propagates TooltipPrimitive.Portal attrs, defaults MenuSubPopup inline-end & MenuPopup start, and scopes triggerless dialogs via anchor/provider", async () => {
-    const iconPack = await loadIconPack("pixel");
+    const iconPack = await loadIconPack("lucide");
     const linearSkin = createInkadeSkin({ id: "linear" });
     const sepiaAnchor = dom.window.document.createElement("div");
     sepiaAnchor.className = "inkade-paper-sepia";
     sepiaAnchor.setAttribute("data-skin", "linear");
     sepiaAnchor.setAttribute("data-fixed-light", "true");
-    sepiaAnchor.setAttribute("data-icon-pack", "pixel");
+    sepiaAnchor.setAttribute("data-icon-pack", "lucide");
     dom.window.document.body.appendChild(sepiaAnchor);
 
     const container = dom.window.document.getElementById("root") as HTMLElement;
@@ -676,7 +676,7 @@ describe("useOverlayDismiss", () => {
     try {
       act(() => {
         activeRoot!.render(
-          <IconPackProvider initialPack={iconPack} packId="pixel">
+          <IconPackProvider initialPack={iconPack} packId="lucide">
             <SkinProvider skin={linearSkin}>
               <InkadePaperScopeProvider sepia>
                 <TooltipProvider>
@@ -732,7 +732,7 @@ describe("useOverlayDismiss", () => {
       const tooltipPortal = tooltipPositioner?.parentElement;
       expect(tooltipPortal?.getAttribute("data-skin")).toBe("linear");
       expect(tooltipPortal?.getAttribute("data-fixed-light")).toBeNull();
-      expect(tooltipPortal?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(tooltipPortal?.getAttribute("data-icon-pack")).toBe("lucide");
       expect(tooltipPortal?.classList.contains("inkade-paper-sepia")).toBe(true);
 
       const menuPopup = dom.window.document.querySelector('[data-testid="default-menu-popup"]');
@@ -743,7 +743,7 @@ describe("useOverlayDismiss", () => {
 
       act(() => {
         activeRoot!.render(
-          <IconPackProvider initialPack={iconPack} packId="pixel">
+          <IconPackProvider initialPack={iconPack} packId="lucide">
             <SkinProvider skin={linearSkin}>
               <ConfirmActionDialog
                 anchor={sepiaAnchor}

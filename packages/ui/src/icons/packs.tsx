@@ -32,10 +32,6 @@ async function importIconPackModule(packId: InkadeIconPackId): Promise<InkadeIco
       const mod = await import("./packs/phosphor.ts");
       return mod.phosphorPack;
     }
-    case "pixel": {
-      const mod = await import("./packs/pixel.ts");
-      return mod.pixelPack;
-    }
   }
 }
 

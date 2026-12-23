@@ -79,7 +79,7 @@ AI-assisted research and engineering work is split between two broken extremes:
 | **Process Memory Safety** | **Owner-Attested Guidance (5 SQLite triggers)** | Unverified prompt docs | Unverified prompt docs |
 | **Offline Sync Engine** | **Sync V4 `wa-sqlite` / `expo-sqlite` (zero COOP/COEP, TLA+)** | Cloud-first or proprietary sync | File-sync tools |
 | **Interactive Artifacts** | **Zero-cookie `*.sandbox` origin + CSP + live theme sync** | None or same-origin | Local scripts |
-| **UI Customization** | **10 pure-CSS skins × 5 icon packs (242 glyphs)** | Light / Dark | Community CSS |
+| **UI Customization** | **3 pure-CSS skins × 4 icon packs (242 glyphs)** | Light / Dark | Community CSS |
 
 ---
 
@@ -182,8 +182,8 @@ Turn canonical Markdown (with Shiki code fences and Mermaid diagrams) directly i
 
 <img alt="Inkade 16:9 Presentation Mode with Mermaid diagram and isolated speaker notes drawer" src="./docs/assets/showcase/presentation-mode.png" width="100%" />
 
-### 10 Pure-CSS Skins × 5 Open-Licensed Semantic Icon Packs
-Switch visual identity live with zero page reloads and strict L1 layout invariants. Combine **10 pure-CSS skins** (`inkade`, `minimal`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) with **5 semantic icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` — **242 symmetric glyphs**, skin-linked `Auto` defaults, lazy chunks, and live hover preview).
+### 3 Pure-CSS Skins × 4 Open-Licensed Semantic Icon Packs
+Switch visual identity live with zero page reloads and strict L1 layout invariants. Combine **3 pure-CSS skins** (`inkade`, `minimal`, `linear`) with **4 semantic icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor` — **242 symmetric glyphs**, skin-linked `Auto` defaults, lazy chunks, and live hover preview).
 
 <img alt="Inkade 2x2 Multi-Skin and Auto Icon Pack Showcase" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
 
@@ -371,7 +371,7 @@ packages/sync-engine   Unified Web/Mobile SQLite dual-zone Sync V4 engine (., ./
 packages/sdk           Zero-Zod typed client (., ./embed, ./react) + zero-DOM lifecycle controllers
 packages/ade-kit       Host-neutral project->Space routing, thread sync & steering helpers
 packages/cli           Companion CLI (inkade mcp | hook | watch | profile | doctor | auth)
-packages/ui            Control UI + Base UI + Tailwind v4 + 10 CSS skins + 5 semantic icon packs (242 glyphs)
+packages/ui            Control UI + Base UI + Tailwind v4 + 3 CSS skins + 4 semantic icon packs (242 glyphs)
 packages/editor        Unidirectional DAG Tiptap/ProseMirror suite (+ ./task-embed, ./katex-css), Shiki, Mermaid, KaTeX & PDF
 packages/editor-host   Standalone zero-route offline editor host (dist synced directly to apps/mobile/assets/web-dist)
 

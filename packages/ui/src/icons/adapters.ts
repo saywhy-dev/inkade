@@ -14,10 +14,6 @@ function mergeIconClassName(packClass: string, className: string | undefined): s
   return className ? `inkade-icon ${packClass} ${className}` : `inkade-icon ${packClass}`;
 }
 
-function toSizeDimension(size: string | number): string {
-  return typeof size === "number" ? `${size}px` : size;
-}
-
 type OptionalSvgSource<P> = React.ComponentType<P> &
   (Record<never, never> extends P ? object : never);
 
@@ -98,45 +94,4 @@ export function adaptPhosphorIcon<P extends object>(
   }
   AdaptedPhosphorIcon.displayName = Comp.displayName ?? Comp.name ?? "PhosphorIcon";
   return AdaptedPhosphorIcon;
-}
-
-export function adaptPixelIcon<P extends object>(
-  Comp: OptionalSvgSource<P>,
-): InkadeIconComponent {
-  function AdaptedPixelIcon(props: InkadeIconProps): React.ReactElement {
-    const {
-      size,
-      color,
-      strokeWidth: _strokeWidth,
-      duotone: _duotone,
-      alt,
-      title,
-      className,
-      style,
-      ...rest
-    } = props;
-    const accessible = hasAccessibleName(props);
-    const resolvedLabel = rest["aria-label"] ?? alt ?? title;
-    const mergedStyle: React.CSSProperties = { ...style };
-    if (color !== undefined) {
-      mergedStyle.color = color;
-    }
-    if (size !== undefined) {
-      const dim = toSizeDimension(size);
-      mergedStyle.width = dim;
-      mergedStyle.height = dim;
-    }
-    return renderAdaptedIcon(Comp, {
-      ...rest,
-      width: size ?? "1em",
-      height: size ?? "1em",
-      shapeRendering: "crispEdges",
-      ...(resolvedLabel !== undefined ? { "aria-label": resolvedLabel } : {}),
-      ...(!accessible && rest["aria-hidden"] === undefined ? { "aria-hidden": true } : {}),
-      ...(Object.keys(mergedStyle).length > 0 ? { style: mergedStyle } : {}),
-      className: mergeIconClassName("inkade-icon--pixel", className),
-    });
-  }
-  AdaptedPixelIcon.displayName = Comp.displayName ?? Comp.name ?? "PixelIcon";
-  return AdaptedPixelIcon;
 }

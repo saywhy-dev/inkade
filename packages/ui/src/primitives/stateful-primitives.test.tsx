@@ -857,7 +857,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     const { createInkadeSkin } = await import("../control-ui/skin.tsx");
     const { IconPackProvider, loadIconPack } = await import("../icons/packs.tsx");
     const { SkinProvider } = await import("@ctrl-ui/react/skin-provider");
-    await loadIconPack("pixel");
+    await loadIconPack("lucide");
     const root = getCreateRoot()(document.getElementById("root")!);
     activeRoot = root;
 
@@ -866,7 +866,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
       const [tags, setTags] = useState<string[]>([]);
       return (
         <InkadeI18nProvider locale="en-US">
-          <IconPackProvider packId="pixel">
+          <IconPackProvider packId="lucide">
             <SkinProvider skin={createInkadeSkin({ id: "linear" })}>
               <InkadePaperScopeProvider>
                 <TagChipsInput
@@ -901,7 +901,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     const portalSurface = portaledListbox?.closest<HTMLElement>('[data-inkade-portal="true"]');
     expect(portalSurface?.getAttribute("data-skin")).toBe("linear");
     expect(portalSurface?.getAttribute("data-fixed-light")).toBeNull();
-    expect(portalSurface?.getAttribute("data-icon-pack")).toBe("pixel");
+    expect(portalSurface?.getAttribute("data-icon-pack")).toBe("lucide");
     expect(portalSurface?.getAttribute("data-inkade-ui-overlay")).toBe("true");
     expect(portalSurface?.classList.contains("inkade-paper-sepia")).toBe(true);
 

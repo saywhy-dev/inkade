@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { ACCENT_PRESETS, SURFACE_THEMES, UI_SKIN_IDS } from "../preferences.ts";
+import { ACCENT_PRESETS, parseUserPreferences, SURFACE_THEMES, UI_SKIN_IDS, uiSkinIdSchema } from "../preferences.ts";
 import {
   CANONICAL_ACCENT_PALETTES,
   CANONICAL_PAPER_SEPIA,
@@ -155,8 +155,29 @@ describe("packages/core theme/appearance-tokens parity with @inkade/ui tokens-su
     }
   });
 
-  it("maps all 6 UI_SKIN_IDS cleanly and honors mobile typography ergonomics floors", () => {
+  it("maps all 3 UI_SKIN_IDS cleanly, rejects/strips legacy skin & pixel prefs, and honors mobile typography floors", () => {
     expect(Object.keys(CANONICAL_SKIN_TOKENS).sort()).toEqual([...UI_SKIN_IDS.values].sort());
+    expect([...UI_SKIN_IDS.values]).toEqual(["inkade", "minimal", "linear"]);
+
+    for (const removedSkin of [
+      "modern-apple",
+      "sketch",
+      "cuicui",
+      "mastra",
+      "rig",
+      "xp",
+      "windows-98",
+    ] as const) {
+      expect(uiSkinIdSchema.safeParse(removedSkin).success).toBe(false);
+    }
+
+    const parsedLegacyServerPrefs = parseUserPreferences({
+      appearance: {
+        uiSkinId: "windows-98",
+        iconPackPreference: "pixel",
+      },
+    });
+    expect(parsedLegacyServerPrefs.appearance).toEqual({});
 
     for (const skinId of UI_SKIN_IDS.values) {
       const token = CANONICAL_SKIN_TOKENS[skinId];

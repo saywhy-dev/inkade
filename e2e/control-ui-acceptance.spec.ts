@@ -14,22 +14,16 @@ test.use({ disableAnimations: true });
 const SKINS = [
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-  "mastra",
-  "rig",
 ] as const;
 
 const ACCENT_INHERITING_SKINS = [
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-  "mastra",
-  "rig",
 ] as const;
 
-const ZERO_RADIUS_SKINS = new Set<string>(["rig"]);
+const ZERO_RADIUS_SKINS = new Set<string>([]);
 
 const FORBIDDEN_ENGLISH = [
   "No results found",
@@ -1069,8 +1063,6 @@ test.describe("Control UI real-browser acceptance", () => {
     > = [
       ["inkade", 10, [18, 20, 24]],
       ["linear", 9999, [18, 20, 24]],
-      ["mastra", 7, [18, 20, 24]],
-      ["rig", 0, [18, 20, 24]],
     ];
 
     for (const [skin, expectedPillRadius, [smH, defaultH, lgH]] of expectations) {

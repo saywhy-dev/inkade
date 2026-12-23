@@ -11,7 +11,6 @@ import {
   SelectGroupLabel,
   SelectItem,
   SelectPopup,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../control-ui/adapters/inkade-select.tsx";
@@ -40,13 +39,7 @@ export const SELECT_POPUP_LIST_STYLE: SelectPopupListStyle = {
 const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
   "inkade",
   "minimal",
-  "modern-apple",
   "linear",
-];
-
-const EXPRESSIVE_SKIN_IDS: readonly InkadeSkinId[] = [
-  "mastra",
-  "rig",
 ];
 
 type SettingsKey =
@@ -54,14 +47,8 @@ type SettingsKey =
   | "settings.uiSkinTagInkade"
   | "settings.uiSkinMinimal"
   | "settings.uiSkinTagMinimal"
-  | "settings.uiSkinModernApple"
-  | "settings.uiSkinTagModernApple"
   | "settings.uiSkinLinear"
-  | "settings.uiSkinTagLinear"
-  | "settings.uiSkinMastra"
-  | "settings.uiSkinTagMastra"
-  | "settings.uiSkinRig"
-  | "settings.uiSkinTagRig";
+  | "settings.uiSkinTagLinear";
 
 export interface SkinMetaEntry {
   readonly labelKey: SettingsKey;
@@ -80,25 +67,10 @@ export const INKADE_SKIN_META: Readonly<Record<InkadeSkinId, SkinMetaEntry>> = {
     tagKey: "settings.uiSkinTagMinimal",
     swatch: { backgroundColor: "#334155" },
   },
-  "modern-apple": {
-    labelKey: "settings.uiSkinModernApple",
-    tagKey: "settings.uiSkinTagModernApple",
-    swatch: { backgroundColor: "#007aff" },
-  },
   linear: {
     labelKey: "settings.uiSkinLinear",
     tagKey: "settings.uiSkinTagLinear",
     swatch: { backgroundColor: "#5e6ad2" },
-  },
-  mastra: {
-    labelKey: "settings.uiSkinMastra",
-    tagKey: "settings.uiSkinTagMastra",
-    swatch: { background: "linear-gradient(135deg, #09090b 55%, #ffffff 55%)" },
-  },
-  rig: {
-    labelKey: "settings.uiSkinRig",
-    tagKey: "settings.uiSkinTagRig",
-    swatch: { backgroundColor: "#ea580c", borderRadius: "2px" },
   },
 };
 
@@ -240,19 +212,6 @@ export function SkinSelectControl({
           <SelectGroup>
             <SelectGroupLabel>{t("settings.uiSkinGroupStandard")}</SelectGroupLabel>
             {STANDARD_SKIN_IDS.map((skinId) => (
-              <SkinOptionItem
-                key={skinId}
-                label={t(INKADE_SKIN_META[skinId].labelKey)}
-                onPreview={previewSkin}
-                skinId={skinId}
-                tag={t(INKADE_SKIN_META[skinId].tagKey)}
-              />
-            ))}
-          </SelectGroup>
-          <SelectSeparator />
-          <SelectGroup>
-            <SelectGroupLabel>{t("settings.uiSkinGroupExpressive")}</SelectGroupLabel>
-            {EXPRESSIVE_SKIN_IDS.map((skinId) => (
               <SkinOptionItem
                 key={skinId}
                 label={t(INKADE_SKIN_META[skinId].labelKey)}

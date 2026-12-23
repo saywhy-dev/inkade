@@ -5,7 +5,6 @@ export const INKADE_ICON_PACK_IDS = [
   "solar-duotone",
   "lucide",
   "phosphor",
-  "pixel",
 ] as const satisfies readonly InkadeIconPackId[];
 
 export const INKADE_ICON_PACK_PREFERENCES = [
@@ -23,10 +22,7 @@ export const DEFAULT_INKADE_ICON_PACK_PREFERENCE: InkadeIconPackPreference = "au
 export const SKIN_DEFAULT_ICON_PACKS = {
   inkade: "solar-linear",
   minimal: "lucide",
-  "modern-apple": "solar-duotone",
   linear: "lucide",
-  mastra: "lucide",
-  rig: "lucide",
 } as const satisfies Readonly<Record<string, InkadeIconPackId>>;
 
 export function isInkadeIconPackId(value: unknown): value is InkadeIconPackId {
