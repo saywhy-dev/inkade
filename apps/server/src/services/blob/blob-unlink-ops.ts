@@ -45,6 +45,48 @@ export async function cancelLiveIntentPendingUnlinks(
 
 type ReleaseFailureMode = "record" | "rethrow";
 
+async function findExistingQuarantinePath(
+  kernel: Pick<InkadeDbKernel, "blob">,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+): Promise<string | null> {
+  const pending = await kernel.blob.listPendingBlobUnlinksByStorageKey(workspaceId, storageKey);
+  const existing = pending.find(
+    (entry) => entry.storageKey === storageKey && entry.quarantinePath !== storageKey,
+  );
+  return existing ? existing.quarantinePath : null;
+}
+
+async function clearOrRetainPendingLedgerAfterRelease(
+  deps: BlobReleaseDeps,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+  onFailure: ReleaseFailureMode,
+): Promise<void> {
+  const existingQuarantinePath = await findExistingQuarantinePath(
+    deps.kernel,
+    workspaceId,
+    storageKey,
+  );
+  if (existingQuarantinePath === null) {
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+    return;
+  }
+  try {
+    await deps.blobStore.deleteObject(existingQuarantinePath);
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+  } catch (err) {
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      storageKey,
+      existingQuarantinePath,
+      deps.nowIso(),
+      errorCodeOf(err),
+    );
+    if (onFailure === "rethrow") throw err;
+  }
+}
+
 /** Performs the physical delete/quarantine and synchronizes the durable pending-unlink ledger. */
 async function releaseStorageKeyLocked(
   deps: BlobReleaseDeps,
@@ -65,10 +107,12 @@ async function releaseStorageKeyLocked(
         (relativeKey) => deps.blobStore.deleteObject(relativeKey),
       );
     } catch (err) {
+      const preservedQuarantinePath =
+        (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
       await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        storageKey,
+        preservedQuarantinePath,
         deps.nowIso(),
         errorCodeOf(err),
       );
@@ -77,10 +121,15 @@ async function releaseStorageKeyLocked(
     }
     if (!outcome.unlinked) {
       const errorCode = outcome.errorCode ?? "UNLINK_FAILED";
+      const targetQuarantinePath =
+        outcome.quarantinePath !== storageKey
+          ? outcome.quarantinePath
+          : ((await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ??
+            outcome.quarantinePath);
       await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        outcome.quarantinePath,
+        targetQuarantinePath,
         deps.nowIso(),
         errorCode,
       );
@@ -89,18 +138,20 @@ async function releaseStorageKeyLocked(
       }
       return;
     }
-    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+    await clearOrRetainPendingLedgerAfterRelease(deps, workspaceId, storageKey, onFailure);
     return;
   }
 
   try {
     await deps.blobStore.deleteObject(storageKey);
-    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+    await clearOrRetainPendingLedgerAfterRelease(deps, workspaceId, storageKey, onFailure);
   } catch (err) {
+    const preservedQuarantinePath =
+      (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
     await deps.kernel.blob.recordPendingBlobUnlink(
       workspaceId,
       storageKey,
-      storageKey,
+      preservedQuarantinePath,
       deps.nowIso(),
       errorCodeOf(err),
     );

@@ -283,10 +283,19 @@ export function registerRealtimeRoutes(
         send: async (envelope) => {
           if (closed) return;
           if (replaying) {
-            if (stagedOverflowed) return;
+            if (stagedOverflowed) {
+              if (stagedOverflowFromSeq === null || envelope.seq < stagedOverflowFromSeq) {
+                stagedOverflowFromSeq = envelope.seq;
+              }
+              return;
+            }
             if (staged.length >= maxStagedEvents) {
               stagedOverflowed = true;
-              stagedOverflowFromSeq = staged[0]?.seq ?? envelope.seq;
+              let minSeq = envelope.seq;
+              for (const item of staged) {
+                if (item.seq < minSeq) minSeq = item.seq;
+              }
+              stagedOverflowFromSeq = minSeq;
               staged.length = 0;
               return;
             }

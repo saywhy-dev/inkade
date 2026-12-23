@@ -457,6 +457,8 @@ export class WakeService {
       this.sweepExternalSignalCleanup = null;
     }
     this.sweepAbortController?.abort();
+    this.sweepAbortController = null;
+    this.sweepInFlight = null;
     this.sweepWorkspaceIdsProvider = null;
   }
 
