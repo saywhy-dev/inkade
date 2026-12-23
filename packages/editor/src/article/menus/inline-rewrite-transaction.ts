@@ -1,8 +1,9 @@
 import { ignoreExpectedError } from "@inkade/core/pure";
 import { closeHistory } from "@tiptap/pm/history";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { Fragment } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import type { Editor } from "@tiptap/react";
 
 export const INLINE_ATOM_PLACEHOLDER = "\ufffc";
@@ -32,6 +33,7 @@ export interface InlineRewriteInversePlan {
   readonly inverseFrom: number;
   readonly inverseTo: number;
   readonly originalFragment: Fragment;
+  readonly originalSlice?: Slice | undefined;
   readonly expectedRegionText: string;
 }
 
@@ -341,8 +343,22 @@ export function applyInlineRewriteSingleTransaction(
       .replaceWith(replaceFrom, replaceTo, replaceFragment)
       .setMeta("inkadeInlineRewrite", true),
   );
-  const mappedRegionFrom = tr.mapping.map(replaceFrom, 1);
-  const mappedRegionTo = tr.mapping.map(replaceTo, -1);
+  let mappedRegionFrom = tr.mapping.map(replaceFrom, 1);
+  let mappedRegionTo = tr.mapping.map(replaceTo, -1);
+  let stepOldEnd = replaceTo;
+  let originalSlice: Slice | undefined;
+  const firstStep = tr.steps[0];
+  if (firstStep) {
+    firstStep.getMap().forEach((_oldStart, oldEnd, newStart, newEnd) => {
+      mappedRegionFrom = newStart;
+      mappedRegionTo = newEnd;
+      stepOldEnd = oldEnd;
+    });
+    const inverted = firstStep.invert(state.doc);
+    if (inverted instanceof ReplaceStep) {
+      originalSlice = inverted.slice;
+    }
+  }
   const appliedFrom = blockPlan
     ? mappedRegionFrom + blockPlan.beforeBlockSize
     : mappedRegionFrom;
@@ -363,7 +379,7 @@ export function applyInlineRewriteSingleTransaction(
   // with a non-paragraph block (e.g. a bullet list). Include that auto-appended tail in the
   // inverse region so reverting restores the exact original document shape.
   if (
-    replaceTo === state.doc.content.size &&
+    stepOldEnd === state.doc.content.size &&
     inverseTo < docAfter.content.size
   ) {
     let onlyEmptyTrailingParagraphs = true;
@@ -386,6 +402,7 @@ export function applyInlineRewriteSingleTransaction(
     inverseFrom: mappedRegionFrom,
     inverseTo,
     originalFragment,
+    originalSlice,
     expectedRegionText: docAfter.textBetween(
       mappedRegionFrom,
       inverseTo,
@@ -481,8 +498,10 @@ export function revertInlineRewriteTransaction(
     return { reverted: false, reason: "TEXT_CHANGED", currentText: currentRegionText };
   }
   const tr = closeHistory(
-    state.tr
-      .replaceWith(plan.inverseFrom, plan.inverseTo, plan.originalFragment)
+    (plan.originalSlice
+      ? state.tr.replace(plan.inverseFrom, plan.inverseTo, plan.originalSlice)
+      : state.tr.replaceWith(plan.inverseFrom, plan.inverseTo, plan.originalFragment)
+    )
       .setMeta("inkadeInlineRewrite", true)
       .setMeta("inkadeInlineRewriteRevert", true),
   );

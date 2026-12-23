@@ -66,14 +66,22 @@ export function ProjectOverviewTab({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const remoteEnabled = !isLocalOnly && isConnected;
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
   const mainDocQuery = useInkadeDocument(project.descriptionDocId ?? undefined, {
-    enabled: Boolean(project.descriptionDocId),
+    enabled: remoteEnabled && Boolean(project.descriptionDocId),
   });
-  const milestonesQuery = useInkadeProjectMilestones(project.id);
-  const linksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Project, srcId: project.id });
+  const milestonesQuery = useInkadeProjectMilestones(project.id, {
+    enabled: remoteEnabled,
+  });
+  const linksQuery = useInkadeEntityLinks(
+    { srcType: CORE_ENTITY_TYPES.byKey.Project, srcId: project.id },
+    { enabled: remoteEnabled },
+  );
   const projectMutations = useLocalFirstProjectMutations();
   const linkMutations = useLocalFirstEntityLinkMutations();
   const createDocumentMutation = useLocalFirstCreateDocument();
@@ -96,21 +104,23 @@ export function ProjectOverviewTab({
 
   const milestones = useMemo(
     () =>
-      [...(milestonesQuery.data ?? [])].sort((a, b) =>
-        a.sortOrder !== b.sortOrder
-          ? a.sortOrder - b.sortOrder
-          : a.createdAt.localeCompare(b.createdAt),
-      ),
-    [milestonesQuery.data],
+      isLocalOnly
+        ? []
+        : [...(milestonesQuery.data ?? [])].sort((a, b) =>
+            a.sortOrder !== b.sortOrder
+              ? a.sortOrder - b.sortOrder
+              : a.createdAt.localeCompare(b.createdAt),
+          ),
+    [isLocalOnly, milestonesQuery.data],
   );
 
   const { relatedLinks, relatedDocs, bindableDocs } = useMemo(
-    () => selectProjectRelatedDocuments(linksQuery.data ?? [], spaceArticles),
-    [linksQuery.data, spaceArticles],
+    () => selectProjectRelatedDocuments(isLocalOnly ? [] : (linksQuery.data ?? []), spaceArticles),
+    [isLocalOnly, linksQuery.data, spaceArticles],
   );
 
   const handleCreateMainDoc = async (): Promise<void> => {
-    if (!writeAccess.canWrite) return;
+    if (isLocalOnly || !writeAccess.canWrite) return;
     setCreatingMainDoc(true);
     try {
       const { document: created } = await createDocumentMutation.mutateAsync({
@@ -147,7 +157,7 @@ export function ProjectOverviewTab({
 
   const handleAddMilestone = async (): Promise<void> => {
     const trimmed = newMilestoneName.trim();
-    if (!trimmed || !writeAccess.canWrite) return;
+    if (isLocalOnly || !trimmed || !writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -164,7 +174,7 @@ export function ProjectOverviewTab({
   };
 
   const handleToggleMilestone = async (milestone: ProjectMilestoneRecord): Promise<void> => {
-    if (!writeAccess.canWrite) return;
+    if (isLocalOnly || !writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -179,7 +189,7 @@ export function ProjectOverviewTab({
   };
 
   const handleConfirmRemoveMilestone = async (): Promise<void> => {
-    if (!pendingDeleteMilestone || !writeAccess.canDelete || deletingMilestone) return;
+    if (isLocalOnly || !pendingDeleteMilestone || !writeAccess.canDelete || deletingMilestone) return;
     const targetMilestone = pendingDeleteMilestone;
     setDeletingMilestone(true);
     setMilestoneDeleteError(null);
@@ -207,7 +217,7 @@ export function ProjectOverviewTab({
   };
 
   const handleLinkDoc = async (docId: DocumentId): Promise<void> => {
-    if (!writeAccess.canWrite) return;
+    if (isLocalOnly || !writeAccess.canWrite) return;
     try {
       await linkMutations.create.mutateAsync({
         input: {
@@ -227,7 +237,7 @@ export function ProjectOverviewTab({
   };
 
   const handleUnlinkDoc = async (linkId: LinkId): Promise<void> => {
-    if (!writeAccess.canWrite) return;
+    if (isLocalOnly || !writeAccess.canWrite) return;
     try {
       await linkMutations.remove.mutateAsync({ linkId });
       await linksQuery.refetch();
@@ -238,7 +248,11 @@ export function ProjectOverviewTab({
   };
 
   const milestoneTaskStatsById = useMemo(() => buildMilestoneTaskStatsMap(tasks), [tasks]);
-  const mainDoc = mainDocQuery.data;
+  const localMainDoc =
+    isLocalOnly && project.descriptionDocId
+      ? spaceArticles.find((doc) => doc.id === project.descriptionDocId)
+      : undefined;
+  const mainDoc = isLocalOnly ? localMainDoc : mainDocQuery.data;
 
   return (
     <>
@@ -278,16 +292,31 @@ export function ProjectOverviewTab({
               >
                 {t("mobile.projects.mainSpecEmpty")}
               </Text>
-              {writeAccess.canWrite ? (
-                <MobileButton
-                  testID="project-create-main-spec-btn"
-                  variant="outline"
-                  size="compact"
-                  loading={creatingMainDoc}
-                  icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
-                  label={t("projects.mainDocumentCreate")}
-                  onPress={() => void handleCreateMainDoc()}
-                />
+              {isLocalOnly || writeAccess.canWrite ? (
+                <>
+                  {isLocalOnly ? (
+                    <Text
+                      testID="project-main-spec-local-only-hint"
+                      style={{
+                        color: theme.colors.mutedForeground,
+                        fontSize: theme.typography.caption.fontSize,
+                        lineHeight: theme.typography.caption.lineHeight,
+                      }}
+                    >
+                      {t("mobile.doc.localOnlyActionUnsupported")}
+                    </Text>
+                  ) : null}
+                  <MobileButton
+                    testID="project-create-main-spec-btn"
+                    variant="outline"
+                    size="compact"
+                    disabled={isLocalOnly}
+                    loading={creatingMainDoc}
+                    icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
+                    label={t("projects.mainDocumentCreate")}
+                    onPress={() => void handleCreateMainDoc()}
+                  />
+                </>
               ) : null}
             </View>
           )}
@@ -306,13 +335,16 @@ export function ProjectOverviewTab({
           {milestones.length === 0 ? (
             <View style={styles.emptyBlock}>
               <Text
+                testID={isLocalOnly ? "project-milestones-local-only-hint" : undefined}
                 style={{
                   color: theme.colors.mutedForeground,
                   fontSize: theme.typography.bodySecondary.fontSize,
                   lineHeight: theme.typography.bodySecondary.lineHeight,
                 }}
               >
-                {t("mobile.projects.milestonesEmpty")}
+                {isLocalOnly
+                  ? t("mobile.tasks.milestoneLocalUnavailable")
+                  : t("mobile.projects.milestonesEmpty")}
               </Text>
             </View>
           ) : (
@@ -342,6 +374,7 @@ export function ProjectOverviewTab({
                     <MobileTaskCheckbox
                       testID={`project-milestone-toggle-${m.id}`}
                       checked={m.completedAt !== null}
+                      disabled={isLocalOnly}
                       accessibilityLabel={m.name}
                       onPress={() => void handleToggleMilestone(m)}
                     />
@@ -357,9 +390,11 @@ export function ProjectOverviewTab({
                           variant="ghost"
                           size="compact"
                           iconOnly
+                          disabled={isLocalOnly}
                           accessibilityLabel={t("mobile.projects.milestoneDeleteAction")}
                           icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
                           onPress={() => {
+                            if (isLocalOnly) return;
                             setMilestoneDeleteError(null);
                             setPendingDeleteMilestone(m);
                           }}
@@ -371,7 +406,7 @@ export function ProjectOverviewTab({
               );
             })
           )}
-          {writeAccess.canWrite ? (
+          {isLocalOnly || writeAccess.canWrite ? (
             <View
               style={[
                 styles.addMilestoneRow,
@@ -382,6 +417,7 @@ export function ProjectOverviewTab({
                 testID="project-milestone-input"
                 placeholder={t("projects.milestoneAddPlaceholder")}
                 value={newMilestoneName}
+                editable={!isLocalOnly}
                 onChangeText={setNewMilestoneName}
                 style={styles.milestoneInputFlex}
               />
@@ -389,7 +425,7 @@ export function ProjectOverviewTab({
                 testID="project-milestone-add-btn"
                 variant="tonal"
                 size="compact"
-                disabled={!newMilestoneName.trim()}
+                disabled={isLocalOnly || !newMilestoneName.trim()}
                 loading={projectMutations.upsertMilestone.isPending}
                 label={t("projects.milestoneAddBtn")}
                 onPress={() => void handleAddMilestone()}
@@ -439,6 +475,7 @@ export function ProjectOverviewTab({
                         variant="ghost"
                         size="compact"
                         iconOnly
+                        disabled={isLocalOnly}
                         accessibilityLabel={t("projects.relatedDocUnlink")}
                         icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.mutedForeground} />}
                         onPress={() => void handleUnlinkDoc(link.id)}
@@ -449,12 +486,25 @@ export function ProjectOverviewTab({
               );
             })
           )}
-          {bindableDocs.length > 0 && writeAccess.canWrite ? (
+          {bindableDocs.length > 0 && (isLocalOnly || writeAccess.canWrite) ? (
             <View style={[styles.bindRow, { borderTopColor: theme.colors.hairline }]}>
+              {isLocalOnly ? (
+                <Text
+                  testID="project-related-docs-local-only-hint"
+                  style={{
+                    color: theme.colors.mutedForeground,
+                    fontSize: theme.typography.caption.fontSize,
+                    lineHeight: theme.typography.caption.lineHeight,
+                  }}
+                >
+                  {t("mobile.doc.localOnlyActionUnsupported")}
+                </Text>
+              ) : null}
               <MobileButton
                 testID="project-related-doc-link-first-btn"
                 variant="outline"
                 size="compact"
+                disabled={isLocalOnly}
                 icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
                 label={`${t("projects.relatedDocBindPlaceholder")} (${resolveDocumentDisplayTitle(bindableDocs[0]!, t("document.untitledPlaceholder"))})`}
                 onPress={() => void handleLinkDoc(bindableDocs[0]!.id)}

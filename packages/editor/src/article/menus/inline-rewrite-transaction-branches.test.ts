@@ -331,10 +331,9 @@ describe("inline-rewrite-transaction branch coverage", () => {
     expect(revertInlineRewriteTransaction(ed, endHeading)).toEqual({ reverted: true });
     expect(ed.getHTML()).toBe("<p>Only line</p>");
 
-    // Non-single-textblock block replacement (full doc) applies in one transaction and undoes cleanly
-    // NOTE: ProseMirror mapping of replaceFrom=1 (bias +1) and replaceTo=end-1 (bias -1) collapses on
-    // split cross-block replaceWith, so verify single-step undo here and log the inversePlan finding.
+    // Non-single-textblock block replacement (full doc) applies and reverts via inversePlan exactly.
     ed.commands.setContent("<p>first</p><p>second</p>");
+    const crossBlockBeforeJson = ed.getJSON();
     const crossBlock = applyInlineRewriteSingleTransaction(
       ed,
       { from: 1, to: ed.state.doc.content.size - 1 },
@@ -343,8 +342,42 @@ describe("inline-rewrite-transaction branch coverage", () => {
     expect(crossBlock.applied).toBe(true);
     if (!crossBlock.applied) throw new Error("expected applied");
     expect(ed.getHTML()).toContain("<h1>Replaced</h1>");
-    expect(ed.commands.undo()).toBe(true);
+    expect(revertInlineRewriteTransaction(ed, crossBlock)).toEqual({ reverted: true });
+    expect(ed.getJSON()).toEqual(crossBlockBeforeJson);
     expect(ed.getHTML()).toBe("<p>first</p><p>second</p>");
+
+    // Cross-block full-doc replacement ending in a non-paragraph block (TrailingNode appends <p></p>)
+    // also reverts via inversePlan to the exact original document JSON.
+    ed.commands.setContent("<p>first</p><p>second</p>");
+    const crossBlockListBeforeJson = ed.getJSON();
+    const crossBlockList = applyInlineRewriteSingleTransaction(
+      ed,
+      { from: 1, to: ed.state.doc.content.size - 1 },
+      "# Replaced\n\n- item",
+    );
+    expect(crossBlockList.applied).toBe(true);
+    if (!crossBlockList.applied) throw new Error("expected applied");
+    expect(ed.getHTML()).toContain("<ul>");
+    expect(revertInlineRewriteTransaction(ed, crossBlockList)).toEqual({ reverted: true });
+    expect(ed.getJSON()).toEqual(crossBlockListBeforeJson);
+
+    // Explicit legacy inversePlan (without originalSlice) still falls back to replaceWith cleanly.
+    ed.commands.setContent("<p>hello world</p>");
+    const legacyPlan: InlineRewriteInversePlan = {
+      inverseFrom: 1,
+      inverseTo: 6,
+      originalFragment: ed.state.doc.slice(1, 6).content,
+      expectedRegionText: "hello",
+    };
+    ed.view.dispatch(ed.state.tr.insertText("HELLO", 1, 6));
+    expect(
+      revertInlineRewriteTransaction(
+        ed,
+        { appliedFrom: 1, appliedTo: 6, originalText: "hello", replacementText: "HELLO" },
+        { ...legacyPlan, expectedRegionText: "HELLO" },
+      ),
+    ).toEqual({ reverted: true });
+    expect(ed.getHTML()).toBe("<p>hello world</p>");
 
     // Exact text rewrite across an inline atom fails closed as MATCH_NOT_FOUND
     ed.commands.setContent("A [[Target]] B", { contentType: "markdown" });
@@ -614,16 +647,26 @@ describe("inline-rewrite-transaction branch coverage", () => {
       ed.unregisterPlugin(leafKey);
     }
 
-    // Inline rewrite from doc position 0 (non-textblock parent) inserts block paragraph and reverts cleanly (kills L270/L285)
+    // Inline rewrite from doc position 0 (non-textblock parent) inserts block paragraph and reverts via inversePlan exactly.
     ed.commands.setContent("<p>hi</p>");
+    const fromDocRootBeforeJson = ed.getJSON();
     const fromDocRoot = applyInlineRewriteSingleTransaction(ed, { from: 0, to: 0 }, "X");
     expect(fromDocRoot.applied).toBe(true);
     if (!fromDocRoot.applied) throw new Error("expected applied");
     expect(ed.getHTML()).toBe("<p>X</p><p>hi</p>");
-    // NOTE: doc-root insertion at from=0,to=0 produces inverted inversePlan bounds (mappedFrom > mappedTo);
-    // verify single-step editor undo instead.
-    expect(ed.commands.undo()).toBe(true);
+    expect(revertInlineRewriteTransaction(ed, fromDocRoot)).toEqual({ reverted: true });
+    expect(ed.getJSON()).toEqual(fromDocRootBeforeJson);
     expect(ed.getHTML()).toBe("<p>hi</p>");
+
+    // Editing text inside a doc-root insertion still fails closed with TEXT_CHANGED on revert.
+    const fromDocRootTampered = applyInlineRewriteSingleTransaction(ed, { from: 0, to: 0 }, "X");
+    expect(fromDocRootTampered.applied).toBe(true);
+    if (!fromDocRootTampered.applied) throw new Error("expected applied");
+    ed.view.dispatch(ed.state.tr.insertText("!", 2));
+    expect(revertInlineRewriteTransaction(ed, fromDocRootTampered)).toMatchObject({
+      reverted: false,
+      reason: "TEXT_CHANGED",
+    });
 
     // Non-doc-end block rewrite followed by existing empty <p></p> must NOT swallow that <p></p> (kills L372)
     ed.commands.setContent("<p>only</p><p></p>");

@@ -14,6 +14,8 @@ import {
   asWorkspaceId,
   CORE_ENTITY_TYPES,
   sha256Hex,
+  type ArticleDocumentSummary,
+  type ProjectRecord,
   type TaskRecord,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
@@ -496,6 +498,200 @@ describe("Oracle 4: mobile local_only capability matrix", () => {
       expect(lookupTranslationKey(locale, "mobile.tasks.milestoneLocalUnavailable").trim().length).toBeGreaterThan(0);
       expect(
         lookupTranslationKey(locale, "mobile.tasks.milestoneLocalUnavailableWithId").trim().length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test("ProjectOverviewTab disables remote-only mutations and queries in local_only mode", async () => {
+    const { renderMobileScreen } = await import("../../test-utils/rn-screen-harness.tsx");
+    const { ProjectOverviewTab } = await import("../../features/projects/ProjectOverviewTab.tsx");
+    const { inkadeQueryKeys } = await import("@inkade/sdk");
+    const { act } = await import("react");
+    const {
+      ACTOR_TYPES,
+      asLinkId,
+      CONTENT_TRUST_TIERS,
+      DOCUMENT_KINDS,
+      DOCUMENT_VISIBILITIES,
+      ENTITY_LINK_RELATION_KINDS,
+      PROJECT_STATUSES,
+    } = await import("@inkade/core");
+
+    const project: ProjectRecord = {
+      id: asProjectId("prj_local_overview"),
+      workspaceId: asWorkspaceId("ws_local_vault"),
+      spaceId: asSpaceId("spc_local_overview"),
+      slug: "local-overview-project",
+      name: "Local Overview Project",
+      keyPrefix: "LOP",
+      summary: "",
+      status: PROJECT_STATUSES.byKey.InProgress,
+      color: "indigo",
+      icon: null,
+      descriptionDocId: null,
+      guidanceDocId: null,
+      leadId: null,
+      startDate: null,
+      targetDate: null,
+      properties: null,
+      sortOrder: 0,
+      archivedAt: null,
+      version: 1,
+      createdAt: "2026-12-23T00:00:00.000Z",
+      updatedAt: "2026-12-23T00:00:00.000Z",
+    };
+
+    const spaceArticles: readonly ArticleDocumentSummary[] = [
+      {
+        id: asDocumentId("doc_local_article_1"),
+        workspaceId: asWorkspaceId("ws_local_vault"),
+        spaceId: asSpaceId("spc_local_overview"),
+        visibility: DOCUMENT_VISIBILITIES.byKey.User,
+        kind: DOCUMENT_KINDS.byKey.Article,
+        title: "Local Spec Note",
+        icon: null,
+        docStatus: null,
+        slug: "local-spec-note",
+        excerpt: "Stored on device",
+        tags: [],
+        trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        triage: null,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: ACTOR_TYPES.byKey.Human,
+        dailyDate: null,
+        sourceUrl: null,
+        sourceMeta: null,
+        properties: null,
+        version: 1,
+        trashedAt: null,
+        trashGeneration: null,
+        createdAt: "2026-12-23T00:00:00.000Z",
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      },
+    ];
+
+    const screen = await renderMobileScreen(
+      React.createElement(ProjectOverviewTab, {
+        project,
+        tasks: [],
+        spaceArticles,
+      }),
+      { connected: false, locale: "en-US" },
+    );
+    try {
+      await act(() => {
+        useAppStore.setState({ sessionMode: "local_only", toasts: [] });
+        // Pre-seed stale remote cache entries to verify local_only never leaks them.
+        screen.queryClient.setQueryData(inkadeQueryKeys.projectMilestones(project.id), [
+          {
+            id: asProjectMilestoneId("mls_stale_remote"),
+            workspaceId: asWorkspaceId("ws_main"),
+            projectId: project.id,
+            name: "Stale Remote Milestone",
+            description: "",
+            targetDate: null,
+            sortOrder: 0,
+            completedAt: null,
+            version: 1,
+            createdAt: "2026-12-23T00:00:00.000Z",
+            updatedAt: "2026-12-23T00:00:00.000Z",
+          },
+        ]);
+        screen.queryClient.setQueryData(
+          inkadeQueryKeys.entityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Project, srcId: project.id }),
+          [
+            {
+              id: asLinkId("lnk_stale_remote"),
+              workspaceId: asWorkspaceId("ws_main"),
+              srcType: CORE_ENTITY_TYPES.byKey.Project,
+              srcId: project.id,
+              srcSpaceId: project.spaceId,
+              dstType: CORE_ENTITY_TYPES.byKey.Document,
+              dstId: spaceArticles[0]!.id,
+              dstSpaceId: project.spaceId,
+              dstUnresolvedKey: null,
+              relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
+              anchor: null,
+              reanchorStatus: "anchored" as const,
+              version: 1,
+              createdAt: "2026-12-23T00:00:00.000Z",
+              updatedAt: "2026-12-23T00:00:00.000Z",
+            },
+          ],
+        );
+        return Promise.resolve();
+      });
+
+      const isDisabledControl = (el: HTMLElement): boolean =>
+        el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+
+      // Zero stale remote milestone/link rows leak in local_only mode.
+      expect(screen.queryByTestId("project-milestone-row-mls_stale_remote")).toBeNull();
+      expect(screen.queryByTestId("project-related-doc-doc_local_article_1")).toBeNull();
+
+      // Main spec creation is disabled with explanation.
+      expect(screen.getByTestId("project-main-spec-local-only-hint").textContent ?? "").toContain(
+        lookupTranslationKey(enUS, "mobile.doc.localOnlyActionUnsupported"),
+      );
+      const createMainBtn = screen.getByTestId("project-create-main-spec-btn");
+      expect(isDisabledControl(createMainBtn)).toBe(true);
+
+      // Milestones are disabled with explanation.
+      expect(screen.getByTestId("project-milestones-local-only-hint").textContent ?? "").toContain(
+        lookupTranslationKey(enUS, "mobile.tasks.milestoneLocalUnavailable"),
+      );
+      const milestoneInput = screen.getByTestId("project-milestone-input") as HTMLInputElement;
+      expect(milestoneInput.disabled || milestoneInput.readOnly || milestoneInput.getAttribute("aria-disabled") === "true").toBe(true);
+      const addMilestoneBtn = screen.getByTestId("project-milestone-add-btn");
+      expect(isDisabledControl(addMilestoneBtn)).toBe(true);
+
+      // Related docs bind control is disabled with explanation.
+      expect(screen.getByTestId("project-related-docs-local-only-hint").textContent ?? "").toContain(
+        lookupTranslationKey(enUS, "mobile.doc.localOnlyActionUnsupported"),
+      );
+      const linkDocBtn = screen.getByTestId("project-related-doc-link-first-btn");
+      expect(isDisabledControl(linkDocBtn)).toBe(true);
+
+      const requestCountBefore = screen.requests.length;
+      await screen.press(createMainBtn);
+      await screen.press(addMilestoneBtn);
+      await screen.press(linkDocBtn);
+      expect(screen.requests.length).toBe(requestCountBefore);
+      expect(screen.requests).toEqual([]);
+      expect((await screen.outboxStore.listMutations())).toEqual([]);
+    } finally {
+      await screen.unmount();
+    }
+
+    // Local descriptionDocId resolves directly from spaceArticles without firing a remote document query.
+    const screenWithLocalDoc = await renderMobileScreen(
+      React.createElement(ProjectOverviewTab, {
+        project: { ...project, descriptionDocId: spaceArticles[0]!.id },
+        tasks: [],
+        spaceArticles,
+      }),
+      { connected: false, locale: "en-US" },
+    );
+    try {
+      await act(() => {
+        useAppStore.setState({ sessionMode: "local_only", toasts: [] });
+        return Promise.resolve();
+      });
+      const localMainRow = screenWithLocalDoc.getByTestId("project-main-spec-doc-doc_local_article_1");
+      expect(localMainRow.textContent ?? "").toContain("Local Spec Note");
+      expect(screenWithLocalDoc.requests).toEqual([]);
+    } finally {
+      await screenWithLocalDoc.unmount();
+    }
+
+    // Verify translation keys used exist in both locales.
+    for (const locale of [enUS, zhCN]) {
+      expect(
+        lookupTranslationKey(locale, "mobile.doc.localOnlyActionUnsupported").trim().length,
       ).toBeGreaterThan(0);
     }
   });
