@@ -998,17 +998,12 @@ describe("Wave 3C Sync UI Components", () => {
     expect(pillErrorSummary?.querySelector("details")?.open).toBe(false);
     expect(pillErrorSummary?.querySelector("details")?.textContent).toContain("429 Rate limited");
 
-    const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
-    expect(moreActionsBtn).not.toBeNull();
-    await act(async () => {
-      moreActionsBtn!.click();
-      await Promise.resolve();
-    });
-    await flushUi(4);
-    const verifyBtn = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
-      (item) => item.textContent?.includes("Verify & repair replica"),
+    // Without an escape-ZIP callback, Verify & repair renders as a direct button (no single-item "..." menu).
+    expect(container.querySelector('button[aria-label="More actions"]')).toBeNull();
+    const verifyBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Verify & repair replica"]',
     );
-    expect(verifyBtn).toBeDefined();
+    expect(verifyBtn).not.toBeNull();
     await act(async () => {
       verifyBtn!.click();
       await Promise.resolve();
