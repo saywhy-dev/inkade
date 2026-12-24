@@ -7,7 +7,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
-import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
+import { ensureAppearanceCustomizeOpen, expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
   test("1. Shell Architecture (Inset vs Flush), 4-Tier Surface Themes, Reader Typography & Geometric Topbar Alignment", async ({
@@ -95,7 +95,8 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
     const modalNav = modal.locator('aside[aria-label="设置导航"]');
-    await modalNav.getByRole("button", { name: "外观与主题", exact: true }).click();
+    await modalNav.getByRole("button", { name: /^外观与主题/ }).click();
+    await ensureAppearanceCustomizeOpen(page);
 
     const pickOption = async (triggerName: string, optionName: string): Promise<void> => {
       await modal.getByRole("combobox", { name: triggerName }).click();
@@ -144,7 +145,8 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     // Switch back to Classic Flush through the same compact Select
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     await expect(modal).toBeVisible();
-    await modal.locator('aside[aria-label="设置导航"]').getByRole("button", { name: "外观与主题", exact: true }).click();
+    await modal.locator('aside[aria-label="设置导航"]').getByRole("button", { name: /^外观与主题/ }).click();
+    await ensureAppearanceCustomizeOpen(page);
     await pickOption("工作区外壳布局", "经典平铺");
     await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await page.keyboard.press("Escape");
@@ -196,7 +198,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     // Workspace Intelligence / Hybrid RAG is a full-page track; index diagnostics fold into a disclosure
     await page.goto("/settings/ai");
-    await expect(page.getByRole("heading", { name: "语义检索与索引" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "内置智能" })).toBeVisible();
     await page.locator('[data-setting-id="rag-tech-diagnostics"] button[aria-expanded]').click();
     await expect(page.getByText("Orama 混合检索引擎")).toBeVisible();
     await expect(page.getByText(/\d+ 篇文档 · \d+ 个空间 · \d+ 个标签/)).toBeVisible();
@@ -205,6 +207,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const reindexPromise = page.waitForResponse(
       (res) => res.url().includes("/api/v1/search/reindex") && res.request().method() === "POST",
     );
+    await page.getByRole("button", { name: "手动维护与重建索引" }).click();
     await page.getByRole("button", { name: "立即重建索引" }).click();
     const reindexResponse = await reindexPromise;
     expect(reindexResponse.status()).toBe(200);
@@ -221,6 +224,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.getByRole("button", { name: "更多操作" }).first().click();
     await expect(page.getByRole("menuitem", { name: "校验并修复副本" })).toBeVisible();
     await page.keyboard.press("Escape");
+    await page.locator('[data-testid="sync-advanced-maintenance"] button[aria-expanded]').click();
     await expect(page.getByRole("button", { name: "立即重建副本" })).toBeVisible();
   });
 
@@ -281,7 +285,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const cmdInput = page.getByPlaceholder("搜索文档、大纲节点，或运行快捷命令…");
     await expect(cmdInput).toBeVisible();
 
-    const modeBtn = page.getByRole("button", { name: "切换检索模式（⌘⇧K）" });
+    const modeBtn = page.getByRole("button", { name: "切换检索模式" });
     await expect(modeBtn).toContainText("Hybrid 语义");
 
     await modeBtn.click();
@@ -541,7 +545,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/library");
-    await expect(page.getByRole("heading", { name: "知识库" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "资料库" })).toBeVisible();
 
     // Library list defaults to split preview (LibrarySplitMasterDetail); toggle Display -> showSplitPreview to test full-width list
     await expect(page.getByTestId("library-list-pane")).toBeVisible();
@@ -617,9 +621,10 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await savedTable.locator("thead").getByRole("button", { name: "标题" }).click();
     await expect(savedTable.locator("tbody tr").nth(0)).toContainText(alphaTitle);
 
-    const saveLayoutBtn = page.getByRole("button", { name: "保存视图布局" });
-    await expect(saveLayoutBtn).toBeVisible();
-    await saveLayoutBtn.click();
+    await page.getByTestId("library-header-more-menu").click();
+    const saveLayoutItem = page.getByRole("menuitem", { name: "保存视图布局" });
+    await expect(saveLayoutItem).toBeVisible();
+    await saveLayoutItem.click();
     await expect(page.getByText("视图布局已更新").first()).toBeVisible();
 
     // Reset local viewMode to list, leave to /daily, then reopen SavedView -> table + title asc persists

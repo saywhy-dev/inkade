@@ -60,6 +60,19 @@ export async function setColorScheme(page: Page, dark: boolean): Promise<void> {
 }
 
 /**
+ * Ensures the collapsed-by-default `appearance-customize` disclosure on `/settings/appearance`
+ * is expanded before interacting with shell, accent, font, skin, or icon-pack controls.
+ */
+export async function ensureAppearanceCustomizeOpen(page: Page): Promise<void> {
+  const customizeDisclosure = page.locator('[data-setting-id="appearance-customize"]');
+  await expect(customizeDisclosure).toBeVisible();
+  if ((await customizeDisclosure.getAttribute("data-open")) !== "true") {
+    await customizeDisclosure.locator("button[aria-expanded]").first().click();
+    await expect(customizeDisclosure).toHaveAttribute("data-open", "true");
+  }
+}
+
+/**
  * Selects a Control UI skin on `/settings/appearance` and waits for `[data-skin]` to match.
  */
 export async function selectSkin(page: Page, skinId: string): Promise<void> {
@@ -67,11 +80,7 @@ export async function selectSkin(page: Page, skinId: string): Promise<void> {
   await expect(trigger).toBeAttached();
   const customizeDisclosure = page.locator('[data-setting-id="appearance-customize"]');
   if ((await customizeDisclosure.count()) > 0) {
-    const isOpen = await customizeDisclosure.getAttribute("data-open");
-    if (isOpen !== "true") {
-      await customizeDisclosure.locator("button[aria-expanded]").first().click();
-      await expect(customizeDisclosure).toHaveAttribute("data-open", "true");
-    }
+    await ensureAppearanceCustomizeOpen(page);
   }
   await expect(trigger).toBeVisible();
   await trigger.click();

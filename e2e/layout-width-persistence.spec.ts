@@ -168,7 +168,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     ).toBeVisible();
 
     // Navigate away to clean /library and back via sidebar link -> still remembers Tasks preferences!
-    await page.locator("aside").getByRole("link", { name: /知识库/ }).first().click();
+    await page.locator("aside").getByRole("link", { name: /资料库/ }).first().click();
     await expect(page).toHaveURL(/\/library/);
     await page.locator("aside").getByRole("link", { name: /待办/i }).first().click();
     await expect(

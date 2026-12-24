@@ -32,7 +32,7 @@ import {
 import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
 import { SETTINGS_NAV_VARIANTS, SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
-import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsItemMeta, type SettingsSectionId, type SettingsTrack } from "./types.ts";
+import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsItemMeta, type SettingsSectionId, type SettingsTrack, type SettingsTranslationKey } from "./types.ts";
 
 const CARD_HIGHLIGHT_CLASSES =
   "[&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:rounded-xl [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:bg-primary/5 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-2 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-primary/40 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:transition-[box-shadow,background-color] [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:duration-[var(--duration-fast)]";
@@ -55,6 +55,13 @@ export interface SettingsLayoutProps {
 }
 
 const INITIAL_MATCH_LIMIT = 8;
+
+const QUICK_ACCESS_SHORT_LABEL_KEYS: Partial<Record<SettingsSectionId, SettingsTranslationKey>> = {
+  appearance: "settings.sectionAppearanceShort",
+  sync: "settings.sectionSyncShort",
+  integrations: "settings.sectionIntegrationsShort",
+  account: "settings.sectionAccountShort",
+};
 
 function SettingsQuickAccessStrip({
   activeSection,
@@ -103,7 +110,9 @@ function SettingsQuickAccessStrip({
               type="button"
             >
               <Icon className="size-3.5 shrink-0" />
-              <span className="truncate">{t(entry.labelKey)}</span>
+              <span className="truncate">
+                {t(QUICK_ACCESS_SHORT_LABEL_KEYS[entry.id] ?? entry.labelKey)}
+              </span>
             </button>
           );
         })}

@@ -514,7 +514,7 @@ export function QuickCaptureSurface({
               <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
             <DialogPanel
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3"
+              className="my-0 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3"
               padding="none"
             >
               <div

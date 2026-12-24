@@ -1,5 +1,6 @@
 import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
 import {
+  ensureAppearanceCustomizeOpen,
   expectZeroHorizontalOverflow,
   gotoAndWaitReady,
   openCommandPalette,
@@ -533,8 +534,14 @@ test.describe("Control UI real-browser acceptance", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.locator('[data-setting-id="appearance-customize"]'),
+    );
+    await ensureAppearanceCustomizeOpen(page);
     const accentTrigger = page.getByRole("combobox", { name: "品牌强调色" });
-    await gotoAndWaitReady(page, "/settings/appearance", accentTrigger);
+    await expect(accentTrigger).toBeVisible();
 
     const readPrimary = async (): Promise<string> =>
       page.evaluate(() => {
@@ -998,10 +1005,16 @@ test.describe("Control UI real-browser acceptance", () => {
   test("icon pack engine links auto mode to skins, supports live hover preview, manual override, and persists across reload", async ({
     page,
   }) => {
-    await gotoAndWaitReady(page, "/settings/appearance", page.getByTestId("icon-pack-select-trigger"));
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.locator('[data-setting-id="appearance-customize"]'),
+    );
+    await ensureAppearanceCustomizeOpen(page);
 
     const boundary = page.locator("[data-skin]").first();
     const iconTrigger = page.getByTestId("icon-pack-select-trigger");
+    await expect(iconTrigger).toBeVisible();
     await expect(boundary).toHaveAttribute("data-skin", "inkade");
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
     await expect(iconTrigger.locator("svg.inkade-icon--solar-linear").first()).toBeVisible();
@@ -1034,6 +1047,7 @@ test.describe("Control UI real-browser acceptance", () => {
 
     // 3. Reload persists manual override even while minimal skin is active
     await page.reload({ waitUntil: "domcontentloaded" });
+    await ensureAppearanceCustomizeOpen(page);
     await expect(iconTrigger).toBeVisible();
     await expect(boundary).toHaveAttribute("data-skin", "minimal");
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-duotone");
