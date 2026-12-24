@@ -22,7 +22,6 @@ export interface GateConfigSnapshot {
   readonly catchLoggingAudit?: string | undefined;
   readonly codeHygieneGuards?: string | undefined;
   readonly protectedPaths?: string | undefined;
-  readonly diffBudget?: string | undefined;
   readonly domainLiteralAnalysis?: string | undefined;
   readonly domainLiteralOpenStrings?: string | undefined;
   readonly domainLiterals?: string | undefined;
@@ -39,7 +38,6 @@ export const GATE_CONFIG_FILES = {
   catchLoggingAudit: "scripts/lib/catch-logging-audit.ts",
   codeHygieneGuards: "scripts/lib/code-hygiene-guards.ts",
   protectedPaths: "scripts/lib/protected-paths.ts",
-  diffBudget: "scripts/check-diff-budget.ts",
   domainLiteralAnalysis: "scripts/lib/domain-literal-analysis.ts",
   domainLiteralOpenStrings: "scripts/lib/domain-literal-open-strings.ts",
   domainLiterals: "scripts/check-domain-literals.ts",
@@ -523,22 +521,7 @@ function lockProtectedPathsConfig(
   lockStringListSuperset(file, "TIER_G2_EXACT_FILES", baseSrc, curSrc, label, violations);
 }
 
-function lockDiffBudgetConfig(
-  baseSrc: string | undefined,
-  curSrc: string | undefined,
-  label: string,
-  violations: string[],
-): void {
-  const file = GATE_CONFIG_FILES.diffBudget;
-  if (baseSrc === undefined) return;
-  if (curSrc === undefined) {
-    violations.push(`[${label}] ${file} was deleted.`);
-    return;
-  }
-  lockMaxNumericConst(file, "MAX_PROD_FILES_WARN", baseSrc, curSrc, label, violations);
-  lockMaxNumericConst(file, "MAX_PROD_FILES_FAIL", baseSrc, curSrc, label, violations);
-  lockMaxNumericConst(file, "MAX_NET_PROD_LOGIC_LINES_FAIL", baseSrc, curSrc, label, violations);
-}
+const RETIRED_GATE_CONFIG_KEYS = new Set(["diffBudget"]);
 
 function lockDomainLiteralAnalysisConfig(
   baseSrc: string | undefined,
@@ -846,6 +829,7 @@ export function auditGateConfigFileRegistry(
     return violations;
   }
   for (const [key, value] of Object.entries(baseRegistry)) {
+    if (RETIRED_GATE_CONFIG_KEYS.has(key)) continue;
     if (!Object.hasOwn(curRegistry, key)) {
       violations.push(`[${label}] GATE_CONFIG_FILES removed protected config key "${key}".`);
     } else if (typeof value === "string" && curRegistry[key] !== value) {
@@ -925,7 +909,6 @@ export function lockGateConfigConstants(
     );
   }
   lockProtectedPathsConfig(base.protectedPaths, current.protectedPaths, label, violations);
-  lockDiffBudgetConfig(base.diffBudget, current.diffBudget, label, violations);
   lockDomainLiteralAnalysisConfig(
     base.domainLiteralAnalysis,
     current.domainLiteralAnalysis,

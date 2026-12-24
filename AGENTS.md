@@ -30,7 +30,7 @@
 
 - `<1440px` split-pane 与 right-rail 互斥；改 UI 必同步 Web↔Mobile parity、`prepare:mobile-editor` 与 `docs/ui-baseline/`。
 - 禁裸 `eslint`/`tsc`（跨文件用 uncached `lint`）；`perf-1000-docs.test.ts` 独占运行，禁并发重构建/E2E。
-- WIP=1，单线复用工作树（并发写才新建，`<=1+泳道`）；切片 `<=40–60` 生产文件（`check:diff-budget`）。
+- WIP=1，单线复用工作树（并发写才新建，`<=1+泳道`）；按自然模块与共享热点聚拢交付，不设硬性文件数切片上限。
 - 文档/技能/`**/AGENTS.md` 零个人路径、私有主机名或内部会话引用（`check:privacy-hygiene`）。
 
 ## 常用命令
@@ -38,7 +38,7 @@
 ```bash
 bun run lint:changed && bun run typecheck && bun run test
 bun run lint                     # 5 分片 uncached ESLint
-bun run check:static             # 21 项并发门禁（含 domain-literals 0/0）
+bun run check:static             # 20 项并发门禁（含 domain-literals 0/0）
 bun run prepare:mobile-editor    # 移动离线编辑器构建/同步/校验
 bun run report:entropy-gc        # 熵增热点报表（-- --json）
 ```

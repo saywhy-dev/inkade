@@ -2,7 +2,7 @@
 
 > **权威口径**：本文档为 Inkade 全平台（Web `apps/web`、移动端 `apps/mobile`、桌面壳 `apps/desktop`、剪藏扩展 `apps/clipper`、共享层 `packages/core` / `packages/db` / `packages/ui` / `packages/editor` / `packages/editor-host` / `packages/cli` / `packages/i18n`）UI/UX 深度治理的**唯一权威可执行主计划**。
 > **基线与评审状态**：已基于 `HEAD = 4a4ada6b`（含 `f21a5e00` 7 条 DAG 锁、`186da5d0` Sidecar 优雅关停与移动/剪藏加固、`4a4ada6b`）完成**双模型对抗式 Plan Review**，8 项 Blocker、2 项假阳性/降级、7 组波次撞车与全部行号漂移均已闭环修订。
-> **工程纪律**：单线复用工作树（WIP=1）；每个生产切片严格控制在 **`<=35` 生产文件**（留足 `check:diff-budget` 40 warn / 60 fail 余量）；`apps/mobile/app/** <=220L`；`zh-CN`/`en-US` 100% 对称 i18n；`feature`/`refactor` 严禁触碰 Tier G1/G2（Tier G1 改动强制走独立 `governance` 前置/收尾切片）；凡改 UI 切片均同步 `prepare:mobile-editor`（触及移动编辑器时）与受影响 `docs/ui-baseline/`。
+> **工程纪律**：单线复用工作树（WIP=1）；按自然模块与共享热点聚拢交付（不设硬性文件数切片上限）；`apps/mobile/app/** <=220L`；`zh-CN`/`en-US` 100% 对称 i18n；`feature`/`refactor` 严禁触碰 Tier G1/G2（Tier G1 改动强制走独立 `governance` 前置/收尾切片）；凡改 UI 切片均同步 `prepare:mobile-editor`（触及移动编辑器时）与受影响 `docs/ui-baseline/`。
 
 ---
 
@@ -198,7 +198,7 @@ flowchart LR
 
 ## 六、每切片必跑 DoD 与五大运行时/兼容验收硬闸
 
-### 6.1 单切片 DoD（每个 `<=35` 文件子切片合流前必检）
+### 6.1 单切片 DoD（每个模块波次合流前必检）
 1. **代码与类型**：`bun run lint:changed && bun run typecheck && bun run test`（改跨文件/CSS 时补跑 `bun run lint`）。
 2. **定向静态门禁**：
    - 改 CSS/皮肤/主题：`bun run check:css-tokens && bun run check:motion && bun run check:licenses`
@@ -206,7 +206,7 @@ flowchart LR
    - 改 MCP 工具/枚举：`bun run check:mcp-ssot && bun run check:domain-literals --strict`
    - 改移动路由/编辑器：`bun run check:health:strict && bun run prepare:mobile-editor && bun run verify:native-plugins`
    - 改文案：`bun run check:i18n`
-   - 每切片最后均跑 `bun run check:diff-budget` 与 `bun run check:protected-paths`；改 UI 必同步更新受影响的 `docs/ui-baseline/` 条目。
+   - 每波次最后均跑 `bun run check:protected-paths`；改 UI 必同步更新受影响的 `docs/ui-baseline/` 条目。
 3. **锁死旧行为测试同步更新清单（严禁删测）**：`DocumentHoverPreviewCard.test.tsx:108`、`LibraryListRowItem.test.tsx:134-140`、`library-wave3a-diffusion.test.tsx:49-88`、`document-ui-craft.test.tsx:110-178`、`skin.test.tsx:65-75,529,539`、`appearance-tokens.test.ts:159`、`AgendaEventPopover.test.tsx:371-434`、`controls-hygiene.test.ts:450`、`composites.test.tsx:273-277`、`icons.test.tsx`、以及 5 个 `e2e/*.spec.ts`。
 
 ### 6.2 五大运行时与向后兼容硬闸（M1 / M2 / M3 收口必过）

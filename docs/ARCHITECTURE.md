@@ -45,7 +45,7 @@
                    │                                      │
                    ▼                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  L2–L3 Shared Client/UI/Editor (严格单向 DAG，21 项静态门禁 + 架构测试) │
+│  L2–L3 Shared Client/UI/Editor (严格单向 DAG，20 项静态门禁 + 架构测试) │
 │  • packages/clipper-core (defuddle + turndown + liquidjs shared core)   │
 │  • packages/editor  (core/render/composer/template/task-embed/article/  │
 │                      outline/reader/katex-css; 严格内部单向 DAG)        │
@@ -340,6 +340,6 @@ packages/clipper-core (抽取 + Markdown + liquidjs；clipper 与 server 共用)
 
 ## 7. 开放生态与多端部署演进
 
-技术选型细节见 [`docs/TECH-STACK.md`](./TECH-STACK.md)，工程标准与 21 项静态防回潮门禁见 [`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)，自托管与部署方案见 [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md)，Native-First 移动端架构见 [`docs/MOBILE-ARCHITECTURE.md`](./MOBILE-ARCHITECTURE.md)。
+技术选型细节见 [`docs/TECH-STACK.md`](./TECH-STACK.md)，工程标准与 20 项静态防回潮门禁见 [`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)，自托管与部署方案见 [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md)，Native-First 移动端架构见 [`docs/MOBILE-ARCHITECTURE.md`](./MOBILE-ARCHITECTURE.md)。
 
 单仓原生涵盖 `apps/server`（SQLite WAL + FTS5 + `0002_index_jobs.sql` + `0003_worker_jobs_and_fts_leases.sql` + `0004_query_indexes.sql` + Enterprise Kernel V2 + `/api/v1/sync/*` V4）、`apps/web`（React 19 PWA + Web Worker `@journeyapps/wa-sqlite` [`OPFSCoopSyncVFS` / `IDBBatchAtomicVFS`] + SW `CacheStorage("inkade-att-${ns}")` + 全部一等任务/项目/图谱/Ask AI 工作台）、`apps/clipper`（MV3 严控注入脚本边界、零 Zod `background.js` 与 `@inkade/core/protocol-lite`）、`apps/desktop`（Tauri v2 + Sidecar + `markdown-mirror.ts` 严格校验镜像 + 18 Class A 全拓扑迁移对账引擎）与 `apps/mobile`（Native-First React Native + 一等 `/tasks` & 只读 `NativeProjectsList` + `expo-sqlite` V4 + `@inkade/editor-host` 产物 `packages/editor-host/dist` 直接同步 `apps/mobile/assets/web-dist`，`7.00 MiB advisory / 8.50 MiB hard ceiling`）。

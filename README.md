@@ -387,10 +387,10 @@ apps/mobile              Native-First Expo React Native app + expo-sqlite Sync V
 </details>
 
 <details>
-<summary>Engineering & Anti-Rot CI Gates (21 concurrent static checks + verification)</summary>
+<summary>Engineering & Anti-Rot CI Gates (20 concurrent static checks + verification)</summary>
 
 ```bash
-bun run check:static             # 21 concurrent gates: licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, diff-budget, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals (0/0), verify:native-plugins & ratchet-lock
+bun run check:static             # 20 concurrent gates: licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals (0/0), verify:native-plugins & ratchet-lock
 bun run lint                     # 5-shard uncached ESLint (inkade-arch/* rules & zero hardcoded UI strings)
 bun run typecheck                # Incremental TypeScript checks across all workspaces, scripts & e2e
 bun run test                     # Sharded parallel unit/property suites + isolated perf benchmarks

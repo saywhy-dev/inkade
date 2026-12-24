@@ -387,10 +387,10 @@ apps/mobile              Native-First Expo React Native 应用 + expo-sqlite Syn
 </details>
 
 <details>
-<summary>展开查看工程质量与防腐门禁（21 项并发静态检查）</summary>
+<summary>展开查看工程质量与防腐门禁（20 项并发静态检查）</summary>
 
 ```bash
-bun run check:static             # 21 项并发门禁：licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, diff-budget, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals (0/0), verify:native-plugins, ratchet-lock
+bun run check:static             # 20 项并发门禁：licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals (0/0), verify:native-plugins, ratchet-lock
 bun run lint                     # 5 分片无缓存 ESLint（自定义 inkade-arch/* 规则与零硬编码 UI 文案拦截）
 bun run typecheck                # 全仓增量 TypeScript 严格检查（含 workspaces、scripts 与 e2e）
 bun run test                     # 分片并行单测/属性测试 + 隔离性能基准

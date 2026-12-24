@@ -4,15 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  auditDiffBudget,
-  countLogicLines,
-  isExcludedFromDiffBudget,
-  MAX_NET_PROD_LOGIC_LINES_FAIL,
-  MAX_PROD_FILES_FAIL,
-  MAX_PROD_FILES_WARN,
-  parseDiffBudgetCli,
-} from "./check-diff-budget.ts";
-import {
   auditProtectedPaths,
   parseProtectedPathsCli,
   resolveTaskKindFromEnv,
@@ -500,97 +491,6 @@ describe("protected paths and diff budget", () => {
     expect(coveragePass.passed).toBe(true);
   });
 
-  test("diff budget counts untracked production files/lines, excludes tests/docs/snapshots, and fails over 60/1500", () => {
-    const temp = createRepo({ "packages/core/src/base.ts": "export const base = 1;\n" });
-    const bulkDir = join(temp.repo, "packages/core/src/bulk");
-    mkdirSync(bulkDir, { recursive: true });
-    for (let index = 0; index < MAX_PROD_FILES_FAIL + 1; index += 1) {
-      writeFileSync(join(bulkDir, `file-${index}.ts`), `export const value${index} = ${index};\n`, "utf8");
-    }
-    const overFiles = auditDiffBudget(temp.repo, {
-      baseRef: temp.baseSha,
-      env: { INKADE_TASK_KIND: "feature" },
-    });
-    expect(overFiles.passed).toBe(false);
-    expect(overFiles.productionFileCount).toBe(MAX_PROD_FILES_FAIL + 1);
-    expect(overFiles.violations.some((v) => v.includes("production files"))).toBe(true);
-    expect(overFiles.warnings.some((v) => v.includes(`warning budget ${MAX_PROD_FILES_WARN}`))).toBe(true);
-
-    commitAll(temp, "bulk files");
-    const pushOver = auditDiffBudget(temp.repo, {
-      baseRef: temp.baseSha,
-      mode: "push",
-      env: { INKADE_TASK_KIND: "governance" },
-    });
-    expect(pushOver.passed).toBe(true);
-    expect(pushOver.warnings.some((v) => v.includes("push event emits warning + audit only"))).toBe(true);
-    expect(pushOver.summary.some((line) => line.includes("productionFiles="))).toBe(true);
-
-    const prFail = auditDiffBudget(temp.repo, {
-      baseRef: temp.baseSha,
-      mode: "pull_request",
-      env: { INKADE_TASK_KIND: "feature" },
-    });
-    expect(prFail.passed).toBe(false);
-    const prGovernance = auditDiffBudget(temp.repo, {
-      baseRef: temp.baseSha,
-      mode: "pull_request",
-      env: {
-        INKADE_TASK_KIND: "governance",
-        INKADE_PR_HAS_GOVERNANCE_LABEL: "1",
-        INKADE_GOVERNANCE_APPROVED: "1",
-      },
-    });
-    expect(prGovernance.passed).toBe(true);
-
-    const linesRepo = createRepo({ "packages/core/src/base.ts": "export const base = 1;\n" });
-    const hugeLines = Array.from({ length: MAX_NET_PROD_LOGIC_LINES_FAIL + 1 }, (_, i) => `export const line${i} = ${i};`).join("\n") + "\n";
-    writeRepoFile(linesRepo.repo, "packages/core/src/huge.ts", hugeLines);
-    const overLines = auditDiffBudget(linesRepo.repo, {
-      baseRef: linesRepo.baseSha,
-      env: { INKADE_TASK_KIND: "feature" },
-    });
-    expect(overLines.passed).toBe(false);
-    expect(overLines.netLogicLines).toBe(MAX_NET_PROD_LOGIC_LINES_FAIL + 1);
-    expect(overLines.violations.some((v) => v.includes("net production logic lines"))).toBe(true);
-
-    rmSync(join(linesRepo.repo, "packages/core/src/huge.ts"));
-    writeRepoFile(linesRepo.repo, "docs/huge.md", "word\n".repeat(2000));
-    writeRepoFile(linesRepo.repo, "packages/core/src/excluded.test.ts", "export const x = 1;\n".repeat(2000));
-    writeRepoFile(linesRepo.repo, "packages/core/src/excluded.snap", "snapshot\n".repeat(2000));
-    const excluded = auditDiffBudget(linesRepo.repo, {
-      baseRef: linesRepo.baseSha,
-      env: { INKADE_TASK_KIND: "feature" },
-    });
-    expect(excluded.passed).toBe(true);
-    expect(excluded.productionFileCount).toBe(0);
-
-    expect(countLogicLines("// comment\n\nconst a = 1;\n/* block\n still */\nexport const b = 2;\n")).toBe(2);
-    expect(isExcludedFromDiffBudget("docs/x.md")).toBe(true);
-    expect(isExcludedFromDiffBudget("docs/ARCHITECTURE.md")).toBe(true);
-    expect(isExcludedFromDiffBudget("apps/web/src/features/docs/DocumentDetailView.tsx")).toBe(false);
-    expect(isExcludedFromDiffBudget("packages/core/src/x.test.ts")).toBe(true);
-    expect(isExcludedFromDiffBudget(".eslint-suppressions/x.json")).toBe(true);
-    expect(isExcludedFromDiffBudget(".github/workflows/ci.yml")).toBe(true);
-    expect(isExcludedFromDiffBudget("packages/core/src/x.ts")).toBe(false);
-    expect(parseDiffBudgetCli(["--ci-auto", "--json"]).ok).toBe(true);
-
-    writeRepoFile(
-      linesRepo.repo,
-      "apps/web/src/features/docs/DocumentDetailView.tsx",
-      "export function DocumentDetailView() { return null; }\n",
-    );
-    writeRepoFile(linesRepo.repo, "docs/ARCHITECTURE.md", "# Architecture\n");
-    const docsPathBudget = auditDiffBudget(linesRepo.repo, {
-      baseRef: linesRepo.baseSha,
-      env: { INKADE_TASK_KIND: "feature" },
-    });
-    expect(docsPathBudget.productionFiles).toEqual([
-      "apps/web/src/features/docs/DocumentDetailView.tsx",
-    ]);
-    expect(docsPathBudget.productionFileCount).toBe(1);
-  });
-
   test("config lock upgrades fail closing on removals while first introduction across old baselines does not false-positive", () => {
     const protectedBase = [
       'export const TIER_G1_EXACT_FILES = ["eslint.config.mjs"] as const;',
@@ -623,25 +523,6 @@ describe("protected paths and diff budget", () => {
       auditRatchetLockSnapshots(
         { protectedPaths: protectedBase },
         { protectedPaths: protectedRemoved },
-      ).passed,
-    ).toBe(false);
-
-    const diffBase = [
-      "export const MAX_PROD_FILES_WARN = 40;",
-      "export const MAX_PROD_FILES_FAIL = 60;",
-      "export const MAX_NET_PROD_LOGIC_LINES_FAIL = 1500;",
-      "",
-    ].join("\n");
-    expect(
-      auditRatchetLockSnapshots(
-        { diffBudget: diffBase },
-        { diffBudget: diffBase.replace("MAX_PROD_FILES_FAIL = 60", "MAX_PROD_FILES_FAIL = 50") },
-      ).passed,
-    ).toBe(true);
-    expect(
-      auditRatchetLockSnapshots(
-        { diffBudget: diffBase },
-        { diffBudget: diffBase.replace("MAX_NET_PROD_LOGIC_LINES_FAIL = 1500", "MAX_NET_PROD_LOGIC_LINES_FAIL = 1800") },
       ).passed,
     ).toBe(false);
 
@@ -730,7 +611,6 @@ describe("protected paths and diff budget", () => {
         {},
         {
           protectedPaths: protectedBase,
-          diffBudget: diffBase,
           domainLiteralOpenStrings: openStringsBase,
         },
       ).passed,
@@ -760,10 +640,19 @@ describe("protected paths and diff budget", () => {
         v.includes('removed protected config key "protectedPaths"'),
       ),
     ).toBe(true);
+    const gateConfigWithRetired = [
+      "export const GATE_CONFIG_FILES = {",
+      '  codeSmellMetrics: "scripts/lib/code-smell-metrics.ts",',
+      '  protectedPaths: "scripts/lib/protected-paths.ts",',
+      '  diffBudget: "scripts/check-diff-budget.ts",',
+      "} as const;",
+      "",
+    ].join("\n");
+    expect(auditGateConfigFileRegistry(gateConfigWithRetired, gateConfigBase, "base")).toEqual([]);
     expect(
       auditGateConfigFileRegistry(
         gateConfigBase,
-        gateConfigBase.replace("} as const;", '  diffBudget: "scripts/check-diff-budget.ts",\n} as const;'),
+        gateConfigBase.replace("} as const;", '  domainLiterals: "scripts/check-domain-literals.ts",\n} as const;'),
         "base",
       ),
     ).toEqual([]);

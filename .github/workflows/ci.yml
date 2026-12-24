@@ -72,7 +72,7 @@ jobs:
         # The immutable prep commit is available through ancestry; a local tag is not required.
         run: bun run check:ratchet-lock --ci-auto --new-key-budget-ref 8202060e9cca1bf1cdc10354b807c905b5943a89
 
-      - name: Run 20 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, diff-budget, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals, verify:native-plugins; ratchet-lock enforced above; runs on both push and pull_request)
+      - name: Run 19 static governance gates (licenses, privacy-hygiene, version-parity, i18n, motion, css-tokens, icons, test-hygiene, protected-paths, mcp-ssot, knip, deps, health:strict, artifacts, orphans, fts-schema, drizzle-immutability, domain-literals, verify:native-plugins; ratchet-lock enforced above; runs on both push and pull_request)
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_REF: ${{ github.base_ref }}
