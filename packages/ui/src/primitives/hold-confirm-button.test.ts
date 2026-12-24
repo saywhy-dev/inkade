@@ -47,10 +47,11 @@ describe("hold-confirm-button", () => {
 
     expect(html).toContain('data-slot="hold-confirm-button"');
     expect(html).toContain('data-slot="hold-confirm-progress"');
+    expect(html).toContain('data-slot="hold-confirm-status"');
+    expect(html).toContain('aria-live="polite"');
     expect((html.match(/aria-label="Delete token permanently"/g) ?? []).length).toBe(1);
-    expect(html).toContain('aria-valuenow="0"');
-    expect(html).toContain('aria-valuemin="0"');
-    expect(html).toContain('aria-valuemax="100"');
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("h-[2px]");
     expect(html).toContain("border-destructive-border");
     expect(html).toContain("bg-card");

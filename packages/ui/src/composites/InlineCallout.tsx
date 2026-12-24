@@ -54,10 +54,10 @@ export function InlineCallout({
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 text-xs",
+        "flex items-start gap-2.5 text-xs",
         surface === "embedded"
           ? "rounded-[var(--nest-radius,var(--radius-control))] border-0 px-2.5 py-1.5"
-          : "rounded-lg border px-3 py-2",
+          : "rounded-[var(--radius-panel)] border px-3 py-2",
         TONE_CLASS[tone],
         className,
       )}
@@ -67,7 +67,7 @@ export function InlineCallout({
       data-tone={tone}
       role={role}
     >
-      {icon ? <span className="shrink-0 [&_svg]:size-3.5">{icon}</span> : null}
+      {icon ? <span className="mt-0.5 shrink-0 [&_svg]:size-3.5">{icon}</span> : null}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {title ? <span className="font-medium">{title}</span> : null}
         {children ? <div className="min-w-0 text-[11px] opacity-95">{children}</div> : null}

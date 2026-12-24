@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import React from "react";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { splitStreamTail, StreamText } from "./stream-text.tsx";
 
@@ -43,5 +45,69 @@ describe("stream-text", () => {
     expect(html).not.toContain("inkade-stream-tail");
     expect(html).not.toContain("inkade-caret-blink");
     expect(html).toContain("Final settled answer");
+  });
+
+  it("does not restart local reveal timer when parent passes new inline callbacks", async () => {
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+    const prevGlobals = {
+      window: globalThis.window,
+      document: globalThis.document,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+    Object.assign(globalThis, {
+      window: dom.window,
+      document: dom.window.document,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    const root = createRoot(dom.window.document.getElementById("root") as HTMLElement);
+    let latestDoneCalls = 0;
+    try {
+      act(() => {
+        root.render(
+          React.createElement(StreamText, {
+            text: "Hello world!",
+            charsPerTick: 4,
+            intervalMs: 12,
+            onProgress: () => {},
+            onDone: () => {
+              latestDoneCalls += 1;
+            },
+          }),
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+      const midText = dom.window.document.body.textContent ?? "";
+      expect(midText.length).toBeGreaterThan(0);
+
+      // Re-render with fresh inline callback references; progress must NOT reset to 0.
+      act(() => {
+        root.render(
+          React.createElement(StreamText, {
+            text: "Hello world!",
+            charsPerTick: 4,
+            intervalMs: 12,
+            onProgress: () => {},
+            onDone: () => {
+              latestDoneCalls += 10;
+            },
+          }),
+        );
+      });
+      expect((dom.window.document.body.textContent ?? "").length).toBeGreaterThanOrEqual(midText.length);
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      expect(dom.window.document.body.textContent).toBe("Hello world!");
+      expect(latestDoneCalls).toBe(10);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      dom.window.close();
+      Object.assign(globalThis, prevGlobals);
+    }
   });
 });

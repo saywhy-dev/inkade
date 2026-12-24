@@ -62,13 +62,23 @@ export function StreamText({
     shouldAnimateLocally ? 0 : text.length,
   );
   const doneCalledRef = React.useRef(false);
+  const onProgressRef = React.useRef(onProgress);
+  const onDoneRef = React.useRef(onDone);
+
+  React.useEffect(() => {
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
+
+  React.useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
 
   React.useEffect(() => {
     if (!shouldAnimateLocally) {
       setShownCount(text.length);
       if (!doneCalledRef.current && text.length > 0 && !streaming) {
         doneCalledRef.current = true;
-        onDone?.();
+        onDoneRef.current?.();
       }
       return;
     }
@@ -87,18 +97,18 @@ export function StreamText({
     }, Math.max(8, intervalMs));
 
     return () => clearInterval(timer);
-  }, [charsPerTick, intervalMs, onDone, shouldAnimateLocally, streaming, text]);
+  }, [charsPerTick, intervalMs, shouldAnimateLocally, streaming, text]);
 
   React.useEffect(() => {
     if (!shouldAnimateLocally) return;
     if (shownCount > 0) {
-      onProgress?.();
+      onProgressRef.current?.();
     }
     if (shownCount >= text.length && !doneCalledRef.current) {
       doneCalledRef.current = true;
-      onDone?.();
+      onDoneRef.current?.();
     }
-  }, [onDone, onProgress, shouldAnimateLocally, shownCount, text.length]);
+  }, [shouldAnimateLocally, shownCount, text.length]);
 
   const activeText = shouldAnimateLocally ? text.slice(0, shownCount) : text;
   const isActivelyStreaming = controlledMode

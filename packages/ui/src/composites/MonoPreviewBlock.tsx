@@ -33,7 +33,7 @@ export function MonoPreviewBlock({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-lg border border-border/70 bg-muted/40",
+        "overflow-hidden rounded-[var(--radius-panel)] border border-border/70 bg-muted/40",
         className,
       )}
       data-testid={testId}

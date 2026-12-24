@@ -162,29 +162,22 @@ export function AutocompletePopup({
         sideOffset={sideOffset}
         style={popupZStyle}
       >
-        <span
+        <AutocompletePrimitive.Popup
+          data-control-family="popup"
+          data-popup-kind="autocomplete"
+          data-slot="autocomplete-popup"
+          data-surface="floating"
+          {...dataAttrs}
           className={cn(
-            "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover shadow-[var(--inkade-shadow-overlay)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
+            "relative flex max-h-[min(var(--available-height),23rem)] min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) flex-col rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover text-foreground shadow-[var(--inkade-shadow-overlay)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
             sepiaClassName,
             className,
           )}
+          style={style}
+          {...props}
         >
-          <AutocompletePrimitive.Popup
-            data-control-family="popup"
-            data-popup-kind="autocomplete"
-            data-slot="autocomplete-popup"
-            data-surface="floating"
-            {...dataAttrs}
-            className={cn(
-              "flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground",
-              sepiaClassName,
-            )}
-            style={style}
-            {...props}
-          >
-            {children}
-          </AutocompletePrimitive.Popup>
-        </span>
+          {children}
+        </AutocompletePrimitive.Popup>
       </AutocompletePrimitive.Positioner>
     </AutocompletePrimitive.Portal>
   );

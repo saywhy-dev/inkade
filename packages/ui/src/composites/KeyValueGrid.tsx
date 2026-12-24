@@ -56,7 +56,7 @@ export function KeyValueGrid({
       className={cn(
         "grid gap-x-4 gap-y-2.5",
         COLUMN_CLASS[columns],
-        variant === "card" && "rounded-lg border border-border/70 bg-card/60 p-3.5",
+        variant === "card" && "rounded-[var(--radius-panel)] border border-border/70 bg-card/60 p-3.5",
         className,
       )}
       data-testid={testId}

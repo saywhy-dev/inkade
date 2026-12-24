@@ -223,6 +223,13 @@ export {
 } from "./primitives/index.ts";
 export { Kbd, KbdGroup } from "./primitives/index.ts";
 export {
+  LiveRegion,
+  useLiveAnnounce,
+  type LiveRegionPoliteness,
+  type LiveRegionProps,
+  type UseLiveAnnounceResult,
+} from "./primitives/index.ts";
+export {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,

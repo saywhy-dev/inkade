@@ -141,6 +141,36 @@
     --cui-popup-backdrop-background: transparent;
   }
 
+  /* Restore restrained scrim and divider clarity for CommandDialog in light and sepia modes; dark Linear stays open. */
+  :root:not(.dark)[data-skin="linear"]
+    :where(
+      [data-control-family="popup"][data-popup-kind="dialog"][data-popup-part="backdrop"]:has(
+        ~ [data-popup-part="surface"] [data-control-ui="command"][data-slot="dialog-root"][data-control-family="popup"]
+      )
+    ),
+  :root:not(.dark)
+    [data-skin="linear"]
+    :where(
+      [data-control-family="popup"][data-popup-kind="dialog"][data-popup-part="backdrop"]:has(
+        ~ [data-popup-part="surface"] [data-control-ui="command"][data-slot="dialog-root"][data-control-family="popup"]
+      )
+    ),
+  :root[data-paper="sepia"][data-skin="linear"]
+    :where(
+      [data-control-family="popup"][data-popup-kind="dialog"][data-popup-part="backdrop"]:has(
+        ~ [data-popup-part="surface"] [data-control-ui="command"][data-slot="dialog-root"][data-control-family="popup"]
+      )
+    ),
+  :root[data-paper="sepia"]
+    [data-skin="linear"]
+    :where(
+      [data-control-family="popup"][data-popup-kind="dialog"][data-popup-part="backdrop"]:has(
+        ~ [data-popup-part="surface"] [data-control-ui="command"][data-slot="dialog-root"][data-control-family="popup"]
+      )
+    ) {
+    --cui-popup-backdrop-background: oklch(0 0 0 / 0.12);
+  }
+
   [data-skin="linear"]
     :where(
       [data-control-family="popup"][data-popup-kind="dialog"][data-popup-part="surface"],
@@ -258,6 +288,33 @@
       [data-control-ui="command"][data-control-family="popup"][data-popup-part="separator"]
     ) {
     display: none;
+  }
+
+  :root:not(.dark)[data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-slot="input-wrapper"]),
+  :root:not(.dark)
+    [data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-slot="input-wrapper"]),
+  :root[data-paper="sepia"][data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-slot="input-wrapper"]),
+  :root[data-paper="sepia"]
+    [data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-slot="input-wrapper"]) {
+    border-block-end: var(--control-rim-width) solid var(--border);
+  }
+
+  :root:not(.dark)[data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-popup-part="separator"]),
+  :root:not(.dark)
+    [data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-popup-part="separator"]),
+  :root[data-paper="sepia"][data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-popup-part="separator"]),
+  :root[data-paper="sepia"]
+    [data-skin="linear"]
+    :where([data-control-ui="command"][data-control-family="popup"][data-popup-part="separator"]) {
+    display: block;
+    background-color: var(--border);
   }
 
   [data-skin="linear"] :where([data-control-ui="command"][data-control-family="popup"][data-popup-part="item"][data-popup-kind="command"]) {

@@ -10,6 +10,10 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 
+/**
+ * Semantic badge variants.
+ * @remarks `error` is `@deprecated Use variant="destructive"`.
+ */
 export type BadgeVariant =
   | "default"
   | "secondary"

@@ -46,6 +46,14 @@ describe("thinking-indicator", () => {
     expect(html).toContain("Synthesizing notes");
     expect(html).toContain("00:12");
     expect(html).toContain("tabular-nums");
+    const timerIdx = html.indexOf('data-slot="thinking-indicator-timer"');
+    expect(timerIdx).toBeGreaterThan(-1);
+    const liveIdx = html.indexOf('aria-live="polite"');
+    expect(liveIdx).toBeGreaterThan(-1);
+    expect(timerIdx).toBeGreaterThan(html.indexOf("</span></span>", liveIdx));
+    const timerOpenTagStart = html.lastIndexOf("<span", timerIdx);
+    const timerTag = html.slice(timerOpenTagStart, html.indexOf(">", timerIdx) + 1);
+    expect(timerTag).toContain('aria-hidden="true"');
   });
 
   it("supports compact inline mode without timer or shimmer", () => {

@@ -68,7 +68,7 @@ export function SettingsEmptyCard({
   return (
     <EmptyState
       actions={actions}
-      className={cn("rounded-lg", className)}
+      className={cn("rounded-[var(--radius-panel)]", className)}
       density="compact"
       description={description}
       icon={icon}

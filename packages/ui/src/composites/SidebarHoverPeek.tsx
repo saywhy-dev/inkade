@@ -84,7 +84,7 @@ export function SidebarHoverPeek({
       <aside
         aria-hidden={!open}
         className={cn(
-          "fixed top-[calc(var(--inkade-header-h)+0.375rem)] bottom-1.5 left-1.5 z-[var(--z-float-bar)] hidden w-[244px] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-sidebar/96 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[transform,opacity] will-change-transform lg:flex",
+          "fixed top-[calc(var(--inkade-header-h)+0.375rem)] bottom-1.5 left-1.5 z-[var(--z-float-bar)] hidden w-[244px] flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-overlay)] bg-sidebar/96 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[transform,opacity] will-change-transform lg:flex",
           open
             ? "pointer-events-auto translate-x-0 opacity-100 duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]"
             : "pointer-events-none -translate-x-4 opacity-0 duration-[var(--duration-quick)] ease-out",

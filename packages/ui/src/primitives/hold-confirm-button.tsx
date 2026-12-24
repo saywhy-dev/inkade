@@ -253,17 +253,16 @@ export function HoldConfirmButton({
         style={{ opacity: progress > 0 ? Math.min(1, progress * 0.9) : 0 }}
       />
       <span className="relative z-10 inline-flex items-center gap-1.5">{visibleContent}</span>
+      <span aria-live="polite" className="sr-only" data-slot="hold-confirm-status">
+        {holding ? displayHoldingLabel : ""}
+      </span>
       <span
+        aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-destructive/12"
       >
         <span
-          aria-hidden="true"
-          aria-valuemax={100}
-          aria-valuemin={0}
-          aria-valuenow={Math.round(progress * 100)}
           className="block h-full origin-left bg-destructive will-change-transform"
           data-slot="hold-confirm-progress"
-          role="progressbar"
           style={{ transform: `scaleX(${progress})` }}
         />
       </span>

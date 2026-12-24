@@ -218,7 +218,7 @@ export function DrawerPopup({
           )}
           style={style}
         >
-          {grabbable ? (
+          {grabbable && showBar ? (
             <div
               className="shrink-0"
               data-control-family="popup"

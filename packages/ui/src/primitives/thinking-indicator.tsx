@@ -93,8 +93,6 @@ export function ThinkingIndicator({
 
   return (
     <span
-      aria-label={resolvedAriaLabel}
-      aria-live="polite"
       className={cn(
         "inline-flex items-center text-muted-foreground",
         size === "sm" ? "gap-1.5 text-xs" : "gap-2.5 text-sm",
@@ -102,56 +100,63 @@ export function ThinkingIndicator({
       )}
       data-size={size}
       data-slot="thinking-indicator"
-      role="status"
     >
       <span
-        aria-hidden="true"
-        className={cn(
-          "grid shrink-0 grid-cols-3 text-primary",
-          size === "sm" ? "gap-[2px]" : "gap-[3px]",
-        )}
-        data-motion-essential="pulse"
-        data-slot="thinking-indicator-matrix"
+        aria-label={resolvedAriaLabel}
+        aria-live="polite"
+        className={cn("inline-flex min-w-0 items-center", size === "sm" ? "gap-1.5" : "gap-2.5")}
+        role="status"
       >
-        {DOT_INDICES.map((idx) => {
-          const step = getThinkingDotDelayStep(idx);
-          return (
-            <span
-              className={cn(
-                "rounded-full bg-current",
-                size === "sm" ? "size-[3px]" : "size-1",
-              )}
-              data-slot="thinking-indicator-dot"
-              data-step={step}
-              key={idx}
-              style={{
-                animationName: "inkade-thinking-wave",
-                animationDuration: "1.2s",
-                animationIterationCount: "infinite",
-                animationTimingFunction: "ease-in-out",
-                animationDelay: `calc(var(--duration-stagger) * ${step})`,
-              }}
-            />
-          );
-        })}
-      </span>
-
-      {label ? (
         <span
+          aria-hidden="true"
           className={cn(
-            "truncate font-medium",
-            shimmer
-              ? "animate-skeleton bg-[linear-gradient(110deg,var(--muted-foreground)_35%,var(--foreground)_50%,var(--muted-foreground)_65%)] bg-[length:200%_100%] bg-clip-text text-transparent"
-              : "text-foreground/85",
+            "grid shrink-0 grid-cols-3 text-primary",
+            size === "sm" ? "gap-[2px]" : "gap-[3px]",
           )}
-          data-slot="thinking-indicator-label"
+          data-motion-essential="pulse"
+          data-slot="thinking-indicator-matrix"
         >
-          {label}
+          {DOT_INDICES.map((idx) => {
+            const step = getThinkingDotDelayStep(idx);
+            return (
+              <span
+                className={cn(
+                  "rounded-full bg-current",
+                  size === "sm" ? "size-[3px]" : "size-1",
+                )}
+                data-slot="thinking-indicator-dot"
+                data-step={step}
+                key={idx}
+                style={{
+                  animationName: "inkade-thinking-wave",
+                  animationDuration: "1.2s",
+                  animationIterationCount: "infinite",
+                  animationTimingFunction: "ease-in-out",
+                  animationDelay: `calc(var(--duration-stagger) * ${step})`,
+                }}
+              />
+            );
+          })}
         </span>
-      ) : null}
+
+        {label ? (
+          <span
+            className={cn(
+              "truncate font-medium",
+              shimmer
+                ? "animate-skeleton bg-[linear-gradient(110deg,var(--muted-foreground)_35%,var(--foreground)_50%,var(--muted-foreground)_65%)] bg-[length:200%_100%] bg-clip-text text-transparent"
+                : "text-foreground/85",
+            )}
+            data-slot="thinking-indicator-label"
+          >
+            {label}
+          </span>
+        ) : null}
+      </span>
 
       {showTimer ? (
         <span
+          aria-hidden="true"
           className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground"
           data-slot="thinking-indicator-timer"
           style={{ fontVariantNumeric: "tabular-nums" }}

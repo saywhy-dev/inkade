@@ -125,6 +125,13 @@ export {
 } from "../control-ui/adapters/inkade-input.tsx";
 export { Kbd, KbdGroup } from "@ctrl-ui/react/ui/kbd";
 export {
+  LiveRegion,
+  useLiveAnnounce,
+  type LiveRegionPoliteness,
+  type LiveRegionProps,
+  type UseLiveAnnounceResult,
+} from "./live-announcer.tsx";
+export {
   type OptionPillColor,
   PROPERTY_OPTION_COLOR_STYLES,
   PropertyOptionPill,

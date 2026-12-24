@@ -266,7 +266,8 @@ describe("InlineCallout", () => {
       </InlineCallout>,
     );
     expect(html).toContain('data-tone="warning"');
-    expect(html).toContain("items-center");
+    expect(html).toContain("items-start");
+    expect(html).toContain("radius-panel");
     expect(html).toContain("bg-warning-subtle");
     expect(html).toContain("Heads up");
     expect(html).toContain("Retry");

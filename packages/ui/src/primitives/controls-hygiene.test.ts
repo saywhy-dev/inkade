@@ -647,6 +647,24 @@ describe("controls semantic & ARIA contracts", () => {
               ),
             ),
             React.createElement(
+              Drawer,
+              { open: true, side: "bottom" },
+              React.createElement(
+                DrawerPopup,
+                { showBar: false, id: "drawer-bottom-no-bar" },
+                React.createElement(DrawerPanel, { padding: "none" }, "Body"),
+              ),
+            ),
+            React.createElement(
+              Drawer,
+              { open: true, side: "bottom" },
+              React.createElement(
+                DrawerPopup,
+                { showBar: true, id: "drawer-bottom-with-bar" },
+                React.createElement(DrawerPanel, { padding: "none" }, "Body"),
+              ),
+            ),
+            React.createElement(
               Dialog,
               { open: true },
               React.createElement(
@@ -701,6 +719,8 @@ describe("controls semantic & ARIA contracts", () => {
 
       expect(drawerWithClose?.getAttribute("data-has-close-button")).toBe("true");
       expect(drawerNoClose?.getAttribute("data-has-close-button")).toBeNull();
+      expect(doc.querySelector('#drawer-bottom-no-bar [data-slot="handle"]')).toBeNull();
+      expect(doc.querySelector('#drawer-bottom-with-bar [data-slot="handle"]')).not.toBeNull();
       expect(headerBordered?.getAttribute("data-bordered")).toBe("true");
       expect(headerPlain?.getAttribute("data-bordered")).toBeNull();
       expect(drawerCompact?.getAttribute("data-padding")).toBe("compact");
