@@ -81,7 +81,27 @@ export const LOCALE_STYLE_RULES: readonly LocaleStyleRule[] = [
     locales: ["zh-CN"],
     pattern: /\bInspector\b/,
   },
+  {
+    id: "no-hardcoded-mac-command-symbol",
+    message:
+      'do not hardcode macOS "⌘" inside i18n strings; pass dynamic {{modKey}} or format via KbdChordGroup / formatShortcut (W6-02)',
+    locales: ["zh-CN", "en-US"],
+    pattern: /⌘/,
+  },
+  {
+    id: "no-deprecated-threads-route",
+    message:
+      'do not reference retired "/threads" route in user-facing copy; use Inbox / exceptions deep links instead (W6-02)',
+    locales: ["zh-CN", "en-US"],
+    pattern: /(?:^|[\s"'`(（\[])\/threads(?:[/?#]|$|\s|[)'"）\]])/i,
+  },
 ];
+
+/** Inverted legacy i18n key names permanently retired in W6-02. */
+const FORBIDDEN_INVERTED_I18N_KEYS: Readonly<Record<string, string>> = {
+  "reader.collapseResolved": "use reader.showResolvedThread instead of inverted key name",
+  "reader.expandResolved": "use reader.hideResolvedThread instead of inverted key name",
+};
 
 /**
  * Key-namespace prefixes whose zh-CN string values intentionally expose developer / protocol /
@@ -131,6 +151,16 @@ const FORBIDDEN_ZH_CN_JARGON_RULES: ReadonlyArray<{
   { id: "ssrf", pattern: /\bSSRF\b/, message: "use 内网地址 / 公网地址 instead of SSRF" },
   { id: "bpe", pattern: /\bBPE\b/, message: "do not expose tokenizer jargon outside connect.*" },
   { id: "replica", pattern: /\bReplica\b/, message: "use 本地只读副本 instead of Replica" },
+  {
+    id: "token-scope",
+    pattern: /TokenScope/i,
+    message: "use 令牌作用域 / 权限范围 instead of raw TokenScope outside allowlisted technical keys (W6-02)",
+  },
+  {
+    id: "bridge",
+    pattern: /\bBridge\b/,
+    message: "use 在线 Agent / 本地连接 instead of raw Bridge outside connect.* (W6-02)",
+  },
 ];
 
 const UNIVERSAL_ENGLISH_PARENTHETICAL_TERMS = new Set([
@@ -369,6 +399,10 @@ export function checkCatalogs(
   const errors: string[] = [];
 
   for (const [key, zhVal] of zh.entries()) {
+    const invertedReason = FORBIDDEN_INVERTED_I18N_KEYS[key];
+    if (invertedReason) {
+      errors.push(`[key-hygiene] Forbidden inverted key "${key}": ${invertedReason}`);
+    }
     if (!zhVal.trim()) {
       errors.push(`[zh-CN] Empty translation value for key "${key}"`);
     }

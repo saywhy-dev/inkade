@@ -239,6 +239,44 @@ describe("check-i18n copy-style rules", () => {
     expect(violations.some((v) => v.includes("daily.technicalDetails"))).toBe(false);
     expect(violations.some((v) => v.includes("editor.technicalDetails"))).toBe(false);
   });
+
+  it("enforces W6-02 guards against hardcoded macOS ⌘, retired /threads routes, TokenScope/Bridge jargon, and inverted resolved keys", () => {
+    const violations = violationsOf(
+      {
+        nav: {
+          badCmd: "按 ⌘K 打开",
+          badRoute: "前往 /threads 查看",
+          badScope: "受 TokenScope 约束",
+          badBridge: "推送给在线 Bridge",
+          goodCmd: "按 {{modKey}}+K 打开",
+        },
+      },
+      {
+        nav: {
+          badCmd: "Press ⌘K to open",
+          badRoute: "Open /threads view",
+          badScope: "Constrained by scope",
+          badBridge: "Sent to agent",
+          goodCmd: "Press {{modKey}}+K to open",
+        },
+      },
+    );
+    expect(violations.some((v) => v.includes("no-hardcoded-mac-command-symbol") && v.includes("[zh-CN]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-hardcoded-mac-command-symbol") && v.includes("[en-US]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("[zh-CN]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("[en-US]"))).toBe(true);
+    expect(violations.some((v) => v.includes("zh-jargon-token-scope"))).toBe(true);
+    expect(violations.some((v) => v.includes("zh-jargon-bridge"))).toBe(true);
+    expect(violations.some((v) => v.includes("nav.goodCmd"))).toBe(false);
+
+    const invertedResult = checkCatalogs(
+      { reader: { collapseResolved: "展开讨论", expandResolved: "收起讨论" } },
+      { reader: { collapseResolved: "Show thread", expandResolved: "Hide thread" } },
+      { literals: new Set(["reader.collapseResolved", "reader.expandResolved"]), dynamicPrefixes: new Set() },
+    );
+    expect(invertedResult.errors.some((e) => e.includes("reader.collapseResolved"))).toBe(true);
+    expect(invertedResult.errors.some((e) => e.includes("reader.expandResolved"))).toBe(true);
+  });
 });
 
 describe("check-i18n reference index over source files", () => {

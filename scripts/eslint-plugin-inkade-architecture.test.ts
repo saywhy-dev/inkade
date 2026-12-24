@@ -1666,4 +1666,77 @@ app.get(v1Subpath(GET_FOO_ENDPOINT), (c: any) => c.text("ok"));\n`,
       ),
     ).toEqual([]);
   });
+
+  it("enforces W6-01 UI hygiene rules: no-bare-task-textarea, no-unsafe-text-destructive, no-flow-occupying-hover-opacity, and no-raw-tailwind-palette", async () => {
+    const badTaskTextarea = await lintSnippet(
+      "inkade-arch/no-bare-task-textarea",
+      `export function BadTaskForm() { return <Textarea value="" />; }\n`,
+      "apps/web/src/features/tasks/BadTaskForm.tsx",
+    );
+    expect(badTaskTextarea).toHaveLength(1);
+    expect(badTaskTextarea[0]).toContain("RichMarkdownComposer");
+
+    const okNonTaskTextarea = await lintSnippet(
+      "inkade-arch/no-bare-task-textarea",
+      `export function GoodNoteForm() { return <Textarea value="" />; }\n`,
+      "apps/web/src/pages/settings/GoodNoteForm.tsx",
+    );
+    expect(okNonTaskTextarea).toEqual([]);
+
+    const badTextDestructive = await lintSnippet(
+      "inkade-arch/no-unsafe-text-destructive",
+      `export function BadErr() { return <p className="text-xs text-destructive hover:text-destructive">Err</p>; }\n`,
+      "apps/web/src/features/inbox/BadErr.tsx",
+    );
+    expect(badTextDestructive).toHaveLength(1);
+
+    const goodTextDestructive = await lintSnippet(
+      "inkade-arch/no-unsafe-text-destructive",
+      `export function GoodErr() { return <p className="text-xs text-destructive-text bg-destructive text-destructive-foreground">Err</p>; }\n`,
+      "apps/web/src/features/inbox/GoodErr.tsx",
+    );
+    expect(goodTextDestructive).toEqual([]);
+
+    const badFlowHover = await lintSnippet(
+      "inkade-arch/no-flow-occupying-hover-opacity",
+      `export function BadRow() { return <div className="flex opacity-0 group-hover:opacity-100"><button>Edit</button></div>; }\n`,
+      "apps/web/src/features/library/BadRow.tsx",
+    );
+    expect(badFlowHover).toHaveLength(1);
+
+    const goodAbsoluteHover = await lintSnippet(
+      "inkade-arch/no-flow-occupying-hover-opacity",
+      `export function GoodRow() { return <div className="pointer-events-none absolute right-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100"><button>Edit</button></div>; }\n`,
+      "apps/web/src/features/library/GoodRow.tsx",
+    );
+    expect(goodAbsoluteHover).toEqual([]);
+
+    const goodDecorativeIconHover = await lintSnippet(
+      "inkade-arch/no-flow-occupying-hover-opacity",
+      `export function GoodLink() { return <span className="pointer-events-none opacity-0 group-hover:opacity-100">↗</span>; }\n`,
+      "apps/web/src/features/docs/GoodLink.tsx",
+    );
+    expect(goodDecorativeIconHover).toEqual([]);
+
+    const badRawPalette = await lintSnippet(
+      "inkade-arch/no-raw-tailwind-palette",
+      `export function BadBadge() { return <span className="bg-emerald-500/10 text-amber-600">New</span>; }\n`,
+      "apps/web/src/features/projects/BadBadge.tsx",
+    );
+    expect(badRawPalette).toHaveLength(1);
+
+    const goodSemanticTokens = await lintSnippet(
+      "inkade-arch/no-raw-tailwind-palette",
+      `export function GoodBadge() { return <span className="bg-success-subtle text-warning-text border-border">New</span>; }\n`,
+      "apps/web/src/features/projects/GoodBadge.tsx",
+    );
+    expect(goodSemanticTokens).toEqual([]);
+
+    const allowedPaletteRegistry = await lintSnippet(
+      "inkade-arch/no-raw-tailwind-palette",
+      `export const PALETTE = "bg-emerald-500 text-amber-600";\n`,
+      "packages/ui/src/theme/semantic-palette.ts",
+    );
+    expect(allowedPaletteRegistry).toEqual([]);
+  });
 });

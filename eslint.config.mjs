@@ -211,6 +211,10 @@ export default [
       ],
       "inkade-arch/no-raw-toast-manager": "error",
       "inkade-arch/no-raw-icon-button-or-dashed-empty": "error",
+      "inkade-arch/no-bare-task-textarea": "error",
+      "inkade-arch/no-unsafe-text-destructive": "error",
+      "inkade-arch/no-flow-occupying-hover-opacity": "error",
+      "inkade-arch/no-raw-tailwind-palette": "error",
       "inkade-arch/no-adhoc-keydown-overlay-guard": "error",
       "inkade-arch/no-raw-mobile-palette-tokens": "error",
       "inkade-arch/no-raw-mobile-primitives": "error",
@@ -861,6 +865,12 @@ export default [
             "CallExpression[callee.object.name='URL'][callee.property.name='createObjectURL']",
           message:
             "Do not call raw URL.createObjectURL directly; use saveBlob from @inkade/ui for downloads.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name=/^(?:window|globalThis)$/][callee.property.name='confirm']",
+          message:
+            "Do not call window.confirm() in production UI; use ConfirmActionDialog or AlertDialog from @inkade/ui instead (W4-05 / W6-01).",
         },
       ],
     },
