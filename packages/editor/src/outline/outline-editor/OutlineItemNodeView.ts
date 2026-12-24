@@ -276,10 +276,11 @@ export class OutlineItemNodeView implements NodeView {
       this.dom.removeAttribute("data-source-binding-id");
     }
 
-    this.dom.setAttribute("aria-expanded", hasChildren ? String(!attrs.collapsed) : "false");
     if (hasChildren) {
+      this.dom.setAttribute("aria-expanded", String(!attrs.collapsed));
       this.contentDOM.setAttribute("role", "group");
     } else {
+      this.dom.removeAttribute("aria-expanded");
       this.contentDOM.removeAttribute("role");
     }
 

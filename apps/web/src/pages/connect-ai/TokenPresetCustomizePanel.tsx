@@ -209,7 +209,7 @@ export function TokenPresetCustomizePanel({
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
               <span>{t("connect.manualTokenLabel")}</span>
               <Input
-                aria-label={t("connect.manualTokenPlaceholder")}
+                aria-label={t("connect.manualTokenLabel")}
                 autoComplete="new-password"
                 name="connect-manual-token"
                 onChange={(e) => onManualTokenChange(e.target.value)}

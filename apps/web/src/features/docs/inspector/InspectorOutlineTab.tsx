@@ -20,6 +20,7 @@ export type InspectorContainerRef = { readonly current: HTMLElement | null };
 export interface InspectorOutlineTabProps {
   readonly doc: DocumentRecord;
   readonly containerRef?: InspectorContainerRef | undefined;
+  readonly activeHeadingId?: string | null | undefined;
 }
 
 function scrollHeadingInCanvas(
@@ -62,13 +63,14 @@ function OutlineRootNodesList({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const nodesQuery = useInkadeOutlineNodes(documentId);
-  const rootNodes = useMemo<readonly OutlineNode[]>(
+  const allRootNodes = useMemo<readonly OutlineNode[]>(
     () =>
-      (nodesQuery.data ?? [])
-        .filter((n) => n.parentNodeId === null && n.contentText.trim().length > 0)
-        .slice(0, 60),
+      (nodesQuery.data ?? []).filter(
+        (n) => n.parentNodeId === null && n.contentText.trim().length > 0,
+      ),
     [nodesQuery.data],
   );
+  const rootNodes = useMemo(() => allRootNodes.slice(0, 60), [allRootNodes]);
 
   if (rootNodes.length === 0) {
     return (
@@ -82,24 +84,38 @@ function OutlineRootNodesList({
   }
 
   return (
-    <nav aria-label={t("reader.sidebarOutlineTitle")} className="flex flex-col gap-0.5">
-      {rootNodes.map((node) => (
-        <button
-          className="w-full cursor-pointer truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-          key={node.id}
-          onClick={() => scrollOutlineNodeInCanvas(containerRef, node.id)}
-          type="button"
+    <div className="flex flex-col gap-1">
+      <nav aria-label={t("reader.sidebarOutlineTitle")} className="flex flex-col gap-0.5">
+        {rootNodes.map((node) => (
+          <button
+            className="w-full cursor-pointer truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+            key={node.id}
+            onClick={() => scrollOutlineNodeInCanvas(containerRef, node.id)}
+            type="button"
+          >
+            {node.contentText}
+          </button>
+        ))}
+      </nav>
+      {allRootNodes.length > rootNodes.length ? (
+        <p
+          className="px-2 pt-1 text-[11px] tabular-nums text-muted-foreground"
+          data-testid="inspector-outline-truncated-hint"
         >
-          {node.contentText}
-        </button>
-      ))}
-    </nav>
+          {t("reader.sidebarOutlineTruncated", {
+            shown: rootNodes.length,
+            total: allRootNodes.length,
+          })}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 export function InspectorOutlineTab({
   doc,
   containerRef,
+  activeHeadingId,
 }: InspectorOutlineTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sdkCtx = useOptionalInkadeSdkContext();
@@ -120,21 +136,28 @@ export function InspectorOutlineTab({
       </div>
       {toc.length > 0 ? (
         <nav aria-label={t("reader.sidebarOutlineTitle")} className="flex flex-col gap-0.5">
-          {toc.map((entry, idx) => (
-            <button
-              className={cn(
-                "w-full cursor-pointer truncate rounded-md py-1 pr-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground",
-                entry.depth === 1 && "font-medium text-foreground",
-              )}
-              key={`${entry.slug}:${entry.startOffset}`}
-              onClick={() => scrollHeadingInCanvas(containerRef, entry, idx)}
-              style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
-              title={entry.text}
-              type="button"
-            >
-              {entry.text}
-            </button>
-          ))}
+          {toc.map((entry, idx) => {
+            const isActive = Boolean(activeHeadingId && entry.slug === activeHeadingId);
+            return (
+              <button
+                aria-current={isActive ? "location" : undefined}
+                className={cn(
+                  "w-full cursor-pointer truncate rounded-md py-1 pr-2 text-left text-xs transition-colors",
+                  isActive
+                    ? "bg-accent/70 font-medium text-primary"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  entry.depth === 1 && !isActive && "font-medium text-foreground",
+                )}
+                key={`${entry.slug}:${entry.startOffset}`}
+                onClick={() => scrollHeadingInCanvas(containerRef, entry, idx)}
+                style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
+                title={entry.text}
+                type="button"
+              >
+                {entry.text}
+              </button>
+            );
+          })}
         </nav>
       ) : doc.kind === DOCUMENT_KINDS.byKey.Outline && sdkCtx?.client ? (
         <OutlineRootNodesList containerRef={containerRef} documentId={doc.id} />

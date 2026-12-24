@@ -129,7 +129,7 @@ function InspectorRelatedDocsSection({
               onClick={onToggleHideSameTag}
               type="button"
             >
-              {t("mobile.doc.hideSameTag")}
+              {t("reader.hideSameTag")}
             </button>
           )}
           {visibleRelatedDocs.length > 0 && <Badge size="sm" variant="secondary">{visibleRelatedDocs.length}</Badge>}

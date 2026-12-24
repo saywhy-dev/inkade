@@ -43,7 +43,7 @@ export function ReaderTocRail({
                 e.preventDefault();
                 onSelectSlug(entry.slug);
               }}
-              style={{ paddingLeft: `${Math.max(0, entry.depth - 1) * 12}px` }}
+              style={{ paddingLeft: `${8 + Math.max(0, entry.depth - 1) * 12}px` }}
             >
               {entry.text}
             </a>

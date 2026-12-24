@@ -47,6 +47,50 @@ export interface DiffViewerProps {
   readonly className?: string | undefined;
 }
 
+function DiffHunkReworkForm({
+  isOpen,
+  reworkText,
+  onReworkTextChange,
+  onCancel,
+  onSubmit,
+}: {
+  readonly isOpen: boolean;
+  readonly reworkText: string;
+  readonly onReworkTextChange: (value: string) => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <GridDisclosure open={isOpen}>
+      <form
+        className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2 font-sans"
+        key={isOpen ? "diff-rework-open" : "diff-rework-closed"}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <Input
+          autoFocus={isOpen}
+          className="flex-1"
+          onChange={(e) => onReworkTextChange(e.target.value)}
+          placeholder={t("diff.reworkPlaceholder")}
+          size="sm"
+          value={reworkText}
+        />
+        <Button onClick={onCancel} size="sm" type="button" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+        <Button size="sm" type="submit">
+          <SendIcon />
+          {t("diff.sendRework")}
+        </Button>
+      </form>
+    </GridDisclosure>
+  );
+}
+
 export function DiffViewer({
   diff,
   oldLabel,
@@ -205,6 +249,7 @@ export function DiffViewer({
                     <div className="flex items-center gap-1 font-sans">
                       {onAcceptHunk && (
                         <Button
+                          aria-pressed={decision === "accepted"}
                           onClick={() => onAcceptHunk(hunkIdx, hunk)}
                           size="xs"
                           variant={decision === "accepted" ? "default" : "ghost"}
@@ -215,6 +260,7 @@ export function DiffViewer({
                       )}
                       {onRejectHunk && (
                         <Button
+                          aria-pressed={decision === "rejected"}
                           onClick={() => onRejectHunk(hunkIdx, hunk)}
                           size="xs"
                           variant={decision === "rejected" ? "destructive" : "ghost"}
@@ -225,6 +271,7 @@ export function DiffViewer({
                       )}
                       {onCommentReworkHunk && (
                         <Button
+                          aria-pressed={isCommenting}
                           onClick={() => {
                             setCommentingIdx(isCommenting ? null : hunkIdx);
                             setReworkText("");
@@ -241,33 +288,22 @@ export function DiffViewer({
                 </div>
 
                 {onCommentReworkHunk && (
-                  <GridDisclosure open={isCommenting}>
-                    <form
-                      className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2 font-sans"
-                      key={isCommenting ? "diff-rework-open" : "diff-rework-closed"}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const trimmed = reworkText.trim();
-                        if (!trimmed) return;
-                        onCommentReworkHunk(hunkIdx, hunk, trimmed);
-                        setCommentingIdx(null);
-                        setReworkText("");
-                      }}
-                    >
-                      <Input
-                        autoFocus={isCommenting}
-                        className="flex-1"
-                        onChange={(e) => setReworkText(e.target.value)}
-                        placeholder={t("diff.reworkPlaceholder")}
-                        size="sm"
-                        value={reworkText}
-                      />
-                      <Button size="sm" type="submit">
-                        <SendIcon />
-                        {t("diff.sendRework")}
-                      </Button>
-                    </form>
-                  </GridDisclosure>
+                  <DiffHunkReworkForm
+                    isOpen={isCommenting}
+                    onCancel={() => {
+                      setCommentingIdx(null);
+                      setReworkText("");
+                    }}
+                    onReworkTextChange={setReworkText}
+                    onSubmit={() => {
+                      const trimmed = reworkText.trim();
+                      if (!trimmed) return;
+                      onCommentReworkHunk(hunkIdx, hunk, trimmed);
+                      setCommentingIdx(null);
+                      setReworkText("");
+                    }}
+                    reworkText={reworkText}
+                  />
                 )}
 
                 <CodeDiff

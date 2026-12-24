@@ -133,7 +133,6 @@ function InspectorActivityTabPanel({
       onChangeActivityFilter={data.setActivityFilter}
       onDispatchAde={handleDispatch}
       onMarkRead={(bindingId) => data.markReadMutation.mutate(bindingId)}
-      onOpenInAde={data.handleOpenBinding}
       onOpenInCanvas={data.handleOpenInCanvas}
       onRetryBindings={() => void data.bindingsQuery.refetch()}
       onRetryTimeline={() => {

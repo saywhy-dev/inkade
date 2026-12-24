@@ -285,6 +285,8 @@ describe("OutlineMirrorDialog", () => {
       );
       await Promise.resolve();
     });
+    const listbox = domEnv!.document.body.querySelector('[role="listbox"]');
+    expect(listbox?.getAttribute("aria-label")).toBe(enUS.mirrorNode.mirrorPickerTitle);
     const targetBtn = [...domEnv!.document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')][0];
     expect(targetBtn).toBeDefined();
     await act(async () => {

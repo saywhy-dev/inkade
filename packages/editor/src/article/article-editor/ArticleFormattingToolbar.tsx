@@ -122,14 +122,16 @@ export function ArticleFormattingToolbar({
     >
       {INLINE_MARK_ACTIONS.map((action) => {
         const Icon = action.icon;
+        const active = activeState[action.id];
         return (
           <Button
             aria-label={t(action.labelKey)}
+            aria-pressed={active}
             key={action.id}
             onClick={() => action.toggle(editor)}
             size="icon-xs"
             type="button"
-            variant={activeState[action.id] ? "secondary" : "ghost"}
+            variant={active ? "secondary" : "ghost"}
           >
             <Icon />
           </Button>
@@ -140,14 +142,16 @@ export function ArticleFormattingToolbar({
 
       {HEADING_BLOCK_SPECS.map((spec) => {
         const Icon = spec.toolbarIcon ?? spec.icon;
+        const active = isBlockSpecActive(spec.target);
         return (
           <Button
             aria-label={t(spec.toolbarLabelKey ?? spec.menuLabelKey)}
+            aria-pressed={active}
             key={spec.target}
             onClick={() => spec.toggleFromToolbar(editor)}
             size="icon-xs"
             type="button"
-            variant={isBlockSpecActive(spec.target) ? "secondary" : "ghost"}
+            variant={active ? "secondary" : "ghost"}
           >
             <Icon />
           </Button>
@@ -158,14 +162,16 @@ export function ArticleFormattingToolbar({
 
       {FLOW_BLOCK_SPECS.map((spec) => {
         const Icon = spec.toolbarIcon ?? spec.icon;
+        const active = isBlockSpecActive(spec.target);
         return (
           <Button
             aria-label={t(spec.toolbarLabelKey ?? spec.menuLabelKey)}
+            aria-pressed={active}
             key={spec.target}
             onClick={() => spec.toggleFromToolbar(editor)}
             size="icon-xs"
             type="button"
-            variant={isBlockSpecActive(spec.target) ? "secondary" : "ghost"}
+            variant={active ? "secondary" : "ghost"}
           >
             <Icon />
           </Button>

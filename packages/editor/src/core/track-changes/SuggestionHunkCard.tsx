@@ -235,6 +235,7 @@ export function SuggestionHunkCard({
 
         <div className="flex flex-wrap items-center gap-1">
           <Button
+            aria-pressed={decision === "accepted"}
             onClick={(e) => {
               e.stopPropagation();
               onDecision("accepted");
@@ -246,6 +247,7 @@ export function SuggestionHunkCard({
             {t("reader.acceptHunk")}
           </Button>
           <Button
+            aria-pressed={decision === "rejected"}
             onClick={(e) => {
               e.stopPropagation();
               onDecision("rejected");
@@ -258,6 +260,7 @@ export function SuggestionHunkCard({
           </Button>
           {hasCommentHandler && (
             <Button
+              aria-pressed={isCommenting}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleComment();

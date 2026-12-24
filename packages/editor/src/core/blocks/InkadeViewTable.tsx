@@ -15,7 +15,7 @@ import {
   type OnChangeFn,
   type SortingState,
 } from "@tanstack/react-table";
-import { SortVerticalIcon } from "@inkade/ui/icons";
+import { SortAscIcon, SortDescIcon, SortVerticalIcon } from "@inkade/ui/icons";
 import {
   cn,
   DocumentKindIcon,
@@ -44,6 +44,12 @@ export interface InkadeViewTableProps {
   readonly sorting: SortingState;
   readonly onSortingChange: OnChangeFn<SortingState>;
   readonly onOpenDocItem: (doc: ViewQueryDocumentItem, event: React.MouseEvent) => void;
+}
+
+function renderSortDirectionIcon(sortDir: false | "asc" | "desc"): React.ReactElement {
+  if (sortDir === "asc") return <SortAscIcon className="size-3 text-primary" />;
+  if (sortDir === "desc") return <SortDescIcon className="size-3 text-primary" />;
+  return <SortVerticalIcon className="size-3 opacity-75" />;
 }
 
 export function InkadeViewTable({
@@ -105,29 +111,36 @@ export function InkadeViewTable({
       <TableHeader>
         {table.getHeaderGroups().map((headerGroup) => (
           <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead
-                className={cn(
-                  "whitespace-nowrap px-2.5 py-2 text-xs",
-                  schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "text-right",
-                )}
-                key={header.id}
-              >
-                <button
+            {headerGroup.headers.map((header) => {
+              const sortDir = header.column.getIsSorted();
+              let ariaSort: "ascending" | "descending" | "none" = "none";
+              if (sortDir === "asc") ariaSort = "ascending";
+              else if (sortDir === "desc") ariaSort = "descending";
+              return (
+                <TableHead
+                  aria-sort={ariaSort}
                   className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground",
-                    schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "ml-auto justify-end",
+                    "whitespace-nowrap px-2.5 py-2 text-xs",
+                    schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "text-right",
                   )}
-                  onClick={header.column.getToggleSortingHandler()}
-                  type="button"
+                  key={header.id}
                 >
-                  <span>
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                  </span>
-                  <SortVerticalIcon className="size-3 opacity-75" />
-                </button>
-              </TableHead>
-            ))}
+                  <button
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground",
+                      schemaByKey.get(header.id)?.type === PROPERTY_FIELD_TYPES.byKey.Number && "ml-auto justify-end",
+                    )}
+                    onClick={header.column.getToggleSortingHandler()}
+                    type="button"
+                  >
+                    <span>
+                      {flexRender(header.column.columnDef.header, header.getContext())}
+                    </span>
+                    {renderSortDirectionIcon(sortDir)}
+                  </button>
+                </TableHead>
+              );
+            })}
           </TableRow>
         ))}
       </TableHeader>

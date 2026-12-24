@@ -631,6 +631,8 @@ describe("Outline editor regression guards", () => {
       const parentEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_parent"]');
       const leafEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_leaf"]');
       expect(parentEl?.getAttribute("data-collapsed")).toBe("true");
+      expect(parentEl?.getAttribute("aria-expanded")).toBe("false");
+      expect(leafEl?.getAttribute("aria-expanded")).toBeNull();
       expect(parentEl?.getAttribute("data-has-collapsed-pill")).toBe("true");
       expect(leafEl?.querySelector('[data-outline-collapsed-pill="true"]')).toBeNull();
       expect(leafEl?.getAttribute("data-has-collapsed-pill")).toBe("false");

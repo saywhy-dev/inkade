@@ -94,8 +94,11 @@ describe("LocalGraphPanel edge evidence", () => {
       expect(harness.container.querySelectorAll("[data-edge-hit]")).toHaveLength(2);
 
       const linkHit = harness.container.querySelector('[data-edge-hit="edge_quote"]');
+      expect(linkHit?.getAttribute("role")).toBe("button");
+      expect(linkHit?.getAttribute("tabindex")).toBe("0");
+      expect(linkHit?.getAttribute("aria-label")).toContain("Center Note");
       act(() => {
-        linkHit?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        linkHit?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       });
       const card = harness.container.querySelector('[data-testid="local-graph-edge-evidence"]');
       expect(card).not.toBeNull();

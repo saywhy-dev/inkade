@@ -91,6 +91,7 @@ export function LocalGraphSvgCanvas({
   readonly selectedLinkId?: string | null | undefined;
   readonly onSelectLink?: ((linkId: string) => void) | undefined;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const arrowMarkerId = `inkade-local-graph-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <div className="overflow-hidden bg-background/50">
@@ -142,15 +143,25 @@ export function LocalGraphSvgCanvas({
                   y2={y2}
                 />
                 <line
-                  className="cursor-pointer"
+                  aria-label={onSelectLink ? t("reader.graphEdgeAria", { source: s.title, target: tgt.title }) : undefined}
+                  className="cursor-pointer outline-none focus-visible:stroke-[var(--border-focus)] focus-visible:stroke-opacity-100"
                   data-edge-hit={link.id}
                   onClick={(event) => {
                     event.stopPropagation();
                     onSelectLink?.(link.id);
                   }}
+                  onKeyDown={(event) => {
+                    if (onSelectLink && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onSelectLink(link.id);
+                    }
+                  }}
                   pointerEvents="stroke"
+                  role={onSelectLink ? "button" : undefined}
                   stroke="transparent"
                   strokeWidth={12}
+                  tabIndex={onSelectLink ? 0 : undefined}
                   x1={x1}
                   x2={x2}
                   y1={y1}
@@ -166,10 +177,19 @@ export function LocalGraphSvgCanvas({
             const dimmed = Boolean(hoveredId && !connectedToHovered.has(node.id));
             return (
               <g
-                className="cursor-pointer"
+                aria-label={node.title}
+                className="group/node cursor-pointer outline-none focus-visible:outline-none"
                 key={node.id}
+                onBlur={() => onHoverNode(null)}
                 onClick={() => {
                   if (!node.isCenter) onSelectDocument?.(node.id);
+                }}
+                onFocus={() => onHoverNode(node.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    if (!node.isCenter) onSelectDocument?.(node.id);
+                  }
                 }}
                 onMouseEnter={() => onHoverNode(node.id)}
                 onMouseLeave={() => onHoverNode(null)}
@@ -178,8 +198,17 @@ export function LocalGraphSvgCanvas({
                   onStartDragNode(node, x, y);
                 }}
                 opacity={dimmed ? 0.3 : 1}
+                role="button"
+                tabIndex={0}
                 transform={`translate(${x}, ${y})`}
               >
+                <circle
+                  className="pointer-events-none opacity-0 transition-opacity group-focus-visible/node:opacity-100"
+                  fill="none"
+                  r={radius + 6}
+                  stroke="var(--border-focus)"
+                  strokeWidth={2}
+                />
                 {node.isCenter && (
                   <circle fill="none" r={radius + 4} stroke="var(--primary)" strokeOpacity={0.65} strokeWidth={1.75} />
                 )}

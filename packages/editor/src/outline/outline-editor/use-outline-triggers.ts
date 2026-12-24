@@ -139,7 +139,6 @@ export function useOutlineTriggers({
 
     if (activeTrigger.kind === "slash") {
       return filterAndSortCommands(slashCommands, activeTrigger.query)
-        .slice(0, 10)
         .map((cmd) => ({ type: "slash" as const, cmd }));
     }
 

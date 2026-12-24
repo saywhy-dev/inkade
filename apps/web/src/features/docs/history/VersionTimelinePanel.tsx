@@ -81,6 +81,7 @@ function RevisionRow({
 
       <div className="flex items-center gap-1">
         <Button
+          aria-pressed={isFrom}
           onClick={() => onSelectFrom(rev.version)}
           size="xs"
           variant={isFrom ? "default" : "ghost"}
@@ -88,6 +89,7 @@ function RevisionRow({
           {t("diff.fromVersion")}
         </Button>
         <Button
+          aria-pressed={isTo}
           onClick={() => onSelectTo(rev.version)}
           size="xs"
           variant={isTo ? "default" : "ghost"}

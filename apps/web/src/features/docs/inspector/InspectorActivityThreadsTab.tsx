@@ -26,7 +26,6 @@ export interface InspectorActivityThreadsTabProps {
   readonly bindings: readonly AdeThreadBinding[];
   readonly onRetryBindings: () => void;
   readonly onMarkRead: (bindingId: ThreadBindingId) => void;
-  readonly onOpenInAde?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUnbind: (bindingId: ThreadBindingId) => void;
   readonly onDispatchAde?: (() => void) | undefined;
   readonly activityFilter: InspectorActivityFilter;

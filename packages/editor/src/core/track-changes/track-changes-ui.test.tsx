@@ -137,6 +137,10 @@ describe("Track changes UI components", () => {
     expect(domEnv!.container.textContent).toContain("-1");
     expect(domEnv!.container.textContent).toContain("Tightened executive phrasing");
 
+    expect(findButtonByText(domEnv!.container, enUS.diff.acceptHunk)?.getAttribute("aria-pressed")).toBe("false");
+    expect(findButtonByText(domEnv!.container, enUS.diff.rejectHunk)?.getAttribute("aria-pressed")).toBe("false");
+    expect(findButtonByText(domEnv!.container, enUS.diff.commentRework)?.getAttribute("aria-pressed")).toBe("false");
+
     await act(async () => {
       findButtonByText(domEnv!.container, enUS.diff.split)?.click();
       findButtonByText(domEnv!.container, enUS.diff.unified)?.click();
@@ -148,10 +152,15 @@ describe("Track changes UI components", () => {
       await Promise.resolve();
     });
 
+    expect(findButtonByText(domEnv!.container, enUS.diff.commentRework)?.getAttribute("aria-pressed")).toBe("true");
     const reworkInput = domEnv!.container.querySelector<HTMLInputElement>(
       `input[placeholder="${enUS.diff.reworkPlaceholder}"]`,
     );
     expect(reworkInput).not.toBeNull();
+    const reworkFormNode = reworkInput?.closest("form");
+    expect(reworkFormNode).not.toBeNull();
+    const cancelReworkBtn = reworkFormNode ? findButtonByText(reworkFormNode, enUS.common.cancel) : undefined;
+    expect(cancelReworkBtn).toBeDefined();
 
     await act(async () => {
       setNativeInputValue(reworkInput!, "Keep technical term");
@@ -248,12 +257,16 @@ describe("Track changes UI components", () => {
       await Promise.resolve();
     });
     expect(cards()[1]?.dataset.hunkDecision).toBe("accepted");
+    const liveRegion = domEnv!.container.querySelector('[data-testid="track-changes-live-region"]');
+    expect(liveRegion?.getAttribute("aria-live")).toBe("polite");
+    expect(liveRegion?.textContent).toContain("Accepted change 2");
 
     await act(async () => {
       domEnv!.window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true }));
       await Promise.resolve();
     });
     expect(cards()[1]?.dataset.hunkDecision).toBe("pending");
+    expect(liveRegion?.textContent).toContain(enUS.reader.hunkUndoneAnnouncement);
 
     await act(async () => {
       domEnv!.window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true }));

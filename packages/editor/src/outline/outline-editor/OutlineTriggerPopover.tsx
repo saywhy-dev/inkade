@@ -1,8 +1,8 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn } from "@inkade/ui";
-import { AtSignIcon, CalendarIcon, HashtagIcon } from "@inkade/ui/icons";
+import { Badge, cn, isSemanticHue, TagPill } from "@inkade/ui";
+import { AtSignIcon, CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
@@ -57,6 +57,7 @@ function TriggerOptionRow({
 }): React.ReactElement {
   return (
     <button
+      aria-selected={highlighted}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
         highlighted ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
@@ -68,6 +69,7 @@ function TriggerOptionRow({
         onSelectIndex(index);
       }}
       onMouseEnter={onHoverIndex ? () => onHoverIndex(index) : undefined}
+      role="option"
       type="button"
     >
       {children}
@@ -130,6 +132,7 @@ export function OutlineTriggerPopover({
               highlighted={highlighted}
               index={idx}
               key={item.id}
+              onHoverIndex={onHoverIndex}
               onSelectIndex={onSelectIndex}
             >
               <span className="flex items-center gap-2 font-medium text-foreground">
@@ -147,6 +150,7 @@ export function OutlineTriggerPopover({
               highlighted={highlighted}
               index={idx}
               key="at-ade"
+              onHoverIndex={onHoverIndex}
               onSelectIndex={onSelectIndex}
             >
               <AtSignIcon className="size-3.5 text-primary" />
@@ -180,6 +184,7 @@ export function OutlineTriggerPopover({
               highlighted={highlighted}
               index={idx}
               key={item.cmd.id}
+              onHoverIndex={onHoverIndex}
               onSelectIndex={onSelectIndex}
             >
               <span className="mt-0.5 shrink-0 text-muted-foreground">{item.cmd.icon}</span>
@@ -198,6 +203,7 @@ export function OutlineTriggerPopover({
               highlighted={highlighted}
               index={idx}
               key={item.node.id}
+              onHoverIndex={onHoverIndex}
               onSelectIndex={onSelectIndex}
             >
               <span className="truncate font-medium text-foreground">
@@ -210,17 +216,20 @@ export function OutlineTriggerPopover({
           );
         }
 
+        const rawTagColor = resolveTagColor?.(item.tag);
         return (
           <TriggerOptionRow
             highlighted={highlighted}
             index={idx}
             key={item.tag}
+            onHoverIndex={onHoverIndex}
             onSelectIndex={onSelectIndex}
           >
-            <span className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted/70 px-1.5 py-0.5 text-xs font-medium text-foreground/85">
-              <HashtagIcon className="size-3 text-muted-foreground" />
-              {item.tag}
-            </span>
+            <TagPill
+              color={isSemanticHue(rawTagColor) ? rawTagColor : undefined}
+              size="xs"
+              tag={item.tag}
+            />
           </TriggerOptionRow>
         );
       })}

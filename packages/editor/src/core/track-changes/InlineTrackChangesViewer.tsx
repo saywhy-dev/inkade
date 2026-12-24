@@ -11,9 +11,9 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GitDiffIcon, SparklesIcon } from "@inkade/ui/icons";
-import { cn, useAppShortcut } from "@inkade/ui";
+import { cn, LiveRegion, useAppShortcut, useLiveAnnounce } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import {
   createInkadeMarkdownUrlTransform,
@@ -131,10 +131,15 @@ export function InlineTrackChangesViewer({
   applyLabel,
 }: InlineTrackChangesViewerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { message: liveMessage, politeness: livePoliteness, seq: liveSeq, announce } = useLiveAnnounce();
   const [reviewState, setReviewState] = useState<ReviewSessionState>({
     decisions: {},
     activeIndex: 0,
     history: [],
+  });
+  const reviewStateRef = useRef<ReviewSessionState>(reviewState);
+  useLayoutEffect(() => {
+    reviewStateRef.current = reviewState;
   });
   const [viewMode, setViewMode] = useState<SuggestionViewMode>(defaultViewMode);
   const [deletedExpanded, setDeletedExpanded] = useState(false);
@@ -176,21 +181,29 @@ export function InlineTrackChangesViewer({
   const setHunkDecision = useCallback(
     (hunkId: string, decision: SuggestionDecision): void => {
       const idx = hunks.findIndex((h) => h.id === hunkId);
+      const safeIdx = idx >= 0 ? idx : 0;
       setReviewState((prev) =>
-        applyHunkDecisionWithHistory(prev, hunkId, idx >= 0 ? idx : 0, decision, hunks),
+        applyHunkDecisionWithHistory(prev, hunkId, safeIdx, decision, hunks),
       );
+      if (decision === "accepted") {
+        announce(t("reader.hunkAcceptedAnnouncement", { index: safeIdx + 1 }));
+      } else if (decision === "rejected") {
+        announce(t("reader.hunkRejectedAnnouncement", { index: safeIdx + 1 }));
+      }
     },
-    [hunks],
+    [announce, hunks, t],
   );
 
   const handleUndoLast = useCallback((): void => {
+    if (reviewStateRef.current.history.length === 0) return;
     setReviewState((prev) => {
       const next = undoLastHunkDecision(prev);
       const targetHunk = hunks[next.activeIndex];
       scrollHunkIntoView(targetHunk?.id);
       return next;
     });
-  }, [hunks, scrollHunkIntoView]);
+    announce(t("reader.hunkUndoneAnnouncement"));
+  }, [announce, hunks, scrollHunkIntoView, t]);
 
   const onReviewKeyDown = useCallback(
     (event: KeyboardEvent): void => {
@@ -209,20 +222,32 @@ export function InlineTrackChangesViewer({
       } else if (lower === "y" || lower === "n") {
         event.preventDefault();
         const decision: SuggestionDecision = lower === "y" ? "accepted" : "rejected";
+        const current = reviewStateRef.current;
+        const idx = Math.max(0, Math.min(hunks.length - 1, current.activeIndex));
+        const target = hunks[idx];
+        if (!target) return;
         setReviewState((prev) => {
-          const idx = Math.max(0, Math.min(hunks.length - 1, prev.activeIndex));
-          const target = hunks[idx];
-          if (!target) return prev;
-          const next = applyHunkDecisionWithHistory(prev, target.id, idx, decision, hunks);
+          const safeIdx = Math.max(0, Math.min(hunks.length - 1, prev.activeIndex));
+          const activeTarget = hunks[safeIdx];
+          if (!activeTarget) return prev;
+          const next = applyHunkDecisionWithHistory(prev, activeTarget.id, safeIdx, decision, hunks);
           scrollHunkIntoView(hunks[next.activeIndex]?.id);
           return next;
         });
+        announce(
+          t(
+            decision === "accepted"
+              ? "reader.hunkAcceptedAnnouncement"
+              : "reader.hunkRejectedAnnouncement",
+            { index: idx + 1 },
+          ),
+        );
       } else if (lower === "z") {
         event.preventDefault();
         handleUndoLast();
       }
     },
-    [handleUndoLast, hunks, navigationKeys, scrollHunkIntoView],
+    [announce, handleUndoLast, hunks, navigationKeys, scrollHunkIntoView, t],
   );
 
   useAppShortcut({
@@ -236,6 +261,10 @@ export function InlineTrackChangesViewer({
 
   const applyAllDecisions = (targetDecision: Exclude<SuggestionDecision, "pending">): void => {
     if (hunks.length === 0) return;
+    const hasChanges = hunks.some(
+      (h) => (reviewStateRef.current.decisions[h.id] ?? "pending") !== targetDecision,
+    );
+    if (!hasChanges) return;
     setReviewState((prev) => {
       const changes = hunks
         .filter((h) => (prev.decisions[h.id] ?? "pending") !== targetDecision)
@@ -246,7 +275,8 @@ export function InlineTrackChangesViewer({
       if (changes.length === 0) return prev;
       const next: Record<string, SuggestionDecision> = { ...prev.decisions };
       for (const h of hunks) next[h.id] = targetDecision;
-      const firstChange = changes[0]!;
+      const firstChange = changes[0];
+      if (!firstChange) return prev;
       return {
         decisions: next,
         activeIndex: prev.activeIndex,
@@ -261,6 +291,14 @@ export function InlineTrackChangesViewer({
         ],
       };
     });
+    announce(
+      t(
+        targetDecision === "accepted"
+          ? "reader.hunkAllAcceptedAnnouncement"
+          : "reader.hunkAllRejectedAnnouncement",
+        { count: hunks.length },
+      ),
+    );
   };
 
   const handleApply = (): void => {
@@ -439,6 +477,12 @@ export function InlineTrackChangesViewer({
       {enableKeyboardShortcuts && hunks.length > 0 && (
         <ReviewKeyboardLegend navigationKeys={navigationKeys} />
       )}
+      <LiveRegion
+        announcementKey={liveSeq}
+        message={liveMessage}
+        politeness={livePoliteness}
+        testId="track-changes-live-region"
+      />
     </div>
   );
 }

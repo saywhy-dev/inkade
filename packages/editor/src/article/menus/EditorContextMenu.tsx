@@ -332,7 +332,7 @@ export function EditorContextMenu({
       ) : null}
 
       {menuState.inTable && (hasLinkTarget || hasExtractTarget) ? (
-        <Separator className="my-1" />
+        <Separator className="my-1" role="separator" />
       ) : null}
 
       <EditorContextNonTableItems

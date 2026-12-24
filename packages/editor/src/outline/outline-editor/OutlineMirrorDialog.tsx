@@ -320,7 +320,11 @@ function OutlineMirrorDialogBody({
           ) : null}
 
           <ScrollArea className="max-h-64 rounded-lg border border-border/70" lockAxis="x">
-            <div className="flex flex-col divide-y divide-border/50 p-1" role="listbox">
+            <div
+              aria-label={t("mirrorNode.mirrorPickerTitle")}
+              className="flex flex-col divide-y divide-border/50 p-1"
+              role="listbox"
+            >
               <OutlineMirrorPickerList
                 clampedSelectedIdx={clampedSelectedIdx}
                 matches={matches}

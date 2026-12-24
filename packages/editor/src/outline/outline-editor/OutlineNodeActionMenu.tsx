@@ -438,11 +438,12 @@ export function OutlineNodeActionMenu({
               )}
               <button
                 className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors",
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]",
                   rowToneClass,
                 )}
                 data-active={isActive ? "true" : undefined}
                 onClick={() => runAction(action)}
+                onFocus={() => setActiveIndex(idx)}
                 onMouseEnter={() => setActiveIndex(idx)}
                 role="menuitem"
                 type="button"

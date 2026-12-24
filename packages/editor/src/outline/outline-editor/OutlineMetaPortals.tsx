@@ -75,8 +75,8 @@ export function OutlineMetaPortals({
               </Badge>
             )}
             {vm.mirrorOfNodeId && (
-              <Badge
-                className="max-w-xs cursor-pointer gap-1 border-dashed border-info-border text-info-text"
+              <button
+                className="inline-flex h-[var(--inkade-pill-h-compact)] max-w-xs cursor-pointer items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border border-dashed border-info-border bg-transparent px-1.5 text-[length:var(--inkade-pill-text)] font-medium text-info-text transition-colors hover:bg-info-subtle focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
                 onClick={() => {
                   if (vm.mirroredNode) {
                     onFocusNode(vm.mirroredNode.id);
@@ -84,9 +84,8 @@ export function OutlineMetaPortals({
                     onOpenMirroredSource?.(vm.mirrorOfNodeId);
                   }
                 }}
-                size="sm"
                 title={t("mirrorNode.mirrorBadgeTooltip")}
-                variant="outline"
+                type="button"
               >
                 <RepeatIcon className="size-3 text-info-text" />
                 <span>{t("mirrorNode.mirrorBadgeLabel")}</span>
@@ -100,7 +99,7 @@ export function OutlineMetaPortals({
                 ) : (
                   <span className="opacity-80">{t("mirrorNode.openSourceDocLabel")}</span>
                 )}
-              </Badge>
+              </button>
             )}
             {vm.mirrorCount > 0 && (
               <Badge
@@ -116,7 +115,7 @@ export function OutlineMetaPortals({
             )}
             {vm.rolledOverToDocId && (
               <button
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5 text-[11px] font-medium text-warning-text transition-colors hover:bg-warning/18"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5 text-[11px] font-medium text-warning-text transition-colors hover:bg-warning/18 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
                 onClick={() => {
                   if (vm.rolloverDate && onOpenDate) {
                     onOpenDate(vm.rolloverDate);

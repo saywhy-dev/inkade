@@ -11,6 +11,7 @@ export const enUSCommon = {
     refresh: "Refresh",
     close: "Close",
     clear: "Clear",
+    clearSearch: "Clear search",
     copy: "Copy",
     copied: "Copied",
     done: "Done",

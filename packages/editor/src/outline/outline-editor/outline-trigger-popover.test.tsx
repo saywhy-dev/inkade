@@ -141,15 +141,20 @@ describe("OutlineTriggerPopover", () => {
 
     const buttons = [...menu!.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.length).toBe(6);
+    expect(buttons.every((btn) => btn.getAttribute("role") === "option")).toBe(true);
+    expect(buttons[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(buttons[1]?.getAttribute("aria-selected")).toBe("false");
 
     await act(async () => {
-      buttons[0]!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-      buttons[0]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      buttons[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      for (const btn of buttons) {
+        btn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      }
+      buttons[0]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      buttons[2]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       await Promise.resolve();
     });
 
-    expect(hovered).toEqual([0]);
+    expect(hovered).toEqual([0, 1, 2, 3, 4, 5]);
     expect(selected).toEqual([0, 2]);
   });
 
@@ -200,10 +205,13 @@ describe("OutlineTriggerPopover", () => {
           <OutlineTriggerPopover
             activeTrigger={BASE_TRIGGER}
             docsByKey={docsByKey}
-            filteredTriggerItems={[{ type: "at-doc", doc: taggedDoc }]}
+            filteredTriggerItems={[
+              { type: "at-doc", doc: taggedDoc },
+              { type: "tag", tag: "#design" },
+            ]}
             kindLabels={KIND_LABELS}
             onSelectIndex={() => {}}
-            resolveTagColor={(tag) => (tag === "design" ? "teal" : null)}
+            resolveTagColor={(tag) => (tag.replace(/^#+/, "") === "design" ? "teal" : null)}
             triggerIndex={0}
           />
         </InkadeI18nProvider>,
@@ -211,8 +219,10 @@ describe("OutlineTriggerPopover", () => {
       await Promise.resolve();
     });
 
-    const pill = domEnv!.document.body.querySelector('[data-slot="tag-pill"]');
-    expect(pill?.getAttribute("data-tag-color")).toBe("teal");
-    expect(pill?.className).toContain("h-5");
+    const pills = [...domEnv!.document.body.querySelectorAll('[data-slot="tag-pill"]')];
+    expect(pills.length).toBeGreaterThanOrEqual(2);
+    expect(pills.every((p) => p.getAttribute("data-tag-color") === "teal")).toBe(true);
+    expect(pills[0]?.textContent).not.toContain("##");
+    expect(pills[pills.length - 1]?.className).toContain("h-5");
   });
 });

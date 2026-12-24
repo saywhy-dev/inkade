@@ -202,6 +202,10 @@ export function GlobalShortcutsDrawer({
   };
 
   const hasCustomHotkeys = Object.keys(customHotkeys).length > 0;
+  const isCoarsePointer =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
 
   return (
     <Drawer onOpenChange={handleOpenChange} open={open} side="right">
@@ -213,7 +217,7 @@ export function GlobalShortcutsDrawer({
         <DrawerPanel className="flex flex-col gap-3">
           <div className="shrink-0 space-y-1.5">
             <Input
-              autoFocus
+              autoFocus={!isCoarsePointer}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("nav.shortcutsSearchPlaceholder")}
               ref={searchInputRef}
@@ -240,9 +244,25 @@ export function GlobalShortcutsDrawer({
             </div>
           </div>
           {filteredGroups.length === 0 ? (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              {t("nav.shortcutsEmpty")}
-            </p>
+            <div className="flex flex-col items-center gap-2 py-8 text-center">
+              <p className="text-xs text-muted-foreground">
+                {t("nav.shortcutsEmpty")}
+              </p>
+              {query.trim().length > 0 ? (
+                <Button
+                  data-testid="shortcuts-clear-search"
+                  onClick={() => {
+                    setQuery("");
+                    if (!isCoarsePointer) searchInputRef.current?.focus();
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("common.clearSearch")}
+                </Button>
+              ) : null}
+            </div>
           ) : (
             <div className="flex flex-col gap-5 pb-4">
               {filteredGroups.map((group) => (

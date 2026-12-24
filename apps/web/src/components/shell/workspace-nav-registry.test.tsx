@@ -71,6 +71,27 @@ describe("workspace navigation & command registry integration", () => {
       await waitForCondition(() => dialog.textContent?.includes("⌘") && !dialog.textContent?.includes("Spaces") ? dialog : null, {
         label: "filtered shortcuts",
       });
+
+      // Verify empty state renders clear-search button and restores shortcuts on click.
+      act(() => {
+        if (!input) return;
+        const descriptor = Object.getOwnPropertyDescriptor(
+          harness!.window.HTMLInputElement.prototype,
+          "value",
+        );
+        descriptor?.set?.call(input, "__no_matching_shortcut__");
+        input.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+      });
+      const clearBtn = await waitForCondition(
+        () => dialog.querySelector<HTMLButtonElement>('[data-testid="shortcuts-clear-search"]'),
+        { label: "clear search button" },
+      );
+      act(() => {
+        clearBtn.click();
+      });
+      await waitForCondition(() => Boolean(input && input.value === "" && dialog.textContent?.includes("Agenda")), {
+        label: "shortcuts restored after clear",
+      });
     } finally {
       await handle.unmount();
     }

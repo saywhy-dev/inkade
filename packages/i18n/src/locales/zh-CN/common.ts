@@ -11,6 +11,7 @@ export const zhCNCommon = {
     refresh: "刷新",
     close: "关闭",
     clear: "清除",
+    clearSearch: "清除搜索",
     copy: "复制",
     copied: "已复制",
     done: "完成",
