@@ -64,7 +64,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function readPersistedQuickCaptureShortcut(): string {
+function readPersistedQuickCaptureShortcut(): string {
   const storage = typeof window !== "undefined" ? window.localStorage : undefined;
   const raw = readStorageString(storage, QUICK_CAPTURE_SHORTCUT_STORAGE_KEY);
   if (!raw) return DEFAULT_QUICK_CAPTURE_SHORTCUT;
@@ -79,7 +79,7 @@ export function readPersistedQuickCaptureShortcut(): string {
   }
 }
 
-export function writePersistedQuickCaptureShortcut(accelerator: string): boolean {
+function writePersistedQuickCaptureShortcut(accelerator: string): boolean {
   const storage = typeof window !== "undefined" ? window.localStorage : undefined;
   return writeStorageString(storage, QUICK_CAPTURE_SHORTCUT_STORAGE_KEY, accelerator);
 }
