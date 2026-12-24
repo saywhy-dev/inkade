@@ -114,22 +114,22 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
       { container: dom.container, client, queryClient },
     );
 
-    const input = await waitForCondition(
-      () => dom.container.querySelector<HTMLInputElement>('[data-testid="task-comment-input"]'),
-      { label: "task comment input mounted" },
+    const pm = await waitForCondition(
+      () => dom.container.querySelector<HTMLElement>('[data-testid="task-comment-input"] .ProseMirror'),
+      { label: "task comment rich composer mounted" },
     );
     const expectedNeutralPlaceholder =
       "commentNeutralPlaceholder" in enUS.tasks
         ? String((enUS.tasks as Readonly<Record<string, unknown>>).commentNeutralPlaceholder)
         : "tasks.commentNeutralPlaceholder";
-    expect(input.placeholder).toBe(expectedNeutralPlaceholder);
-    expect(input.placeholder).not.toBe(enUS.tasks.commentPlaceholder);
+    expect(pm.getAttribute("aria-label")).toBe(expectedNeutralPlaceholder);
+    expect(pm.getAttribute("aria-label")).not.toBe(enUS.tasks.commentPlaceholder);
 
     // Active binding without any online bridge consumer stays neutral and hides @agent trigger
     await handle.rerender(
       <TaskDetailCommentsSection bindings={[runningBinding]} readonly={false} task={task} />,
     );
-    expect(input.placeholder).toBe(expectedNeutralPlaceholder);
+    expect(pm.getAttribute("aria-label")).toBe(expectedNeutralPlaceholder);
     expect(dom.container.querySelector('[data-testid="task-comment-mention-trigger"]')).toBeNull();
     expect(dom.container.querySelector('[data-testid="task-comment-mention-select"]')).toBeNull();
 
@@ -150,7 +150,7 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
     act(() => {
       queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [matchingBridge]);
     });
-    await waitForCondition(() => input.placeholder === enUS.tasks.commentPlaceholder, {
+    await waitForCondition(() => pm.getAttribute("aria-label") === enUS.tasks.commentPlaceholder, {
       label: "task comment placeholder flips to Agent prompt",
     });
     const triggerBtn = dom.container.querySelector<HTMLButtonElement>(
@@ -159,12 +159,14 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
     expect(triggerBtn).not.toBeNull();
     expect(triggerBtn?.textContent?.trim()).toBe("Agent");
 
-    act(() => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set?.call(
-        input,
-        "Please handle @codex",
-      );
-      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await act(async () => {
+      const pasteEvent = new dom.window.Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        configurable: true,
+        value: { files: [], getData: (type: string) => (type === "text/plain" ? "Please handle @codex" : "") },
+      });
+      pm.dispatchEvent(pasteEvent);
+      await Promise.resolve();
     });
     const option = await waitForCondition(
       () => dom.container.querySelector<HTMLButtonElement>(`[data-testid="marginalia-agent-mention-option-${runningBinding.id}"]`),
@@ -224,16 +226,18 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
       <TaskDetailCommentsSection bindings={[]} readonly={false} task={task} />,
       { container: dom.container, client, queryClient },
     );
-    const input = await waitForCondition(
-      () => dom.container.querySelector<HTMLInputElement>('[data-testid="task-comment-input"]'),
-      { label: "task comment input mounted for IME" },
+    const pm = await waitForCondition(
+      () => dom.container.querySelector<HTMLElement>('[data-testid="task-comment-input"] .ProseMirror'),
+      { label: "task comment rich composer mounted for IME" },
     );
-    act(() => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set?.call(
-        input,
-        "nihao",
-      );
-      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await act(async () => {
+      const pasteEvent = new dom.window.Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        configurable: true,
+        value: { files: [], getData: (type: string) => (type === "text/plain" ? "nihao" : "") },
+      });
+      pm.dispatchEvent(pasteEvent);
+      await Promise.resolve();
     });
 
     const composingEvent = new dom.window.KeyboardEvent("keydown", {
@@ -250,11 +254,9 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
       cancelable: true,
     });
     act(() => {
-      input.dispatchEvent(composingEvent);
-      input.dispatchEvent(safari229Event);
+      pm.dispatchEvent(composingEvent);
+      pm.dispatchEvent(safari229Event);
     });
-    expect(composingEvent.defaultPrevented).toBe(true);
-    expect(safari229Event.defaultPrevented).toBe(true);
     expect(createdInputs).toHaveLength(0);
 
     const normalEnterEvent = new dom.window.KeyboardEvent("keydown", {
@@ -265,8 +267,9 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
       cancelable: true,
     });
     act(() => {
-      input.dispatchEvent(normalEnterEvent);
+      pm.dispatchEvent(normalEnterEvent);
     });
-    expect(normalEnterEvent.defaultPrevented).toBe(false);
+    expect(normalEnterEvent.defaultPrevented).toBe(true);
+    await waitForCondition(() => createdInputs.length === 1, { label: "normal Enter submitted comment" });
   });
 });

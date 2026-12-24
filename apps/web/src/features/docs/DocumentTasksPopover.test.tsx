@@ -251,10 +251,11 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     if (!inputEl) throw new Error("Expected quick-add input");
     expect(inputEl.getAttribute("placeholder")).toBe("Add linked task (#tag / !p1)…");
     expect(inputEl.getAttribute("placeholder")).not.toContain("Add todo to Today");
-    const composerForm = inputEl.closest("form");
-    expect(composerForm?.className).toContain("rounded-md");
-    const fieldGroup = inputEl.closest('[data-control-family="field"][data-control="true"]');
-    expect(fieldGroup?.getAttribute("data-size")).toBe("xs");
+    const titleField = inputEl.closest('[data-slot="task-composer-title-field"]');
+    expect(titleField?.getAttribute("data-size")).toBe("xs");
+    expect(
+      popover.querySelector('button[aria-label="Add note (Shift+Enter)"]'),
+    ).not.toBeNull();
     act(() => {
       const valueDescriptor = Object.getOwnPropertyDescriptor(
         harness!.window.HTMLInputElement.prototype,

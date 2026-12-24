@@ -11,6 +11,10 @@ import {
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
+  RichMarkdownComposer,
+  type RichMarkdownComposerHandle,
+} from "@inkade/editor/composer";
+import {
   AgentMentionInlineMenu,
   AgentMentionPickerTriggerButton,
   AgentMentionSelectedPill,
@@ -26,13 +30,12 @@ import {
   useReopenEntityCommentMutation,
   useResolveEntityCommentMutation,
 } from "@inkade/client-runtime";
-import { Badge, Button, cn, Input } from "@inkade/ui";
+import { Badge, Button, cn } from "@inkade/ui";
 import { BotIcon, ChatIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatTimestamp } from "../../shell/dates.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
-import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export interface TaskDetailCommentsSectionProps {
   readonly task: TaskRecord;
@@ -107,6 +110,7 @@ export function TaskDetailCommentsSection({
   const resolveComment = useResolveEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
   const reopenComment = useReopenEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
   const [draft, setDraft] = useState("");
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const focusedRowRef = useRef<HTMLDivElement | null>(null);
   const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_BRIDGE_SESSIONS;
 
@@ -153,17 +157,26 @@ export function TaskDetailCommentsSection({
     }
   }, [hasFocusedComment, focusedCommentId]);
 
-  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    const trimmed = structuredPayload.bodyMarkdown.trim();
+  const submitCommentMarkdown = async (markdownOverride?: string): Promise<void> => {
+    const rawCandidate =
+      markdownOverride ?? composerRef.current?.flushMarkdown() ?? structuredPayload.bodyMarkdown;
+    const trimmed = (
+      structuredPayload.mentionBindingId ? structuredPayload.bodyMarkdown : rawCandidate
+    ).trim();
     if (!trimmed) return;
     const bindingId = structuredPayload.mentionBindingId ?? null;
     try {
       const created = await createComment.mutateAsync({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity, bodyMarkdown: trimmed, bindingId });
       setDraft("");
+      composerRef.current?.clear();
       clearMentionSelection();
       if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
     } catch { /* handled by mutation onError */ }
+  };
+
+  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    await submitCommentMarkdown();
   };
 
   const commentPlaceholder = canMentionLiveAgent
@@ -203,20 +216,30 @@ export function TaskDetailCommentsSection({
         </div>
       ) : null}
       {!readonly ? (
-        <form className="flex flex-col gap-1.5" onSubmit={(e) => void handleSubmit(e)}>
-          <div className="flex items-center gap-1.5">
-            <Input
-              aria-label={commentPlaceholder}
-              className="min-w-0 flex-1"
-              data-testid="task-comment-input"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
-              }}
-              placeholder={commentPlaceholder}
-              size="sm"
-              value={draft}
-            />
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            void handleSubmit(e).catch(() => undefined);
+          }}
+        >
+          <div className="flex items-end gap-1.5">
+            <div className="min-w-0 flex-1 border-b border-border/60 px-1 py-1 transition-colors focus-within:border-[var(--border-focus)]">
+              <RichMarkdownComposer
+                ariaLabel={commentPlaceholder}
+                maxHeightClassName="max-h-36"
+                minRows={1}
+                onChange={setDraft}
+                onSubmit={({ markdown }) => {
+                  void submitCommentMarkdown(markdown).catch(() => undefined);
+                }}
+                placeholder={commentPlaceholder}
+                preset="inline"
+                ref={composerRef}
+                testId="task-comment-input"
+                value={draft}
+                variant="borderless"
+              />
+            </div>
             {canMentionLiveAgent ? (
               <AgentMentionPickerTriggerButton
                 onToggle={() => setMentionPickerOpen((prev) => !prev)}

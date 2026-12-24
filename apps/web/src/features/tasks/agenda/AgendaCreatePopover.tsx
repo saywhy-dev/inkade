@@ -68,14 +68,16 @@ export function AgendaCreatePopover({
       testId="agenda-create-popover"
       width={360}
     >
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
-        <CalendarIcon className="size-3" />
-        <span className="truncate">{t("tasks.agendaCreateInSlot")}</span>
-        <span className="ml-auto shrink-0 font-mono tabular-nums text-foreground">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <CalendarIcon className="size-3 shrink-0" />
+          <span className="truncate">{t("tasks.agendaCreateInSlot")}</span>
+        </span>
+        <span className="ml-auto min-w-0 max-w-full font-mono tabular-nums text-foreground">
           {dateHeading}
         </span>
       </div>
-      <div className="px-3 pb-2.5 pt-1">
+      <div className="min-h-0 overflow-y-auto px-3 pb-2.5 pt-1">
         <TaskComposer
           autoFocus
           {...(selection.allDay ? { lockedTimeLabel: t("tasks.agendaEventAllDay") } : { lockedTime: { startMin: selection.scheduledStartMin, durationMin: selection.durationMin } })}

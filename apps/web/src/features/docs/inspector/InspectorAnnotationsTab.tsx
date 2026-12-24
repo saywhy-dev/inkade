@@ -9,6 +9,10 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import {
+  RichMarkdownComposer,
+  type RichMarkdownComposerHandle,
+} from "@inkade/editor/composer";
+import {
   AgentMentionInlineMenu,
   AgentMentionPickerTriggerButton,
   AgentMentionSelectedPill,
@@ -22,12 +26,11 @@ import {
   type MarginaliaStatusFilter,
 } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, ConfirmActionDialog, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, TabsPanel, Textarea } from "@inkade/ui";
+import { Button, cn, ConfirmActionDialog, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, TabsPanel } from "@inkade/ui";
 import { ChatIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../../lib/send-key.ts";
-import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import type { useInspectorAnnotationsData } from "./useInspectorAnnotationsData.ts";
 
 export interface InspectorAnnotationsTabProps {
@@ -57,13 +60,11 @@ function DocumentDiscussionComposer({
   bindings,
   onlineBridgeSessions,
   creating,
-  sendMessageKey,
   onSubmitDiscussion,
 }: {
   readonly bindings: readonly AdeThreadBinding[];
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly creating: boolean;
-  readonly sendMessageKey: ReturnType<typeof useSendMessageKey>;
   readonly onSubmitDiscussion: (input: {
     readonly bodyMarkdown: string;
     readonly mentionBindingId?: ThreadBindingId | undefined;
@@ -71,6 +72,7 @@ function DocumentDiscussionComposer({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [draft, setDraft] = useState("");
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const {
     mentionCandidates,
     filteredMentionCandidates,
@@ -93,8 +95,12 @@ function DocumentDiscussionComposer({
     ? t("document.addDiscussionPlaceholder")
     : (t as unknown as (key: string) => string)("document.addDiscussionNeutralPlaceholder");
 
-  const submitNow = (): void => {
-    const trimmed = structuredPayload.bodyMarkdown.trim();
+  const submitNow = (markdownOverride?: string): void => {
+    const rawCandidate =
+      markdownOverride ?? composerRef.current?.flushMarkdown() ?? structuredPayload.bodyMarkdown;
+    const trimmed = (
+      structuredPayload.mentionBindingId ? structuredPayload.bodyMarkdown : rawCandidate
+    ).trim();
     if (!trimmed || creating) return;
     // Clear the composer only after the mutation succeeds; failures keep the typed text.
     void onSubmitDiscussion({
@@ -105,6 +111,7 @@ function DocumentDiscussionComposer({
     }).then(
       () => {
         setDraft("");
+        composerRef.current?.clear();
         clearMentionSelection();
       },
       () => undefined,
@@ -113,26 +120,25 @@ function DocumentDiscussionComposer({
 
   return (
     <form
-      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5"
+      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5 transition-colors focus-within:border-[var(--border-focus)]"
       data-testid="inspector-doc-discussion-form"
       onSubmit={(e) => {
         e.preventDefault();
         submitNow();
       }}
     >
-      <Textarea
-        aria-label={t("document.discussionsTitle")}
-        className="min-h-16 resize-y text-xs"
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (isImeReactKeyEvent(e)) return;
-          if (shouldSubmitWithSendKey(e, sendMessageKey)) {
-            e.preventDefault();
-            submitNow();
-          }
-        }}
+      <RichMarkdownComposer
+        ariaLabel={placeholder}
+        maxHeightClassName="max-h-40"
+        minRows={2}
+        onChange={setDraft}
+        onSubmit={({ markdown }) => submitNow(markdown)}
         placeholder={placeholder}
+        preset="compact"
+        ref={composerRef}
+        testId="inspector-doc-discussion-editor"
         value={draft}
+        variant="borderless"
       />
       {showMentionMenu && (
         <AgentMentionInlineMenu
@@ -434,7 +440,6 @@ export function InspectorAnnotationsTab({
           creating={annotations.creatingDiscussion}
           onSubmitDiscussion={(payload) => annotations.createDocumentDiscussion(payload)}
           onlineBridgeSessions={onlineBridgeSessions}
-          sendMessageKey={sendMessageKey}
         />
       ) : null}
       {comments.length > 0 ? (

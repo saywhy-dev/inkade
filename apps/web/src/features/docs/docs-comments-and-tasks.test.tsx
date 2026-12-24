@@ -502,13 +502,20 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     expect(secondaryRes.activeComments.map((c) => c.id)).toEqual([comment.id]);
     expect(harness.container.textContent).toContain("Existing discussion");
 
-    const textarea = harness.container.querySelector<HTMLTextAreaElement>('[data-testid="inspector-doc-discussion-form"] textarea');
+    const pm = await waitForCondition(
+      () => harness!.container.querySelector<HTMLElement>('[data-testid="inspector-doc-discussion-editor"] .ProseMirror'),
+      { label: "discussion rich composer mounted" },
+    );
     const postBtn = harness.container.querySelector<HTMLButtonElement>('[data-testid="inspector-post-discussion-btn"]');
-    if (!textarea || !postBtn) throw new Error("Expected discussion form controls");
-    act(() => {
-      const desc = Object.getOwnPropertyDescriptor(harness!.window.HTMLTextAreaElement.prototype, "value");
-      desc?.set?.call(textarea, "Follow up note");
-      textarea.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+    if (!postBtn) throw new Error("Expected discussion form controls");
+    await act(async () => {
+      const pasteEvent = new harness!.window.Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        configurable: true,
+        value: { files: [], getData: (type: string) => (type === "text/plain" ? "Follow up note" : "") },
+      });
+      pm.dispatchEvent(pasteEvent);
+      await Promise.resolve();
     });
     clickElement(postBtn);
     await waitForCondition(() => createdInput !== null, { label: "entity comment created" });

@@ -1,7 +1,7 @@
 # Inkade UI/UX 复盘审计记录（图一～图五 & 全站工具栏扫描）
 
 > **基线提交**：`d93967c8`（`dev`）
-> **状态**：已完成独立对抗式 Plan Review（结论：`CHANGES REQUIRED`，已全量合入 **5 个 Blocker** 与 **12+ 处遗漏/纠偏**），待用户确认图四最终形态及 F1 修复策略后启动实施。
+> **状态**：已完成独立对抗式 Plan Review 并按拍板决策完成**切片 1 → 4 全部实施与提交**（方案 B `tokens.css` 显式 `:root, [data-skin]`；`TaskComposer` 无框标题 + Popover 恢复按需富文本备注；评论/讨论框连带升至 `RichMarkdownComposer`）。
 > **说明**：图一与 `AgendaViewOptionsPopover` 已在本地运行态服务（headless Chrome）实测复现；其余项目及 Plan Review 修订均基于当前源码逐行核对。
 
 ---

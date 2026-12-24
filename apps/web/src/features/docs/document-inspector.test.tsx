@@ -958,17 +958,21 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       );
       expect(dom.container.textContent).toContain("Whole document feedback");
 
-      const textarea = dom.container.querySelector<HTMLTextAreaElement>(
-        '[data-testid="inspector-doc-discussion-form"] textarea',
+      const pm = await waitForCondition(
+        () => dom.container.querySelector<HTMLElement>('[data-testid="inspector-doc-discussion-editor"] .ProseMirror'),
+        { label: "inspector discussion rich composer mounted" },
       );
-      expect(textarea).not.toBeNull();
       const postBtn = dom.container.querySelector<HTMLButtonElement>(
         '[data-testid="inspector-post-discussion-btn"]',
       );
-      act(() => {
-        if (!textarea) return;
-        Reflect.set(dom.window.HTMLTextAreaElement.prototype, "value", "New overall doc note", textarea);
-        textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      await act(async () => {
+        const pasteEvent = new dom.window.Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          configurable: true,
+          value: { files: [], getData: (type: string) => (type === "text/plain" ? "New overall doc note" : "") },
+        });
+        pm.dispatchEvent(pasteEvent);
+        await Promise.resolve();
       });
       act(() => {
         postBtn?.click();
@@ -1281,22 +1285,22 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     );
 
     try {
-      const textarea = await waitForCondition(
-        () => dom.container.querySelector<HTMLTextAreaElement>('[data-testid="inspector-doc-discussion-form"] textarea'),
-        { label: "inspector discussion textarea" },
+      const pm = await waitForCondition(
+        () => dom.container.querySelector<HTMLElement>('[data-testid="inspector-doc-discussion-editor"] .ProseMirror'),
+        { label: "inspector discussion rich composer" },
       );
       const expectedNeutralPlaceholder =
         "addDiscussionNeutralPlaceholder" in enUS.document
           ? String((enUS.document as Readonly<Record<string, unknown>>).addDiscussionNeutralPlaceholder)
           : "document.addDiscussionNeutralPlaceholder";
-      expect(textarea.placeholder).toBe(expectedNeutralPlaceholder);
-      expect(textarea.placeholder).not.toBe(enUS.document.addDiscussionPlaceholder);
+      expect(pm.getAttribute("aria-label")).toBe(expectedNeutralPlaceholder);
+      expect(pm.getAttribute("aria-label")).not.toBe(enUS.document.addDiscussionPlaceholder);
 
       // Offline active binding keeps neutral placeholder; matching online session flips to Agent prompt.
       act(() => {
         queryClient.setQueryData(inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docId }), [binding]);
       });
-      expect(textarea.placeholder).toBe(expectedNeutralPlaceholder);
+      expect(pm.getAttribute("aria-label")).toBe(expectedNeutralPlaceholder);
 
       act(() => {
         queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [
@@ -1315,13 +1319,18 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
           },
         ]);
       });
-      await waitForCondition(() => textarea.placeholder === enUS.document.addDiscussionPlaceholder, {
+      await waitForCondition(() => pm.getAttribute("aria-label") === enUS.document.addDiscussionPlaceholder, {
         label: "discussion placeholder flips to agent prompt",
       });
 
-      act(() => {
-        Reflect.set(dom.window.HTMLTextAreaElement.prototype, "value", "Please inspect @codex", textarea);
-        textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      await act(async () => {
+        const pasteEvent = new dom.window.Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          configurable: true,
+          value: { files: [], getData: (type: string) => (type === "text/plain" ? "Please inspect @codex" : "") },
+        });
+        pm.dispatchEvent(pasteEvent);
+        await Promise.resolve();
       });
       const option = await waitForCondition(
         () => dom.container.querySelector<HTMLButtonElement>(`[data-testid="marginalia-agent-mention-option-${binding.id}"]`),

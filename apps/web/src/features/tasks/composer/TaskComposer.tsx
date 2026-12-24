@@ -158,6 +158,64 @@ function TaskComposerNotesField({
   );
 }
 
+function TaskComposerTitleField({
+  inputSize,
+  placeholder,
+  titleHint,
+  autoFocus,
+  disabled,
+  inputTestId,
+  value,
+  inputRef,
+  onChange,
+  onKeyDown,
+}: {
+  readonly inputSize: TaskComposerSize;
+  readonly placeholder: string;
+  readonly titleHint: string;
+  readonly autoFocus: boolean;
+  readonly disabled: boolean;
+  readonly inputTestId?: string | undefined;
+  readonly value: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly onChange: (value: string) => void;
+  readonly onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void;
+}): React.ReactElement {
+  let titleHeightClass = "h-8 text-sm";
+  if (inputSize === "xs") {
+    titleHeightClass = "h-6 text-xs";
+  } else if (inputSize === "sm") {
+    titleHeightClass = "h-7 text-[13px]";
+  }
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-1.5 border-b border-transparent px-1 transition-colors focus-within:border-[var(--border-focus)]",
+        titleHeightClass,
+      )}
+      data-size={inputSize}
+      data-slot="task-composer-title-field"
+    >
+      <PlusIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Input
+        aria-label={placeholder}
+        autoFocus={autoFocus}
+        className="flex-1 text-foreground placeholder:text-muted-foreground/75 disabled:cursor-not-allowed disabled:opacity-50"
+        data-testid={inputTestId}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        ref={inputRef}
+        title={titleHint}
+        type="text"
+        unstyled
+        value={value}
+      />
+    </div>
+  );
+}
+
 /**
  * One shared task composer grammar across three form factors:
  *
@@ -189,7 +247,7 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
     isPending = false,
     disabled = false,
     showCancel = variant !== "inline",
-    showNotesToggle = variant !== "popover",
+    showNotesToggle = true,
     showDatePill = variant !== "modal",
     showExpandButton = variant !== "modal",
     inputRef,
@@ -224,19 +282,16 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
   const showContextRow = showSchedulePill || Boolean(contextChips) || showNotesToggle;
 
   const titleField = (
-    <Input
-      aria-label={resolvedPlaceholder}
+    <TaskComposerTitleField
       autoFocus={autoFocus}
-      className="min-w-0 flex-1"
-      data-testid={inputTestId}
       disabled={disabled}
-      onChange={(event) => composer.setRawText(event.target.value)}
+      inputRef={composer.inputRef}
+      inputSize={size}
+      inputTestId={inputTestId}
+      onChange={composer.setRawText}
       onKeyDown={composer.handleTitleKeyDown}
       placeholder={resolvedPlaceholder}
-      ref={composer.inputRef}
-      size={controls.input}
-      startAddon={<PlusIcon />}
-      title={t("tasks.quickSyntaxHint")}
+      titleHint={t("tasks.quickSyntaxHint")}
       value={composer.rawText}
     />
   );

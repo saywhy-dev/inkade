@@ -980,6 +980,9 @@ describe("AgendaCalendarKernel engine boundary", () => {
     const matches = popover?.textContent?.match(/14:00 – 15:30/g) ?? [];
     expect(matches).toHaveLength(1);
     expect(popover?.querySelector("p")).toBeNull();
+    const scrollBody = popover?.querySelector('[data-testid="agenda-create-composer"]')?.parentElement;
+    expect(scrollBody?.className).toContain("min-h-0");
+    expect(scrollBody?.className).toContain("overflow-y-auto");
   });
 
 });

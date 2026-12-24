@@ -226,7 +226,7 @@ describe("TaskComposer", () => {
       expect(forms).toHaveLength(2);
       for (const [index, tier] of (["sm", "xs"] as const).entries()) {
         const form = forms[index]!;
-        const inputGroup = form.querySelector('[data-control-ui="input-group"]');
+        const titleField = form.querySelector('[data-slot="task-composer-title-field"]');
         const submit = form.querySelector('button[type="submit"]');
         const schedulePill = form.querySelector<HTMLButtonElement>('button[aria-label="Change task date"]');
         const notesToggle = form.querySelector<HTMLButtonElement>(
@@ -235,11 +235,13 @@ describe("TaskComposer", () => {
         const expandBtn = form.querySelector<HTMLButtonElement>(
           '[data-testid="task-composer-expand-btn"]',
         );
-        if (!inputGroup || !submit || !schedulePill || !notesToggle || !expandBtn) {
+        if (!titleField || !submit || !schedulePill || !notesToggle || !expandBtn) {
           throw new Error(`Expected all ${tier} controls`);
         }
         const expectedIconSize = tier === "sm" ? "icon-sm" : "icon-xs";
-        for (const control of [inputGroup, submit, schedulePill]) {
+        expect(titleField.getAttribute("data-size")).toBe(tier);
+        expect(titleField.querySelector("input")?.className).toContain("bg-transparent");
+        for (const control of [submit, schedulePill]) {
           expect(control.getAttribute("data-inkade-size")).toBe(tier);
         }
         expect(notesToggle.getAttribute("data-inkade-size")).toBe(expectedIconSize);
@@ -280,7 +282,10 @@ describe("TaskComposer", () => {
       expect(harness.container.textContent).toContain("14:00 – 15:30 · 1.5h");
       expect(harness.container.querySelector('[data-testid="composer-attachments"]')).not.toBeNull();
       expect(harness.container.querySelector('[data-testid="composer-extra-field"]')).not.toBeNull();
-      // Popover exposes cancel; inline stays a single-line quick-add row.
+      // Popover exposes cancel and restores on-demand notes toggle; inline stays a single-line quick-add row.
+      expect(
+        forms[1]!.querySelector('button[aria-label="Add note (Shift+Enter)"]'),
+      ).not.toBeNull();
       expect(forms[2]!.querySelectorAll('button[type="button"]').length).toBeGreaterThan(0);
       expect(forms[0]!.querySelector('[data-testid="task-composer-expand-btn"]')).not.toBeNull();
       expect(forms[1]!.querySelector('[data-testid="task-composer-expand-btn"]')).not.toBeNull();

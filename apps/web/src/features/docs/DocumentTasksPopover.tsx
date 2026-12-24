@@ -174,7 +174,6 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
       {p.canMutate ? (
         <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
           <TaskComposer
-            className="[&_[data-control-family=field][data-control=true]]:rounded-md"
             contextDefaults={{ spaceId: p.docSpaceId }}
             disabled={p.quickAddPending || p.offlineQuickAddBlocked}
             inputTestId="doc-tasks-quick-add-input"
@@ -184,7 +183,6 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
             placeholder={t("document.linkedTaskPlaceholder")}
             referenceDate={p.referenceDate}
             showDatePill={false}
-            showNotesToggle={false}
             size="xs"
             submitTestId="doc-tasks-quick-add-submit"
             variant="popover"
