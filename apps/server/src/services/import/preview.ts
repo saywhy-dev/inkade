@@ -151,13 +151,19 @@ export async function planImportPreview(
       project.slug,
     );
     const isDuplicateInBundle = seenProjectSlugs.has(project.slug);
-    const canReadExisting = existing
-      ? hasScopeAccess(
-          principal.scope,
-          "read",
-          { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: existing.spaceId },
-          allSpaces,
-        )
+    const existingTags =
+      existing && principal.scope.tagAllowlist !== undefined
+        ? await deps.kernel.object.listTagsForEntity(principal.workspaceId, "project", existing.id)
+        : undefined;
+    const existingTarget = existing
+      ? {
+          entityType: CORE_ENTITY_TYPES.byKey.Project,
+          spaceId: existing.spaceId,
+          ...(existingTags !== undefined ? { tags: existingTags } : {}),
+        }
+      : null;
+    const canReadExisting = existingTarget
+      ? hasScopeAccess(principal.scope, "read", existingTarget, allSpaces)
       : false;
     if (canReadExisting || isDuplicateInBundle) {
       let resolution = "renamed with a unique slug";
@@ -166,13 +172,8 @@ export async function planImportPreview(
         resolution = "skipped";
       } else if (policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
         const canWriteExisting =
-          canReadExisting && existing
-            ? hasScopeAccess(
-                principal.scope,
-                "write",
-                { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: existing.spaceId },
-                allSpaces,
-              )
+          canReadExisting && existingTarget
+            ? hasScopeAccess(principal.scope, "write", existingTarget, allSpaces)
             : false;
         if (canReadExisting && !canWriteExisting) {
           resolution = "rejected (read-only access to existing project)";

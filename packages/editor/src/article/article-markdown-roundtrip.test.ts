@@ -1201,5 +1201,19 @@ describe("R11 GFM table fidelity & idempotence on production createArticleEditor
     expect(sanitizedBypass).not.toContain("<script");
     expect(sanitizedBypass).not.toContain("evil.example");
     expect(sanitizedBypass).not.toContain("javascript:");
+
+    // Escaped backticks and abrupt HTML comments (`<!-->`, `<!--->`) must not mask raw HTML.
+    const escapedAndAbrupt = [
+      "\\`<img src=\"https://example.com/b.png\" onerror=\"alert(15)\">\\`",
+      "<!--><img src=\"https://example.com/c.png\" onerror=\"alert(16)\"><!-- ok -->",
+      "<!---><script>alert(17)</script><!-- ok2 -->",
+    ].join("\n");
+    const sanitizedEscaped = sanitizeMarkdownRawHtml(escapedAndAbrupt);
+    expect(sanitizedEscaped).toContain('src="https://example.com/b.png"');
+    expect(sanitizedEscaped).toContain('src="https://example.com/c.png"');
+    expect(sanitizedEscaped).not.toContain("alert(15)");
+    expect(sanitizedEscaped).not.toContain("alert(16)");
+    expect(sanitizedEscaped).not.toContain("alert(17)");
+    expect(sanitizedEscaped).not.toContain("<script");
   });
 });

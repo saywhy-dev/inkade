@@ -313,10 +313,14 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(splitOversizedMarkdownForParse(`${doc}\n\n[ref]: https://example.com\n`)).toBeNull();
     expect(splitOversizedMarkdownForParse(`${doc}\n\n<!-- multi\nline comment -->\n`)).toBeNull();
 
-    // Blockquote-nested fenced code blocks crossing 64 KiB must not be split inside the fence.
+    // Blockquote-nested fenced code blocks crossing 64 KiB must not be split inside the fence,
+    // even when they contain deeper `> > ``` ` lines inside the code block.
     const bqFenceLines = Array.from(
       { length: 400 },
-      (_, i) => `> const bqLine${i} = "[[bq-phantom-${i}]] #bq-phantom-${i}";`,
+      (_, i) =>
+        i === 10
+          ? "> > ```"
+          : `> const bqLine${i} = "[[bq-phantom-${i}]] #bq-phantom-${i}";`,
     ).join("\n");
     const bqDoc = `${beforeFence}> \`\`\`ts\n${bqFenceLines}\n> \`\`\`\n\n${afterFence}BQ_REAL_TAIL [[bq-real-link]] #bq-real-tag`;
     const bqSplits = splitOversizedMarkdownForParse(bqDoc);
@@ -330,5 +334,8 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(parsedBq.wikilinks.map((w) => w.targetSlugOrTitle)).toEqual(["bq-real-link"]);
     expect(parsedBq.inlineTags).toEqual(["bq-real-tag"]);
     expect(parsedBq.plainText).toContain("BQ_REAL_TAIL");
+
+    // Blockquote-nested reference link definitions also bail out to full parse.
+    expect(splitOversizedMarkdownForParse(`${doc}\n\n> [bq-ref]: https://example.com\n`)).toBeNull();
   });
 });

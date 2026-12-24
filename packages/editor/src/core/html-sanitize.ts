@@ -230,6 +230,23 @@ function scanHtmlTagEnd(text: string, openIdx: number): number {
   return -1;
 }
 
+function isPrecededByOddBackslashes(text: string, idx: number): boolean {
+  let count = 0;
+  let pos = idx - 1;
+  while (pos >= 0 && text.charCodeAt(pos) === 0x5c) {
+    count += 1;
+    pos -= 1;
+  }
+  return count % 2 === 1;
+}
+
+function findHtmlCommentEnd(text: string, openIdx: number): number {
+  if (text.startsWith("<!-->", openIdx)) return openIdx + 5;
+  if (text.startsWith("<!--->", openIdx)) return openIdx + 6;
+  const endIdx = text.indexOf("-->", openIdx + 4);
+  return endIdx >= 0 ? endIdx + 3 : -1;
+}
+
 /**
  * CommonMark-precedence raw-HTML sanitizer for a non-code, non-table Markdown segment:
  * inline code spans outside open tags stay verbatim, HTML comments stay verbatim, and
@@ -242,7 +259,7 @@ function sanitizeSegmentOutsideInlineCode(segment: string): string {
   let i = 0;
   while (i < segment.length) {
     const ch = segment.charCodeAt(i);
-    if (ch === 0x60) {
+    if (ch === 0x60 && !isPrecededByOddBackslashes(segment, i)) {
       let runEnd = i + 1;
       while (runEnd < segment.length && segment.charCodeAt(runEnd) === 0x60) runEnd += 1;
       const closeEnd = findClosingBacktickRunOnLine(segment, runEnd, runEnd - i);
@@ -252,10 +269,10 @@ function sanitizeSegmentOutsideInlineCode(segment: string): string {
       continue;
     }
     if (ch === 0x3c && segment.startsWith("<!--", i)) {
-      const commentEnd = segment.indexOf("-->", i + 4);
-      if (commentEnd >= 0) {
-        out += segment.slice(i, commentEnd + 3);
-        i = commentEnd + 3;
+      const commentEnd = findHtmlCommentEnd(segment, i);
+      if (commentEnd > i) {
+        out += segment.slice(i, commentEnd);
+        i = commentEnd;
         continue;
       }
     }

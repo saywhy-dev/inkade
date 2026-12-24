@@ -6,6 +6,7 @@ import {
   asTaskId,
   CORE_ENTITY_TYPES,
   InkadeError,
+  isTrustTierScopedEntityType,
   type AuditLogRecord,
   type DocumentId,
   type Space,
@@ -210,11 +211,17 @@ export async function assertAuditEntryReadableForRollback(
       ? asDocumentId(target.entityId)
       : null);
 
+  const hasInspectableEntity =
+    documentId !== null ||
+    target?.entityType === CORE_ENTITY_TYPES.byKey.Task ||
+    target?.entityType === CORE_ENTITY_TYPES.byKey.Project ||
+    target?.entityType === CORE_ENTITY_TYPES.byKey.EntityComment;
+
   if (record.spaceId !== null) {
     if (!canReadEntrySpaceWithScope(principal, spaceBoundaryScope, record, allSpaces)) {
       blind();
     }
-  } else if (targetSpaceId === null && documentId === null) {
+  } else if (targetSpaceId === null && !hasInspectableEntity) {
     if (!canReadEntrySpace(principal, record, allSpaces)) blind();
   }
   if (targetSpaceId !== null) {
@@ -250,8 +257,14 @@ export async function assertAuditEntryReadableForRollback(
   );
   if (entityCheck === "denied") blind();
   if (entityCheck === "allowed") return;
-  // No entity record could be inspected for tags/trustTier: fail closed if constrained.
-  if (hasTagOrTrustTierConstraint(principal)) {
+  // No entity record could be inspected for tags/trustTier: fail closed for applicable constraints.
+  if (principal.scope.tagAllowlist !== undefined) {
+    blind();
+  }
+  if (
+    principal.scope.allowedTrustTiers !== undefined &&
+    (!target || isTrustTierScopedEntityType(target.entityType))
+  ) {
     blind();
   }
   if (record.spaceId === null && targetSpaceId === null && !hasUnrestrictedEntityReadScope(principal)) {

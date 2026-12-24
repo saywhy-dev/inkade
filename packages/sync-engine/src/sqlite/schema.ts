@@ -625,8 +625,7 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
         const fallbackBody = readReplicaDocBodyFallback(data);
         const body =
           kind === DOCUMENT_KINDS.byKey.Outline
-            ? aggregateReplicaOutlineNodesText(nodesByDocId.get(row.entity_id) ?? new Map()) ||
-              fallbackBody
+            ? aggregateReplicaOutlineNodesText(nodesByDocId.get(row.entity_id) ?? new Map())
             : fallbackBody;
         stmts.push(
           {
@@ -656,12 +655,12 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
         await runSqliteBatchInTx(tx, stmts);
       }
     }
+    await tx.run(
+      `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
+      [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
+    );
   });
 
-  await executor.run(
-    `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
-    [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
-  );
   return rebuilt;
 }
 
