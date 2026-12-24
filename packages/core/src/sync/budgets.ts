@@ -25,6 +25,11 @@ export const SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL = 128 * 1024 * 1024;
 /** Maximum expanded staged body bytes prepared across all members of one atomic push group. */
 export const SYNC_MAX_GROUP_PREPARED_STAGED_BYTES = 32 * 1024 * 1024;
 
+/** Hard domain bound for document title length in UTF-16 code units. */
+export const DOCUMENT_TITLE_MAX_LENGTH = 300;
+/** Hard domain bound for task title length in UTF-16 code units. */
+export const TASK_TITLE_MAX_LENGTH = 1000;
+
 /**
  * Hard domain bound for document Markdown in UTF-16 code units.
  * Larger payloads belong in chunked sync blobs, bounded additionally by {@link DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES}.

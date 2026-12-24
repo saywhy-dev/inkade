@@ -11,6 +11,8 @@ import {
 import {
   assertDocumentContentMarkdownBudget,
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
+  DOCUMENT_TITLE_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
 } from "../sync/budgets.ts";
 import {
   OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
@@ -46,12 +48,10 @@ import {
   updateDocumentInputSchema as baseUpdateDocumentInputSchema,
 } from "../types/document.ts";
 
-export const DOCUMENT_TITLE_MAX_LENGTH = 300;
+export { DOCUMENT_TITLE_MAX_LENGTH, OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH, TASK_TITLE_MAX_LENGTH };
 export const DOCUMENT_TAGS_MAX_COUNT = 200;
 export const DOCUMENT_TAG_MAX_LENGTH = 120;
 export const DOCUMENT_TRIAGE_NOTE_MAX_LENGTH = 10_000;
-export { OUTLINE_NODE_NOTE_MARKDOWN_MAX_LENGTH };
-export const TASK_TITLE_MAX_LENGTH = 1000;
 export const TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH = 200_000;
 export const TASK_TAGS_MAX_COUNT = 100;
 export const TASK_TAG_MAX_LENGTH = 120;

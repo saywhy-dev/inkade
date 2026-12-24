@@ -2,14 +2,15 @@ import {
   asSpaceId,
   AUDIO_TRANSCRIBE_MODES,
   AUDIO_TRANSCRIBE_TARGETS,
+  DOCUMENT_TITLE_MAX_LENGTH,
   parseQuickTaskSyntax,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
+  TASK_TITLE_MAX_LENGTH,
   type DocumentRecord,
   type SpaceId,
   type WorkspaceTagEntry,
 } from "@inkade/core";
-import { DOCUMENT_TITLE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@inkade/core/validators";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";

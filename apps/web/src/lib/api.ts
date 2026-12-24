@@ -9,6 +9,10 @@ import {
 } from "@inkade/core";
 import { createInkadeClient, InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  ACTIVE_WORKSPACE_ID_KEY,
+  getActiveWorkspaceId,
+} from "./active-workspace-storage.ts";
 import { bestEffortRevokeDesktopToken, resolveClientBaseUrl } from "./api-desktop-revoke.ts";
 import { getAppBasePath } from "@inkade/editor/base-path";
 import { sessionConnectivityStore } from "./session-connectivity-store.ts";
@@ -49,7 +53,7 @@ import {
 } from "./user-scoped-storage.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
-export const ACTIVE_WORKSPACE_ID_KEY = "inkade:active-workspace-id";
+export { ACTIVE_WORKSPACE_ID_KEY, getActiveWorkspaceId };
 export const WORKSPACE_COOKIE_NAME = "inkade_workspace_id";
 export const DESKTOP_TOKEN_STORAGE_KEY = "inkade:desktop:token";
 export const DESKTOP_SPACE_ID_KEY = "inkade:desktop:spaceId";
@@ -84,13 +88,6 @@ function clearActiveWorkspaceStorageAndCookie(): void {
   if (typeof window !== "undefined") {
     removeStorageKey(window.localStorage, ACTIVE_WORKSPACE_ID_KEY);
   }
-}
-
-export function getActiveWorkspaceId(): WorkspaceId | null {
-  if (typeof window === "undefined") return null;
-  const raw = readStorageString(window.localStorage, ACTIVE_WORKSPACE_ID_KEY);
-  if (!raw || !isPrefixedId(ID_PREFIXES.workspace, raw)) return null;
-  return asWorkspaceId(raw);
 }
 
 export function setActiveWorkspaceId(

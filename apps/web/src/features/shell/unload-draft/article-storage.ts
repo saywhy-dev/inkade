@@ -1,5 +1,5 @@
 import { asDocumentId, isPlainRecord, safeDecodeUriComponent, type DocumentId } from "@inkade/core";
-import { getActiveWorkspaceId } from "../../../lib/api.ts";
+import { getActiveWorkspaceId } from "../../../lib/active-workspace-storage.ts";
 import {
   doesDraftOwnerMatch,
   resolveCurrentDraftOwnerKey,

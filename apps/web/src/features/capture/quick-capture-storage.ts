@@ -128,7 +128,7 @@ export function writeCachedCaptureSpaces(spaces: readonly Space[]): void {
   writeStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.cachedSpaces, spaces);
 }
 
-export const QUICK_CAPTURE_DRAFT_KEY_PREFIX = "inkade:quick-capture-draft:v1:" as const;
+const QUICK_CAPTURE_DRAFT_KEY_PREFIX = "inkade:quick-capture-draft:v1:" as const;
 
 export function quickCaptureDraftStorageKey(
   workspaceId?: WorkspaceId | string | null,

@@ -4,9 +4,11 @@ import {
   asSpaceId,
   asWorkflowStateId,
   CORE_ENTITY_TYPES,
+  DOCUMENT_TITLE_MAX_LENGTH,
   ENTITY_LINK_RELATION_KINDS,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
+  TASK_TITLE_MAX_LENGTH,
   type CreateTaskInput,
   type DocumentId,
   type DocumentRecord,
@@ -17,7 +19,6 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
-import { DOCUMENT_TITLE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@inkade/core/validators";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
