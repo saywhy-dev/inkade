@@ -334,4 +334,95 @@ describe("WorkspaceSwitcher multi-workspace selection", () => {
       await handle.unmount();
     }
   });
+
+  it("F-P2-17: blocks workspace switching when only inFlightCount > 0", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let openedDiagnosticsCount = 0;
+    const transport: SyncTransport = {
+      whoami: () => Promise.reject(new TypeError("offline")),
+      pull: () => Promise.reject(new TypeError("offline")),
+      push: () => Promise.reject(new TypeError("offline")),
+      checksums: () => Promise.reject(new TypeError("offline")),
+      uploadBlobChunk: () => Promise.reject(new TypeError("offline")),
+      getOversizeEntity: () => Promise.reject(new TypeError("offline")),
+      uploadAttachment: () => Promise.reject(new TypeError("offline")),
+    };
+    const engine = new SyncEngine({
+      namespace: "ws_switcher_inflight",
+      clientId: "cli_switcher_inflight",
+      replicaStore: new MemoryReplicaStore("ws_switcher_inflight"),
+      outboxStore: new MemoryOutboxStore("ws_switcher_inflight"),
+      leaderElector: new SingleTabLeaderElector(),
+      transport,
+    });
+    engine.getState = () => ({
+      phase: "idle" as const,
+      online: true,
+      isLeader: true,
+      namespace: "ws_personal:usr_alice",
+      clientId: "cli_1",
+      serverInstanceId: "srv_1",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      pendingCount: 0,
+      inFlightCount: 1,
+      conflictCount: 0,
+      deadLetterCount: 0,
+      pendingBlobCount: 0,
+      mergeReviewCount: 0,
+      droppedLegacyMutationsCount: 0,
+      protocolMismatchBlocked: false,
+      blockedReason: null,
+      protocolMismatch: null,
+      lastSyncAt: null,
+      lastError: null,
+      quotaDegradedLevel: 0 as const,
+    });
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine}>
+        <WorkspaceSwitcher
+          onOpenSyncDiagnostics={() => {
+            openedDiagnosticsCount += 1;
+          }}
+          whoami={makeWhoami()}
+          workspaces={[WS_PERSONAL, WS_TEAM]}
+        />
+      </SyncEngineProvider>,
+      { container: harness.container, client: createTestInkadeClient() },
+    );
+
+    try {
+      act(() => {
+        harness!.container
+          .querySelector<HTMLButtonElement>('[data-testid="workspace-switcher-trigger"]')
+          ?.click();
+      });
+      const teamItem = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLElement>(
+            `[data-testid="workspace-switcher-item-${WS_TEAM.workspaceId}"]`,
+          ),
+        { label: "inflight-blocked team item" },
+      );
+      act(() => {
+        teamItem.click();
+      });
+      const actionBtn = await waitForCondition(
+        () =>
+          Array.from(harness!.document.body.querySelectorAll<HTMLButtonElement>("button")).find(
+            (btn) => btn.textContent?.includes("Open sync diagnostics"),
+          ) ?? null,
+        { label: "inflight sync diagnostics toast action button" },
+      );
+      expect(getActiveWorkspaceId()).toBeNull();
+      act(() => {
+        actionBtn.click();
+      });
+      expect(openedDiagnosticsCount).toBe(1);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

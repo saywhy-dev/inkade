@@ -139,7 +139,7 @@ async function performCaptureSubmit(deps: CaptureSubmitDeps): Promise<void> {
   await finalizeCaptureCommit({
     values, result, trimmed: deps.trimmed, isOffline: deps.isOffline,
     client: deps.client, queryClient: deps.queryClient,
-    clearAttachments: params.clearAttachments, onClose: params.onClose, t,
+    clearAttachments: params.clearAttachments, clearDraft: params.clearDraft, onClose: params.onClose, t,
   });
 }
 
@@ -159,6 +159,7 @@ export interface UseQuickCaptureMutationsParams {
     spaceId?: SpaceId,
   ) => Promise<AttachmentBindOutcome>) | undefined;
   readonly clearAttachments?: (() => void) | undefined;
+  readonly clearDraft?: (() => void) | undefined;
   readonly hasPendingAttachmentRecovery?: (() => boolean) | undefined;
   readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
   readonly onClose: () => void;

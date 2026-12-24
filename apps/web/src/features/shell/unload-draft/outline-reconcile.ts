@@ -14,6 +14,10 @@ import {
   resolveCurrentDraftOwnerKey,
 } from "../../../lib/draft-owner-key.ts";
 import {
+  parseDraftStorageScope,
+  resolveEffectiveDraftStorageScope,
+} from "./article-storage.ts";
+import {
   readLocalStorageJson,
   removeLocalStorageKey,
   writeLocalStorageJson,
@@ -30,7 +34,7 @@ export interface StoredEmergencyOutlineSnapshot {
 }
 
 function emergencyOutlineOpsKey(workspaceScope: string, documentId: DocumentId): string {
-  return `${EMERGENCY_OUTLINE_OPS_PREFIX}${workspaceScope}:${documentId}`;
+  return `${EMERGENCY_OUTLINE_OPS_PREFIX}${resolveEffectiveDraftStorageScope(workspaceScope)}:${documentId}`;
 }
 
 function normalizeCreateParentRef(parentNodeId: string | null | undefined): string {
@@ -77,7 +81,12 @@ export function readStoredEmergencyOutlineOps(
     return null;
   }
   const parsed = parsedResult.data;
-  if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
+  if (
+    !doesDraftOwnerMatch(
+      parsed.ownerKey,
+      resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl),
+    )
+  ) {
     return null;
   }
   const baseCreateCounts: Record<string, number> = {};
@@ -126,7 +135,7 @@ export function buildEmergencyOutlineOpsSnapshot(
     }
     merged.push(nextOp);
   }
-  const ownerKey = resolveCurrentDraftOwnerKey(workspaceScope);
+  const ownerKey = resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl);
   return {
     documentId,
     operations: merged,
@@ -141,7 +150,9 @@ export function writeStoredEmergencyOutlineOps(
   snapshot: StoredEmergencyOutlineSnapshot,
 ): boolean {
   if (typeof window === "undefined") return false;
-  const ownerKey = snapshot.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
+  const ownerKey =
+    snapshot.ownerKey?.trim() ||
+    resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl);
   return writeLocalStorageJson(emergencyOutlineOpsKey(workspaceScope, snapshot.documentId), {
     ...snapshot,
     ...(ownerKey ? { ownerKey } : {}),
@@ -176,13 +187,14 @@ export function listStoredEmergencyOutlineOps(
   workspaceScope: string,
 ): StoredEmergencyOutlineSnapshot[] {
   if (typeof window === "undefined") return [];
-  const scopePrefix = `${EMERGENCY_OUTLINE_OPS_PREFIX}${workspaceScope}:`;
+  const effectiveScope = resolveEffectiveDraftStorageScope(workspaceScope);
+  const scopePrefix = `${EMERGENCY_OUTLINE_OPS_PREFIX}${effectiveScope}:`;
   const snapshots: StoredEmergencyOutlineSnapshot[] = [];
   for (let i = 0; i < window.localStorage.length; i += 1) {
     const key = window.localStorage.key(i);
     if (!key || !key.startsWith(scopePrefix)) continue;
     const docId = asDocumentId(key.slice(scopePrefix.length));
-    const snapshot = readStoredEmergencyOutlineOps(workspaceScope, docId);
+    const snapshot = readStoredEmergencyOutlineOps(effectiveScope, docId);
     if (snapshot) snapshots.push(snapshot);
   }
   return snapshots;

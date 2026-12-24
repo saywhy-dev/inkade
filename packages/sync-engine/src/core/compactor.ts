@@ -4,6 +4,7 @@ import {
   CORE_ENTITY_TYPES,
   isCustomEntityType,
   isPlainRecord,
+  sha256Hex,
   SYNC_JSON_BODY_MAX_BYTES,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
@@ -131,11 +132,59 @@ function buildProseBodyFields(
   return { contentBlobSha256: op.contentBlobSha256 ?? "" };
 }
 
+function resolveExistingProseContentSha(
+  op: ProsePatchOpVariant | DocumentUpsertOp,
+): string | null {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
+    const p = op.payload;
+    if (p.contentMarkdown !== undefined) return sha256Hex(p.contentMarkdown).toLowerCase();
+    return p.contentBlobSha256 ? p.contentBlobSha256.toLowerCase() : null;
+  }
+  if (op.contentSha256) return op.contentSha256.toLowerCase();
+  if (op.contentMarkdown !== undefined) return sha256Hex(op.contentMarkdown).toLowerCase();
+  return op.contentBlobSha256 ? op.contentBlobSha256.toLowerCase() : null;
+}
+
+/**
+ * Single coalescing guard shared by pending folding, pending coalescing, in-flight chaining, and
+ * redirect merging. Cross-client edits or non-contiguous baselines must never overwrite an earlier
+ * tab's prose patch; they stay separate and depend on the predecessor so the server raises 409.
+ */
+export function canCoalesceProsePatch(
+  existing: Pick<OutboxMutationRecord, "clientId"> & {
+    readonly op: ProsePatchOpVariant | DocumentUpsertOp;
+  },
+  incoming: Pick<OutboxMutationRecord, "clientId"> & {
+    readonly op: ProsePatchOpVariant;
+  },
+): boolean {
+  if (existing.clientId !== incoming.clientId) return false;
+  const incomingBaseSha = incoming.op.baseContentSha256.toLowerCase();
+  const existingContentSha = resolveExistingProseContentSha(existing.op);
+  if (existing.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert) {
+    return (
+      incoming.op.baseVersion === 1 &&
+      existingContentSha !== null &&
+      incomingBaseSha === existingContentSha
+    );
+  }
+  const sameBase =
+    incoming.op.baseVersion === existing.op.baseVersion &&
+    incomingBaseSha === existing.op.baseContentSha256.toLowerCase();
+  if (sameBase) return true;
+  return (
+    (incoming.op.baseVersion === existing.op.baseVersion ||
+      incoming.op.baseVersion === existing.op.baseVersion + 1) &&
+    existingContentSha !== null &&
+    incomingBaseSha === existingContentSha
+  );
+}
+
 async function tryFoldUpdateIntoPendingCreate(
   tx: OutboxTxContext,
   existing: readonly OutboxMutationRecord[],
   op: ProsePatchOpVariant,
-  nowIso: string,
+  input: EnqueueWithCompactionInput,
 ): Promise<OutboxMutationRecord | null> {
   const pendingCreate = existing.find(
     (m): m is OutboxMutationRecord & { readonly op: DocumentUpsertOp } =>
@@ -144,7 +193,9 @@ async function tryFoldUpdateIntoPendingCreate(
       isDocumentUpsertRecord(m) &&
       m.op.entityId === op.documentId,
   );
-  if (!pendingCreate) return null;
+  if (!pendingCreate || !canCoalesceProsePatch(pendingCreate, { clientId: input.clientId, op })) {
+    return null;
+  }
 
   const mergedRefs = unionAttachmentIds(
     pendingCreate.op.payload.referencedAttachmentIds,
@@ -167,7 +218,7 @@ async function tryFoldUpdateIntoPendingCreate(
   const updatedCreate: OutboxMutationRecord = {
     ...pendingCreate,
     op: nextCreateOp,
-    updatedAt: nowIso,
+    updatedAt: input.nowIso,
   };
   await tx.putMutation(updatedCreate);
   return updatedCreate;
@@ -177,16 +228,18 @@ async function tryCoalescePendingContentUpdate(
   tx: OutboxTxContext,
   existing: readonly OutboxMutationRecord[],
   op: ProsePatchOpVariant,
-  nowIso: string,
+  input: EnqueueWithCompactionInput,
 ): Promise<OutboxMutationRecord | null> {
-  const pendingUpdate = existing.find(
+  const pendingUpdate = [...existing].reverse().find(
     (m): m is OutboxMutationRecord & { readonly op: ProsePatchOpVariant } =>
       m.status === "pending" &&
       !m.groupId &&
       m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
       m.op.documentId === op.documentId,
   );
-  if (!pendingUpdate) return null;
+  if (!pendingUpdate || !canCoalesceProsePatch(pendingUpdate, { clientId: input.clientId, op })) {
+    return null;
+  }
 
   const mergedRefs = [...(unionAttachmentIds(
     pendingUpdate.op.referencedAttachmentIds,
@@ -209,10 +262,29 @@ async function tryCoalescePendingContentUpdate(
     ...pendingUpdate,
     dependsOn: mergeDependsOn(pendingUpdate.dependsOn, derivedDeps),
     op: nextUpdateOp,
-    updatedAt: nowIso,
+    updatedAt: input.nowIso,
   };
   await tx.putMutation(updatedRecord);
   return updatedRecord;
+}
+
+function findPriorPendingProsePatchDeps(
+  existing: readonly OutboxMutationRecord[],
+  op: SyncMutationOp,
+): readonly string[] {
+  if (op.op !== SYNC_OP_NAMES.byKey.ProsePatch) return [];
+  const deps: string[] = [];
+  for (const m of existing) {
+    if (
+      m.status === "pending" &&
+      !m.groupId &&
+      m.op.op === SYNC_OP_NAMES.byKey.ProsePatch &&
+      m.op.documentId === op.documentId
+    ) {
+      deps.push(m.mutationId);
+    }
+  }
+  return deps;
 }
 
 async function tryChainInFlightDocumentUpdate(
@@ -230,20 +302,24 @@ async function tryChainInFlightDocumentUpdate(
       m.op.documentId === op.documentId,
   );
   if (inFlightUpdate) {
-    const chainedOp: ProsePatchOpVariant = {
-      ...op,
-      baseVersion: inFlightUpdate.op.baseVersion,
-      baseContentSha256: inFlightUpdate.op.baseContentSha256,
-    };
-    const derivedDeps = deriveMutationDependencies(chainedOp, existing);
+    const canChain = canCoalesceProsePatch(inFlightUpdate, { clientId: input.clientId, op });
+    const nextOp: ProsePatchOpVariant = canChain
+      ? {
+          ...op,
+          baseVersion: inFlightUpdate.op.baseVersion,
+          baseContentSha256: inFlightUpdate.op.baseContentSha256,
+        }
+      : op;
+    const derivedDeps = deriveMutationDependencies(nextOp, existing);
+    const priorPendingDeps = findPriorPendingProsePatchDeps(existing, nextOp);
     const newRecord = buildPendingOutboxRecord({
       clientId: input.clientId,
       clientSeq: allocatedSeq,
       partitionKey,
-      dependsOn: mergeDependsOn([inFlightUpdate.mutationId], derivedDeps),
-      op: chainedOp,
+      dependsOn: mergeDependsOn([inFlightUpdate.mutationId, ...priorPendingDeps], derivedDeps),
+      op: nextOp,
       nowIso: input.nowIso,
-      derivedFromMutationId: inFlightUpdate.mutationId,
+      ...(canChain ? { derivedFromMutationId: inFlightUpdate.mutationId } : {}),
       groupId: input.groupId,
     });
     await tx.putMutation(newRecord);
@@ -251,22 +327,24 @@ async function tryChainInFlightDocumentUpdate(
   }
 
   const inFlightCreate = existing.find(
-    (m) =>
+    (m): m is OutboxMutationRecord & { readonly op: DocumentUpsertOp } =>
       m.status === "in_flight" &&
       isDocumentUpsertRecord(m) &&
       m.op.entityId === op.documentId,
   );
   if (!inFlightCreate) return null;
 
+  const canChain = canCoalesceProsePatch(inFlightCreate, { clientId: input.clientId, op });
   const derivedDeps = deriveMutationDependencies(op, existing);
+  const priorPendingDeps = findPriorPendingProsePatchDeps(existing, op);
   const newRecord = buildPendingOutboxRecord({
     clientId: input.clientId,
     clientSeq: allocatedSeq,
     partitionKey,
-    dependsOn: mergeDependsOn([inFlightCreate.mutationId], derivedDeps),
+    dependsOn: mergeDependsOn([inFlightCreate.mutationId, ...priorPendingDeps], derivedDeps),
     op,
     nowIso: input.nowIso,
-    derivedFromMutationId: inFlightCreate.mutationId,
+    ...(canChain ? { derivedFromMutationId: inFlightCreate.mutationId } : {}),
     groupId: input.groupId,
   });
   await tx.putMutation(newRecord);
@@ -550,8 +628,8 @@ export async function enqueueWithCompaction(
     if (!input.groupId) {
       if (rewrittenOp.op === SYNC_OP_NAMES.byKey.ProsePatch) {
         const compacted =
-          (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input.nowIso)) ??
-          (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input.nowIso)) ??
+          (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input)) ??
+          (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input)) ??
           (await tryChainInFlightDocumentUpdate(
             tx,
             existing,
@@ -619,7 +697,10 @@ export async function enqueueWithCompaction(
       clientId: input.clientId,
       clientSeq: allocatedSeq,
       partitionKey,
-      dependsOn: deriveMutationDependencies(rewrittenOp, existing),
+      dependsOn: mergeDependsOn(
+        findPriorPendingProsePatchDeps(existing, rewrittenOp),
+        deriveMutationDependencies(rewrittenOp, existing),
+      ),
       op: rewrittenOp,
       nowIso: input.nowIso,
       groupId: input.groupId,

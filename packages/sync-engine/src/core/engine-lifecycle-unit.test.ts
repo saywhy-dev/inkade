@@ -32,6 +32,7 @@ class LifecycleLeaderElector implements LeaderElector {
   isLeader: boolean;
   onLeaderChange?: ((isLeader: boolean) => void) | undefined;
   onEvent?: ((event: LeaderElectionEvent) => void) | undefined;
+  broadcasts: LeaderElectionEvent[] = [];
 
   constructor(initialLeader = true) {
     this.isLeader = initialLeader;
@@ -47,7 +48,9 @@ class LifecycleLeaderElector implements LeaderElector {
     return Promise.resolve();
   }
 
-  broadcast(): void {}
+  broadcast(event: LeaderElectionEvent): void {
+    this.broadcasts.push(event);
+  }
 
   release(): Promise<void> {
     this.isLeader = false;
@@ -701,5 +704,89 @@ describe("engine-lifecycle boundaries", () => {
     expect(ctx.state.cachedCounts.pendingBlobCount).toBe(2);
 
     timers.clearAllTimers();
+  });
+
+  test("F-P3-11: follower merges lastSyncAt without overwriting local flags and requests state snapshot on late join", async () => {
+    const leaderElector = new LifecycleLeaderElector(true);
+    const leaderTimers = new EngineTimerController();
+    let leaderRefreshes = 0;
+    const leaderCtx = createEngineContext(
+      {
+        namespace: "ns_f_p3_11",
+        outboxStore: new MemoryOutboxStore("ns_f_p3_11_l"),
+        replicaStore: new MemoryReplicaStore("ns_f_p3_11_l"),
+        transport: makeStubTransport(),
+        leaderElector,
+      },
+      leaderTimers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => {
+          leaderRefreshes += 1;
+          return Promise.resolve();
+        },
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    await startEngineLifecycle(leaderCtx, leaderTimers, () => Promise.resolve(), () => undefined);
+    const refreshesAfterStart = leaderRefreshes;
+    leaderElector.emitEvent({ type: "state_request", sourceClientId: "cli_follower" });
+    await Promise.resolve();
+    expect(leaderRefreshes).toBe(refreshesAfterStart + 1);
+
+    const followerElector = new LifecycleLeaderElector(false);
+    const followerTimers = new EngineTimerController();
+    const followerReplica = new MemoryReplicaStore("ns_f_p3_11_f");
+    await followerReplica.applyEntriesMonotonic([], [], {
+      syncEpoch: "ep_79",
+      lastSeq: 79,
+      bootstrapComplete: true,
+    });
+    const followerCtx = createEngineContext(
+      {
+        namespace: "ns_f_p3_11",
+        outboxStore: new MemoryOutboxStore("ns_f_p3_11_f"),
+        replicaStore: followerReplica,
+        transport: makeStubTransport(),
+        leaderElector: followerElector,
+        initialOnline: false,
+      },
+      followerTimers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    followerCtx.state.cachedMeta = await followerReplica.getMeta();
+    followerCtx.state.lastSyncAt = null;
+    followerCtx.state.phase = "offline";
+    await startEngineLifecycle(followerCtx, followerTimers, () => Promise.resolve(), () => undefined);
+    expect(followerElector.broadcasts.some((ev) => ev.type === "state_request")).toBe(true);
+
+    followerElector.emitEvent({
+      type: "state_updated",
+      state: {
+        ...buildEngineStateSnapshot("ns_f_p3_11", "cli_leader", leaderCtx.state),
+        isLeader: true,
+        online: true,
+        phase: "idle",
+        lastSyncAt: "2026-12-20T05:00:00.000Z",
+      },
+    });
+    await Promise.resolve();
+    expect(followerCtx.state.lastSyncAt as string | null).toBe("2026-12-20T05:00:00.000Z");
+    expect(followerCtx.state.isLeader).toBe(false);
+    expect(followerCtx.state.online).toBe(false);
+    expect(followerCtx.state.phase).toBe("offline");
+
+    leaderTimers.clearAllTimers();
+    followerTimers.clearAllTimers();
   });
 });

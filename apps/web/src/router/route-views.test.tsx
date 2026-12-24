@@ -1230,4 +1230,9 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
     expect(tasksData?.pages[0]?.hasMore).toBe(true);
     expect(typeof tasksData?.pages[0]?.nextCursor).toBe("string");
   });
+
+  it("F-P1-04: optionalBooleanParam parses numeric 1 and 0 in route search schemas", () => {
+    expect(inboxSearchSchema.parse({ unreadOnly: 1 })).toEqual({ unreadOnly: true });
+    expect(inboxSearchSchema.parse({ unreadOnly: 0 })).toEqual({ unreadOnly: false });
+  });
 });

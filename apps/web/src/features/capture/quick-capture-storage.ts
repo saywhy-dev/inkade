@@ -10,13 +10,16 @@ import {
   sha256Hex,
   type Space,
   type SpaceId,
+  type WorkspaceId,
 } from "@inkade/core";
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { z } from "zod";
 import {
   DESKTOP_SERVER_URL_KEY,
   DESKTOP_SPACE_ID_KEY,
   DESKTOP_TOKEN_STORAGE_KEY,
+  getActiveWorkspaceId,
   getStoredBearerToken,
 } from "../../lib/api.ts";
 import { validateCachedWhoAmI } from "../../lib/session-snapshot.ts";
@@ -125,13 +128,28 @@ export function writeCachedCaptureSpaces(spaces: readonly Space[]): void {
   writeStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.cachedSpaces, spaces);
 }
 
+export const QUICK_CAPTURE_DRAFT_KEY_PREFIX = "inkade:quick-capture-draft:v1:" as const;
+
+export function quickCaptureDraftStorageKey(
+  workspaceId?: WorkspaceId | string | null,
+): string {
+  const resolved = workspaceId?.trim() || getActiveWorkspaceId() || "default";
+  return `${QUICK_CAPTURE_DRAFT_KEY_PREFIX}${encodeURIComponent(resolved)}`;
+}
+
+function isTauriDesktopHost(): boolean {
+  return detectTauriRuntime() !== null;
+}
+
 export function readQuickCaptureConnection(defaultServerUrl: string): {
   readonly serverUrl: string;
   readonly token: string;
   readonly spaceId: SpaceId | "";
 } {
   const storage = getLocalStorage();
-  const serverUrl = readStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl) ?? defaultServerUrl;
+  const serverUrl = isTauriDesktopHost()
+    ? (readStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl) ?? defaultServerUrl)
+    : defaultServerUrl;
   const token = readStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.token) ?? getStoredBearerToken() ?? "";
   const rawSpace = readStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.spaceId) ?? "";
   return {
@@ -147,7 +165,9 @@ export function saveQuickCaptureConnection(params: {
   readonly spaceId: SpaceId | "";
 }): void {
   const storage = getLocalStorage();
-  writeStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl, params.serverUrl);
+  if (isTauriDesktopHost()) {
+    writeStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl, params.serverUrl);
+  }
   writeStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.token, params.token);
   writeStorageString(storage, QUICK_CAPTURE_STORAGE_KEYS.spaceId, params.spaceId);
 }
@@ -164,9 +184,11 @@ function resolveQuickCaptureOwnerKey(storage: Storage | undefined): string | und
   return resolveCurrentDraftOwnerKey(undefined, token);
 }
 
-export function readQuickCaptureDraft(): StoredQuickCaptureDraft | null {
+export function readQuickCaptureDraft(
+  workspaceId?: WorkspaceId | string | null,
+): StoredQuickCaptureDraft | null {
   const storage = getLocalStorage();
-  const raw = readStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
+  const raw = readStorageJson(storage, quickCaptureDraftStorageKey(workspaceId));
   if (!raw) return null;
   const parsed = QUICK_CAPTURE_DRAFT_SCHEMA.safeParse(raw);
   if (!parsed.success) return null;
@@ -176,22 +198,26 @@ export function readQuickCaptureDraft(): StoredQuickCaptureDraft | null {
   return parsed.data;
 }
 
-export function writeQuickCaptureDraft(values: QuickCaptureFormDraftValues): void {
+export function writeQuickCaptureDraft(
+  values: QuickCaptureFormDraftValues,
+  workspaceId?: WorkspaceId | string | null,
+): void {
   const storage = getLocalStorage();
+  const key = quickCaptureDraftStorageKey(workspaceId);
   const sanitized = QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA.parse(values);
   if (!hasQuickCaptureDraftText(sanitized)) {
-    removeStorageKey(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
+    removeStorageKey(storage, key);
     return;
   }
   const ownerKey = resolveQuickCaptureOwnerKey(storage);
-  writeStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.draft, {
+  writeStorageJson(storage, key, {
     ...sanitized,
     ...(ownerKey ? { ownerKey } : {}),
   });
 }
 
-export function clearQuickCaptureDraft(): void {
-  removeStorageKey(getLocalStorage(), QUICK_CAPTURE_STORAGE_KEYS.draft);
+export function clearQuickCaptureDraft(workspaceId?: WorkspaceId | string | null): void {
+  removeStorageKey(getLocalStorage(), quickCaptureDraftStorageKey(workspaceId));
 }
 
 export function readCachedCaptureWhoami(

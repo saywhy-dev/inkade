@@ -4,6 +4,7 @@ import {
   getLocalSidecarStatus,
   toggleQuickCaptureWindow,
 } from "@inkade/desktop/bridge";
+import { getAppBasePath } from "@inkade/editor/base-path";
 import { createInkadeClient, InkadeApiError, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -69,6 +70,14 @@ function shouldDeferSettingsUntilSidecarProbe(): boolean {
   return readDesktopMode() !== "remote";
 }
 
+function resolveDefaultQuickCaptureServerUrl(): string {
+  if (detectTauriRuntime() !== null) return DEFAULT_SERVER_URL;
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return normalizeBaseUrl(`${window.location.origin}${getAppBasePath()}`) || DEFAULT_SERVER_URL;
+  }
+  return DEFAULT_SERVER_URL;
+}
+
 function applyQuickCaptureStorageEvent(
   event: StorageEvent,
   setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
@@ -86,7 +95,7 @@ function applyQuickCaptureStorageEvent(
     setSessionData({ spaces: [], whoami: null });
     return;
   }
-  if (event.key === QUICK_CAPTURE_STORAGE_KEYS.serverUrl) {
+  if (event.key === QUICK_CAPTURE_STORAGE_KEYS.serverUrl && detectTauriRuntime() !== null) {
     // Local Standalone Sidecar restarts can pick a new port; mirror the new URL across windows.
     const nextServerUrl = (
       event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.serverUrl) ?? ""
@@ -192,7 +201,10 @@ function useQuickCaptureWindowSync(params: {
 }): void {
   const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSessionData } = params;
   useEffect(() => {
-    const normalizedServerUrl = normalizeCaptureServerUrl(serverUrl, DEFAULT_SERVER_URL);
+    const normalizedServerUrl = normalizeCaptureServerUrl(
+      serverUrl,
+      resolveDefaultQuickCaptureServerUrl(),
+    );
     const mismatchFlagKey = getProtocolMismatchFlagKey(normalizedServerUrl);
     setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
     const onStorage = (event: StorageEvent) => {
@@ -264,7 +276,7 @@ function useQuickCaptureWhoamiSync(params: {
 }
 
 function readInitialQuickCaptureConnectionState(): QuickCaptureConnectionState {
-  const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
+  const initial = readQuickCaptureConnection(resolveDefaultQuickCaptureServerUrl());
   return {
     ...initial,
     showSettings: !initial.token && !shouldDeferSettingsUntilSidecarProbe(),
@@ -275,7 +287,7 @@ function readInitialQuickCaptureSessionData(): {
   readonly spaces: readonly Space[];
   readonly whoami: WhoAmIScopeResponse | null;
 } {
-  const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
+  const initial = readQuickCaptureConnection(resolveDefaultQuickCaptureServerUrl());
   if (!initial.token) return { spaces: [], whoami: null };
   return {
     spaces: readCachedCaptureSpaces(),
@@ -315,7 +327,8 @@ export function useQuickCapturePageSession() {
   );
 
   const normalizedServerUrl = useMemo(
-    () => normalizeCaptureServerUrl(connState.serverUrl, DEFAULT_SERVER_URL),
+    () =>
+      normalizeCaptureServerUrl(connState.serverUrl, resolveDefaultQuickCaptureServerUrl()),
     [connState.serverUrl],
   );
   const [protocolMismatchBlocked, setProtocolMismatchBlocked] = useState<boolean>(() =>

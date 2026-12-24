@@ -5,6 +5,7 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { resolveUserTimeZone } from "../agenda/agenda-timezone.ts";
 import {
   useInkadeTaskSubtasks,
   useLocalFirstTaskMutations,
@@ -219,7 +220,7 @@ export function TaskDetailSubtasksSection({ task, fallbackSubtasks = [], readonl
     const trimmed = newSubtaskTitle.trim();
     if (!trimmed) return;
     try {
-      const res = await localTaskMutations.create.mutateAsync({ input: { spaceId: task.spaceId, projectId: task.projectId, parentTaskId: task.id, title: trimmed, parseQuickSyntax: true } });
+      const res = await localTaskMutations.create.mutateAsync({ input: { spaceId: task.spaceId, projectId: task.projectId, parentTaskId: task.id, title: trimmed, parseQuickSyntax: true, timezone: resolveUserTimeZone() } });
       setNewSubtaskTitle("");
       if (!res.mutationId) {
         void subtasksQuery.refetch();

@@ -12,9 +12,11 @@ import type { SyncEngine } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef } from "react";
+import { getActiveWorkspaceId } from "../../lib/api.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
+  encodeDraftStorageScope,
   isPriorSessionEmergencyDraft,
   type StoredEmergencyArticleDraft,
 } from "../shell/unload-draft/article-storage.ts";
@@ -39,6 +41,7 @@ import {
 import {
   dispatchArticleUnloadBackup,
   replayEmergencyDraftOnline,
+  useEmergencyDraftOutboxAckCleanup,
   type EmergencyDraftReplayOutcome,
 } from "./emergency-draft-replay.ts";
 import type { SavePayload } from "./document-autosave-flight.ts";
@@ -385,7 +388,7 @@ function replayPersistedEmergencyDraft(args: {
     recoveredCommittedMarkdownRef.current = null;
   };
   const settle = (
-    outcome: EmergencyDraftReplayOutcome["outcome"],
+    outcome: Exclude<EmergencyDraftReplayOutcome["outcome"], "conflict">,
     syncedBody: string,
     result?: SingleFlightSaveResult<DocumentRecord>,
   ) =>
@@ -427,6 +430,24 @@ function replayPersistedEmergencyDraft(args: {
       // draft or conflict superseded it; failed, queued, or drifted recoveries keep local state.
       if (replayResult.outcome === "already_synced") {
         settle("already_synced", replayResult.serverBody);
+        return;
+      }
+      if (replayResult.outcome === "conflict") {
+        const latestBody = replayResult.latestDoc.contentMarkdown;
+        lastCleanServerBodyRef.current = canonicalEditorBody;
+        latestDraftRef.current = emergency.contentMarkdown;
+        setDraftMarkdown(emergency.contentMarkdown);
+        setIsDirty(true);
+        setAutosaveStatus("unsaved");
+        writeConflictedEmergencyDraftMarker(workspaceScope, {
+          documentId,
+          baseVersion: emergency.baseVersion,
+          serverDoc: replayResult.latestDoc,
+          updatedAt: new Date().toISOString(),
+        });
+        if (latestBody !== emergency.contentMarkdown) {
+          scheduleConflictResolutionUi(setConflict, replayResult.latestDoc);
+        }
         return;
       }
       settle(replayResult.outcome, emergency.contentMarkdown, replayResult.result);
@@ -687,6 +708,34 @@ function useEmergencyRecoverySaveQueue(args: {
   return { activeDocIdRef, hasConflictRef, fallbackQueueRef, enqueueSave };
 }
 
+function useArticleUnloadListeners(
+  flushArticleDraftOnUnload: (source: "pagehide" | "visibilitychange") => void,
+  lastUnloadFlushSignatureRef: React.MutableRefObject<string | null>,
+): void {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUnloadFlush = (): void => flushArticleDraftOnUnload("pagehide");
+    const handleVisibilityChange = (): void => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") flushArticleDraftOnUnload("visibilitychange");
+      else lastUnloadFlushSignatureRef.current = null;
+    };
+    const handlePageShow = (): void => {
+      lastUnloadFlushSignatureRef.current = null;
+    };
+    window.addEventListener("beforeunload", handleUnloadFlush);
+    window.addEventListener("pagehide", handleUnloadFlush);
+    window.addEventListener("pageshow", handlePageShow);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("beforeunload", handleUnloadFlush);
+      window.removeEventListener("pagehide", handleUnloadFlush);
+      window.removeEventListener("pageshow", handlePageShow);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [flushArticleDraftOnUnload, lastUnloadFlushSignatureRef]);
+}
+
 export function useDocumentEmergencyDraftLifecycle(
   options: UseDocumentEmergencyDraftLifecycleOptions,
 ): void {
@@ -697,7 +746,10 @@ export function useDocumentEmergencyDraftLifecycle(
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
-  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const workspaceScope = encodeDraftStorageScope(
+    resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl),
+    getActiveWorkspaceId(),
+  );
 
   const renderedDocIdRef = useRef<DocumentId | undefined>(documentId);
   const { activeDocIdRef, hasConflictRef, fallbackQueueRef, enqueueSave } = useEmergencyRecoverySaveQueue({
@@ -836,6 +888,14 @@ export function useDocumentEmergencyDraftLifecycle(
     lastDraftPersistAtRef, largeThrottleTimerRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef, clearLargeThrottleTimer,
   });
 
+  useEmergencyDraftOutboxAckCleanup({
+    documentId,
+    workspaceScope,
+    engine: syncCtx?.engine,
+    replicaStore: syncCtx?.replicaStore,
+    outboxStore: syncCtx?.outboxStore,
+  });
+
   useEmergencyDraftRecoveryEffects({
     options, activeSession, client, engine: syncCtx?.engine, queryClient, workspaceScope,
     recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef,
@@ -904,26 +964,5 @@ export function useDocumentEmergencyDraftLifecycle(
     });
   }, [cancelDebouncedAutosave, clearLargeThrottleTimer, client, editorRef, lastCleanServerBodyRef, latestDraftRef, queryClient, setAutosaveStatus, setIsDirty, syncCtx?.engine, workspaceScope]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleUnloadFlush = (): void => flushArticleDraftOnUnload("pagehide");
-    const handleVisibilityChange = (): void => {
-      if (typeof document === "undefined") return;
-      if (document.visibilityState === "hidden") flushArticleDraftOnUnload("visibilitychange");
-      else lastUnloadFlushSignatureRef.current = null;
-    };
-    const handlePageShow = (): void => {
-      lastUnloadFlushSignatureRef.current = null;
-    };
-    window.addEventListener("beforeunload", handleUnloadFlush);
-    window.addEventListener("pagehide", handleUnloadFlush);
-    window.addEventListener("pageshow", handlePageShow);
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      window.removeEventListener("beforeunload", handleUnloadFlush);
-      window.removeEventListener("pagehide", handleUnloadFlush);
-      window.removeEventListener("pageshow", handlePageShow);
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [flushArticleDraftOnUnload]);
+  useArticleUnloadListeners(flushArticleDraftOnUnload, lastUnloadFlushSignatureRef);
 }

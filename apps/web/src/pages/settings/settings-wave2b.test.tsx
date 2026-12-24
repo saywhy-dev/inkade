@@ -285,6 +285,18 @@ describe("Wave 2B settings pages grammar convergence", () => {
     await waitForDom(() => dom.container.textContent?.includes("待推送 4 项") ?? false);
     expect(dom.container.textContent).toContain("Version mismatch");
     await pendingApp.unmount();
+    dom.reset();
+
+    // F-P2-17: in-flight mutations count as pending_upload in status card
+    const inFlightApp = await renderWithApp(
+      <OfflineSyncSections syncProps={makeSyncControlProps({ pendingCount: 0, inFlightCount: 2 })} />,
+      { client: createWave2bMockClient(), container: dom.container },
+    );
+    await waitForDom(() => dom.container.textContent?.includes("待推送 2 项") ?? false);
+    expect(
+      dom.container.querySelector("[data-sync-five-state]")?.getAttribute("data-sync-five-state"),
+    ).toBe("pending_upload");
+    await inFlightApp.unmount();
   });
 
   test("StorageAndDataSettings folds attachments & migration and opens import inside Dialog", async () => {

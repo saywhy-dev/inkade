@@ -8,6 +8,7 @@ import {
   draftStorageKey,
   hasNewDocDraftCreateStarted,
   markNewDocDraftCreateStarted,
+  resolveActiveNewDocDraftKey,
 } from "./new-doc-draft-session.ts";
 import {
   deriveDeterministicDraftDocumentId,
@@ -121,6 +122,47 @@ describe("apps/web new-doc-offline-queue crash snapshot & single-track outbox dr
     expect(harness!.window.localStorage.getItem(draftStorageKey(WORKSPACE_SCOPE, "draft-one"))).toBeNull();
     expect(hasNewDocDraftCreateStarted(WORKSPACE_SCOPE, "draft-one")).toBe(false);
     clearNewDocDraftCreateStarted(WORKSPACE_SCOPE, "draft-one");
+  });
+
+  test("F-P1-01 & F-P1-02: drain clears active key; enqueue/drain fail closed without owner identity", async () => {
+    const activeKey = resolveActiveNewDocDraftKey(WORKSPACE_SCOPE);
+    harness!.window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "tok_active_drain");
+    await enqueueOfflineCreateDocumentDraft(
+      WORKSPACE_SCOPE,
+      activeKey,
+      {
+        spaceId: SPACE_ID,
+        kind: "article",
+        title: "Active Drain",
+        contentMarkdown: "Body",
+        tags: [],
+      },
+      WORKSPACE_ID,
+    );
+    const { engine } = createFakeEngine();
+    expect(
+      await drainPendingNewDocCrashSnapshotsToOutbox(WORKSPACE_SCOPE, engine, "tok_active_drain"),
+    ).toBe(1);
+    expect(resolveActiveNewDocDraftKey(WORKSPACE_SCOPE)).not.toBe(activeKey);
+
+    // No owner identity: fail-closed (never writes "local-unscoped")
+    harness!.window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    await enqueueOfflineCreateDocumentDraft(
+      WORKSPACE_SCOPE,
+      "no-owner-draft",
+      {
+        spaceId: SPACE_ID,
+        kind: "article",
+        title: "No Owner",
+        contentMarkdown: "Should not persist",
+        tags: [],
+      },
+      WORKSPACE_ID,
+    );
+    expect(listAllPendingNewDocOfflineQueueItems()).toHaveLength(0);
+    const rawQueue = harness!.window.localStorage.getItem(`${OFFLINE_CREATE_QUEUE_PREFIX}${WORKSPACE_SCOPE}`);
+    expect(rawQueue).toBeNull();
+    expect(await drainPendingNewDocCrashSnapshotsToOutbox(WORKSPACE_SCOPE, engine)).toBe(0);
   });
 
   test("attaches canonical v4 document projection using item.queuedAt when workspaceId is provided and rejects empty spaceId/documentId", async () => {

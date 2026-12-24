@@ -1030,6 +1030,31 @@ describe("SqliteReplicaStore boundary branches", () => {
       );
       expect(batchedCalls.length).toBe(2); // 1 read batch + 1 write batch (including metaUpdate)
       expect(trackedSql.some((s) => s.includes("entity_property_schema"))).toBe(false);
+
+      // F-P2-25: authoritative apply overwrites ahead local syncSeq/version
+      const authRes = await replica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${asDocumentId("doc_fast_path")}`,
+            entityType: "document",
+            entityId: asDocumentId("doc_fast_path"),
+            spaceId: spcA,
+            scopeRootType: "document",
+            scopeRootId: "doc_fast_path",
+            syncSeq: 7,
+            version: 1,
+            updatedAt: "2026-12-06T03:00:00.000Z",
+            data: { id: "doc_fast_path", spaceId: spcA, title: "Authoritative", properties: {}, tags: [] },
+          },
+        ],
+        undefined,
+        undefined,
+        { authoritative: true },
+      );
+      expect(authRes.skippedStaleCount).toBe(0);
+      const overwritten = await replica.getEntity("document", "doc_fast_path");
+      expect(overwritten?.syncSeq).toBe(7);
+      expect((overwritten?.data as { title?: string } | undefined)?.title).toBe("Authoritative");
     } finally {
       db.close();
     }

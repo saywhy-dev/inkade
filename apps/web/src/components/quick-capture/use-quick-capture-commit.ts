@@ -17,6 +17,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import { DOCUMENT_TITLE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@inkade/core/validators";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
@@ -31,7 +32,6 @@ import {
   inferCaptureTitle,
   parseCaptureTags,
 } from "../../features/capture/quick-capture-core.ts";
-import { clearQuickCaptureDraft } from "../../features/capture/quick-capture-storage.ts";
 import { buildQuickCaptureReceipt } from "../../features/capture/quick-capture-receipt.ts";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import type { useAppNavigation } from "../../features/shell/navigation.ts";
@@ -81,6 +81,8 @@ export interface UseQuickCaptureCommitParams {
     spaceId?: SpaceId,
   ) => Promise<AttachmentBindOutcome>;
   readonly clearAttachments: () => void;
+  readonly clearDraftAfterCommit: () => void;
+  readonly suppressDraftForValues: (values: QuickCaptureFormValues) => void;
   readonly attachmentsUploading: boolean;
   readonly hasPendingAttachmentRecovery: () => boolean;
   readonly importingPdf: boolean;
@@ -155,6 +157,7 @@ function finalizeTaskCreationCaches(params: {
 
 function useQuickCaptureTaskCreation(params: Pick<
   UseQuickCaptureCommitParams,
+  | "form"
   | "getValues"
   | "defaultWritableSpaceId"
   | "spaces"
@@ -164,18 +167,23 @@ function useQuickCaptureTaskCreation(params: Pick<
   | "getReadyAttachments"
   | "bindReadyAttachments"
   | "clearAttachments"
+  | "clearDraftAfterCommit"
   | "expandInFlightRef"
   | "navigation"
   | "openDispatchAdeDialog"
   | "onClose"
   | "getDismissedTaskTokenIds"
-> & { readonly readLiveMarkdown: () => string; readonly confirmEmptyDraft: () => void }) {
+> & {
+  readonly readLiveMarkdown: () => string;
+  readonly confirmEmptyDraft: (field?: "title" | "text") => void;
+  readonly rejectTitleTooLong: (maxLen: number, title: string) => void;
+}) {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const {
     getValues, readLiveMarkdown, defaultWritableSpaceId, spaces, activeProjects, targetDailyDate, isOffline,
-    confirmEmptyDraft, getReadyAttachments, bindReadyAttachments, clearAttachments,
-    expandInFlightRef, navigation, openDispatchAdeDialog, onClose, getDismissedTaskTokenIds,
+    confirmEmptyDraft, rejectTitleTooLong, getReadyAttachments, bindReadyAttachments, clearAttachments,
+    clearDraftAfterCommit, expandInFlightRef, navigation, openDispatchAdeDialog, onClose, getDismissedTaskTokenIds,
   } = params;
 
   const localFirstTasks = useLocalFirstTaskMutations();
@@ -185,9 +193,13 @@ function useQuickCaptureTaskCreation(params: Pick<
     const liveMarkdown = readLiveMarkdown();
     const readyAttachments = getReadyAttachments();
     const descriptionMarkdown = mergeNoteWithAttachments(liveMarkdown, readyAttachments);
-    const fallbackTitle = readyAttachments[0]?.filename ?? t("dialogs.defaultCaptureTitle");
-    const rawTitle = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
-    if (!rawTitle.trim() && !descriptionMarkdown.trim()) { confirmEmptyDraft(); return; }
+    const attachmentFallback = readyAttachments[0]?.filename ?? "";
+    const rawTitle = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, attachmentFallback, 120);
+    if (!rawTitle.trim() && !descriptionMarkdown.trim()) { confirmEmptyDraft("title"); return; }
+    if (rawTitle.length > TASK_TITLE_MAX_LENGTH) {
+      rejectTitleTooLong(TASK_TITLE_MAX_LENGTH, t("composer.taskCreateFailed"));
+      return;
+    }
     const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
     const { effectiveScheduledDate, effectiveScheduledSlot, referenceDate } =
       resolveQuickCaptureTaskSchedule(values, targetDailyDate);
@@ -204,7 +216,6 @@ function useQuickCaptureTaskCreation(params: Pick<
       referenceDate,
       ...(values.projectId.trim() ? { projectId: asProjectId(values.projectId.trim()) } : {}),
       dismissedTokenIds: getDismissedTaskTokenIds(),
-      fallbackTitle,
       descriptionMarkdown,
       bodyMarkdown: liveMarkdown,
       tagsText: values.tagsText,
@@ -271,7 +282,7 @@ function useQuickCaptureTaskCreation(params: Pick<
         notifyCaptureReceipt(receipt, openTarget);
         return;
       }
-      clearQuickCaptureDraft();
+      clearDraftAfterCommit();
       clearAttachments();
       notifyCaptureReceipt(receipt, openTarget);
       if (intent === "open" || intent === "dispatch") {
@@ -292,7 +303,7 @@ function useQuickCaptureTaskCreation(params: Pick<
     } catch (err) {
       inkadeNotifier.error(t("composer.taskCreateFailed"), err);
     }
-  }, [activeProjects, bindReadyAttachments, clearAttachments, confirmEmptyDraft, defaultWritableSpaceId, expandInFlightRef, getDismissedTaskTokenIds, getReadyAttachments, getValues, isOffline, localFirstTasks.create, localFirstTasks.promoteChecklistWithLink, navigation, onClose, openDispatchAdeDialog, queryClient, readLiveMarkdown, spaces, targetDailyDate, t]);
+  }, [activeProjects, bindReadyAttachments, clearAttachments, clearDraftAfterCommit, confirmEmptyDraft, defaultWritableSpaceId, expandInFlightRef, getDismissedTaskTokenIds, getReadyAttachments, getValues, isOffline, localFirstTasks.create, localFirstTasks.promoteChecklistWithLink, navigation, onClose, openDispatchAdeDialog, queryClient, readLiveMarkdown, rejectTitleTooLong, spaces, targetDailyDate, t]);
 
   return {
     taskPending:
@@ -310,19 +321,24 @@ function useQuickCaptureDocumentCreation(params: Pick<
   | "getReadyAttachments"
   | "bindReadyAttachments"
   | "clearAttachments"
+  | "clearDraftAfterCommit"
   | "expandInFlightRef"
   | "navigation"
   | "openDispatchAdeDialog"
   | "onClose"
   | "spaces"
   | "isOffline"
-> & { readonly readLiveMarkdown: () => string }) {
+> & {
+  readonly readLiveMarkdown: () => string;
+  readonly rejectTitleTooLong: (maxLen: number, title: string) => void;
+}) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const {
     getValues, readLiveMarkdown, defaultInboxSpaceId, defaultWritableSpaceId,
     localFirstCreateDoc, getReadyAttachments, bindReadyAttachments, clearAttachments,
-    expandInFlightRef, navigation, openDispatchAdeDialog, onClose, spaces, isOffline,
+    clearDraftAfterCommit, expandInFlightRef, navigation, openDispatchAdeDialog, onClose,
+    spaces, isOffline, rejectTitleTooLong,
   } = params;
 
   const createDocumentInline = useCallback(async (
@@ -333,6 +349,10 @@ function useQuickCaptureDocumentCreation(params: Pick<
     const readyAttachments = getReadyAttachments();
     const fallbackTitle = readyAttachments[0]?.filename ?? t("dialogs.defaultCaptureTitle");
     const title = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
+    if (title.length > DOCUMENT_TITLE_MAX_LENGTH) {
+      rejectTitleTooLong(DOCUMENT_TITLE_MAX_LENGTH, t("dialogs.quickCaptureFailed"));
+      return;
+    }
     const isInboxNote =
       values.intent === QUICK_CAPTURE_INTENTS.byKey.Note &&
       values.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox;
@@ -370,7 +390,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
         notifyCaptureReceipt(receipt, openTarget);
         return;
       }
-      clearQuickCaptureDraft();
+      clearDraftAfterCommit();
       clearAttachments();
       expandInFlightRef.current = true;
       onClose();
@@ -387,7 +407,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
     } catch (err) {
       inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);
     }
-  }, [bindReadyAttachments, clearAttachments, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, isOffline, localFirstCreateDoc, navigation, onClose, openDispatchAdeDialog, spaces, t]);
+  }, [bindReadyAttachments, clearAttachments, clearDraftAfterCommit, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, isOffline, localFirstCreateDoc, navigation, onClose, openDispatchAdeDialog, rejectTitleTooLong, spaces, t]);
 
   const handleExpandToFullDraft = useCallback(() => {
     const values = getValues();
@@ -405,12 +425,12 @@ function useQuickCaptureDocumentCreation(params: Pick<
       contentMarkdown: `${titleLine}${bodyWithAttachments}${urlNote}`.trim(),
       tags: parseCaptureTags(values.tagsText, liveMarkdown), properties: null, updatedAt: new Date().toISOString(),
     });
-    clearQuickCaptureDraft();
+    clearDraftAfterCommit();
     clearAttachments();
     expandInFlightRef.current = true;
     onClose();
     navigation.openNewDocument?.({ draftKey, spaceId: targetSpaceId, kind: values.docKind });
-  }, [clearAttachments, client, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, navigation, onClose, readLiveMarkdown]);
+  }, [clearAttachments, clearDraftAfterCommit, client, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, getValues, navigation, onClose, readLiveMarkdown]);
 
   return { createDocumentInline, handleExpandToFullDraft };
 }
@@ -418,7 +438,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
 /** Single commit & composer-action funnel for QuickCapture. */
 export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   const { t } = useInkadeTranslation();
-  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, hasPendingAttachmentRecovery, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
+  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, clearDraftAfterCommit, suppressDraftForValues, attachmentsUploading, hasPendingAttachmentRecovery, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
   const { createdFeedback, triggerFeedback } = useCreatedFeedback();
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
@@ -447,12 +467,22 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
     inkadeNotifier.success(t("composer.templateApplied"), template.name);
   }, [composerRef, composerTemplates, readLiveMarkdown, setValue, t]);
 
-  const confirmEmptyDraft = useCallback(() => {
-    form.setError("text", { type: "required", message: t("dialogs.quickCaptureEmptyError") });
+  const confirmEmptyDraft = useCallback((field: "title" | "text" = "text") => {
+    form.setError(field, { type: "required", message: t("dialogs.quickCaptureEmptyError") });
     presentUserFacingError(undefined, {
       notifier: inkadeNotifier,
       title: t("dialogs.quickCaptureFailed"),
       fallbackDescription: t("dialogs.quickCaptureEmptyError"),
+    });
+  }, [form, t]);
+
+  const rejectTitleTooLong = useCallback((maxLen: number, title: string) => {
+    const message = t("validation.maxLength", { max: maxLen });
+    form.setError("title", { type: "max", message });
+    presentUserFacingError(undefined, {
+      notifier: inkadeNotifier,
+      title,
+      fallbackDescription: message,
     });
   }, [form, t]);
 
@@ -466,15 +496,24 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
     triggerFeedback();
     inkadeNotifier.success(t("composer.createMoreDone"));
     const values = getValues();
+    const nextValues: QuickCaptureFormValues = {
+      ...values,
+      title: "",
+      text: "",
+      sourceUrl: "",
+      templateId: "",
+    };
+    clearDraftAfterCommit();
     composerRef.current?.setContent("");
-    form.reset({ ...values, title: "", text: "", sourceUrl: "", templateId: "" });
+    form.reset(nextValues);
+    suppressDraftForValues(nextValues);
     clearAttachments();
     onResetUiAfterCreate();
     refocusComposerAfterReset(values.intent, values.destination, titleInputRef, composerRef);
-  }, [clearAttachments, composerRef, form, getValues, onResetUiAfterCreate, t, titleInputRef, triggerFeedback]);
+  }, [clearAttachments, clearDraftAfterCommit, composerRef, form, getValues, onResetUiAfterCreate, suppressDraftForValues, t, titleInputRef, triggerFeedback]);
 
-  const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft });
-  const { createDocumentInline, handleExpandToFullDraft } = useQuickCaptureDocumentCreation({ ...params, readLiveMarkdown });
+  const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft, rejectTitleTooLong });
+  const { createDocumentInline, handleExpandToFullDraft } = useQuickCaptureDocumentCreation({ ...params, readLiveMarkdown, rejectTitleTooLong });
   const submitInFlightRef = useRef(false);
 
   const handleCreateIntent = useCallback(async (intent: QuickCaptureCreateIntent): Promise<void> => {
@@ -491,6 +530,10 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
       if (values.intent === QUICK_CAPTURE_INTENTS.byKey.Task) { await runTaskCreate(intent); return; }
       const isDaily = values.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily;
       if (!liveMarkdown.trim() && !values.title.trim() && getReadyAttachments().length === 0) { confirmEmptyDraft(); return; }
+      if (!isDaily && values.title.trim().length > DOCUMENT_TITLE_MAX_LENGTH) {
+        rejectTitleTooLong(DOCUMENT_TITLE_MAX_LENGTH, t("dialogs.quickCaptureFailed"));
+        return;
+      }
       if ((intent === "open" || intent === "dispatch") && !isDaily) {
         await createDocumentInline(intent, values, liveMarkdown);
         return;
@@ -503,7 +546,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
     } finally {
       submitInFlightRef.current = false;
     }
-  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, params, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
+  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, params, readLiveMarkdown, rejectTitleTooLong, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
 
   const handleCaptureSubmit = form.handleSubmit(() => { void handleCreateIntent("create"); });
 

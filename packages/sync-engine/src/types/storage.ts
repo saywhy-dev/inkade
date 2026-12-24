@@ -222,6 +222,11 @@ export interface EntityDeleteRef {
 
 export type ReplicaDeleteRef = EntityDeleteRef;
 
+export interface ApplyEntriesMonotonicOptions {
+  /** Bypass monotonic version/seq skip guards for server-authoritative repair writes. */
+  readonly authoritative?: boolean | undefined;
+}
+
 export interface ApplyEntriesMonotonicResult {
   readonly appliedCount: number;
   readonly skippedStaleCount: number;
@@ -321,6 +326,7 @@ export interface LocalReplicaStore {
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
+    options?: ApplyEntriesMonotonicOptions,
   ): Promise<ApplyEntriesMonotonicResult>;
   hasAnyEntities?(entityTypes?: readonly OpenEntityType[]): Promise<boolean>;
   deleteByRoot(entityType: OpenEntityType, entityId: string): Promise<number>;

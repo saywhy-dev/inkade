@@ -216,6 +216,8 @@ export const zhCNSync = {
     settingsDeadLetterOversizedBadge: "超限",
     settingsDeadLetterOversizedHint:
       "此项超出同步载荷上限，已禁止原样重试。请先导出 JSON 进行修复，或确认丢弃。",
+    settingsDeadLetterTrashRestoreHint:
+      "文档位于废纸篓，请先恢复文档后再重试同步。",
     settingsDeadLetterDiscardConfirmTitle: "丢弃这条死信？",
     settingsDeadLetterDiscardConfirmDesc: "将永久删除这条本地待同步变更，且无法撤销。",
     settingsDeadLetterDiscardAffectedSummary:

@@ -47,6 +47,16 @@ export function clearNewDocDraftCreateStarted(workspaceScope: string, draftKey: 
   removeStorageKey(window.localStorage, createStartedStorageKey(workspaceScope, draftKey));
 }
 
+/** Clears the persisted active draft key only when it still points to the finished `draftKey`. */
+export function clearActiveNewDocDraftKey(workspaceScope: string, draftKey: string): void {
+  if (typeof window === "undefined") return;
+  const activeStorageKey = activeDraftKeyStorageKey(workspaceScope);
+  const current = readStorageString(window.localStorage, activeStorageKey)?.trim();
+  if (current === draftKey) {
+    removeStorageKey(window.localStorage, activeStorageKey);
+  }
+}
+
 /**
  * Resolves the draft key for `/docs/new`: explicit URL draft keys win; otherwise the same tab keeps
  * its current key across reloads UNTIL a create has started, at which point the draft is treated as

@@ -182,10 +182,25 @@ export function dispatchKeepaliveCreateDraft(options: {
       idempotencyKey: createDocumentIdempotencyKey(options.activeDraftKey),
     })
     .then(() => { if (options.enqueueOnError) clearStoredNewDocDraft(options.workspaceScope, options.activeDraftKey); })
-    .catch(() => {
-      if (options.enqueueOnError) {
-        void enqueueOfflineCreateDocumentDraft(options.workspaceScope, options.activeDraftKey, input, options.currentWorkspaceId);
+    .catch((err: unknown) => {
+      if (!options.enqueueOnError) return;
+      const status = readHttpStatus(err);
+      const retryable =
+        status > 0 ? isRetryableOfflineStatus(status) : isLikelyNetworkError(err);
+      if (retryable) {
+        void enqueueOfflineCreateDocumentDraft(
+          options.workspaceScope,
+          options.activeDraftKey,
+          input,
+          options.currentWorkspaceId,
+        );
+        return;
       }
+      clearNewDocDraftCreateMarkerOnDefinitiveFailure(
+        err,
+        options.workspaceScope,
+        options.activeDraftKey,
+      );
     });
 }
 

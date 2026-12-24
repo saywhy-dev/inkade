@@ -53,7 +53,7 @@ async function removePhantomBucketEntities(
     }
   }
   if (phantomDeletes.length > 0) {
-    await ctx.replicaStore.applyEntriesMonotonic([], phantomDeletes);
+    await ctx.replicaStore.applyEntriesMonotonic([], phantomDeletes, undefined, { authoritative: true });
     if (ctx.searchIndex && phantomDocIds.length > 0) {
       await ctx.searchIndex.removeDocuments(phantomDocIds);
     }
@@ -93,6 +93,7 @@ async function repairDriftedEntityTypeBuckets(
   const bucketSet = new Set(buckets);
   const serverSeenIds = new Set<string>();
   let cursor: string | null = null;
+  let totalSkippedStaleCount = 0;
   let expectedWorkspaceSchemaVersion: number | null = meta.workspaceSchemaVersion ?? null;
 
   while (true) {
@@ -163,7 +164,7 @@ async function repairDriftedEntityTypeBuckets(
 
     let hydrated;
     try {
-      hydrated = await hydratePullEntries(ctx, pullRes.entries);
+      hydrated = await hydratePullEntries(ctx, pullRes.entries, { authoritative: true });
     } catch (err) {
       if (err instanceof UnknownSyncEntityTypeError) {
         const outcome = await resetAndRebootstrapFromChecksum(
@@ -174,7 +175,8 @@ async function repairDriftedEntityTypeBuckets(
       }
       throw err;
     }
-    await applyHydratedPullBatch(ctx, hydrated);
+    const batchResult = await applyHydratedPullBatch(ctx, hydrated, undefined, { authoritative: true });
+    totalSkippedStaleCount += batchResult.skippedStaleCount;
 
     if (!pullRes.hasMore || pullRes.nextCursor === null) {
       break;
@@ -183,6 +185,13 @@ async function repairDriftedEntityTypeBuckets(
   }
 
   await removePhantomBucketEntities(ctx, entityType, bucketSet, serverSeenIds);
+  if (totalSkippedStaleCount > 0) {
+    const outcome = await resetAndRebootstrapFromChecksum(
+      ctx,
+      `Checksum repair skipped ${totalSkippedStaleCount} stale ${entityType} record(s); resetting replica`,
+    );
+    return { rebootstrapped: outcome.rebootstrapped, blocked: false };
+  }
   await ctx.recordDiagnostic(
     "warn",
     "checksum",
@@ -197,7 +206,7 @@ export async function runChecksumRepairPhase(
     readonly force?: boolean;
     readonly allowPullRetry?: boolean;
   },
-): Promise<{ readonly driftedBuckets: number }> {
+): Promise<{ readonly driftedBuckets: number; readonly rebootstrapped: boolean }> {
   const force = phaseOptions?.force === true;
   const meta = await ctx.replicaStore.getMeta();
   if (!meta || !meta.bootstrapComplete || meta.syncEpoch === null) {
@@ -207,7 +216,7 @@ export async function runChecksumRepairPhase(
         "Cannot verify the replica before the initial bootstrap completes",
       );
     }
-    return { driftedBuckets: 0 };
+    return { driftedBuckets: 0, rebootstrapped: false };
   }
 
   const activeMutations = await ctx.outboxStore.listMutations();
@@ -218,7 +227,7 @@ export async function runChecksumRepairPhase(
         "Sync or resolve pending local mutations and conflicts before verifying the replica",
       );
     }
-    return { driftedBuckets: 0 };
+    return { driftedBuckets: 0, rebootstrapped: false };
   }
 
   const currentNow = ctx.now();
@@ -227,7 +236,7 @@ export async function runChecksumRepairPhase(
     meta.lastChecksumAt !== null &&
     currentNow - meta.lastChecksumAt < ctx.checksumCooldownMs
   ) {
-    return { driftedBuckets: 0 };
+    return { driftedBuckets: 0, rebootstrapped: false };
   }
 
   const checksumEpoch = meta.syncEpoch;
@@ -248,7 +257,7 @@ export async function runChecksumRepairPhase(
       if (phaseOptions?.allowPullRetry) {
         await runPullPhase(ctx);
         if (!ctx.canHitNetwork() || ctx.state.stopController.signal.aborted) {
-          return { driftedBuckets: 0 };
+          return { driftedBuckets: 0, rebootstrapped: false };
         }
         return runChecksumRepairPhase(ctx, { force: true, allowPullRetry: false });
       }
@@ -257,7 +266,7 @@ export async function runChecksumRepairPhase(
         "Local replica is still behind the server after pulling updates",
       );
     }
-    return { driftedBuckets: 0 };
+    return { driftedBuckets: 0, rebootstrapped: false };
   }
 
   if (!checksumRes.stale && checksumRes.syncEpoch !== checksumEpoch) {
@@ -265,7 +274,7 @@ export async function runChecksumRepairPhase(
       ctx,
       `Checksum syncEpoch changed (${checksumEpoch} -> ${checksumRes.syncEpoch}); resetting replica`,
     );
-    return { driftedBuckets: 0 };
+    return { driftedBuckets: 0, rebootstrapped: true };
   }
 
   const localBuckets = await ctx.replicaStore.computeLocalBucketChecksums();
@@ -282,7 +291,19 @@ export async function runChecksumRepairPhase(
       buckets,
     );
     if (repairOutcome.rebootstrapped || repairOutcome.blocked) {
-      return { driftedBuckets: totalDriftedBuckets };
+      return { driftedBuckets: totalDriftedBuckets, rebootstrapped: repairOutcome.rebootstrapped };
+    }
+  }
+
+  if (totalDriftedBuckets > 0) {
+    const postRepairBuckets = await ctx.replicaStore.computeLocalBucketChecksums();
+    const remainingDrift = extractBucketDrift(postRepairBuckets, checksumRes.buckets);
+    if (remainingDrift.size > 0) {
+      await resetAndRebootstrapFromChecksum(
+        ctx,
+        "Checksum buckets still diverged after authoritative repair; resetting replica",
+      );
+      return { driftedBuckets: totalDriftedBuckets, rebootstrapped: true };
     }
   }
 
@@ -291,7 +312,7 @@ export async function runChecksumRepairPhase(
     ...latestMeta,
     lastChecksumAt: currentNow,
   });
-  return { driftedBuckets: totalDriftedBuckets };
+  return { driftedBuckets: totalDriftedBuckets, rebootstrapped: false };
 }
 
 export async function handleChecksumPhaseError(
@@ -382,7 +403,8 @@ export async function verifyAndRepairReplica(
       lastSeq: verifiedMeta.lastSeq,
       syncEpoch: verifiedMeta.syncEpoch ?? initialMeta.syncEpoch,
       driftedBuckets: outcome.driftedBuckets,
-      repaired: outcome.driftedBuckets > 0,
+      repaired: outcome.driftedBuckets > 0 && !outcome.rebootstrapped,
+      ...(outcome.rebootstrapped ? { rebootstrapped: true } : {}),
     };
   } catch (err) {
     if (isProtocolVersionMismatchError(err)) {

@@ -24,6 +24,7 @@ import {
   writeStorageJson,
 } from "../../lib/storage.ts";
 import {
+  clearActiveNewDocDraftKey,
   clearNewDocDraftCreateStarted,
   draftStorageKey,
 } from "./new-doc-draft-session.ts";
@@ -143,6 +144,7 @@ export function clearStoredNewDocDraft(workspaceScope: string, draftKey: string)
   if (typeof window === "undefined") return;
   removeStorageKey(window.localStorage, draftStorageKey(workspaceScope, draftKey));
   clearNewDocDraftCreateStarted(workspaceScope, draftKey);
+  clearActiveNewDocDraftKey(workspaceScope, draftKey);
 }
 
 export function extractOutlineDraftMarkdownFromOps(

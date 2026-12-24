@@ -10,6 +10,7 @@ import {
   TASK_SOURCE_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { resolveUserTimeZone } from "../../tasks/agenda/agenda-timezone.ts";
 import { useState } from "react";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
@@ -179,6 +180,7 @@ export function useHighlightToTaskMutation(onOpenTasks: () => void) {
           spaceId: item.spaceId,
           descriptionMarkdown: buildHighlightTaskDescription(item),
           sourceKind: TASK_SOURCE_KINDS.byKey.Native,
+          timezone: resolveUserTimeZone(),
         },
       });
       inkadeNotifier.withAction({

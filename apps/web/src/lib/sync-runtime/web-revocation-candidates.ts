@@ -13,6 +13,7 @@ import {
   listAllPendingNewDocOfflineQueueItems,
   OFFLINE_CREATE_QUEUE_PREFIX,
 } from "../../features/shell/new-doc-offline-queue.ts";
+import { parseDraftStorageScope } from "../../features/shell/unload-draft/article-storage.ts";
 import { readCachedSessionSnapshot } from "../session-snapshot.ts";
 import { readStorageRaw } from "../storage.ts";
 
@@ -22,6 +23,7 @@ const DOC_EMERGENCY_CONFLICT_PREFIX = "inkade:doc-emergency-conflict:v1:";
 const OUTLINE_EMERGENCY_OPS_PREFIX = "inkade:outline-emergency-ops:v1:";
 const INBOX_BINDING_PREFIX = "inkade:inbox:binding-";
 const QC_DRAFT_STORAGE_KEY = "inkade:quick-capture-draft:v1";
+const QC_DRAFT_STORAGE_PREFIX = "inkade:quick-capture-draft:v1:";
 export const QC_OFFLINE_QUEUE_PREFIX = "inkade:qc-offline-queue";
 
 export type WebRevocationDraftKind =
@@ -52,10 +54,10 @@ function splitScopeAndKey(rest: string): { readonly scope: string; readonly tail
 }
 
 function inferDraftOwnerKey(scope: string, activeIdentity: SessionIdentity): string {
-  // Prefer the matching per-scope snapshot; otherwise bind unowned legacy drafts to the explicit
-  // identity being switched/revoked. Mutable cookie hints may already belong to the incoming
-  // account (e.g. after /whoami rotates inkade_session_hint), so they must never be consulted.
-  const snapshot = typeof window !== "undefined" ? readCachedSessionSnapshot(scope) : null;
+  // Always unwrap composite `(baseUrl, workspaceId)` scopes before reading the origin-keyed
+  // session snapshot so multi-workspace drafts resolve their auth binding reliably.
+  const { baseUrl } = parseDraftStorageScope(scope);
+  const snapshot = typeof window !== "undefined" ? readCachedSessionSnapshot(baseUrl) : null;
   if (snapshot?.authBinding?.mode === "cookie" && snapshot.authBinding.principalHint) {
     return `cookie:${snapshot.authBinding.principalHint}`;
   }
@@ -424,13 +426,15 @@ function readNewDocDraftCandidate(
 ): RevocationDraftCandidate | null {
   const rest = key.slice(NEW_DOC_DRAFT_PREFIX.length);
   const { scope, tail: draftKey } = splitScopeAndKey(rest);
+  const { workspaceId } = parseDraftStorageScope(scope);
+  const candidateId = workspaceId ? `draft:${workspaceId}:${draftKey}` : `draft:${draftKey}`;
   if (seenDraftKeys.has(`${scope}:${draftKey}`)) return null;
   const objRes = readStoredObjectOrDiagnose(storage, key, "new_doc", diagnostics);
   if (objRes.status === "missing") return null;
   if (objRes.status === "corrupt") {
     if (objRes.diagnostic.raw === null || objRes.diagnostic.raw.length === 0) return null;
     return buildRevocationCandidate({
-      id: `draft:${draftKey}`,
+      id: candidateId,
       ownerKey: inferDraftOwnerKey(scope, identity),
       origin: "local_standalone",
       derivedFromServerReplica: false,
@@ -445,7 +449,7 @@ function readNewDocDraftCandidate(
   const title = readStringOrEmpty(parsed, "title");
   if (!contentMarkdown.trim() && !title.trim()) return null;
   return buildRevocationCandidate({
-    id: `draft:${draftKey}`,
+    id: candidateId,
     ownerKey: readTrimmedOwnerKey(parsed) ?? inferDraftOwnerKey(scope, identity),
     origin: "local_standalone",
     derivedFromServerReplica: false,
@@ -463,17 +467,23 @@ function readQuickCaptureDraftCandidate(
   identity: SessionIdentity,
   diagnostics: WebRevocationDraftDiagnostic[],
 ): RevocationDraftCandidate | null {
+  const workspaceSuffix = key.startsWith(QC_DRAFT_STORAGE_PREFIX)
+    ? key.slice(QC_DRAFT_STORAGE_PREFIX.length)
+    : "";
+  const candidateId = workspaceSuffix
+    ? `quick-capture-draft:${workspaceSuffix}`
+    : "quick-capture-draft";
   const objRes = readStoredObjectOrDiagnose(storage, key, "quick_capture", diagnostics);
   if (objRes.status === "missing") return null;
   if (objRes.status === "corrupt") {
     if (objRes.diagnostic.raw === null || objRes.diagnostic.raw.length === 0) return null;
     return buildRevocationCandidate({
-      id: "quick-capture-draft",
+      id: candidateId,
       ownerKey: identity.ownerKey,
       origin: "local_standalone",
       derivedFromServerReplica: false,
       serverEntityId: null,
-      title: `quick-capture-draft (corrupt:${objRes.diagnostic.reason})`,
+      title: `${candidateId} (corrupt:${objRes.diagnostic.reason})`,
       contentMarkdown: objRes.diagnostic.raw,
       updatedAt: undefined,
     });
@@ -483,7 +493,7 @@ function readQuickCaptureDraftCandidate(
   const title = readStringOrEmpty(parsed, "title");
   if (!contentMarkdown.trim() && !title.trim()) return null;
   return buildRevocationCandidate({
-    id: "quick-capture-draft",
+    id: candidateId,
     ownerKey: readTrimmedOwnerKey(parsed) ?? identity.ownerKey,
     origin: "local_standalone",
     derivedFromServerReplica: false,
@@ -501,12 +511,14 @@ function readEmergencyDraftCandidate(
   prefix: string,
   diagnostics: WebRevocationDraftDiagnostic[],
 ): RevocationDraftCandidate {
-  const { tail: docId } = splitScopeAndKey(key.slice(prefix.length));
+  const { scope, tail: docId } = splitScopeAndKey(key.slice(prefix.length));
+  const { workspaceId } = parseDraftStorageScope(scope);
+  const candidateId = workspaceId ? `server-edit:${workspaceId}:${docId}` : `server-edit:${docId}`;
   const objRes = readStoredObjectOrDiagnose(storage, key, "emergency_draft", diagnostics);
   if (objRes.status === "corrupt") {
     return buildRevocationCandidate({
-      id: `server-edit:${docId}`,
-      ownerKey: identity.ownerKey,
+      id: candidateId,
+      ownerKey: inferDraftOwnerKey(scope, identity),
       origin: "server_replica_edit",
       derivedFromServerReplica: true,
       serverEntityId: docId,
@@ -521,8 +533,8 @@ function readEmergencyDraftCandidate(
       (Array.isArray(parsed.operations) ? JSON.stringify(parsed.operations) : "")
     : "";
   return buildRevocationCandidate({
-    id: `server-edit:${docId}`,
-    ownerKey: (parsed ? readTrimmedOwnerKey(parsed) : undefined) ?? identity.ownerKey,
+    id: candidateId,
+    ownerKey: (parsed ? readTrimmedOwnerKey(parsed) : undefined) ?? inferDraftOwnerKey(scope, identity),
     origin: "server_replica_edit",
     derivedFromServerReplica: true,
     serverEntityId: docId,
@@ -539,14 +551,16 @@ function readConflictMarkerCandidate(
   identity: SessionIdentity,
   diagnostics: WebRevocationDraftDiagnostic[],
 ): RevocationDraftCandidate | null {
-  const { tail: docId } = splitScopeAndKey(key.slice(DOC_EMERGENCY_CONFLICT_PREFIX.length));
+  const { scope, tail: docId } = splitScopeAndKey(key.slice(DOC_EMERGENCY_CONFLICT_PREFIX.length));
+  const { workspaceId } = parseDraftStorageScope(scope);
+  const candidateId = workspaceId ? `conflict:${workspaceId}:${docId}` : `conflict:${docId}`;
   const objRes = readStoredObjectOrDiagnose(storage, key, "conflict_marker", diagnostics);
   if (objRes.status === "missing") return null;
   if (objRes.status === "corrupt") {
     if (objRes.diagnostic.raw === null || objRes.diagnostic.raw.length === 0) return null;
     return buildRevocationCandidate({
-      id: `conflict:${docId}`,
-      ownerKey: identity.ownerKey,
+      id: candidateId,
+      ownerKey: inferDraftOwnerKey(scope, identity),
       origin: "server_replica_edit",
       derivedFromServerReplica: true,
       serverEntityId: docId,
@@ -558,8 +572,8 @@ function readConflictMarkerCandidate(
   const parsed = objRes.value;
   const serverDoc = isPlainRecordPure(parsed.serverDoc) ? parsed.serverDoc : null;
   return buildRevocationCandidate({
-    id: `conflict:${docId}`,
-    ownerKey: readTrimmedOwnerKey(parsed) ?? identity.ownerKey,
+    id: candidateId,
+    ownerKey: readTrimmedOwnerKey(parsed) ?? inferDraftOwnerKey(scope, identity),
     origin: "server_replica_edit",
     derivedFromServerReplica: true,
     serverEntityId: docId,
@@ -717,7 +731,7 @@ function collectStorageKeyDraftCandidate(
     const candidate = readNewDocDraftCandidate(storage, key, identity, seenDraftKeys, diagnostics);
     return candidate ? [candidate] : [];
   }
-  if (key === QC_DRAFT_STORAGE_KEY) {
+  if (key === QC_DRAFT_STORAGE_KEY || key.startsWith(QC_DRAFT_STORAGE_PREFIX)) {
     const candidate = readQuickCaptureDraftCandidate(storage, key, identity, diagnostics);
     return candidate ? [candidate] : [];
   }

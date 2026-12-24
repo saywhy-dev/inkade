@@ -6,6 +6,7 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { QueryClient } from "@tanstack/react-query";
 import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
 import { readStoredNewDocDraft, writeStoredNewDocDraft } from "../shell/new-doc-draft.ts";
+import { listAllPendingNewDocOfflineQueueItems } from "../shell/new-doc-offline-queue.ts";
 import {
   clearNewDocDraftCreateStarted,
   hasNewDocDraftCreateStarted,
@@ -15,6 +16,7 @@ import {
   buildInitialDraftState,
   clearNewDocDraftCreateMarkerOnDefinitiveFailure,
   createOrQueueMaterializedDraft,
+  dispatchKeepaliveCreateDraft,
   promoteAndSyncCreatedDraft,
 } from "./document-draft-persistence.ts";
 
@@ -165,5 +167,58 @@ describe("new-doc create failure must not eat the local draft", () => {
 
     expect(statuses.at(-1)).toBe("unsaved");
     expect(readStoredNewDocDraft(SCOPE, DRAFT_KEY)?.contentMarkdown).toBe(liveMd);
+  });
+
+  it("F-P1-02: dispatchKeepaliveCreateDraft clears marker without enqueueing on 400/409, and enqueues on network failure", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    window.localStorage.setItem("inkade:auth-token", "tok_keepalive_test");
+    const draft = {
+      key: DRAFT_KEY,
+      spaceId: asSpaceId("spc_research"),
+      spaceExplicit: true,
+      kind: "article" as const,
+      title: "Keepalive",
+      contentMarkdown: "Important",
+      tags: [] as string[],
+      properties: null,
+      hasUserInput: true,
+      restoredFromStorage: false,
+    };
+
+    for (const status of [400, 409] as const) {
+      const key = `${DRAFT_KEY}_${status}`;
+      const client = createTestInkadeClient();
+      client.documents.create = () => Promise.reject(Object.assign(new Error(`HTTP ${status}`), { status }));
+      dispatchKeepaliveCreateDraft({
+        client,
+        workspaceScope: SCOPE,
+        activeDraftKey: key,
+        currentWorkspaceId: undefined,
+        draft,
+        title: "Keepalive",
+        contentMarkdown: "Important",
+        enqueueOnError: true,
+      });
+      await Bun.sleep(10);
+      expect(hasNewDocDraftCreateStarted(SCOPE, key)).toBe(false);
+      expect(listAllPendingNewDocOfflineQueueItems()).toHaveLength(0);
+    }
+
+    const netKey = `${DRAFT_KEY}_net`;
+    const netClient = createTestInkadeClient();
+    netClient.documents.create = () => Promise.reject(new TypeError("Failed to fetch"));
+    dispatchKeepaliveCreateDraft({
+      client: netClient,
+      workspaceScope: SCOPE,
+      activeDraftKey: netKey,
+      currentWorkspaceId: undefined,
+      draft,
+      title: "Keepalive",
+      contentMarkdown: "Important",
+      enqueueOnError: true,
+    });
+    await Bun.sleep(20);
+    expect(listAllPendingNewDocOfflineQueueItems().some((item) => item.draftKey === netKey)).toBe(true);
+    clearNewDocDraftCreateStarted(SCOPE, netKey);
   });
 });

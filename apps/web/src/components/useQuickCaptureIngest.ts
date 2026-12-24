@@ -25,6 +25,7 @@ import {
 } from "../features/capture/quick-capture-core.ts";
 import { hasQuickCaptureDraftText } from "../features/capture/quick-capture-storage.ts";
 import { useAppNavigation } from "../features/shell/navigation.ts";
+import { getActiveWorkspaceId } from "../lib/api.ts";
 import { resolveDefaultWritableSpaceId } from "../features/shell/new-doc-draft.ts";
 import { extractDetectedUrl } from "../features/shell/super-command-parser.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
@@ -257,6 +258,7 @@ export function useQuickCaptureIngest({
   const expandInFlightRef = useRef(false);
   const prefillHydrateCleanupRef = useRef<(() => void) | null>(null);
 
+  const activeWorkspaceId = getActiveWorkspaceId() ?? catalogs.activeSpaces[0]?.workspaceId ?? null;
   const formState = useQuickCaptureFormState({
     open,
     prefill,
@@ -264,9 +266,10 @@ export function useQuickCaptureIngest({
     defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
     setUi,
     routePreset: catalogs.routePreset,
+    workspaceId: activeWorkspaceId,
     onPrefillHydrate: () => prefillHydrateCleanupRef.current?.(),
   });
-  const { form, getValues, setValue } = formState;
+  const { form, getValues, setValue, clearDraftAfterCommit, suppressDraftForValues } = formState;
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
     if (composerRef.current) {
@@ -280,7 +283,8 @@ export function useQuickCaptureIngest({
 
   const attachments = useQuickCaptureAttachments({
     getValues, insertMarkdownAtCursor, defaultInboxSpaceId: catalogs.defaultInboxSpaceId,
-    defaultWritableSpaceId: catalogs.defaultWritableSpaceId, expandInFlightRef, navigation, onClose,
+    defaultWritableSpaceId: catalogs.defaultWritableSpaceId, expandInFlightRef, navigation,
+    clearDraft: clearDraftAfterCommit, onClose,
   });
 
   const { clearAttachments } = attachments;
@@ -331,6 +335,7 @@ export function useQuickCaptureIngest({
     getReadyAttachments: attachments.getReadyAttachments,
     bindAttachments: attachments.bindReadyAttachments,
     clearAttachments: attachments.clearAttachments,
+    clearDraft: clearDraftAfterCommit,
     hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
     onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onClose,
   });
@@ -348,7 +353,10 @@ export function useQuickCaptureIngest({
     localFirstCreateDoc, navigation, openDispatchAdeDialog, expandInFlightRef, onResetUiAfterCreate: resetUiAfterCreate,
     onClose, getReadyAttachments: attachments.getReadyAttachments, bindReadyAttachments: attachments.bindReadyAttachments,
     hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
-    clearAttachments: attachments.clearAttachments, attachmentsUploading: attachments.uploading,
+    clearAttachments: attachments.clearAttachments,
+    clearDraftAfterCommit,
+    suppressDraftForValues,
+    attachmentsUploading: attachments.uploading,
     importingPdf: attachments.importingPdf, submitPending: mutations.submitPending, submitCapture: mutations.submitCapture, toSubmission,
     flushPendingTags,
     getDismissedTaskTokenIds: () => ui.taskDismissedTokenIds,

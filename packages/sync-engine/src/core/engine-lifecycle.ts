@@ -8,6 +8,7 @@ import {
   SYNC_MAX_PUSH_BATCH_SIZE,
 } from "@inkade/core/pure";
 import type {
+  ApplyEntriesMonotonicOptions,
   EntityDeleteRef,
   LeaderElectionEvent,
   LocalReplicaStore,
@@ -104,8 +105,9 @@ function createObservedReplicaStore(
       entries: readonly StoredSyncEntity[],
       deletes?: readonly EntityDeleteRef[],
       metaUpdate?: Partial<ReplicaSyncMeta>,
+      options?: ApplyEntriesMonotonicOptions,
     ) {
-      const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate);
+      const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate, options);
       if (res.appliedEntities.length > 0 || res.deletedEntities.length > 0) {
         onReplicaDelta({
           upserts: res.appliedEntities,
@@ -595,7 +597,11 @@ export async function startEngineLifecycle(
         if (event.type === "sync_poke" && state.isLeader && state.started) {
           void ctx.refreshState();
           triggerPoke();
+        } else if (event.type === "state_request" && state.isLeader && state.started) {
+          void ctx.refreshState();
         } else if (event.type === "state_updated" && !state.isLeader) {
+          // Merge leader's read-only sync timestamp without clobbering follower-local flags.
+          state.lastSyncAt = event.state.lastSyncAt;
           void ctx.refreshState();
         }
       },
@@ -606,6 +612,9 @@ export async function startEngineLifecycle(
       timers.startFallbackPullTimer(ctx, syncNow);
     }
     await ctx.refreshState();
+    if (!state.isLeader && state.lastSyncAt === null && (state.cachedMeta?.lastSeq ?? 0) > 0) {
+      ctx.leaderElector.broadcast({ type: "state_request", sourceClientId: ctx.clientId });
+    }
   } catch (err) {
     state.started = false;
     timers.clearAllTimers();

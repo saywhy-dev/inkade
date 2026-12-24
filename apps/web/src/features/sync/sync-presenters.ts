@@ -84,6 +84,7 @@ export function resolveSyncPillPresentation(
     state.lastError === null &&
     !state.protocolMismatchBlocked &&
     state.pendingCount === 0 &&
+    state.inFlightCount === 0 &&
     state.conflictCount === 0 &&
     state.deadLetterCount === 0 &&
     state.pendingBlobCount === 0 &&
@@ -125,10 +126,11 @@ export function resolveSyncPillPresentation(
     const label = t("sync.statusSessionExpired");
     return { quiet: false, tone: "warning", label, ariaLabel: label };
   }
+  const queuedCount = state.pendingCount + state.inFlightCount;
   if (!state.online || state.phase === "offline") {
     const label =
-      state.pendingCount > 0
-        ? t("sync.statusOfflinePending", { count: state.pendingCount })
+      queuedCount > 0
+        ? t("sync.statusOfflinePending", { count: queuedCount })
         : t("sync.statusOffline");
     return { quiet: false, tone: "warning", label, ariaLabel: label };
   }
@@ -137,8 +139,8 @@ export function resolveSyncPillPresentation(
     const label = t("sync.statusQuotaDegraded", { level });
     return { quiet: false, tone: "warning", label, ariaLabel: label };
   }
-  if (state.pendingCount > 0 || state.pendingBlobCount > 0) {
-    const totalPending = state.pendingCount + state.pendingBlobCount;
+  if (queuedCount > 0 || state.pendingBlobCount > 0) {
+    const totalPending = queuedCount + state.pendingBlobCount;
     const label = t("sync.statusPending", { count: totalPending });
     return { quiet: false, tone: "warning", label, ariaLabel: label };
   }

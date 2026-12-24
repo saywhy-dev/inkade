@@ -11,10 +11,12 @@ import {
   asTaskId,
   asUserId,
   asWorkflowStateId,
+  sha256Hex,
   type SyncMutationOp,
 } from "@inkade/core";
 import {
   assertValidSyncMutationOp,
+  canCoalesceProsePatch,
   enqueueGroupWithCompaction,
   enqueueWithCompaction,
 } from "./compactor.ts";
@@ -202,6 +204,8 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
       nowIso: NOW_ISO,
       nowMs: 2,
       op: makeProsePatch(docCreateId, {
+        baseVersion: 1,
+        baseContentSha256: sha256Hex("v1"),
         contentBlobSha256: "e".repeat(64),
         referencedAttachmentIds: [asAttachmentId("att_2")],
       }),
@@ -216,7 +220,11 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
       clientId: "c1",
       nowIso: NOW_ISO,
       nowMs: 3,
-      op: makeProsePatch(docCreateId, { contentMarkdown: "v3" }),
+      op: makeProsePatch(docCreateId, {
+        baseVersion: 1,
+        baseContentSha256: "e".repeat(64),
+        contentMarkdown: "v3",
+      }),
     });
     expect(chainedFromCreate.derivedFromMutationId).toBe(created.mutationId);
     expect(chainedFromCreate.dependsOn).toContain(created.mutationId);
@@ -238,16 +246,100 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     expect(p2.mutationId).toBe(p1.mutationId);
     expect(p2.op.op === "prose.patch" && "contentSha256" in p2.op).toBe(false);
 
-    // Move pending prose.patch to in_flight -> next prose.patch chains onto inFlightUpdate
+    // Move pending prose.patch to in_flight -> contiguous same-client edit chains; non-contiguous edit keeps original base & no derivedFromMutationId
     await outbox.updateMutation(p1.mutationId, (m) => ({ ...m, status: "in_flight" }));
-    const chainedFromPatch = await enqueueWithCompaction(outbox, {
+    const nonContiguous = await enqueueWithCompaction(outbox, {
       clientId: "c1",
       nowIso: NOW_ISO,
       nowMs: 6,
       op: makeProsePatch(docPatchId, { baseVersion: 9, baseContentSha256: "9".repeat(64), contentMarkdown: "p3" }),
     });
-    expect(chainedFromPatch.derivedFromMutationId).toBe(p1.mutationId);
-    expect(chainedFromPatch.op.op === "prose.patch" ? chainedFromPatch.op.baseVersion : 0).toBe(1);
+    expect(nonContiguous.derivedFromMutationId).toBeNull();
+    expect(nonContiguous.dependsOn).toContain(p1.mutationId);
+    expect(nonContiguous.op.op === "prose.patch" ? nonContiguous.op.baseVersion : 0).toBe(9);
+
+    const contiguous = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 7,
+      op: makeProsePatch(docPatchId, { baseVersion: 2, baseContentSha256: sha256Hex("p2"), contentMarkdown: "p4" }),
+    });
+    expect(contiguous.derivedFromMutationId).toBe(p1.mutationId);
+    expect(contiguous.op.op === "prose.patch" ? contiguous.op.baseVersion : 0).toBe(1);
+    expect(contiguous.op.op === "prose.patch" ? contiguous.op.baseContentSha256 : "").toBe("0".repeat(64));
+  });
+
+  test("F-P1-11: canCoalesceProsePatch rejects cross-clientId pending and in_flight coalescing", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_cross_client");
+    const docId = asDocumentId("doc_cross_tab");
+    const baseSha = sha256Hex("base");
+    const tabAMd = "tab A edit";
+    const tabBMd = "tab B edit";
+
+    const opA = makeProsePatch(docId, {
+      baseVersion: 1,
+      baseContentSha256: baseSha,
+      contentMarkdown: tabAMd,
+      contentSha256: sha256Hex(tabAMd),
+    });
+    const opB = makeProsePatch(docId, {
+      baseVersion: 1,
+      baseContentSha256: baseSha,
+      contentMarkdown: tabBMd,
+      contentSha256: sha256Hex(tabBMd),
+    });
+
+    expect(canCoalesceProsePatch({ clientId: "tab_a", op: opA }, { clientId: "tab_b", op: opB })).toBe(false);
+    expect(canCoalesceProsePatch({ clientId: "tab_a", op: opA }, { clientId: "tab_a", op: opB })).toBe(true);
+    expect(
+      canCoalesceProsePatch(
+        { clientId: "tab_a", op: opA },
+        {
+          clientId: "tab_a",
+          op: makeProsePatch(docId, {
+            baseVersion: 2,
+            baseContentSha256: sha256Hex(tabAMd),
+            contentMarkdown: "linear next",
+          }),
+        },
+      ),
+    ).toBe(true);
+
+    const mutA = await enqueueWithCompaction(outbox, {
+      clientId: "tab_a",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      op: opA,
+    });
+    const mutB = await enqueueWithCompaction(outbox, {
+      clientId: "tab_b",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      op: opB,
+    });
+    expect(mutB.mutationId).not.toBe(mutA.mutationId);
+    expect(mutB.dependsOn).toContain(mutA.mutationId);
+    expect(await outbox.listMutations()).toHaveLength(2);
+
+    // Move A to in_flight and remove B -> cross-client enqueue must not rewrite base or set derivedFromMutationId
+    await outbox.updateMutation(mutA.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteMutation(mutB.mutationId);
+    });
+    const crossInFlight = await enqueueWithCompaction(outbox, {
+      clientId: "tab_b",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      op: makeProsePatch(docId, {
+        baseVersion: 2,
+        baseContentSha256: sha256Hex(tabAMd),
+        contentMarkdown: tabBMd,
+      }),
+    });
+    expect(crossInFlight.derivedFromMutationId).toBeNull();
+    expect(crossInFlight.dependsOn).toContain(mutA.mutationId);
+    expect(crossInFlight.op.op === "prose.patch" ? crossInFlight.op.baseVersion : 0).toBe(2);
+    expect(crossInFlight.op.op === "prose.patch" ? crossInFlight.op.baseContentSha256 : "").toBe(sha256Hex(tabAMd));
   });
 
   test("coalesces document meta patches unless blocked by intervening lifecycle, coalesces user_preferences, and executes atomic groups", async () => {

@@ -26,8 +26,8 @@ const optionalTrimmedString = z.unknown().transform((val): string | undefined =>
 });
 
 const optionalBooleanParam = z.unknown().transform((val): boolean | undefined => {
-  if (val === true || val === "true" || val === "1") return true;
-  if (val === false || val === "false" || val === "0") return false;
+  if (val === true || val === "true" || val === "1" || val === 1) return true;
+  if (val === false || val === "false" || val === "0" || val === 0) return false;
   return undefined;
 });
 

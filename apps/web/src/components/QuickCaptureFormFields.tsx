@@ -9,6 +9,7 @@ import {
   type SpaceId,
   type WorkspaceTagEntry,
 } from "@inkade/core";
+import { DOCUMENT_TITLE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@inkade/core/validators";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -75,6 +76,10 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
   const actions = useQuickCaptureActions();
   const titlePlaceholder =
     draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task ? t("composer.titleTaskPlaceholder") : t("composer.titleNotePlaceholder");
+  const maxTitleLength =
+    draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task
+      ? TASK_TITLE_MAX_LENGTH
+      : DOCUMENT_TITLE_MAX_LENGTH;
 
   return (
     <QuickCaptureDisclosure open={showTitle}>
@@ -90,6 +95,7 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
                 autoFocus={draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task}
                 className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
                 data-testid="quick-capture-title-input"
+                maxLength={maxTitleLength}
                 onChange={(event) => {
                   const nextValue = event.target.value;
                   field.onChange(nextValue);

@@ -228,6 +228,8 @@ export const enUSSync: typeof zhCNSync extends infer T
     settingsDeadLetterOversizedBadge: "Oversized",
     settingsDeadLetterOversizedHint:
       "This item exceeds sync payload limits and cannot be retried verbatim. Export JSON to repair it, or discard it.",
+    settingsDeadLetterTrashRestoreHint:
+      "Document is in trash; restore it before retrying sync.",
     settingsDeadLetterDiscardConfirmTitle: "Discard dead letter?",
     settingsDeadLetterDiscardConfirmDesc:
       "This permanently deletes the queued local mutation and cannot be undone.",

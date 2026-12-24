@@ -420,7 +420,7 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and Local-F
   });
 
   it("blocks domain writes when the main tab persists a per-origin D5 flag even after WebSyncProvider mounts", async () => {
-    const serverUrl = "http://localhost:3456";
+    const serverUrl = window.location.origin;
     const otherServerUrl = "https://other.example.com";
     const requests: RecordedRequest[] = [];
     writeProtocolMismatchFlag(serverUrl, { blocked: true, reason: "protocol_version_mismatch" });
@@ -914,5 +914,51 @@ describe("QuickCapturePage desktop chromeless polish (M2g, D4)", () => {
     expect(statusCalls).toBeGreaterThanOrEqual(2);
     expect(sawSecret).toBe(true);
     expect(harness!.container.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it("F-P1-03: pure Web ignores DESKTOP_SERVER_URL_KEY and uses same-origin without writing global desktop URL key", async () => {
+    delete (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"];
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, "https://stale-desktop.example.com");
+    window.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
+    const seenOrigins: string[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seenOrigins.push(new URL(url, window.location.origin).origin);
+      return Promise.resolve(jsonResponse({ ok: false }, 401));
+    }) as unknown as typeof fetch;
+
+    const { readQuickCaptureConnection, saveQuickCaptureConnection } = await import(
+      "../features/capture/quick-capture-storage.ts"
+    );
+    const conn = readQuickCaptureConnection(window.location.origin);
+    expect(conn.serverUrl).toBe(window.location.origin);
+
+    window.localStorage.removeItem(DESKTOP_SERVER_URL_KEY);
+    saveQuickCaptureConnection({
+      serverUrl: "https://must-not-persist.example.com",
+      token: "",
+      spaceId: asSpaceId("spc_inbox"),
+    });
+    expect(window.localStorage.getItem(DESKTOP_SERVER_URL_KEY)).toBeNull();
+
+    // Tauri host keeps reading/writing DESKTOP_SERVER_URL_KEY
+    (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
+      invoke: () => Promise.resolve(null),
+      transformCallback: () => 1,
+    };
+    try {
+      saveQuickCaptureConnection({
+        serverUrl: "https://tauri-host.example.com",
+        token: "",
+        spaceId: asSpaceId("spc_inbox"),
+      });
+      expect(window.localStorage.getItem(DESKTOP_SERVER_URL_KEY)).toBe("https://tauri-host.example.com");
+      expect(readQuickCaptureConnection(window.location.origin).serverUrl).toBe(
+        "https://tauri-host.example.com",
+      );
+    } finally {
+      delete (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"];
+    }
+    expect(seenOrigins).toHaveLength(0);
   });
 });

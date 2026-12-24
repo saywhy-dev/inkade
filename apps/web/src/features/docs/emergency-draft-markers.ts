@@ -11,6 +11,10 @@ import {
   resolveCurrentDraftOwnerKey,
 } from "../../lib/draft-owner-key.ts";
 import {
+  parseDraftStorageScope,
+  resolveEffectiveDraftStorageScope,
+} from "../shell/unload-draft/article-storage.ts";
+import {
   readLocalStorageJson,
   removeLocalStorageKey,
   writeLocalStorageJson,
@@ -28,7 +32,7 @@ export interface StoredConflictedEmergencyDraftMarker {
 }
 
 function conflictedEmergencyDraftMarkerKey(workspaceScope: string, documentId: DocumentId): string {
-  return `${CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX}${workspaceScope}:${documentId}`;
+  return `${CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX}${resolveEffectiveDraftStorageScope(workspaceScope)}:${documentId}`;
 }
 
 const STORED_DOCUMENT_SUMMARY_SCHEMA = z
@@ -66,7 +70,12 @@ export function readConflictedEmergencyDraftMarker(
   if (!parsed.success || parsed.data.documentId !== documentId || parsed.data.serverDoc.id !== documentId) {
     return null;
   }
-  if (!doesDraftOwnerMatch(parsed.data.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
+  if (
+    !doesDraftOwnerMatch(
+      parsed.data.ownerKey,
+      resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl),
+    )
+  ) {
     return null;
   }
   const ownerKey = parsed.data.ownerKey?.trim();
@@ -83,7 +92,9 @@ export function writeConflictedEmergencyDraftMarker(
   workspaceScope: string,
   marker: StoredConflictedEmergencyDraftMarker,
 ): void {
-  const ownerKey = marker.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
+  const ownerKey =
+    marker.ownerKey?.trim() ||
+    resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl);
   writeLocalStorageJson(conflictedEmergencyDraftMarkerKey(workspaceScope, marker.documentId), {
     ...marker,
     ...(ownerKey ? { ownerKey } : {}),

@@ -2,6 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { SharedFenceWriteBlockedError, StaleSessionGenerationError } from "@inkade/client-runtime/controllers";
 import type { KeyValueStorageLike } from "@inkade/sync-engine/browser";
 import {
+  computeSessionPrincipalHint,
+  writeCachedSessionSnapshot,
+} from "../session-snapshot.ts";
+import {
+  encodeDraftStorageScope,
+  parseDraftStorageScope,
+} from "../../features/shell/unload-draft/article-storage.ts";
+import {
   inspectWebRevocationDraftCandidates,
   QC_OFFLINE_QUEUE_PREFIX,
 } from "./web-revocation-candidates.ts";
@@ -420,5 +428,123 @@ describe("web-session-fence persistence boundary", () => {
     expect(map.has(otherBaselineKey)).toBe(true);
     expect(map.has(otherClientIdKey)).toBe(true);
     expect(map.has(GENERATION_FENCE_STORAGE_KEY)).toBe(true);
+  });
+
+  test("F-P2-18 & F-P1-10: unwraps composite workspace scopes for snapshot lookup and emits distinct dual-workspace candidate IDs", () => {
+    const { storage, map } = createMemoryStorage();
+    const baseUrl = "https://inkade.test";
+    const scopeA = encodeDraftStorageScope(baseUrl, "ws_alpha");
+    const scopeB = encodeDraftStorageScope(baseUrl, "ws_beta");
+    expect(parseDraftStorageScope(scopeA)).toEqual({ baseUrl, workspaceId: "ws_alpha" });
+    expect(parseDraftStorageScope(scopeB)).toEqual({ baseUrl, workspaceId: "ws_beta" });
+
+    // Origin-keyed session snapshot must be found even when emergency/conflict scope embeds @@ws=
+    const whoami = {
+      workspaceId: "ws_alpha" as never,
+      principalKind: "user" as const,
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_a" as never,
+      scope: {
+        permission: "admin" as const,
+        spaceIds: "*" as const,
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "admin" as const,
+        allowedSpaceIds: "*" as const,
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        allowedTrustTiers: null,
+        denyHardDelete: false,
+      },
+    };
+    const expectedHint = computeSessionPrincipalHint(whoami);
+    map.set(
+      `inkade:doc-emergency-draft:v1:${scopeA}:doc_shared`,
+      JSON.stringify({
+        documentId: "doc_shared",
+        baseVersion: 1,
+        cleanMarkdown: "clean",
+        contentMarkdown: "Draft in workspace alpha",
+        updatedAt: "2026-12-20T00:00:00.000Z",
+      }),
+    );
+    map.set(
+      `inkade:doc-emergency-draft:v1:${scopeB}:doc_shared`,
+      JSON.stringify({
+        documentId: "doc_shared",
+        baseVersion: 1,
+        cleanMarkdown: "clean",
+        contentMarkdown: "Draft in workspace beta",
+        updatedAt: "2026-12-20T00:00:00.000Z",
+      }),
+    );
+    map.set(
+      "inkade:quick-capture-draft:v1:ws_alpha",
+      JSON.stringify({
+        intent: "note",
+        destination: "inbox",
+        spaceId: "spc_1",
+        text: "QC alpha",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      }),
+    );
+    map.set(
+      "inkade:quick-capture-draft:v1:ws_beta",
+      JSON.stringify({
+        intent: "note",
+        destination: "inbox",
+        spaceId: "spc_1",
+        text: "QC beta",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      }),
+    );
+
+    withMockWindowStorage(storage, () => {
+      writeCachedSessionSnapshot(
+        {
+          initialized: true,
+          hasUsers: true,
+          authMode: "better-auth",
+          workspace: {
+            id: "ws_alpha" as never,
+            createdAt: "2026-12-20T00:00:00.000Z",
+            updatedAt: "2026-12-20T00:00:00.000Z",
+          },
+        },
+        whoami,
+        baseUrl,
+      );
+      const rev = inspectWebRevocationDraftCandidates({
+        endpoint: baseUrl,
+        accountId: "a",
+        sessionId: "s",
+        ownerKey: "fallback_owner",
+      });
+      const emgA = rev.candidates.find((c) => c.contentMarkdown === "Draft in workspace alpha");
+      const emgB = rev.candidates.find((c) => c.contentMarkdown === "Draft in workspace beta");
+      expect(emgA).toBeDefined();
+      expect(emgB).toBeDefined();
+      expect(emgA?.id).not.toBe(emgB?.id);
+      expect(emgA?.id).toContain("ws_alpha");
+      expect(emgB?.id).toContain("ws_beta");
+      expect(emgA?.ownerKey).toBe(`cookie:${expectedHint}`);
+      expect(emgB?.ownerKey).toBe(`cookie:${expectedHint}`);
+
+      const qcA = rev.candidates.find((c) => c.contentMarkdown === "QC alpha");
+      const qcB = rev.candidates.find((c) => c.contentMarkdown === "QC beta");
+      expect(qcA?.id).toBe("quick-capture-draft:ws_alpha");
+      expect(qcB?.id).toBe("quick-capture-draft:ws_beta");
+    });
   });
 });

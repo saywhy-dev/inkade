@@ -446,4 +446,16 @@ describe("@inkade/i18n", () => {
       runtime.i18n.off("languageChanged", onChanged);
     }
   });
+
+  it("exposes Lane 2+3A validation.maxLength and sync.settingsDeadLetterTrashRestoreHint symmetrically", () => {
+    setInkadeLocale("zh-CN");
+    expect(t("validation.maxLength", { max: 300 })).toContain("300");
+    expect(t("sync.settingsDeadLetterTrashRestoreHint")).not.toBe(
+      "sync.settingsDeadLetterTrashRestoreHint",
+    );
+    setInkadeLocale("en-US");
+    expect(t("validation.maxLength", { max: 300 })).toContain("300");
+    expect(t("sync.settingsDeadLetterTrashRestoreHint").toLowerCase()).toContain("trash");
+    setInkadeLocale("zh-CN");
+  });
 });

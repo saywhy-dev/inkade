@@ -29,13 +29,13 @@ import {
   writeStorageJson,
 } from "../../lib/storage.ts";
 import {
+  clearActiveNewDocDraftKey,
   clearNewDocDraftCreateStarted,
   draftStorageKey,
 } from "./new-doc-draft-session.ts";
 
 export const OFFLINE_CREATE_QUEUE_PREFIX = "inkade:offline-create-queue:v1:";
 const AUTH_TOKEN_STORAGE_KEY = "inkade:auth-token";
-const LOCAL_UNSCOPED_OWNER = "local-unscoped";
 
 export interface QueuedOfflineCreateDocument {
   readonly id: string;
@@ -62,8 +62,11 @@ function computeTokenHash(token: string | null | undefined): string | undefined 
   return trimmed ? sha256Hex(trimmed).slice(0, 16) : undefined;
 }
 
-/** Strict owner identity of a queued create; an unmarked item can never be drained. */
-function resolveCurrentOwnerScope(workspaceScope: string, explicitToken?: string | null): string {
+/** Fail-closed owner identity of a queued create; unidentifiable sessions cannot enqueue or drain. */
+function resolveCurrentOwnerScope(
+  workspaceScope: string,
+  explicitToken?: string | null,
+): string | undefined {
   const tokenHash = computeTokenHash(explicitToken);
   if (tokenHash !== undefined) return `tok:${tokenHash}`;
 
@@ -78,7 +81,7 @@ function resolveCurrentOwnerScope(workspaceScope: string, explicitToken?: string
 
   const hint = readBrowserCookieValue(SESSION_HINT_COOKIE_NAME);
   if (hint) return `cookie:${hint}`;
-  return LOCAL_UNSCOPED_OWNER;
+  return undefined;
 }
 
 function readCurrentStoredToken(): string | null {
@@ -148,6 +151,7 @@ function clearAssociatedDraft(workspaceScope: string, itemId: string): void {
   const draftKey = itemId.slice("offline_create_".length);
   removeStorageKey(window.localStorage, draftStorageKey(workspaceScope, draftKey));
   clearNewDocDraftCreateStarted(workspaceScope, draftKey);
+  clearActiveNewDocDraftKey(workspaceScope, draftKey);
 }
 
 /**
@@ -162,6 +166,7 @@ export function enqueueOfflineCreateDocumentDraft(
 ): Promise<void> {
   const storageKey = offlineQueueStorageKey(workspaceScope);
   const ownerScope = resolveCurrentOwnerScope(workspaceScope, readCurrentStoredToken());
+  if (!ownerScope) return Promise.resolve();
   const itemId = `offline_create_${draftKey}`;
   const entry: QueuedOfflineCreateDocument = {
     id: itemId,
@@ -249,6 +254,7 @@ export async function drainPendingNewDocCrashSnapshotsToOutbox(
     workspaceScope,
     explicitToken !== undefined ? explicitToken : readCurrentStoredToken(),
   );
+  if (!allowedOwnerScope) return 0;
   const workspaceId =
     options?.workspaceId ?? readCachedSessionSnapshot(workspaceScope)?.whoami.workspaceId;
 

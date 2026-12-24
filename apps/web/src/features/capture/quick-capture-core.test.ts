@@ -16,6 +16,7 @@ import {
 import {
   clearQuickCaptureDraft,
   QUICK_CAPTURE_STORAGE_KEYS,
+  quickCaptureDraftStorageKey,
   readCachedCaptureSpaces,
   readQuickCaptureDraft,
   writeQuickCaptureDraft,
@@ -39,6 +40,13 @@ describe("quick-capture-core & storage Zod boundary", () => {
 
     expect(inferCaptureTitle("# Heading Title\nsecond line", undefined, "Untitled", 12)).toBe(
       "Heading Tit…",
+    );
+    // F-P3-08: strip Markdown backslash escapes on derived line only; keep explicit title verbatim
+    expect(inferCaptureTitle("Hello \\*world\\* \\#1 \\[ok\\]", undefined, "Fallback", 40)).toBe(
+      "Hello *world* #1 [ok]",
+    );
+    expect(inferCaptureTitle("body", "Literal \\*title\\*", "Fallback", 40)).toBe(
+      "Literal \\*title\\*",
     );
     expect(inferCaptureTitle("   ", undefined, "Fallback", 40)).toBe("Fallback");
     expect(inferCaptureTitle("Body", "Explicit Longer Title", "Fallback", 10)).toBe("Explicit…");
@@ -161,6 +169,54 @@ describe("quick-capture-core & storage Zod boundary", () => {
       }),
     );
     expect(readQuickCaptureDraft()).toBeNull();
+
+    // F-P1-10: workspace-namespaced drafts stay isolated and never fall back to global key
+    writeQuickCaptureDraft(
+      {
+        intent: "note",
+        destination: "inbox",
+        spaceId: validSpace.id,
+        text: "Workspace A draft",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      },
+      "ws_alpha",
+    );
+    writeQuickCaptureDraft(
+      {
+        intent: "note",
+        destination: "inbox",
+        spaceId: validSpace.id,
+        text: "Workspace B draft",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      },
+      "ws_beta",
+    );
+    expect(quickCaptureDraftStorageKey("ws_alpha")).toBe("inkade:quick-capture-draft:v1:ws_alpha");
+    expect(readQuickCaptureDraft("ws_alpha")?.text).toBe("Workspace A draft");
+    expect(readQuickCaptureDraft("ws_beta")?.text).toBe("Workspace B draft");
+    clearQuickCaptureDraft("ws_alpha");
+    expect(readQuickCaptureDraft("ws_alpha")).toBeNull();
+    expect(readQuickCaptureDraft("ws_beta")?.text).toBe("Workspace B draft");
+    window.localStorage.setItem(
+      QUICK_CAPTURE_STORAGE_KEYS.draft,
+      JSON.stringify({
+        intent: "note",
+        destination: "inbox",
+        spaceId: validSpace.id,
+        text: "Old global draft",
+        sourceUrl: "",
+        tagsText: "",
+        captureAsTodo: false,
+        markForAde: false,
+      }),
+    );
+    expect(readQuickCaptureDraft("ws_alpha")).toBeNull();
   });
 
   it("dispatches dropzone ingest handlers cleanly by file type and rejects unsupported types", async () => {

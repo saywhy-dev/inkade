@@ -257,5 +257,9 @@ describe("Wave 2 store & route-search hardening", () => {
       unreadOnly: true,
       peek: "doc:doc_in_inbox",
     });
+
+    // F-P1-04: numeric 1 / 0 map to boolean true / false
+    expect(inboxSearchSchema.parse({ unreadOnly: 1 })).toEqual({ unreadOnly: true });
+    expect(inboxSearchSchema.parse({ unreadOnly: 0 })).toEqual({ unreadOnly: false });
   });
 });

@@ -226,6 +226,12 @@ describe("Wave 3C Sync UI Components", () => {
     expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
     expect(trigger()?.textContent).toContain("4 pending");
 
+    // F-P2-17: in-flight mutations must never report quiet/synced
+    await mounted.rerender(<SyncStatusPill state={makeSyncState({ pendingCount: 0, inFlightCount: 2 })} />);
+    expect(trigger()?.getAttribute("data-sync-quiet")).toBe("false");
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
+    expect(trigger()?.textContent).toContain("2 pending");
+
     await mounted.rerender(
       <SyncStatusPill state={makeSyncState({ phase: "paused_session_expired" })} />,
     );
@@ -721,7 +727,7 @@ describe("Wave 3C Sync UI Components", () => {
         errorCode: "FORBIDDEN",
         errorMessage: "Space access denied",
         failedAt: WEB_TEST_ISO,
-        retryable: false,
+        retryable: true,
       },
     ];
 

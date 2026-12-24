@@ -583,4 +583,49 @@ describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
       await app.unmount();
     }
   });
+
+  test("F-P3-10 disables retry for retryable=false trash CONFLICT and shows restore hint while keeping retryable=true enabled", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const trashConflict: DeadLetterRecord = {
+      ...DEAD_LETTER,
+      mutationId: "dl_trash_conflict",
+      errorCode: "CONFLICT",
+      errorMessage: "Document is in trash; must be restored before editing",
+      retryable: false,
+    };
+    const retryableItem: DeadLetterRecord = {
+      ...DEAD_LETTER,
+      mutationId: "dl_retryable_net",
+      errorCode: "RATE_LIMITED",
+      errorMessage: "Too many requests",
+      retryable: true,
+    };
+    const syncProps: OfflineSyncControlProps = {
+      deadLetters: [trashConflict, retryableItem],
+      onRetryDeadLetter: () => undefined,
+    };
+    const app = await renderWithApp(
+      <SyncDeadLettersCard deadLetters={[trashConflict, retryableItem]} syncProps={syncProps} />,
+      { client: createMockClient(), container: harness.container },
+    );
+    try {
+      const blockedBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="dead-letter-retry-btn-dl_trash_conflict"]',
+      );
+      expect(blockedBtn?.disabled).toBe(true);
+      expect(blockedBtn?.getAttribute("data-allow-blind-retry")).toBe("false");
+      const trashHint = harness.container.querySelector(
+        '[data-testid="dead-letter-trash-hint-dl_trash_conflict"]',
+      );
+      expect(trashHint).not.toBeNull();
+      expect(trashHint?.textContent).toContain("trash");
+
+      const enabledBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="dead-letter-retry-btn-dl_retryable_net"]',
+      );
+      expect(enabledBtn?.disabled).toBe(false);
+    } finally {
+      await app.unmount();
+    }
+  });
 });

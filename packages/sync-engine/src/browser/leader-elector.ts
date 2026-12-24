@@ -40,6 +40,7 @@ const VALID_ELECTION_EVENT_TYPES = new Set([
   "leader_changed",
   "sync_poke",
   "state_updated",
+  "state_request",
   "db_closing",
 ]);
 

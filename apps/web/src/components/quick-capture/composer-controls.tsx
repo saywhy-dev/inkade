@@ -321,13 +321,19 @@ export function ComposerSplitButton(): React.ReactElement {
     draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Note &&
     draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
   const disabled = attachments.uploading || attachments.importingPdf;
+  const emptyTask =
+    draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task &&
+    !draft.title.trim() &&
+    !draft.text.trim() &&
+    attachments.items.length === 0;
+  const submitDisabled = disabled || emptyTask;
 
   return (
     <div className="flex shrink-0 items-stretch" data-testid="quick-capture-split-button">
       <Button
         className="rounded-r-none px-3 transition-colors duration-[var(--duration-quick)]"
         data-created={draft.createdFeedback ? "true" : undefined}
-        disabled={disabled}
+        disabled={submitDisabled}
         loading={draft.submitPending}
         size="sm"
         type="submit"
@@ -344,7 +350,7 @@ export function ComposerSplitButton(): React.ReactElement {
             <Button
               aria-label={t("composer.moreActions")}
               className="rounded-l-none border-l border-primary-foreground/20 px-1.5"
-              disabled={disabled}
+              disabled={submitDisabled}
               size="sm"
               title={t("composer.moreActions")}
               type="button"
@@ -354,17 +360,17 @@ export function ComposerSplitButton(): React.ReactElement {
           <ChevronDownIcon />
         </MenuTrigger>
         <MenuPopup align="end" side="top">
-          <MenuItem onClick={() => void actions.handleCreateIntent("create")}>
+          <MenuItem disabled={emptyTask} onClick={() => void actions.handleCreateIntent("create")}>
             <ComposerSubmitLabel destination={draft.destination} intent={draft.intent} />
             <MenuShortcut><Kbd>{formatShortcut("Mod+Enter")}</Kbd></MenuShortcut>
           </MenuItem>
           <MenuSeparator />
-          <MenuItem onClick={() => void actions.handleCreateIntent("open")}>
+          <MenuItem disabled={emptyTask} onClick={() => void actions.handleCreateIntent("open")}>
             <ArrowUpRightIcon />
             <span>{t("composer.createAndOpen")}</span>
           </MenuItem>
           {canDispatch ? (
-            <MenuItem onClick={() => void actions.handleCreateIntent("dispatch")}>
+            <MenuItem disabled={emptyTask} onClick={() => void actions.handleCreateIntent("dispatch")}>
               <SparklesIcon />
               <span>{t("composer.createAndDispatch")}</span>
             </MenuItem>

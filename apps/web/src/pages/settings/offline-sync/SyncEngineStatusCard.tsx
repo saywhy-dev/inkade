@@ -69,11 +69,12 @@ function resolveSyncSummary(
     };
   }
 
+  const queuedCount = engineState.pendingCount + engineState.inFlightCount;
   const isHealthy =
     engineState.online &&
     engineState.lastError === null &&
     !engineState.protocolMismatchBlocked &&
-    engineState.pendingCount === 0 &&
+    queuedCount === 0 &&
     engineState.conflictCount === 0 &&
     engineState.deadLetterCount === 0 &&
     engineState.phase === "idle";
@@ -100,8 +101,8 @@ function resolveSyncSummary(
 
   const phaseText = formatSyncPhaseLabel(engineState.phase, t);
   const summaryText =
-    engineState.pendingCount > 0
-      ? `${phaseText} · ${t("settings.syncPendingSummary", { count: engineState.pendingCount })}`
+    queuedCount > 0
+      ? `${phaseText} · ${t("settings.syncPendingSummary", { count: queuedCount })}`
       : `${phaseText} · ${timeLabel}`;
 
   const detailText =
@@ -254,7 +255,11 @@ function resolveFiveStateSyncBadge(
   if (engineState.deadLetterCount > 0 || engineState.lastError !== null) {
     return { stateKey: "failed_retry", label: t("settings.syncStateFailedRetry"), variant: "destructive" };
   }
-  if (engineState.pendingCount > 0 || engineState.pendingBlobCount > 0) {
+  if (
+    engineState.pendingCount > 0 ||
+    engineState.inFlightCount > 0 ||
+    engineState.pendingBlobCount > 0
+  ) {
     return { stateKey: "pending_upload", label: t("settings.syncStatePendingUpload"), variant: "warning" };
   }
   if (!engineState.online || !engineState.bootstrapComplete) {

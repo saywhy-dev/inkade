@@ -180,6 +180,10 @@ export function SyncDeadLettersCard({
           exportingId === item.mutationId ||
           (dialog?.mutationId === item.mutationId && dialog.submitting);
         const isOversized = item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge;
+        const isNonRetryable = item.retryable === false;
+        const isTrashConflict =
+          item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.Conflict &&
+          /in trash|must be restored/i.test(item.errorMessage);
         const resolved = resolveUserFacingError(
           {
             code: item.errorCode,
@@ -187,6 +191,28 @@ export function SyncDeadLettersCard({
           },
           { isWriteOperation: true },
         );
+        const blindRetryBlocked =
+          isOversized || resolved.isUnknownWriteOutcome || isNonRetryable;
+        let deadLetterHint: React.ReactNode = null;
+        if (isOversized) {
+          deadLetterHint = (
+            <span
+              className="text-warning-text"
+              data-testid={`dead-letter-oversized-hint-${item.mutationId}`}
+            >
+              {t("sync.settingsDeadLetterOversizedHint")}
+            </span>
+          );
+        } else if (isTrashConflict) {
+          deadLetterHint = (
+            <span
+              className="text-warning-text"
+              data-testid={`dead-letter-trash-hint-${item.mutationId}`}
+            >
+              {t("sync.settingsDeadLetterTrashRestoreHint")}
+            </span>
+          );
+        }
         return (
           <div key={item.mutationId}>
             <SettingRow
@@ -207,14 +233,7 @@ export function SyncDeadLettersCard({
               description={
                 <span className="flex flex-col gap-1">
                   <span className="break-words">{resolved.description}</span>
-                  {isOversized ? (
-                    <span
-                      className="text-warning-text"
-                      data-testid={`dead-letter-oversized-hint-${item.mutationId}`}
-                    >
-                      {t("sync.settingsDeadLetterOversizedHint")}
-                    </span>
-                  ) : null}
+                  {deadLetterHint}
                   <span className="text-[11px] text-muted-foreground">
                     {formatTimestamp(item.failedAt, { variant: "short" })}
                   </span>
@@ -244,10 +263,10 @@ export function SyncDeadLettersCard({
                 ) : null}
                 {syncProps?.onRetryDeadLetter ? (
                   <Button
-                    data-allow-blind-retry={isOversized || resolved.isUnknownWriteOutcome ? "false" : "true"}
+                    data-allow-blind-retry={blindRetryBlocked ? "false" : "true"}
                     data-testid={`dead-letter-retry-btn-${item.mutationId}`}
                     data-unknown-write-outcome={resolved.isUnknownWriteOutcome ? "true" : "false"}
-                    disabled={itemBusy || isOversized || resolved.isUnknownWriteOutcome}
+                    disabled={itemBusy || blindRetryBlocked}
                     loading={itemBusy && exportingId !== item.mutationId}
                     onClick={() =>
                       runSyncCallback(

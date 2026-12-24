@@ -18,7 +18,7 @@ export function buildCreateDocumentInputFromDraft(params: {
           ? `# ${cleanTitle}\n\n${cleanBody}`
           : `# ${cleanTitle}\n\n`
         : cleanBody
-      : "";
+      : cleanBody;
   return {
     spaceId: params.spaceId,
     kind: params.kind,

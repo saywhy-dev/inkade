@@ -674,6 +674,7 @@ export const zhCNCommon = {
     passwordMinLength: "密码至少需要 {{min}} 个字符",
     urlInvalid: "请输入以 http:// 或 https:// 开头的有效地址",
     numberRange: "请输入 {{min}} 到 {{max}} 之间的数值",
+    maxLength: "不得超过 {{max}} 个字符",
   },
   desktop: {
     quickCaptureTitle: "极速悬浮快记",

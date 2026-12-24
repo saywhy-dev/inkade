@@ -21,6 +21,7 @@ import {
   packPushBatch,
   settlePushResult,
 } from "../index.ts";
+import { canCoalesceProsePatch } from "./compactor.ts";
 
 const WS_ID = asWorkspaceId("ws_pbt");
 const BASE_SECTIONS = (a: string, b: string, c: string) =>
@@ -86,12 +87,23 @@ const simStepArb: fc.Arbitrary<SimOpStep> = fc.oneof(
 
 async function assertCompactionAndDependencyInvariants(outbox: LocalOutboxStore): Promise<void> {
   const all = await outbox.listMutations();
-  const pendingUpdatesPerPartition = new Map<string, number>();
+  // F-P1-11: ungrouped pending prose.patch records may coexist after crash/divergence or across clients,
+  // but no two in the same partition that satisfy canCoalesceProsePatch may remain uncompacted.
+  const pendingProseByPartition = new Map<string, Array<OutboxMutationRecord & { readonly op: Extract<OutboxMutationRecord["op"], { op: "prose.patch" }> }>>();
   for (const m of all) {
-    if (m.status === "pending" && m.op.op === "prose.patch") {
-      const count = (pendingUpdatesPerPartition.get(m.partitionKey) ?? 0) + 1;
-      pendingUpdatesPerPartition.set(m.partitionKey, count);
-      expect(count).toBeLessThanOrEqual(1);
+    if (m.status === "pending" && !m.groupId && m.op.op === "prose.patch") {
+      const list = pendingProseByPartition.get(m.partitionKey) ?? [];
+      const prev = list.at(-1);
+      if (prev) {
+        expect(
+          canCoalesceProsePatch(
+            prev,
+            m as OutboxMutationRecord & { readonly op: Extract<OutboxMutationRecord["op"], { op: "prose.patch" }> },
+          ),
+        ).toBe(false);
+      }
+      list.push(m as OutboxMutationRecord & { readonly op: Extract<OutboxMutationRecord["op"], { op: "prose.patch" }> });
+      pendingProseByPartition.set(m.partitionKey, list);
     }
   }
 

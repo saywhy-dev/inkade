@@ -84,5 +84,8 @@ describe("new document draft idempotency & stale-draft isolation", () => {
 
     clearStoredNewDocDraft(SCOPE, key);
     expect(hasNewDocDraftCreateStarted(SCOPE, key)).toBe(false);
+    // F-P1-01: clearing a draft also clears its active key so the next /docs/new rotates to a fresh key
+    const rotated = resolveActiveNewDocDraftKey(SCOPE);
+    expect(rotated).not.toBe(key);
   });
 });

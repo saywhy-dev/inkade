@@ -40,7 +40,9 @@ export function inferCaptureTitle(
 ): string {
   const explicit = explicitTitle?.trim();
   if (explicit) return truncateText(explicit, maxLength);
-  const firstLine = rawContent.split(/\r?\n/)[0]?.replace(/^#+\s*/, "").trim() || fallbackTitle;
+  const rawFirstLine = rawContent.split(/\r?\n/)[0]?.replace(/^#+\s*/, "") ?? "";
+  const firstLine =
+    rawFirstLine.replace(/\\([\\`*_{}\[\]()#+\-.!>~|])/g, "$1").trim() || fallbackTitle;
   return truncateText(firstLine, maxLength);
 }
 

@@ -12,6 +12,7 @@ import {
   LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core/pure";
 import type {
+  ApplyEntriesMonotonicOptions,
   ApplyEntriesMonotonicResult,
   EntityDeleteRef,
   LocalReplicaStore,
@@ -127,6 +128,7 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
+    options?: ApplyEntriesMonotonicOptions,
   ): Promise<ApplyEntriesMonotonicResult> {
     let appliedCount = 0;
     let skippedStaleCount = 0;
@@ -136,14 +138,16 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     for (const incoming of entries) {
       const key = entityStoreKey(incoming.entityType, incoming.entityId);
       const current = this.entities.get(key);
-      if (!shouldApplyIncomingReplicaEntity(current, incoming)) {
+      if (!options?.authoritative && !shouldApplyIncomingReplicaEntity(current, incoming)) {
         skippedStaleCount += 1;
         continue;
       }
       this.entities.set(key, {
         ...incoming,
         key,
-        syncSeq: resolveAppliedReplicaSyncSeq(incoming, current),
+        syncSeq: options?.authoritative
+          ? incoming.syncSeq
+          : resolveAppliedReplicaSyncSeq(incoming, current),
       });
       appliedByKey.set(key, { entityType: incoming.entityType, entityId: incoming.entityId });
       appliedCount += 1;

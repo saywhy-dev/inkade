@@ -4,6 +4,7 @@ import type {
   SpaceId,
   TaskCreateIntentFields,
 } from "@inkade/core";
+import { resolveUserTimeZone } from "../../features/tasks/agenda/agenda-timezone.ts";
 import { resolveTaskComposerIntent } from "../../features/tasks/composer/task-composer-intent.ts";
 import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
 import type { QuickCaptureFormValues } from "./quick-capture-types.ts";
@@ -48,7 +49,6 @@ export function resolveQuickCaptureTaskIntent(input: QuickCaptureTaskIntentInput
 }
 
 export interface BuildQuickCaptureTaskInputOptions extends QuickCaptureTaskIntentInput {
-  readonly fallbackTitle: string;
   readonly descriptionMarkdown: string;
   readonly bodyMarkdown: string;
   readonly tagsText: string;
@@ -90,7 +90,7 @@ export function buildQuickCaptureTaskPayload(
   options: BuildQuickCaptureTaskInputOptions,
 ): QuickCaptureTaskCreatePayload {
   const intent = resolveQuickCaptureTaskIntent(options);
-  const title = intent.title.trim() || options.values.title.trim() || options.fallbackTitle;
+  const title = intent.title.trim() || options.values.title.trim();
   const tags = unionTags(intent.fields.tags, parseCaptureTags(options.tagsText, options.bodyMarkdown));
   return {
     title,
@@ -102,6 +102,7 @@ export function buildQuickCaptureTaskPayload(
       ...(tags.length > 0 ? { tags } : {}),
       parseQuickSyntax: false,
       referenceDate: options.values.scheduledDate.trim() || options.referenceDate,
+      timezone: resolveUserTimeZone(),
     },
   };
 }

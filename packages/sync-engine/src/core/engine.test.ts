@@ -3802,4 +3802,284 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       await engine.stop();
     }
   });
+
+  test("F-P1-11: cross-clientId in_flight prose.patch does not chain/rewrite base and triggers server conflict", async () => {
+    const replica = new MemoryReplicaStore("ns_cross_client_eng");
+    const outbox = new MemoryOutboxStore("ns_cross_client_eng");
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FZ1");
+    const baseMd = "# Doc\n\nBase body\n";
+    const tabAMd = "# Doc\n\nTab A body\n";
+    const tabBMd = "# Doc\n\nTab B body\n";
+
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: SPC_A,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-07T00:00:00.000Z",
+          data: makeDocRecord(docId, { version: 1, contentMarkdown: baseMd }),
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 1, lastChecksumAt: 99_999 }),
+    );
+
+    let pushCount = 0;
+    const pushedBaseVersions: number[] = [];
+    const transport = createMockTransport({
+      push: (req) => {
+        pushCount += 1;
+        const m = req.mutations[0]!;
+        if (m.op.op === "prose.patch") pushedBaseVersions.push(m.op.baseVersion);
+        if (pushCount === 1) {
+          return Promise.resolve().then(async () => {
+            await enqueueWithCompaction(outbox, {
+              clientId: "cli_tab_b",
+              nowIso: "2026-12-07T00:00:01.000Z",
+              nowMs: 5_001,
+              op: {
+                op: "prose.patch",
+                documentId: docId,
+                baseVersion: 1,
+                baseContentSha256: sha256Hex(baseMd),
+                contentMarkdown: tabBMd,
+                contentSha256: sha256Hex(tabBMd),
+                referencedAttachmentIds: [],
+              },
+            });
+            return {
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: "evt_epoch1",
+              serverCurrentSeq: 2,
+              results: [
+                {
+                  mutationId: m.mutationId,
+                  status: "applied" as const,
+                  canonicalEntityId: docId,
+                  newVersion: 2,
+                  syncSeq: 2,
+                  entity: makeDocRecord(docId, { version: 2, contentMarkdown: tabAMd }),
+                },
+              ],
+              workspaceSchemaVersion: 1,
+            };
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 2,
+          results: [
+            {
+              mutationId: m.mutationId,
+              status: "conflict" as const,
+              canonicalEntityId: docId,
+              conflict: {
+                reason: "version_conflict" as const,
+                baseVersion: 1,
+                serverVersion: 2,
+                ancestorMarkdown: baseMd,
+                serverMarkdown: tabAMd,
+                localMarkdown: tabBMd,
+              },
+            },
+          ],
+          workspaceSchemaVersion: 1,
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_cross_client_eng",
+      clientId: "cli_tab_a",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 5_000,
+    });
+    await engine.start();
+    await engine.enqueueMutation({
+      op: "prose.patch",
+      documentId: docId,
+      baseVersion: 1,
+      baseContentSha256: sha256Hex(baseMd),
+      contentMarkdown: tabAMd,
+      contentSha256: sha256Hex(tabAMd),
+      referencedAttachmentIds: [],
+    });
+    await engine.syncNow();
+
+    expect(pushCount).toBe(2);
+    expect(pushedBaseVersions).toEqual([1, 1]);
+    const conflicts = await outbox.listMutations({ status: "conflict" });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.derivedFromMutationId).toBeNull();
+    expect((await replica.getEntity("document", docId))?.data).toMatchObject({
+      contentMarkdown: tabAMd,
+    });
+    await engine.stop();
+  });
+
+  test("F-P2-25: checksum repair overwrites ahead local sync_seq and triggers rebootstrap if drift persists", async () => {
+    const replica = new MemoryReplicaStore("ns_chk_fp225");
+    const outbox = new MemoryOutboxStore("ns_chk_fp225");
+    const docTruth = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FZ2", {
+      title: "Server Truth",
+      version: 2,
+    });
+    const staleLocal = makeDocRecord(docTruth.id, { title: "Stale Ahead", version: 9 });
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${docTruth.id}`,
+          entityType: "document",
+          entityId: docTruth.id,
+          spaceId: SPC_A,
+          scopeRootType: "document",
+          scopeRootId: docTruth.id,
+          syncSeq: 50,
+          version: 9,
+          updatedAt: staleLocal.updatedAt,
+          data: staleLocal,
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 50, lastChecksumAt: 0 }),
+    );
+    const serverChk = computeSyncEntityChecksum(docTruth.id, 12);
+    const transport = createMockTransport({
+      checksums: () =>
+        Promise.resolve({
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          stale: false,
+          buckets: [
+            {
+              entityType: "document",
+              bucket: serverChk.bucket,
+              count: 1,
+              hashHiSum: serverChk.hashHi,
+              hashLoSum: serverChk.hashLo,
+            },
+          ],
+        }),
+      pull: (req) =>
+        Promise.resolve({
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          workspaceSchemaVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          scopeHash: "scope_1",
+          entries: req.bucketFilter
+            ? [
+                {
+                  entityType: "document",
+                  entityId: docTruth.id,
+                  op: "put",
+                  syncSeq: 12,
+                  spaceId: SPC_A,
+                  scopeRootType: "document",
+                  scopeRootId: docTruth.id,
+                  data: docTruth,
+                },
+              ]
+            : [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 12,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
+        }),
+    });
+    const engine = new SyncEngine({
+      namespace: "ns_chk_fp225",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 20 * 60 * 1000,
+    });
+    await engine.start();
+    const repairedRes = await engine.verifyAndRepairReplica();
+    expect(repairedRes.repaired).toBe(true);
+    expect(repairedRes.rebootstrapped).toBeUndefined();
+    const afterAuth = await replica.getEntity("document", docTruth.id);
+    expect(afterAuth?.syncSeq).toBe(12);
+    expect((afterAuth?.data as { title?: string }).title).toBe("Server Truth");
+    await engine.stop();
+
+    // Persistent drift (bucket pull returns wrong syncSeq) must rebootstrap instead of lying repaired: true
+    const r2 = new MemoryReplicaStore("ns_chk_fp225_reboot");
+    const o2 = new MemoryOutboxStore("ns_chk_fp225_reboot");
+    await r2.applyEntriesMonotonic([], [], makeReadyMeta({ lastSeq: 10, lastChecksumAt: 0 }));
+    const driftTransport = createMockTransport({
+      checksums: () =>
+        Promise.resolve({
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          stale: false,
+          buckets: [
+            {
+              entityType: "document",
+              bucket: serverChk.bucket,
+              count: 1,
+              hashHiSum: serverChk.hashHi,
+              hashLoSum: serverChk.hashLo,
+            },
+          ],
+        }),
+      pull: (req) =>
+        Promise.resolve({
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          workspaceSchemaVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          scopeHash: "scope_1",
+          entries: req.bucketFilter
+            ? []
+            : [
+                {
+                  entityType: "document",
+                  entityId: docTruth.id,
+                  op: "put",
+                  syncSeq: 12,
+                  spaceId: SPC_A,
+                  scopeRootType: "document",
+                  scopeRootId: docTruth.id,
+                  data: docTruth,
+                },
+              ],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 12,
+          bootstrapStartSeq: null,
+          rebootstrapRequired: false,
+          rebootstrapReason: null,
+        }),
+    });
+    const engine2 = new SyncEngine({
+      namespace: "ns_chk_fp225_reboot",
+      replicaStore: r2,
+      outboxStore: o2,
+      transport: driftTransport,
+      now: () => 20 * 60 * 1000,
+    });
+    await engine2.start();
+    const rebootRes = await engine2.verifyAndRepairReplica();
+    expect(rebootRes.repaired).toBe(false);
+    expect(rebootRes.rebootstrapped).toBe(true);
+    await engine2.stop();
+  });
 });

@@ -13,6 +13,7 @@ import {
 } from "@inkade/core/pure";
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
+import { canCoalesceProsePatch } from "./compactor.ts";
 import { derivePartitionKey } from "./partitioner.ts";
 
 export interface RedirectAliasOutcome {
@@ -286,7 +287,11 @@ export async function settleRedirectedInTx(
       m.mutationId !== existingPendingUpdateInCanonical.mutationId &&
       m.status === "pending" &&
       rewrittenOp.op === SYNC_OP_NAMES.byKey.ProsePatch &&
-      rewrittenOp.documentId === canonicalId
+      rewrittenOp.documentId === canonicalId &&
+      canCoalesceProsePatch(existingPendingUpdateInCanonical, {
+        clientId: m.clientId,
+        op: rewrittenOp,
+      })
     ) {
       const mergedRefs = [
         ...new Set([
@@ -305,10 +310,19 @@ export async function settleRedirectedInTx(
       continue;
     }
 
+    const nonCoalescablePendingDeps =
+      existingPendingUpdateInCanonical &&
+      m.mutationId !== existingPendingUpdateInCanonical.mutationId &&
+      m.status === "pending" &&
+      rewrittenOp.op === SYNC_OP_NAMES.byKey.ProsePatch &&
+      rewrittenOp.documentId === canonicalId
+        ? [...new Set([...nextDependsOn, existingPendingUpdateInCanonical.mutationId])]
+        : nextDependsOn;
+
     await tx.putMutation({
       ...m,
       partitionKey: nextPartitionKey,
-      dependsOn: nextDependsOn,
+      dependsOn: nonCoalescablePendingDeps,
       derivedFromMutationId: nextDerived,
       op: rewrittenOp,
       updatedAt: nowIso,

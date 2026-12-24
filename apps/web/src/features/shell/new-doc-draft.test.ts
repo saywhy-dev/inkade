@@ -22,6 +22,7 @@ import {
   resolveDefaultWritableSpaceId,
   writeStoredNewDocDraft,
 } from "./new-doc-draft.ts";
+import { buildCreateDocumentInputFromDraft } from "./new-doc-input.ts";
 import {
   drainPendingNewDocCrashSnapshotsToOutbox,
   enqueueOfflineCreateDocumentDraft,
@@ -42,6 +43,7 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
     harness = installWebDomHarness({ locale: "en-US" });
     const scope = "http://localhost:3456";
     const spaceId = asSpaceId("spc_research");
+    setStoredBearerToken("tok_sf_test");
 
     writeStoredNewDocDraft(scope, {
       draftKey: "draft_sf_1",
@@ -76,9 +78,9 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
       },
     } as unknown as SyncEngine;
 
-    const p1 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
-    const p2 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
-    const p3 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine);
+    const p1 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, "tok_sf_test");
+    const p2 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, "tok_sf_test");
+    const p3 = drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, "tok_sf_test");
     releaseEnqueue();
 
     const results = await Promise.all([p1, p2, p3]);
@@ -438,5 +440,18 @@ describe("new-doc-draft offline queue owner scope (fail-closed replay)", () => {
     });
     const ownedCandidate = candidates.find((c) => c.id === "draft:draft_owned_1");
     expect(ownedCandidate?.ownerKey).toBe(expectedAliceOwnerKey);
+  });
+
+  it("F-P1-02: buildCreateDocumentInputFromDraft preserves cleanBody for outline docs", () => {
+    const built = buildCreateDocumentInputFromDraft({
+      spaceId: asSpaceId("spc_research"),
+      kind: "outline",
+      title: "My Outline",
+      contentMarkdown: "- First bullet\n  - Nested bullet",
+      tags: ["outline"],
+      properties: null,
+    });
+    expect(built.kind).toBe("outline");
+    expect(built.contentMarkdown).toBe("- First bullet\n  - Nested bullet");
   });
 });

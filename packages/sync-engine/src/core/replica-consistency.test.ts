@@ -829,6 +829,31 @@ describe("shared replica consistency core (M3-01a registry-driven)", () => {
       expect(stored?.syncSeq).toBe(10);
     }
   });
+
+  test("F-P2-25: authoritative apply overwrites local entries with higher syncSeq/version identically on Memory and SQLite", async () => {
+    const bundles = await createBundles(uniqueNamespace("authoritative"));
+    for (const bundle of bundles) {
+      await bundle.store.applyEntriesMonotonic([
+        makeEntity("document", "doc_auth", 50, 5, { title: "stale-ahead" }, "document", "doc_auth"),
+      ]);
+      const skipped = await bundle.store.applyEntriesMonotonic([
+        makeEntity("document", "doc_auth", 12, 3, { title: "server-truth" }, "document", "doc_auth"),
+      ]);
+      expect(skipped.skippedStaleCount, bundle.name).toBe(1);
+      const forced = await bundle.store.applyEntriesMonotonic(
+        [makeEntity("document", "doc_auth", 12, 3, { title: "server-truth" }, "document", "doc_auth")],
+        undefined,
+        undefined,
+        { authoritative: true },
+      );
+      expect(forced.skippedStaleCount, bundle.name).toBe(0);
+      expect(forced.appliedCount, bundle.name).toBe(1);
+      const stored = await bundle.store.getEntity("document", "doc_auth");
+      expect((stored?.data as { title?: string }).title, bundle.name).toBe("server-truth");
+      expect(stored?.syncSeq, bundle.name).toBe(12);
+      expect(stored?.version, bundle.name).toBe(3);
+    }
+  });
 });
 
 describe("pull watermark admission guard", () => {

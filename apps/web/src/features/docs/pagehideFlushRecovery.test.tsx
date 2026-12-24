@@ -89,6 +89,12 @@ import {
   writeStoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
 import {
+  clearConflictedEmergencyDraftMarker,
+  readConflictedEmergencyDraftMarker,
+  writeConflictedEmergencyDraftMarker,
+} from "./emergency-draft-markers.ts";
+import { useEmergencyDraftOutboxAckCleanup } from "./emergency-draft-replay.ts";
+import {
   type DocumentConflictState,
   useDocumentDetailMutations,
 } from "./useDocumentDetailMutations.ts";
@@ -1190,5 +1196,116 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, docId, secondSnapshot),
     ).toBe(true);
     expect(readStoredEmergencyArticleDraft(workspaceScope, docId)).toBeNull();
+  });
+
+  it("F-P2-18: clears emergency draft and conflict marker after outbox ack matches replica, keeps draft on mismatch", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const docId = asDocumentId("doc_pagehide_ack_cleanup");
+    const workspaceScope = "https://ack-cleanup.test";
+    const replicaStore = new MemoryReplicaStore("ns_ack_cleanup");
+    const outboxStore = new MemoryOutboxStore("ns_ack_cleanup");
+    const deltaListeners = new Set<(event: { readonly upserts: readonly { readonly entityType: string; readonly entityId: string }[] }) => void>();
+    const stateListeners = new Set<(state: { readonly pendingCount: number; readonly inFlightCount: number }) => void>();
+    const fakeEngine = {
+      getState: () => ({ pendingCount: 1, inFlightCount: 0 }),
+      subscribeReplicaDelta: (listener: (event: { readonly upserts: readonly { readonly entityType: string; readonly entityId: string }[] }) => void) => {
+        deltaListeners.add(listener);
+        return () => deltaListeners.delete(listener);
+      },
+      subscribe: (listener: (state: { readonly pendingCount: number; readonly inFlightCount: number }) => void) => {
+        stateListeners.add(listener);
+        return () => stateListeners.delete(listener);
+      },
+    } as unknown as SyncEngine;
+
+    writeStoredEmergencyArticleDraft(workspaceScope, {
+      documentId: docId,
+      baseVersion: 1,
+      cleanMarkdown: "base",
+      contentMarkdown: "Synced body",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    writeConflictedEmergencyDraftMarker(workspaceScope, {
+      documentId: docId,
+      baseVersion: 1,
+      serverDoc: makeTestDoc({ id: docId, version: 1, contentMarkdown: "base" }),
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+
+    function AckProbe() {
+      useEmergencyDraftOutboxAckCleanup({
+        documentId: docId,
+        workspaceScope,
+        engine: fakeEngine,
+        replicaStore,
+        outboxStore,
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<AckProbe />, {
+      container: harness.container,
+      client: createTestInkadeClient(),
+    });
+    try {
+      // Mismatched replica body must retain both draft and conflict marker
+      await replicaStore.applyEntriesMonotonic([
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: asDocumentId("spc_1") as never,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 2,
+          version: 2,
+          updatedAt: "2026-12-20T00:01:00.000Z",
+          data: makeTestDoc({
+            id: docId,
+            title: "Doc",
+            version: 2,
+            contentMarkdown: "# Doc\n\nDifferent server body",
+          }),
+        },
+      ]);
+      for (const l of deltaListeners) l({ upserts: [{ entityType: "document", entityId: docId }] });
+      for (const l of stateListeners) l({ pendingCount: 0, inFlightCount: 0 });
+      await Bun.sleep(20);
+      expect(readStoredEmergencyArticleDraft(workspaceScope, docId)?.contentMarkdown).toBe(
+        "Synced body",
+      );
+      expect(readConflictedEmergencyDraftMarker(workspaceScope, docId)).not.toBeNull();
+
+      // Matching replica body (with H1 stripped) clears both emergency draft and conflict marker
+      await replicaStore.applyEntriesMonotonic([
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: asDocumentId("spc_1") as never,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 3,
+          version: 3,
+          updatedAt: "2026-12-20T00:02:00.000Z",
+          data: makeTestDoc({
+            id: docId,
+            title: "Doc",
+            version: 3,
+            contentMarkdown: "# Doc\n\nSynced body",
+          }),
+        },
+      ]);
+      for (const l of deltaListeners) l({ upserts: [{ entityType: "document", entityId: docId }] });
+      await waitForCondition(
+        () =>
+          readStoredEmergencyArticleDraft(workspaceScope, docId) === null &&
+          readConflictedEmergencyDraftMarker(workspaceScope, docId) === null,
+        { label: "outbox ack cleanup cleared matched emergency draft and marker" },
+      );
+    } finally {
+      clearConflictedEmergencyDraftMarker(workspaceScope, docId);
+      await handle.unmount();
+    }
   });
 });

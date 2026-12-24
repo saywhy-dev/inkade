@@ -48,6 +48,7 @@ export interface UseQuickCaptureAttachmentsParams {
   readonly defaultWritableSpaceId: SpaceId;
   readonly expandInFlightRef: React.MutableRefObject<boolean>;
   readonly navigation: ReturnType<typeof useAppNavigation>;
+  readonly clearDraft?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -181,6 +182,7 @@ function useSinglePdfStudyImport(params: {
   readonly navigation: ReturnType<typeof useAppNavigation>;
   readonly onClose: () => void;
   readonly clearAttachments: () => void;
+  readonly clearDraft?: (() => void) | undefined;
 }) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -188,7 +190,7 @@ function useSinglePdfStudyImport(params: {
   const [importingPdf, setImportingPdf] = useState(false);
   const {
     singlePdfCandidate, fileMapRef, getValues, defaultInboxSpaceId,
-    defaultWritableSpaceId, expandInFlightRef, navigation, onClose, clearAttachments,
+    defaultWritableSpaceId, expandInFlightRef, navigation, onClose, clearAttachments, clearDraft,
   } = params;
 
   const importSinglePdfAsStudy = useCallback(async (): Promise<void> => {
@@ -206,7 +208,8 @@ function useSinglePdfStudyImport(params: {
         ...inkadeInvalidations.documentChanged(queryClient, { documentId: res.document.id, kind: res.document.kind }),
         ...inkadeInvalidations.pdfAssetChanged(queryClient, { assetId: res.asset.id, documentId: res.document.id }),
       ]);
-      clearQuickCaptureDraft();
+      if (clearDraft) clearDraft();
+      else clearQuickCaptureDraft();
       clearAttachments();
       if (res.asset.pageCount === 0) {
         inkadeNotifier.success(t("pdfStudy.uploadPdfProcessingToast"));
@@ -221,7 +224,7 @@ function useSinglePdfStudyImport(params: {
     } finally {
       setImportingPdf(false);
     }
-  }, [clearAttachments, client, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, fileMapRef, getValues, importingPdf, navigation, onClose, queryClient, singlePdfCandidate, t]);
+  }, [clearAttachments, clearDraft, client, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, fileMapRef, getValues, importingPdf, navigation, onClose, queryClient, singlePdfCandidate, t]);
 
   return { importingPdf, importSinglePdfAsStudy };
 }
@@ -269,7 +272,8 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
       updateItems((prev) => prev.filter((item) => !missing.has(item.localId)));
     },
     onRecovered: () => {
-      clearQuickCaptureDraft();
+      if (params.clearDraft) params.clearDraft();
+      else clearQuickCaptureDraft();
       clearAttachments();
       params.onClose();
     },
@@ -324,6 +328,7 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
     navigation: params.navigation,
     onClose: params.onClose,
     clearAttachments,
+    clearDraft: params.clearDraft,
   });
 
   return {

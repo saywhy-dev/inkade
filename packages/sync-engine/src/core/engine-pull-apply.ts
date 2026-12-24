@@ -11,6 +11,7 @@ import {
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core/pure";
 import type {
+  ApplyEntriesMonotonicOptions,
   EntityDeleteRef,
   ReplicaSyncMeta,
   StoredSyncEntity,
@@ -48,15 +49,19 @@ export interface HydratePullEntriesOptions {
    * Entries at or below it are stale replays of already superseded changes.
    */
   readonly appliedSeqFloor?: number | null | undefined;
+  /** Bypass stale-delete and watermark guards for server-authoritative checksum repair pulls. */
+  readonly authoritative?: boolean | undefined;
 }
 
 async function collectDeletePullEntry(
   ctx: EngineRuntimeContext,
   entry: Extract<SyncPullEntityRecord, { op: "del" }>,
   collectors: PullHydrationCollectors,
+  authoritative?: boolean,
 ): Promise<void> {
   const existing = await ctx.replicaStore.getEntity(entry.entityType, entry.entityId);
   if (
+    !authoritative &&
     existing &&
     entry.syncSeq > 0 &&
     existing.syncSeq > 0 &&
@@ -422,11 +427,14 @@ export async function hydratePullEntries(
     if (!isKnownSyncEntityType(entry.entityType)) {
       throw new UnknownSyncEntityTypeError(entry.entityType, entry.entityId);
     }
-    if (isReplicaEntrySupersededByPullWatermark(entry.syncSeq, options?.appliedSeqFloor)) {
+    if (
+      !options?.authoritative &&
+      isReplicaEntrySupersededByPullWatermark(entry.syncSeq, options?.appliedSeqFloor)
+    ) {
       continue;
     }
     if (entry.op === SYNC_CHANGELOG_OPS.byKey.Del) {
-      await collectDeletePullEntry(ctx, entry, collectors);
+      await collectDeletePullEntry(ctx, entry, collectors, options?.authoritative);
       continue;
     }
     await hydratePutPullEntry(ctx, entry, nowIso, collectors);
@@ -509,12 +517,15 @@ export async function applyHydratedPullBatch(
   ctx: EngineRuntimeContext,
   hydrated: EngineHydratedPullBatch,
   metaUpdate?: Partial<ReplicaSyncMeta>,
-): Promise<void> {
+  options?: ApplyEntriesMonotonicOptions,
+): Promise<{ readonly skippedStaleCount: number }> {
   let searchDeletes = [...hydrated.searchDeletes];
   let searchUpserts = [...hydrated.searchUpserts];
+  let skippedStaleCount = 0;
   await applyWithQuotaDegradation(ctx, async () => {
     searchDeletes = [...hydrated.searchDeletes];
     searchUpserts = [...hydrated.searchUpserts];
+    skippedStaleCount = 0;
     // Replica application, baseline reads, and baseline reconciliation share the outbox lane so
     // concurrent enqueueMutationWithProjection writes never lose confirmedBaselines updates or
     // interleave with SQLite/IDB transactions. Staying inside the degradation wrapper keeps every
@@ -523,14 +534,20 @@ export async function applyHydratedPullBatch(
       const preMeta = await ctx.replicaStore.getMeta();
       const dirtyBaselines = readConfirmedBaselines(preMeta);
       const dirtyKeys = Object.keys(dirtyBaselines);
-      await ctx.replicaStore.applyEntriesMonotonic(hydrated.puts, hydrated.deletes, metaUpdate);
+      const applyRes = await ctx.replicaStore.applyEntriesMonotonic(
+        hydrated.puts,
+        hydrated.deletes,
+        metaUpdate,
+        options,
+      );
+      skippedStaleCount = applyRes.skippedStaleCount;
       if (dirtyKeys.length === 0) return;
       const affectedRefs: EntityTargetRef[] = [];
       const baselineUpdates = new Map<string, ConfirmedBaselineSlot>();
       for (const put of hydrated.puts) {
         const slot = dirtyBaselines[put.key];
         if (slot === undefined) continue;
-        if (slot.kind === "present" && put.syncSeq < slot.entity.syncSeq) continue;
+        if (!options?.authoritative && slot.kind === "present" && put.syncSeq < slot.entity.syncSeq) continue;
         affectedRefs.push({ entityType: put.entityType, entityId: put.entityId });
         baselineUpdates.set(put.key, { kind: "present", entity: put });
       }
@@ -568,6 +585,7 @@ export async function applyHydratedPullBatch(
       }
     }
   }
+  return { skippedStaleCount };
 }
 
 export async function handleAuthError(

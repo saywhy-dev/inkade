@@ -982,4 +982,36 @@ describe("settleRejectedInTx", () => {
     });
     expect((await bOutbox.getMutation("mut_custom_top"))?.status).toBe("pending");
   });
+
+  test("F-P1-11: settleRedirectedInTx keeps cross-clientId prose.patch separate with dependsOn", async () => {
+    const outbox = new MemoryOutboxStore("rebase_redirect_cross_client");
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD1");
+    const canonicalDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FD2");
+    const src = mutation("mut_redir_x_src", 1, docPatch(docId, { title: "src" }));
+    const existingCanonical = {
+      ...mutation("mut_redir_x_canon", 2, prosePatch(canonicalDocId, "tab A body", 5)),
+      clientId: "tab_a",
+    };
+    const crossClientIncoming = {
+      ...mutation("mut_redir_x_in", 3, prosePatch(docId, "tab B body", 5)),
+      clientId: "tab_b",
+    };
+    await outbox.enqueue(src);
+    await outbox.enqueue(existingCanonical);
+    await outbox.enqueue(crossClientIncoming);
+    await withTx(outbox, async (tx) => {
+      await settleRedirectedInTx(
+        tx,
+        await tx.getAllMutations(),
+        src,
+        { mutationId: src.mutationId, status: "redirected", canonicalEntityId: canonicalDocId },
+        "2026-12-07T00:02:03.000Z",
+      );
+    });
+    const keptCanonical = await outbox.getMutation("mut_redir_x_canon");
+    const keptIncoming = await outbox.getMutation("mut_redir_x_in");
+    expect(keptCanonical?.op).toMatchObject({ contentMarkdown: "tab A body" });
+    expect(keptIncoming?.op).toMatchObject({ documentId: canonicalDocId, contentMarkdown: "tab B body" });
+    expect(keptIncoming?.dependsOn).toContain("mut_redir_x_canon");
+  });
 });

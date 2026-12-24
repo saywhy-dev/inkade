@@ -679,6 +679,7 @@ export const enUSCommon = {
     passwordMinLength: "Password must be at least {{min}} characters",
     urlInvalid: "Please enter a valid URL starting with http:// or https://",
     numberRange: "Please enter a number between {{min}} and {{max}}",
+    maxLength: "Must be at most {{max}} characters",
   },
   desktop: {
     quickCaptureTitle: "Quick Capture",

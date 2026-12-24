@@ -13,6 +13,7 @@ import {
   type SyncChecksumBucket,
 } from "@inkade/core";
 import type {
+  ApplyEntriesMonotonicOptions,
   ApplyEntriesMonotonicResult,
   AtomicSyncWriteTxContext,
   EntityDeleteRef,
@@ -475,6 +476,7 @@ async function applyEntriesMonotonicInTx(
   entries: readonly (StoredSyncEntity | ReplicaQueryEntity)[],
   deletes?: readonly EntityDeleteRef[],
   metaUpdate?: Partial<ReplicaSyncMeta>,
+  options?: ApplyEntriesMonotonicOptions,
 ): Promise<ApplyEntriesMonotonicResult> {
   const preload = await preloadApplyContextInTx(tx, entries, metaUpdate !== undefined);
   let appliedCount = 0;
@@ -497,13 +499,13 @@ async function applyEntriesMonotonicInTx(
     const entityKey = makeReplicaEntityKey(entry.entityType, entry.entityId);
     const existingSnapshot = preload.existingByKey.get(entityKey) ?? null;
 
-    if (!shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
+    if (!options?.authoritative && !shouldApplyIncomingReplicaEntity(existingSnapshot, entry)) {
       skippedStaleCount += 1;
       if (entry.entityType === CORE_ENTITY_TYPES.byKey.Document) outlineState.skippedDocIds.add(entry.entityId);
       continue;
     }
 
-    const appliedSeq = resolveAppliedReplicaSyncSeq(entry, existingSnapshot);
+    const appliedSeq = options?.authoritative ? entry.syncSeq : resolveAppliedReplicaSyncSeq(entry, existingSnapshot);
     const normalizedEntry: ReplicaQueryEntity =
       appliedSeq === entry.syncSeq ? entry : { ...entry, syncSeq: appliedSeq };
 
@@ -652,8 +654,8 @@ export function createTxScopedReplicaStore(
   return {
     getEntity: (entityType, entityId) => getReplicaEntityInTx(tx, entityType, entityId),
     listEntities: (entityType, filter) => listReplicaEntitiesInTx(tx, entityType, filter),
-    applyEntriesMonotonic: (entries, deletes, metaUpdate) =>
-      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate),
+    applyEntriesMonotonic: (entries, deletes, metaUpdate, options) =>
+      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate, options),
     deleteByRoot: (entityType, entityId) => deleteReplicaByRootInTx(tx, entityType, entityId),
     deleteEntity: async (entityType, entityId) => {
       await deleteReplicaByRootInTx(tx, entityType, entityId);
@@ -880,10 +882,11 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     entries: readonly (StoredSyncEntity | ReplicaQueryEntity)[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
+    options?: ApplyEntriesMonotonicOptions,
   ): Promise<ApplyEntriesMonotonicResult> {
     await ensureSqliteSyncSchema(this.executor);
     return runInSqliteTransaction(this.executor, (tx) =>
-      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate),
+      applyEntriesMonotonicInTx(tx, entries, deletes, metaUpdate, options),
     );
   }
 

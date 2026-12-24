@@ -1,4 +1,5 @@
-import { asDocumentId, isPlainRecord, type DocumentId } from "@inkade/core";
+import { asDocumentId, isPlainRecord, safeDecodeUriComponent, type DocumentId } from "@inkade/core";
+import { getActiveWorkspaceId } from "../../../lib/api.ts";
 import {
   doesDraftOwnerMatch,
   resolveCurrentDraftOwnerKey,
@@ -10,7 +11,45 @@ import {
 } from "../../../lib/storage.ts";
 
 const EMERGENCY_ARTICLE_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
+const DRAFT_WORKSPACE_SCOPE_MARKER = "@@ws=";
 let nextEmergencyArticleSnapshotSeq = 0;
+
+export function parseDraftStorageScope(scope: string): {
+  readonly baseUrl: string;
+  readonly workspaceId: string | null;
+} {
+  const clean = scope.trim() || "default";
+  const markerIdx = clean.lastIndexOf(DRAFT_WORKSPACE_SCOPE_MARKER);
+  if (markerIdx < 0) return { baseUrl: clean, workspaceId: null };
+  const baseUrl = clean.slice(0, markerIdx).trim() || "default";
+  const rawWs = clean.slice(markerIdx + DRAFT_WORKSPACE_SCOPE_MARKER.length).trim();
+  if (!rawWs) return { baseUrl, workspaceId: null };
+  const decoded = safeDecodeUriComponent(rawWs).trim();
+  return { baseUrl, workspaceId: decoded || rawWs };
+}
+
+export function encodeDraftStorageScope(
+  baseUrlOrScope: string,
+  workspaceId?: string | null,
+): string {
+  const parsed = parseDraftStorageScope(baseUrlOrScope);
+  const resolvedWs =
+    workspaceId !== undefined ? workspaceId?.trim() || null : parsed.workspaceId;
+  if (!resolvedWs) return parsed.baseUrl;
+  return `${parsed.baseUrl}${DRAFT_WORKSPACE_SCOPE_MARKER}${encodeURIComponent(resolvedWs)}`;
+}
+
+export function resolveEffectiveDraftStorageScope(
+  workspaceScope: string,
+  explicitWorkspaceId?: string | null,
+): string {
+  const parsed = parseDraftStorageScope(workspaceScope);
+  const resolvedWs =
+    explicitWorkspaceId !== undefined
+      ? explicitWorkspaceId
+      : parsed.workspaceId ?? getActiveWorkspaceId();
+  return encodeDraftStorageScope(parsed.baseUrl, resolvedWs);
+}
 
 export interface StoredEmergencyArticleDraft {
   readonly documentId: DocumentId;
@@ -42,14 +81,16 @@ export function isPriorSessionEmergencyDraft(
 }
 
 function emergencyArticleDraftKey(workspaceScope: string, documentId: DocumentId): string {
-  return `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${workspaceScope}:${documentId}`;
+  return `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${resolveEffectiveDraftStorageScope(workspaceScope)}:${documentId}`;
 }
 
 export function normalizeEmergencyArticleDraftForWrite(
   workspaceScope: string,
   draft: StoredEmergencyArticleDraft,
 ): StoredEmergencyArticleDraft {
-  const ownerKey = draft.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
+  const ownerKey =
+    draft.ownerKey?.trim() ||
+    resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl);
   const snapshotId =
     typeof draft.snapshotId === "string" && draft.snapshotId.length > 0
       ? draft.snapshotId
@@ -84,7 +125,12 @@ export function readStoredEmergencyArticleDraft(
   ) {
     return null;
   }
-  if (!doesDraftOwnerMatch(parsed.ownerKey, resolveCurrentDraftOwnerKey(workspaceScope))) {
+  if (
+    !doesDraftOwnerMatch(
+      parsed.ownerKey,
+      resolveCurrentDraftOwnerKey(parseDraftStorageScope(workspaceScope).baseUrl),
+    )
+  ) {
     return null;
   }
   const sessionId = normalizeOptionalSessionId(parsed.sessionId);
@@ -151,13 +197,14 @@ export function listStoredEmergencyArticleDrafts(
   workspaceScope: string,
 ): StoredEmergencyArticleDraft[] {
   if (typeof window === "undefined") return [];
-  const scopePrefix = `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${workspaceScope}:`;
+  const effectiveScope = resolveEffectiveDraftStorageScope(workspaceScope);
+  const scopePrefix = `${EMERGENCY_ARTICLE_DRAFT_PREFIX}${effectiveScope}:`;
   const drafts: StoredEmergencyArticleDraft[] = [];
   for (let i = 0; i < window.localStorage.length; i += 1) {
     const key = window.localStorage.key(i);
     if (!key || !key.startsWith(scopePrefix)) continue;
     const docId = asDocumentId(key.slice(scopePrefix.length));
-    const draft = readStoredEmergencyArticleDraft(workspaceScope, docId);
+    const draft = readStoredEmergencyArticleDraft(effectiveScope, docId);
     if (draft) drafts.push(draft);
   }
   return drafts;

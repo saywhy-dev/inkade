@@ -202,6 +202,7 @@ export function WorkspaceSwitcher({
     if (
       syncSnapshot &&
       (syncSnapshot.pendingCount > 0 ||
+        syncSnapshot.inFlightCount > 0 ||
         syncSnapshot.conflictCount > 0 ||
         syncSnapshot.deadLetterCount > 0)
     ) {

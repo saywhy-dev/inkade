@@ -1,4 +1,5 @@
 import type { CreateTaskInput, SpaceId } from "@inkade/core";
+import { resolveUserTimeZone } from "../../features/tasks/agenda/agenda-timezone.ts";
 import { resolveTaskComposerIntent } from "../../features/tasks/composer/task-composer-intent.ts";
 
 export interface ResolveCommandTodoIntentInput {
@@ -45,5 +46,6 @@ export function buildCommandTodoCreateInput(input: ResolveCommandTodoIntentInput
     ...(fields.tags.length > 0 ? { tags: [...fields.tags] } : {}),
     parseQuickSyntax: false,
     referenceDate: input.todayDate,
+    timezone: resolveUserTimeZone(),
   };
 }

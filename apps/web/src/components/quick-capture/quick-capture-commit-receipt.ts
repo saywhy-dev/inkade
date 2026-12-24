@@ -143,10 +143,12 @@ export async function finalizeCaptureCommit(params: {
   readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly copyText?: ((text: string) => Promise<boolean>) | undefined;
   readonly clearAttachments?: (() => void) | undefined;
+  readonly clearDraft?: (() => void) | undefined;
   readonly onClose: () => void;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }): Promise<void> {
-  clearQuickCaptureDraft();
+  if (params.clearDraft) params.clearDraft();
+  else clearQuickCaptureDraft();
   params.clearAttachments?.();
   params.onClose();
   if (!params.values.markForAde || !params.result.docId || params.isOffline) return;

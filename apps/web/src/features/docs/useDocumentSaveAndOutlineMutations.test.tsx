@@ -1167,4 +1167,26 @@ describe("ADV-04 overwrite save session resolution and isolation", () => {
       ),
     ).toBeNull();
   });
+
+  it("F-P2-18: isolates emergency article drafts across two workspaces on the same baseUrl", () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_saved_conflict", locale: "en-US" });
+    const scopeA = `${WORKSPACE_SCOPE}@@ws=ws_alpha`;
+    const scopeB = `${WORKSPACE_SCOPE}@@ws=ws_beta`;
+    writeStoredEmergencyArticleDraft(scopeA, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      cleanMarkdown: "base",
+      contentMarkdown: "alpha-body",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    writeStoredEmergencyArticleDraft(scopeB, {
+      documentId: DOCUMENT_ID,
+      baseVersion: 1,
+      cleanMarkdown: "base",
+      contentMarkdown: "beta-body",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+    });
+    expect(readStoredEmergencyArticleDraft(scopeA, DOCUMENT_ID)?.contentMarkdown).toBe("alpha-body");
+    expect(readStoredEmergencyArticleDraft(scopeB, DOCUMENT_ID)?.contentMarkdown).toBe("beta-body");
+  });
 });

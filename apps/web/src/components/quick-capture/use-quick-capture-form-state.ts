@@ -1,5 +1,6 @@
 import {
   clearQuickCaptureDraft,
+  hasQuickCaptureDraftText,
   readQuickCaptureDraft,
   writeQuickCaptureDraft,
 } from "../../features/capture/quick-capture-storage.ts";
@@ -10,7 +11,9 @@ import {
   TASK_PRIORITIES,
   TASK_SCHEDULE_SLOTS,
   type SpaceId,
+  type WorkspaceId,
 } from "@inkade/core";
+import { getActiveWorkspaceId } from "../../lib/api.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -36,6 +39,7 @@ export interface UseQuickCaptureFormStateOptions {
   readonly defaultWritableSpaceId: SpaceId;
   readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
   readonly routePreset?: RouteCapturePreset | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly onPrefillHydrate?: (() => void) | undefined;
 }
 
@@ -115,8 +119,10 @@ export function useQuickCaptureFormState({
   defaultWritableSpaceId,
   setUi,
   routePreset = DEFAULT_ROUTE_PRESET,
+  workspaceId,
   onPrefillHydrate,
 }: UseQuickCaptureFormStateOptions) {
+  const effectiveWorkspaceId = workspaceId !== undefined ? workspaceId : getActiveWorkspaceId();
   const { t } = useInkadeTranslation();
   const schema = useMemo(() => buildQuickCaptureSchema(t), [t]);
   const form = useForm<QuickCaptureFormValues>({
@@ -195,25 +201,51 @@ export function useQuickCaptureFormState({
   const lastPrefillSigRef = useRef("");
   const prevDefaultWritableRef = useRef<SpaceId>(defaultWritableSpaceId);
   const prevDefaultInboxRef = useRef<SpaceId>(defaultInboxSpaceId);
+  const prevWorkspaceIdRef = useRef<WorkspaceId | string | null>(effectiveWorkspaceId);
+  const suppressedValuesSigRef = useRef<string | null>(null);
   const prefillSignature = getPrefillSignature(prefill);
+  const persistDraft = useCallback(
+    (values: QuickCaptureFormValues): void => {
+      const sig = JSON.stringify(toStoredDraft(values));
+      if (suppressedValuesSigRef.current !== null && sig === suppressedValuesSigRef.current) {
+        return;
+      }
+      suppressedValuesSigRef.current = null;
+      writeQuickCaptureDraft(toStoredDraft(values), effectiveWorkspaceId);
+    },
+    [effectiveWorkspaceId],
+  );
+  const persistDraftDebounced = useDebounceCallback(persistDraft, QUICK_CAPTURE_DRAFT_DEBOUNCE_MS);
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
       lastPrefillSigRef.current = "";
       prevDefaultWritableRef.current = defaultWritableSpaceId;
       prevDefaultInboxRef.current = defaultInboxSpaceId;
+      prevWorkspaceIdRef.current = effectiveWorkspaceId;
       return;
     }
     const opening = !wasOpenRef.current;
+    const prevWorkspaceId = prevWorkspaceIdRef.current;
+    const workspaceChanged = prevWorkspaceId !== effectiveWorkspaceId;
+    const workspaceSwitched =
+      workspaceChanged &&
+      ((prevWorkspaceId !== null && effectiveWorkspaceId !== null) ||
+        !hasQuickCaptureDraftText(getValues()));
     const prefillChanged = prefillSignature !== lastPrefillSigRef.current && hasPrefillContent(prefill);
     wasOpenRef.current = true;
     lastPrefillSigRef.current = prefillSignature;
-    if (opening || prefillChanged) {
+    prevWorkspaceIdRef.current = effectiveWorkspaceId;
+    if (opening || prefillChanged || workspaceSwitched) {
+      if (workspaceSwitched) {
+        persistDraftDebounced.cancel();
+      }
+      suppressedValuesSigRef.current = null;
       prevDefaultWritableRef.current = defaultWritableSpaceId;
       prevDefaultInboxRef.current = defaultInboxSpaceId;
       const withPrefill = hasPrefillContent(prefill);
       if (withPrefill) prefillHydrateRef.current?.();
-      const restored = withPrefill ? null : readQuickCaptureDraft();
+      const restored = withPrefill ? null : readQuickCaptureDraft(effectiveWorkspaceId);
       const init = resolveInitialQuickCaptureDraft(prefill, defaultWritableSpaceId, routePresetRef.current, restored);
       reset(init.formValues);
       setUi({
@@ -242,15 +274,15 @@ export function useQuickCaptureFormState({
           : prev,
       );
     }
-  }, [open, prefill, prefillSignature, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset, form, getValues, setValue]);
-
-  const persistDraft = useCallback((values: QuickCaptureFormValues): void => {
-    writeQuickCaptureDraft(toStoredDraft(values));
-  }, []);
-  const persistDraftDebounced = useDebounceCallback(persistDraft, QUICK_CAPTURE_DRAFT_DEBOUNCE_MS);
+  }, [open, prefill, prefillSignature, effectiveWorkspaceId, defaultInboxSpaceId, defaultWritableSpaceId, persistDraftDebounced, setUi, reset, form, getValues, setValue]);
 
   useEffect(() => {
     if (!open) return;
+    const sig = JSON.stringify(toStoredDraft(watchedValues));
+    if (suppressedValuesSigRef.current !== null) {
+      if (sig === suppressedValuesSigRef.current) return;
+      suppressedValuesSigRef.current = null;
+    }
     persistDraftDebounced(watchedValues);
   }, [open, persistDraftDebounced, watchedValues]);
 
@@ -266,11 +298,20 @@ export function useQuickCaptureFormState({
     [persistDraftDebounced],
   );
 
-  const discardDraft = useCallback(() => {
-    // Cancel any queued persist before clearing storage/fields so the close-path flush cannot
-    // resurrect the discarded draft from a stale debounced payload.
+  const suppressDraftForValues = useCallback((values: QuickCaptureFormValues) => {
+    suppressedValuesSigRef.current = JSON.stringify(toStoredDraft(values));
+  }, []);
+
+  const clearDraftAfterCommit = useCallback(() => {
+    // Cancel any queued persist and suppress the current snapshot so closing/unmounting within
+    // the 400ms debounce window can never write the just-submitted draft back to storage.
     persistDraftDebounced.cancel();
-    clearQuickCaptureDraft();
+    suppressedValuesSigRef.current = JSON.stringify(toStoredDraft(getValues()));
+    clearQuickCaptureDraft(effectiveWorkspaceId);
+  }, [effectiveWorkspaceId, getValues, persistDraftDebounced]);
+
+  const discardDraft = useCallback(() => {
+    clearDraftAfterCommit();
     const init = resolveInitialQuickCaptureDraft(
       null,
       defaultWritableSpaceId,
@@ -278,11 +319,20 @@ export function useQuickCaptureFormState({
       null,
     );
     reset(init.formValues);
+    suppressDraftForValues(init.formValues);
     setUi({
       ...INITIAL_CAPTURE_UI,
       ingestSpaceId: defaultInboxSpaceId,
     });
-  }, [defaultInboxSpaceId, defaultWritableSpaceId, persistDraftDebounced, reset, setUi]);
+  }, [clearDraftAfterCommit, defaultInboxSpaceId, defaultWritableSpaceId, reset, setUi, suppressDraftForValues]);
 
-  return { form, watchedValues, setValue, getValues, discardDraft };
+  return {
+    form,
+    watchedValues,
+    setValue,
+    getValues,
+    clearDraftAfterCommit,
+    suppressDraftForValues,
+    discardDraft,
+  };
 }

@@ -294,6 +294,7 @@ export interface VerifyReplicaResult {
   readonly syncEpoch: string;
   readonly driftedBuckets: number;
   readonly repaired: boolean;
+  readonly rebootstrapped?: boolean | undefined;
 }
 
 export type SyncEngineOperationErrorCode =

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { asProjectId, asSpaceId } from "@inkade/core";
+import { resolveUserTimeZone } from "../agenda/agenda-timezone.ts";
 import { buildQuickCaptureTaskPayload } from "../../../components/quick-capture/quick-capture-task-intent.ts";
 import { buildCommandTodoCreateInput } from "../../../components/command-palette/command-todo-intent.ts";
 import { resolveDailyQuickTaskInput } from "../../daily/daily-task-intent.ts";
@@ -69,7 +70,6 @@ describe("task creation parity across Web surfaces", () => {
       },
       referenceDate: TODAY,
       spaceId: SPACE_ID,
-      fallbackTitle: "capture",
       descriptionMarkdown: "",
       bodyMarkdown: "",
       tagsText: "",
@@ -101,6 +101,29 @@ describe("task creation parity across Web surfaces", () => {
     expect(boardColumn.scheduledDate).toBe("2026-12-16");
     expect(project.scheduledDate).toBeNull();
     expect(quickCapture.scheduledDate).toBeNull();
+    // F-P1-05: creation entries stamp user timezone
+    const expectedTz = resolveUserTimeZone();
+    expect(quickCapture.timezone).toBe(expectedTz);
+    expect(commandPalette.timezone).toBe(expectedTz);
+  });
+
+  test("F-P2-07: empty Quick Capture task title stays empty instead of defaulting to fallback", () => {
+    const payload = buildQuickCaptureTaskPayload({
+      values: {
+        title: "   ",
+        priority: "none",
+        scheduledDate: "",
+        scheduledSlot: "",
+        tagsText: "",
+      },
+      referenceDate: TODAY,
+      spaceId: SPACE_ID,
+      descriptionMarkdown: "",
+      bodyMarkdown: "",
+      tagsText: "",
+    });
+    expect(payload.title).toBe("");
+    expect(payload.input.title).toBe("");
   });
 
   test("dismissing a chip keeps the phrase literal on every payload builder", () => {
@@ -110,7 +133,6 @@ describe("task creation parity across Web surfaces", () => {
       referenceDate: TODAY,
       spaceId: SPACE_ID,
       dismissedTokenIds: ["scheduledDate:8:10"],
-      fallbackTitle: "capture",
       descriptionMarkdown: "",
       bodyMarkdown: "",
       tagsText: "",
@@ -142,7 +164,6 @@ describe("task creation parity across Web surfaces", () => {
       },
       referenceDate: TODAY,
       spaceId: SPACE_ID,
-      fallbackTitle: "capture",
       descriptionMarkdown: "",
       bodyMarkdown: "",
       tagsText: "release",

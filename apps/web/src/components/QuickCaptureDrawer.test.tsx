@@ -1,6 +1,16 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { asAttachmentId, asDocumentId, asDocumentAssetId, asEntityAttachmentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asDocumentAssetId,
+  asEntityAttachmentId,
+  asSpaceId,
+  asTaskId,
+  asWorkspaceId,
+} from "@inkade/core";
+import { DOCUMENT_TITLE_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@inkade/core/validators";
+import { resolveUserTimeZone } from "../features/tasks/agenda/agenda-timezone.ts";
 import { enUS } from "@inkade/i18n";
 import { InkadeApiError } from "@inkade/sdk";
 import { toastManager } from "@inkade/ui";
@@ -1134,6 +1144,18 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       expect(splitBtn).not.toBeNull();
       const dropdownTrigger = splitBtn!.querySelector<HTMLButtonElement>('button[aria-label="More create options"]');
       expect(dropdownTrigger).not.toBeNull();
+
+      // F-P2-07: In empty Task mode, submit & dropdown trigger are disabled until a title is entered.
+      const submitBtn = splitBtn!.querySelector<HTMLButtonElement>('button[type="submit"]');
+      expect(submitBtn?.disabled).toBe(true);
+      expect(dropdownTrigger!.disabled).toBe(true);
+
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput).not.toBeNull();
+      typeInto(titleInput!, "Task with title");
+      await waitForCondition(() => (dropdownTrigger!.disabled ? null : true), {
+        label: "split-button enabled after entering task title",
+      });
 
       // In Task mode, dropdown must not expose Expand to full draft.
       click(dropdownTrigger);
@@ -2708,9 +2730,146 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         title: "Backlog research follow-up",
         scheduledDate: null,
         scheduledSlot: null,
+        timezone: resolveUserTimeZone(),
       });
     } finally {
       await dailyToAnytimeApp.unmount();
+    }
+  });
+
+  it("F-P2-12 & F-P2-19: enforces maxLength per intent, rejects over-limit prefill, and prevents <400ms submitted draft resurrection", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const spaces = [makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })];
+    let createdTasks = 0;
+    let createdDocs = 0;
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.tasks.create = (input) => {
+      createdTasks += 1;
+      return Promise.resolve(makeTestTask({ title: input.title }));
+    };
+    client.documents.create = (input) => {
+      createdDocs += 1;
+      return Promise.resolve(makeTestDoc({ title: input.title ?? "" }));
+    };
+
+    // 1. Over-limit programmatic Task prefill (> TASK_TITLE_MAX_LENGTH) is rejected
+    const overTaskRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "task",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          title: "t".repeat(TASK_TITLE_MAX_LENGTH + 1),
+        }}
+        spaces={spaces}
+      />,
+    );
+    const overTaskApp = await renderWithApp(<RouterProvider router={overTaskRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "over-limit task dialog" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput?.maxLength).toBe(TASK_TITLE_MAX_LENGTH);
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(
+        () => (dialog.textContent?.includes(String(TASK_TITLE_MAX_LENGTH)) ? true : null),
+        { label: "task maxLength validation message" },
+      );
+      expect(createdTasks).toBe(0);
+    } finally {
+      await overTaskApp.unmount();
+    }
+
+    // 2. Over-limit programmatic Note prefill (> DOCUMENT_TITLE_MAX_LENGTH) is rejected
+    const overNoteRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "note",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          title: "n".repeat(DOCUMENT_TITLE_MAX_LENGTH + 1),
+          text: "body",
+        }}
+        spaces={spaces}
+      />,
+    );
+    const overNoteApp = await renderWithApp(<RouterProvider router={overNoteRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "over-limit note dialog" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput?.maxLength).toBe(DOCUMENT_TITLE_MAX_LENGTH);
+      typeInto(titleInput!, "n".repeat(DOCUMENT_TITLE_MAX_LENGTH + 1));
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(
+        () => (dialog.textContent?.includes(String(DOCUMENT_TITLE_MAX_LENGTH)) ? true : null),
+        { label: "note maxLength validation message" },
+      );
+      expect(createdDocs).toBe(0);
+    } finally {
+      await overNoteApp.unmount();
+    }
+
+    // 3. Submit note + close within 400ms + reopen must be empty (no resurrection)
+    function ResurrectProbe(): React.ReactElement {
+      const [open, setOpen] = useState(true);
+      return (
+        <div>
+          <button data-testid="reopen-probe" onClick={() => setOpen(true)} type="button">
+            Reopen
+          </button>
+          <QuickCaptureDrawer onOpenChange={setOpen} open={open} prefill={null} spaces={spaces} />
+        </div>
+      );
+    }
+    const resRouter = createCaptureRouter(<ResurrectProbe />);
+    const resApp = await renderWithApp(<RouterProvider router={resRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "resurrect probe dialog" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "Ephemeral submitted note");
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(
+        () => (createdDocs === 1 && !harness!.document.body.querySelector('[data-testid="quick-capture-dialog"]') ? true : null),
+        { label: "submitted note closed within 400ms" },
+      );
+      click(harness.document.body.querySelector<HTMLButtonElement>('[data-testid="reopen-probe"]'));
+      const reopened = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "reopened drawer after submit" },
+      );
+      expect(reopened.textContent).not.toContain("Ephemeral submitted note");
+      expect(
+        [...Array(harness.window.localStorage.length).keys()]
+          .map((i) => harness!.window.localStorage.key(i) ?? "")
+          .filter((k) => k.startsWith("inkade:quick-capture-draft:v1:"))
+          .map((k) => harness!.window.localStorage.getItem(k) ?? "")
+          .join(""),
+      ).not.toContain("Ephemeral submitted note");
+    } finally {
+      await resApp.unmount();
     }
   });
 });

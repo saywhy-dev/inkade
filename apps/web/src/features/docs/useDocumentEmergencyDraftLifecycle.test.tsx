@@ -526,9 +526,9 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
     });
     const remoteLatest = makeTestDoc({
       id: docId,
-      version: 2,
-      contentMarkdown: REMOTE_BODY,
-      contentText: REMOTE_BODY,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
     });
     writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
       documentId: docId,
@@ -606,6 +606,99 @@ describe("useDocumentEmergencyDraftLifecycle conflicted unload recovery", () => 
       });
       expect(saveAttempts).toBe(1);
       // The local emergency draft MUST still be on disk after the replay failure so a retry can use it.
+      expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown).toBe(LOCAL_BODY);
+    } finally {
+      clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId);
+    }
+  });
+
+  it("F-P2-18: surfaces conflict and retains draft without blind save when remote version diverged", async () => {
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const docId = asDocumentId("doc_replay_diverged_v2");
+    const baseDoc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: BASE_BODY,
+      contentText: BASE_BODY,
+    });
+    const remoteLatest = makeTestDoc({
+      id: docId,
+      version: 2,
+      contentMarkdown: REMOTE_BODY,
+      contentText: REMOTE_BODY,
+    });
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: docId,
+      baseVersion: 1,
+      cleanMarkdown: BASE_BODY,
+      contentMarkdown: LOCAL_BODY,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(`/api/v1/documents/${docId}`)) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: remoteLatest }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    let saveAttempts = 0;
+
+    function DivergedHarness() {
+      const [draftMarkdown, setDraftMarkdown] = useState(BASE_BODY);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setIsDirty] = useState(false);
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
+      const latestDraftRef = useRef(BASE_BODY);
+      const lastCleanServerBodyRef = useRef<string | null>(BASE_BODY);
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: BASE_BODY,
+        doc: baseDoc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: Boolean(conflict),
+        isDirty: false,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation: {
+          mutateAsync: () => {
+            saveAttempts += 1;
+            return Promise.reject(new Error("must not blind-save"));
+          },
+        } as never,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+      return createElement(
+        "div",
+        { "data-conflict": conflict ? "true" : "false", "data-testid": "diverged-body" },
+        draftMarkdown,
+      );
+    }
+
+    try {
+      firstHandle = await renderWithApp(createElement(DivergedHarness), {
+        client,
+        container: harness.container,
+        queryClient: createTestQueryClient(),
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="diverged-body"]')?.getAttribute("data-conflict") === "true",
+        { label: "conflict UI raised on diverged v2 remote" },
+      );
+      expect(saveAttempts).toBe(0);
       expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown).toBe(LOCAL_BODY);
     } finally {
       clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId);

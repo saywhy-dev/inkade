@@ -79,6 +79,7 @@ export type LeaderElectionEvent =
   | { readonly type: "leader_changed"; readonly isLeader: boolean }
   | { readonly type: "sync_poke"; readonly sourceClientId: string }
   | { readonly type: "state_updated"; readonly state: SyncEngineState }
+  | { readonly type: "state_request"; readonly sourceClientId: string }
   | { readonly type: "db_closing" };
 
 export interface LeaderElector {
