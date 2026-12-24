@@ -220,7 +220,7 @@ function CommentCompactPreview({
   const previewText = showBodyText ? comment.bodyMarkdown : latestReply?.bodyMarkdown ?? "";
 
   return (
-    <button aria-label={t("reader.collapseResolved")} className="flex w-full min-w-0 cursor-pointer flex-col gap-1 text-left" onClick={onActivate} type="button">
+    <button aria-label={t("reader.showResolvedThread")} className="flex w-full min-w-0 cursor-pointer flex-col gap-1 text-left" onClick={onActivate} type="button">
       {previewText ? <p className="line-clamp-2 text-xs leading-snug text-foreground">{previewText}</p> : null}
       <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
         <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
@@ -388,7 +388,7 @@ export function MarginaliaHighlightCard({
           {!state.isEditing && actions.onToggleExpand ? (
             <div className="flex items-center justify-end">
               <button className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground" onClick={actions.onToggleExpand} type="button">
-                <ChevronDownIcon className="size-3" />{t("reader.expandResolved")}
+                <ChevronDownIcon className="size-3" />{t("reader.hideResolvedThread")}
               </button>
             </div>
           ) : null}

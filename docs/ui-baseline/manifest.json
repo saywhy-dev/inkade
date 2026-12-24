@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baselineCommit": "d1d86fe4",
   "updatedAt": "2026-12-17T16:30:37.086Z",
-  "captureCount": 84,
+  "captureCount": 81,
   "captures": [
     {
       "id": "daily/board-1440-light",
@@ -1090,57 +1090,6 @@
       "sourceFiles": [
         "apps/web/src/pages/settings/SettingsLayout.tsx",
         "apps/web/src/pages/settings/registry.ts"
-      ]
-    },
-    {
-      "id": "skins/sketch-tokens-1440",
-      "screen": "skins",
-      "route": "multi-skin",
-      "state": "sketch-tokens-1440",
-      "viewport": "1440",
-      "skin": "sketch",
-      "theme": "light",
-      "sizeKb": 175,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
-      "path": "captures/skins/sketch-tokens-1440.png",
-      "sourceFiles": [
-        "packages/ui/src/control-ui/inkade-skin.css",
-        "packages/ui/src/vendor/skins/"
-      ]
-    },
-    {
-      "id": "skins/windows98-tokens-1440",
-      "screen": "skins",
-      "route": "multi-skin",
-      "state": "windows98-tokens-1440",
-      "viewport": "1440",
-      "skin": "windows98",
-      "theme": "light",
-      "sizeKb": 143,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
-      "path": "captures/skins/windows98-tokens-1440.png",
-      "sourceFiles": [
-        "packages/ui/src/control-ui/inkade-skin.css",
-        "packages/ui/src/vendor/skins/"
-      ]
-    },
-    {
-      "id": "skins/xp-tasks-1440",
-      "screen": "skins",
-      "route": "multi-skin",
-      "state": "xp-tasks-1440",
-      "viewport": "1440",
-      "skin": "xp",
-      "theme": "light",
-      "sizeKb": 106,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
-      "path": "captures/skins/xp-tasks-1440.png",
-      "sourceFiles": [
-        "packages/ui/src/control-ui/inkade-skin.css",
-        "packages/ui/src/vendor/skins/"
       ]
     },
     {

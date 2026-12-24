@@ -192,7 +192,7 @@ export function ShortcutBindingRow({
         </p>
       ) : null}
       {rejectError ? (
-        <p className="text-[11px] text-destructive" data-testid={`shortcut-error-${id}`} role="alert">
+        <p className="text-[11px] text-destructive-text" data-testid={`shortcut-error-${id}`} role="alert">
           {rejectError}
         </p>
       ) : null}

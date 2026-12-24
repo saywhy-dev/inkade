@@ -81,7 +81,7 @@ export const enUSAgent = {
     composerCollapseLabel: "Send task to external AI",
     composerExpand: "Expand Composer",
     composerCollapse: "Collapse",
-    composerPlaceholder: "Write an instruction, type @ to link docs, or / for templates… (⌘⏎ to send)",
+    composerPlaceholder: "Write an instruction, type @ to link docs, or / for templates…",
     scopeBadgePrefix: "Scope: {{summary}}",
     scopeAllSpaces: "All Spaces",
     scopeSpacesCount: "{{count}} spaces",

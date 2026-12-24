@@ -172,7 +172,7 @@ function RssFeedsList({
                 type="button"
                 variant="ghost"
               >
-                <TrashIcon className="text-destructive" />
+                <TrashIcon className="text-destructive-text" />
               </Button>
             </div>
           ) : null}

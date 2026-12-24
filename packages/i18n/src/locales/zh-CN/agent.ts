@@ -81,7 +81,7 @@ export const zhCNAgent = {
     composerCollapseLabel: "发送任务给外部 AI",
     composerExpand: "展开派发面板",
     composerCollapse: "收起",
-    composerPlaceholder: "输入指令、输入 @ 引用文档，或 / 选择任务模板… (⌘⏎ 发送)",
+    composerPlaceholder: "输入指令、输入 @ 引用文档，或 / 选择任务模板…",
     scopeBadgePrefix: "作用域：{{summary}}",
     scopeAllSpaces: "全部空间",
     scopeSpacesCount: "{{count}} 个空间",

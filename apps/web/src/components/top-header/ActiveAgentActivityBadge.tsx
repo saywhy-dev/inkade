@@ -68,7 +68,7 @@ export function ActiveAgentActivityBadge({
     });
     return (
       <div
-        className="inline-flex h-7 shrink-0 items-center overflow-hidden rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/10 text-xs font-medium text-destructive"
+        className="inline-flex h-7 shrink-0 items-center overflow-hidden rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/10 text-xs font-medium text-destructive-text"
         data-slot="topbar-agent-activity"
         data-state="error"
       >
@@ -84,7 +84,7 @@ export function ActiveAgentActivityBadge({
         </button>
         <Button
           aria-label={t("nav.agentToolFailureDismissAria")}
-          className="h-full w-6 rounded-none text-destructive/80 hover:bg-destructive/15 hover:text-destructive"
+          className="h-full w-6 rounded-none text-destructive-text/80 hover:bg-destructive/15 hover:text-destructive-text"
           data-slot="topbar-agent-failure-dismiss"
           onClick={() => onDismissFailures?.()}
           size="icon-xs"

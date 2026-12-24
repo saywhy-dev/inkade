@@ -12,6 +12,7 @@ import type {
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader, type ArticleReaderProps } from "@inkade/editor/reader";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { DailyOutlineResponse } from "@inkade/sdk";
 import { Skeleton } from "@inkade/ui";
@@ -213,7 +214,7 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
       <div className="text-sm font-medium text-foreground">{t("splitView.emptyTitle")}</div>
       <p className="max-w-xs text-xs text-muted-foreground">{t("splitView.emptyDesc")}</p>
       <p className="text-[11px] text-muted-foreground/80">
-        {t("splitView.openCommandPaletteHint")}
+        {t("splitView.openCommandPaletteHint", { modKey: detectPlatform() === "mac" ? "⌘" : "Ctrl" })}
       </p>
     </div>
   );

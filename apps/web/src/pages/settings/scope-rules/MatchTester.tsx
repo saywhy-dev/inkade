@@ -203,7 +203,7 @@ export function MatchTester({
                 </div>
                 {effectiveIntersection.deniedByScopeConstraint ? (
                   <p
-                    className="text-[11px] font-medium text-destructive"
+                    className="text-[11px] font-medium text-destructive-text"
                     data-testid="match-tester-constraint-denied"
                   >
                     {t("settings.matchTesterConstraintDeniedNotice")}
@@ -246,7 +246,7 @@ export function MatchTester({
                 </div>
                 {effectiveIntersection.deniedByTokenSpaceIds.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-destructive">
+                    <span className="text-destructive-text">
                       {t("settings.matchTesterEffectiveDenied")}:
                     </span>
                     <SpaceIdListLabel

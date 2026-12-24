@@ -155,7 +155,7 @@ function TaskLinksSubSection({
                 </div>
                 {!readonly ? (
                   <Button aria-label={t("common.delete")} disabled={deleteLink.isPending} onClick={() => setPendingDeleteLink({ id: link.id, label, targetDocumentId: targetType === CORE_ENTITY_TYPES.byKey.Document && targetId ? asDocumentId(targetId) : null })} size="icon-xs" type="button" variant="ghost">
-                    <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
+                    <TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
                   </Button>
                 ) : null}
               </div>

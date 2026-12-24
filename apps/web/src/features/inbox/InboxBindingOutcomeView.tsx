@@ -231,7 +231,7 @@ function InboxBindingStatusCallout({
     tone = "danger";
     detailText = t("threads.groupFailedDesc");
     StatusIcon = AlertTriangleIcon;
-    iconToneClass = "text-destructive";
+    iconToneClass = "text-destructive-text";
   } else if (isCompleted) {
     tone = "neutral";
     headline = t("inbox.kindCompleted");

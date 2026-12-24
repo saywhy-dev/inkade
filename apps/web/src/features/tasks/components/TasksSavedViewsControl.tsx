@@ -150,7 +150,7 @@ export function TasksSavedViewsControl({
                   </button>
                   <Button
                     aria-label={t("tasks.savedViewDeleteAria", { name: view.name })}
-                    className="text-muted-foreground/60 transition-colors hover:text-destructive focus-visible:text-destructive"
+                    className="text-muted-foreground/60 transition-colors hover:text-destructive-text focus-visible:text-destructive-text"
                     disabled={deleteConfirm.pending}
                     onClick={() => deleteConfirm.requestOpen(view.id)}
                     size="icon-xs"

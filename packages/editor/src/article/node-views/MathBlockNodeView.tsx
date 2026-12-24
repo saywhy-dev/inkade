@@ -143,7 +143,15 @@ export function MathBlockNodeView({
               <SigmaIcon className="size-3" />
               {t("editor.mathEditTitle")}
             </span>
-            <span className="font-mono">{t("editor.mathConfirmHint")}</span>
+            <span className="font-mono">
+              {t("editor.mathConfirmHint", {
+                modKey:
+                  typeof navigator !== "undefined" &&
+                  /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent)
+                    ? "⌘"
+                    : "Ctrl",
+              })}
+            </span>
           </div>
           <Textarea
             className="min-h-16 font-mono text-xs"

@@ -85,7 +85,7 @@ function MilestoneItemRow({
             type="button"
             variant="ghost"
           >
-            <TrashIcon className="size-3.5 text-muted-foreground hover:text-destructive" />
+            <TrashIcon className="size-3.5 text-muted-foreground hover:text-destructive-text" />
           </Button>
         ) : null}
       </div>

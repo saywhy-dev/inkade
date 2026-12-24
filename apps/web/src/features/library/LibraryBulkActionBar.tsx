@@ -195,7 +195,7 @@ export function LibraryBulkActionBar({
       ) : null}
       <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/80" />
       <Button
-        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+        className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
         data-testid="library-bulk-trash-btn"
         disabled={trashPending}
         onClick={onBulkTrash}

@@ -205,7 +205,7 @@ export function PersonalPromptTemplatesSection(): React.ReactElement {
                     type="button"
                     variant="ghost"
                   >
-                    <TrashIcon className="size-3.5 text-destructive" />
+                    <TrashIcon className="size-3.5 text-destructive-text" />
                   </Button>
                 </div>
               </div>
@@ -248,7 +248,7 @@ export function PersonalPromptTemplatesSection(): React.ReactElement {
               />
             </div>
             {validationError && (
-              <p className="text-xs text-destructive" role="alert">
+              <p className="text-xs text-destructive-text" role="alert">
                 {validationError}
               </p>
             )}

@@ -5,6 +5,7 @@ import {
   type TaskRecord,
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import {
@@ -305,7 +306,9 @@ export function DailyFocusTasksList({
               <CheckSquareIcon />
             </EmptyMedia>
             <EmptyTitle>{t("daily.focusTasksEmptyTitle")}</EmptyTitle>
-            <EmptyDescription>{t("daily.focusTasksEmpty")}</EmptyDescription>
+            <EmptyDescription>
+              {t("daily.focusTasksEmpty", { modKey: detectPlatform() === "mac" ? "⌘" : "Ctrl" })}
+            </EmptyDescription>
           </EmptyHeader>
           {!isReadOnly ? (
             <EmptyContent>

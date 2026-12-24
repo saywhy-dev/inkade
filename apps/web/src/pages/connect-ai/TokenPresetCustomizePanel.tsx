@@ -153,7 +153,7 @@ export function TokenPresetCustomizePanel({
             </div>
             {spaceSelectionMissing ? (
               <span
-                className="text-xs font-medium text-destructive"
+                className="text-xs font-medium text-destructive-text"
                 data-testid="connect-space-selection-required"
               >
                 {t("connect.spaceSelectionRequired")}

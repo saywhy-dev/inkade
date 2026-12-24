@@ -154,7 +154,7 @@ export const zhCNSettings = {
     securityCheckCookieStrip: "/sandbox/* 路由强制剥离请求 Cookie 与响应 Set-Cookie",
     securityCheckHostMatch: "单交互模块独立主机绑定校验（不匹配直接拒绝访问，状态码 421）",
     securityCheckCsp: "默认 Content-Security-Policy 阻断未声明网络请求、表单提交与嵌套",
-    securityCheckCapabilities: "按需声明 theme / sources / comment 能力，并由服务端强制校验 TokenScope 与协作者降级",
+    securityCheckCapabilities: "按需声明 theme / sources / comment 能力，并由服务端强制校验令牌作用域与协作者降级",
     securityLoadFailed: "无法读取沙箱安全配置状态",
     dangerZoneTitle: "危险操作区",
     dangerZoneDesc: "此区域的操作会归档、吊销或永久清理数据，请谨慎确认。",

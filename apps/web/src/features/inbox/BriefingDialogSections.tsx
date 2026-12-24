@@ -89,7 +89,7 @@ export function BriefingSourcesSection({
           </div>
           {draft.sourceSpaceIds.length === 0 ? (
             <span
-              className="text-[11px] font-medium text-destructive"
+              className="text-[11px] font-medium text-destructive-text"
               data-testid="briefing-source-spaces-required"
             >
               {t("briefings.sourceSpacesRequired")}

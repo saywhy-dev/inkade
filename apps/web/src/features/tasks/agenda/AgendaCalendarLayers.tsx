@@ -283,7 +283,7 @@ export function AgendaCalendarLayers({
                         type="button"
                         variant="ghost"
                       >
-                        <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
+                        <TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
                       </Button>
                     ) : null}
                   </div>
@@ -294,7 +294,7 @@ export function AgendaCalendarLayers({
                   </span>
                 </div>
                 {sub.lastError ? (
-                  <p className="truncate text-[11px] text-destructive" title={sub.lastError}>
+                  <p className="truncate text-[11px] text-destructive-text" title={sub.lastError}>
                     {sub.lastError}
                   </p>
                 ) : null}

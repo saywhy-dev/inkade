@@ -82,7 +82,7 @@ function WebhookList({
               type="button"
               variant="ghost"
             >
-              <TrashIcon className="text-destructive" />
+              <TrashIcon className="text-destructive-text" />
             </Button>
           ) : null}
         </div>

@@ -147,7 +147,7 @@ function PdfPageAnnotationsOverlay({
             {idx === 0 && !readOnly && onDeleteAnnotation && (
               <Button
                 aria-label={deleteLabel}
-                className="pointer-events-auto absolute -top-2 -right-2 inline-flex size-5 rounded-full border border-border/60 bg-popover text-muted-foreground shadow-sm [--inkade-touch-expand-block-pad:12px] [--inkade-touch-expand-inline-pad:12px] hover:text-destructive"
+                className="pointer-events-auto absolute -top-2 -right-2 inline-flex size-5 rounded-full border border-border/60 bg-popover text-muted-foreground shadow-sm [--inkade-touch-expand-block-pad:12px] [--inkade-touch-expand-inline-pad:12px] hover:text-destructive-text"
                 data-touch-expand="true"
                 disabled={deleting}
                 onClick={(e) => {

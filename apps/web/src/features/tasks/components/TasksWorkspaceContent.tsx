@@ -18,7 +18,7 @@ import {
   EmptyTitle,
 } from "@inkade/ui";
 import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
-import { HotkeysProvider } from "@tanstack/react-hotkeys";
+import { detectPlatform, HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { Suspense } from "react";
 import { lazyNamed } from "../../../router/lazy-named.ts";
@@ -363,7 +363,9 @@ export function TasksWorkspaceContent({
               {isFilterEmpty ? state.t("tasks.emptyTitle") : state.t("tasks.emptyWorkspaceTitle")}
             </EmptyTitle>
             <EmptyDescription>
-              {isFilterEmpty ? state.t("tasks.filterEmptyDesc") : state.t("tasks.emptyDesc")}
+              {isFilterEmpty
+                ? state.t("tasks.filterEmptyDesc")
+                : state.t("tasks.emptyDesc", { modKey: detectPlatform() === "mac" ? "⌘" : "Ctrl" })}
             </EmptyDescription>
           </EmptyHeader>
           {action ? <EmptyContent>{action}</EmptyContent> : null}

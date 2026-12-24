@@ -115,7 +115,7 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
           >
             <ArrowLeftIcon />
           </Button>
-          <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
+          <AlertTriangleIcon className="size-4 shrink-0 text-destructive-text" />
           <Badge size="sm" variant="destructive">
             {t("inbox.kindBriefingFailed")}
           </Badge>
@@ -152,7 +152,7 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
             <span>{formatRelativeTime(run.startedAt, { locale })}</span>
           </div>
         </div>
-        <p className="text-sm font-medium text-destructive">{t("inbox.briefingFailedTitle")}</p>
+        <p className="text-sm font-medium text-destructive-text">{t("inbox.briefingFailedTitle")}</p>
         <p className="rounded-md border border-destructive-border bg-background/70 px-3 py-2 text-xs leading-relaxed text-foreground">
           {formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t)}
         </p>

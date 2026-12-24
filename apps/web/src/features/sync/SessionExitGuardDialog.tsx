@@ -37,7 +37,7 @@ function GuardStatusLines({
         {t("sync.sessionExitNamespaceSummary", { namespaces })}
       </span>
       {error ? (
-        <span className="text-destructive" data-testid="session-exit-guard-error">
+        <span className="text-destructive-text" data-testid="session-exit-guard-error">
           {error}
         </span>
       ) : null}

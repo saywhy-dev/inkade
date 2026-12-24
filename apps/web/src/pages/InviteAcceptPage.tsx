@@ -100,7 +100,7 @@ function InviteInvalidCard({
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <AlertTriangleIcon className="size-4 text-destructive" />
+            <AlertTriangleIcon className="size-4 text-destructive-text" />
             <span>{isTransient ? t("common.errorTitle") : t("invite.invalidTitle")}</span>
           </CardTitle>
           <CardDescription>
@@ -150,7 +150,7 @@ function InvitePreviewAction(props: InvitePreviewCardProps): React.ReactElement 
           {preview.status === WORKSPACE_INVITATION_STATUSES.byKey.Accepted ? (
             <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
           ) : (
-            <CloseCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <CloseCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
           )}
           <span>{t("invite.unavailableHint")}</span>
         </div>

@@ -611,7 +611,7 @@ export const zhCNCommon = {
     bindingCreatedDesc: "粘贴给外部 AI 工具即可使用",
     dispatchedToHost: "已发送给宿主 AI",
     dispatchedToHostDesc: "已在宿主中启动实时会话",
-    dispatchedToBridge: "已推送给在线 Bridge",
+    dispatchedToBridge: "已推送给在线 Agent",
     dispatchedToBridgeDesc: "已连接的外部工具已收到上下文",
     contextCopyFailed: "复制结构化上下文失败",
     dispatchFailed: "派发外部 AI 失败",

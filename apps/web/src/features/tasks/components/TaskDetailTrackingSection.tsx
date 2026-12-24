@@ -150,7 +150,7 @@ function TaskRemindersSubSection({ task, readonly }: { readonly task: TaskRecord
               </div>
               {!readonly ? (
                 <Button aria-label={t("common.delete")} disabled={deleteReminder.isPending} onClick={() => setPendingDeleteReminderId(rem.id)} size="icon-xs" type="button" variant="ghost">
-                  <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
+                  <TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
                 </Button>
               ) : null}
             </div>

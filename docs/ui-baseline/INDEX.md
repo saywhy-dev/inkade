@@ -5,7 +5,7 @@
 > **Workspace Trust & Continuity + Wave 3A–3D 复拍**：`ff6753de`（v4，2026-12-15，复拍 `daily/mobile-390-light`、`overlays/quick-capture-1440` 共 2 帧）+ `4f69d91a`（v5，2026-12-15，复拍 `graph/desktop-1440-light`、`tasks/agenda-1440-light`、`threads/desktop-1440-light` 共 3 帧）+ `6acc8c4b`（v6，2026-12-15，Tag 高对比柔彩精修后复拍 `library/{table,board,list}-1440-light`、`tasks/{board-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`daily/desktop-1440-light` 共 7 帧）<br>
 > **原生 Android 15 实机基线**：`6600fee5`+P2（2026-12-17，Android 15 `g1scan` 模拟器 · Expo SDK 58 Release APK 14/14 经典主流程 + 6/6 扩展 V2.3 屏全绿、0 fatal、22/22 视觉复检通过，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda 含定时块/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
 > **Phase 0–4 全站 UI/UX 与 Agent IA 合并收口复拍**：`phase4-ux-ia`（2026-12-17，隔离 Showcase 实例，复拍受影响的 16 帧代表图：`daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{list,board,agenda,desktop}-1440-*`、`library/{list,grid}-1440-light`、`document/{article-1440-inkade-light,header-more-menu-1440,inspector-open-1440}`、`settings/{workspace-1440-light,sync-1280-light,integrations-1440-light,capture-1440-light}`；原 `/threads` 路由已于 Phase 2 物理退役，旧帧保留作历史对照）<br>
-> **机器清单**：[manifest.json](./manifest.json)（84 张精选代表图：80 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
+> **机器清单**：[manifest.json](./manifest.json)（81 张精选代表图：77 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧；已于 D1/W6-03 清除 3 张已退役皮肤截图 `sketch`/`windows98`/`xp`）  
 > **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../archive/VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../archive/VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../archive/UIUX-CRAFT-REMEDIATION-PLAN.md](../archive/UIUX-CRAFT-REMEDIATION-PLAN.md)
 
 ---
@@ -71,7 +71,7 @@
 - **缺失待补状态**：`⬜ 401 会话过期单横幅态` · `⬜ 离线只读降级态` · `⬜ 同步冲突解决弹窗修复态`
 
 ## 11. 3 套精简皮肤对照抽样 + 竞品标杆参考
-- **现行 3 套皮肤（D1 基线）**：`inkade`（默认暖纸） · `minimal`（极简） · `linear`（冷灰 + 暖纸适配，参考 [令牌与作用域 Linear 皮肤](./captures/settings/tokens-1440-linear-light.png) 与 [文档 Linear 暗色](./captures/document/article-1440-linear-dark.png)）；历史 7 套实验性皮肤与 `pixel` 图标包已按 D1 决策退役，旧档 `captures/skins/` 仅作历史归档留存。
+- **现行 3 套皮肤（D1 基线）**：`inkade`（默认暖纸） · `minimal`（极简） · `linear`（冷灰 + 暖纸适配，参考 [令牌与作用域 Linear 皮肤](./captures/settings/tokens-1440-linear-light.png) 与 [文档 Linear 暗色](./captures/document/article-1440-linear-dark.png)）；历史 7 套实验性皮肤与 `pixel` 图标包已按 D1 决策退役，对应 `captures/skins/` 过时截图已于 W6-03 清理归零。
 - **Linear 2026 实机参考（`ego-browser` 直连采集）**：
   - [工作区 6 项菜单](./captures/references/linear-2026/workspace-menu.png) · [Create Modal 默认态](./captures/references/linear-2026/create-modal-default.png) · [Create Modal 原地 Expand 态](./captures/references/linear-2026/create-modal-expanded.png) · [文档页与单边框批注卡](./captures/references/linear-2026/document-and-comment.png)
 
