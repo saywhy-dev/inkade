@@ -26,3 +26,17 @@ export function resolveAndroidKeyboardInset(params: {
       : 0;
   return Math.max(rawHeight + safeBottom, fromScreenY) + ANDROID_EDGE_TO_EDGE_IME_SAFETY_DP;
 }
+
+/**
+ * Computes bottom content padding for the Connect ScrollView so focused fields and actions keep
+ * safe clearance above the IME toolbar instead of collapsing to 20dp.
+ */
+export function resolveConnectScrollBottomPadding(params: {
+  readonly keyboardInset: number;
+  readonly bottomSafeAreaInset: number;
+}): number {
+  const safeBottom = Math.max(0, Math.round(params.bottomSafeAreaInset));
+  return params.keyboardInset > 0
+    ? Math.max(safeBottom, 16) + 24
+    : Math.max(safeBottom, 24) + 24;
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { enUS } from "@inkade/i18n";
 import React, { act } from "react";
-import { setMockScreenFocused } from "../../test-utils/rn-mock-host-env.ts";
+import { emitMockKeyboardEvent, setMockScreenFocused } from "../../test-utils/rn-mock-host-env.ts";
 import {
   capturePendingDeepLink,
   clearPendingDeepLink,
@@ -446,6 +446,54 @@ describe("Connect clipboard URL banner and recovery guidance", () => {
       act(() => {
         useAppStore.getState().clearConnection();
       });
+    }
+  });
+
+  test("keeps generous ScrollView bottom padding on Android when IME opens", async () => {
+    const rn = await import("react-native");
+    const origOs = rn.Platform.OS;
+    (rn.Platform as { OS: string }).OS = "android";
+    try {
+      const screen = await renderMobileScreen(<ConnectScreen />, {
+        connected: false,
+        safeAreaInsets: { top: 24, bottom: 24, left: 0, right: 0 },
+      });
+      activeScreen = screen;
+
+      const readScrollBottomPadding = (): number | undefined => {
+        const scrollNode = Array.from(screen.container.querySelectorAll("[data-content-style]")).find(
+          (el) => el.getAttribute("data-content-style")?.includes("paddingBottom"),
+        );
+        if (!scrollNode) return undefined;
+        const parsed = JSON.parse(scrollNode.getAttribute("data-content-style") ?? "{}") as {
+          paddingBottom?: number;
+        };
+        return parsed.paddingBottom;
+      };
+
+      await screen.waitFor(() => screen.queryByTestId("connect-auth-mode-segmented"));
+      expect(readScrollBottomPadding()).toBe(48);
+
+      act(() => {
+        emitMockKeyboardEvent("keyboardDidShow", {
+          endCoordinates: { height: 336, screenX: 0, screenY: 508 },
+        });
+      });
+
+      await screen.waitFor(() =>
+        Array.from(screen.container.querySelectorAll("[data-style]")).some((el) => {
+          const parsed = JSON.parse(el.getAttribute("data-style") ?? "{}") as {
+            paddingBottom?: number;
+          };
+          return typeof parsed.paddingBottom === "number" && parsed.paddingBottom >= 336;
+        }),
+      );
+
+      const paddingWithIme = await screen.waitFor(() => readScrollBottomPadding());
+      expect(paddingWithIme).toBeGreaterThanOrEqual(48);
+      expect(paddingWithIme).not.toBe(20);
+    } finally {
+      (rn.Platform as { OS: string }).OS = origOs;
     }
   });
 });

@@ -55,6 +55,8 @@ export function formatInkadeDeepLink(
       return appendCommentFragment(`inkade://task/${encodeURIComponent(route.taskId)}`, route.commentId);
     case "project":
       return appendCommentFragment(`inkade://project/${encodeURIComponent(route.projectId)}`, route.commentId);
+    case "space":
+      return `inkade://space/${encodeURIComponent(route.spaceId)}`;
     case "entity":
       return appendCommentFragment(
         `inkade://entity/${encodeURIComponent(route.entityType)}/${encodeURIComponent(route.entityId)}`,

@@ -148,6 +148,14 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
       kind: "native_route",
       path: "/space/spc_work",
     });
+    expect(mapDeepLinkToShellAction("inkade://space/spc_work")).toEqual({
+      kind: "native_route",
+      path: "/space/spc_work",
+    });
+    expect(mapDeepLinkToShellAction("inkade://spaces/spc_work")).toEqual({
+      kind: "native_route",
+      path: "/space/spc_work",
+    });
   });
 
   test("resolves one contextual FAB action per eligible tab", () => {

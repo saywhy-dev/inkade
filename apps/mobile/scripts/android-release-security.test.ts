@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import buildAppConfig from "../app.config.ts";
 import {
   applyAndroidNetworkSecurityManifest,
   buildNetworkSecurityConfigXml,
@@ -481,5 +482,31 @@ describe("verify-android-release-security post-prebuild gate", () => {
 `,
     });
     expect(auditAndroidReleaseSecurity(cleanCommentRoot).errors).toEqual([]);
+  });
+
+  test("app.config keeps RECORD_AUDIO enabled on expo-image-picker and avoids blockedPermissions", () => {
+    const config = buildAppConfig({ config: {} } as never);
+    const plugins = config.plugins ?? [];
+    const findPluginOptions = (name: string): Record<string, unknown> | undefined => {
+      for (const entry of plugins) {
+        if (Array.isArray(entry) && entry[0] === name) {
+          return (entry[1] ?? undefined) as Record<string, unknown> | undefined;
+        }
+      }
+      return undefined;
+    };
+
+    const imagePickerOpts = findPluginOptions("expo-image-picker");
+    expect(imagePickerOpts).toBeDefined();
+    expect(imagePickerOpts?.cameraPermission).toBe(false);
+    expect(imagePickerOpts?.microphonePermission).not.toBe(false);
+    expect(typeof imagePickerOpts?.microphonePermission).toBe("string");
+    expect((imagePickerOpts?.microphonePermission as string).trim().length).toBeGreaterThan(0);
+
+    const audioOpts = findPluginOptions("expo-audio");
+    expect(typeof audioOpts?.microphonePermission).toBe("string");
+    expect((audioOpts?.microphonePermission as string).trim().length).toBeGreaterThan(0);
+
+    expect((config.android as { blockedPermissions?: unknown } | undefined)?.blockedPermissions).toBeUndefined();
   });
 });

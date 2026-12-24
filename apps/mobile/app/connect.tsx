@@ -5,11 +5,9 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useConnectForm } from "../src/api/useConnectForm.ts";
 import { ConnectFirstBindPanel } from "../src/features/connect/ConnectFirstBindPanel.tsx";
-import {
-  ConnectFormFields,
-  ConnectHeroHeader,
-} from "../src/features/connect/ConnectFormFields.tsx";
+import { ConnectFormFields, ConnectHeroHeader } from "../src/features/connect/ConnectFormFields.tsx";
 import { useConnectFirstBindController } from "../src/features/connect/useConnectFirstBindController.ts";
+import { resolveConnectScrollBottomPadding } from "../src/shell/keyboard-inset.ts";
 import { useConnectedDeepLinkRedirect } from "../src/shell/useConnectedRedirect.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useAppStore } from "../src/store/app-store.ts";
@@ -74,7 +72,7 @@ export default function ConnectScreen(): React.ReactElement {
           styles.content,
           {
             paddingTop: 28,
-            paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 24) + 24,
+            paddingBottom: resolveConnectScrollBottomPadding({ keyboardInset, bottomSafeAreaInset: insets.bottom }),
           },
         ]}
       >

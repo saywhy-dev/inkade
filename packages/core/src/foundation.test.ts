@@ -249,6 +249,35 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
       webPath: "/projects/prj_core",
     });
 
+    const spaceLink = formatInkadeDeepLink({ kind: "space", spaceId: "spc_work" });
+    expect(spaceLink).toBe("inkade://space/spc_work");
+    expect(parseInkadeDeepLink(spaceLink)).toEqual({
+      kind: "space",
+      spaceId: "spc_work",
+      webPath: "/spaces/spc_work",
+    });
+    expect(parseInkadeDeepLink("inkade://spaces/spc_work")).toEqual({
+      kind: "space",
+      spaceId: "spc_work",
+      webPath: "/spaces/spc_work",
+    });
+    expect(formatInkadeDeepLink({ kind: "space", spaceId: "spc/a b" })).toBe(
+      "inkade://space/spc%2Fa%20b",
+    );
+    expect(parseInkadeDeepLink("inkade://space/not-a-space")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://space")).toBeNull();
+
+    expect(parseInkadeDeepLink("inkade://doc/../../etc")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://docs/..%2F..%2Fetc")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://doc/spc_wrong")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://pdf/../../etc")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://pdf/tsk_1#page=2")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://doc/new")).toEqual({
+      kind: "document",
+      documentId: "new",
+      webPath: "/docs/new",
+    });
+
     const entityCommentUri = buildEntityCommentDeepLink(
       { entityType: "project", entityId: "prj_core" },
       "cmt_99",

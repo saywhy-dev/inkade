@@ -306,6 +306,8 @@ function mapParsedRouteToShellAction(
       };
     case "project":
       return { kind: "native_route", path: buildMobileProjectRoutePath(route.projectId) };
+    case "space":
+      return { kind: "native_route", path: buildMobileSpaceRoutePath(route.spaceId) };
     case "entity":
       return mapEntityRouteToShellAction(route.entityType, route.entityId, {
         nodeId: readDeepLinkSelector(parsed, undefined, "nodeId", "node"),

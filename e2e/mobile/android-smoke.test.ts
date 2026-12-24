@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import {
+  DEFAULT_VIEWPORT_HEIGHT_PX,
+  hasStableBounds,
+  isNodeInsideViewport,
+  resolveSafeViewportFromWmSize,
+  VIEWPORT_BOTTOM_SAFE_PX,
+  VIEWPORT_TOP_SAFE_PX,
+} from "./android-smoke.ts";
 
 /**
  * Static drift guard for the mandatory 14-step Android smoke harness.
@@ -122,5 +130,44 @@ describe("Android 14-step smoke harness contract", () => {
     expect(SMOKE_SCRIPT).not.toContain('"shell-diagnostics"');
     expect(SMOKE_SCRIPT).not.toContain('"threads-header"');
     expect(SMOKE_SCRIPT).toContain('"inbox-header"');
+    expect(SMOKE_SCRIPT).toContain('"settings-connection-card"');
+    expect(SMOKE_SCRIPT).toContain("isNodeInsideViewport");
+    expect(SMOKE_SCRIPT).toContain("waitForSettingsHubSettled");
+    expect(SMOKE_SCRIPT).toMatch(/waitForStableNode[\s\S]*revealUiNode\(/);
+  });
+
+  test("viewport visibility and stability helpers enforce safe physical bounds", () => {
+    const viewport = resolveSafeViewportFromWmSize("Physical size: 1080x2400\n");
+    expect(viewport).toEqual({
+      width: 1080,
+      height: DEFAULT_VIEWPORT_HEIGHT_PX,
+      top: VIEWPORT_TOP_SAFE_PX,
+      bottom: DEFAULT_VIEWPORT_HEIGHT_PX - VIEWPORT_BOTTOM_SAFE_PX,
+    });
+    expect(
+      resolveSafeViewportFromWmSize("Physical size: 1080x2400\nOverride size: 720x1600\n"),
+    ).toEqual({
+      width: 720,
+      height: 1600,
+      top: VIEWPORT_TOP_SAFE_PX,
+      bottom: 1600 - VIEWPORT_BOTTOM_SAFE_PX,
+    });
+
+    expect(
+      isNodeInsideViewport({ bounds: { left: 40, top: 2100, right: 1040, bottom: 2250 } }, { top: 60, bottom: 2270 }),
+    ).toBe(true);
+    expect(
+      isNodeInsideViewport({ bounds: { left: 40, top: 2100, right: 1040, bottom: 2400 } }, { top: 60, bottom: 2270 }),
+    ).toBe(false);
+    expect(
+      isNodeInsideViewport({ bounds: { left: 40, top: 40, right: 1040, bottom: 200 } }, { top: 60, bottom: 2270 }),
+    ).toBe(false);
+    expect(
+      isNodeInsideViewport({ bounds: { left: 40, top: 500, right: 1040, bottom: 500 } }, { top: 60, bottom: 2270 }),
+    ).toBe(false);
+
+    expect(hasStableBounds(null, "1,2,3,4")).toBe(false);
+    expect(hasStableBounds("1,2,3,4", "1,2,3,5")).toBe(false);
+    expect(hasStableBounds("1,2,3,4", "1,2,3,4")).toBe(true);
   });
 });

@@ -339,7 +339,14 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     expect(infoXml).toContain("keyguard");
     expect(layoutXml).toContain("inkade_widget_task_4");
     expect(providerKt).toContain("lockscreenRedacted");
-    expect(providerKt).toContain("WIDGET_CATEGORY_KEYGUARD");
+    expect(providerKt).toContain("import android.appwidget.AppWidgetProviderInfo");
+    expect(providerKt).toContain("AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY");
+    expect(providerKt).toContain("AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN");
+    expect(providerKt).toContain("AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD");
+    expect(providerKt).not.toMatch(/AppWidgetManager\.WIDGET_CATEGORY_/);
+    for (const match of providerKt.matchAll(/([A-Za-z_][\w.]*)\.WIDGET_CATEGORY_[A-Z_]+/g)) {
+      expect(match[1]).toBe("AppWidgetProviderInfo");
+    }
     expect(providerKt).toContain('if (hideTitles) "Inkade" else workspaceName');
     expect(providerKt).toContain('task.optString("toggleProof", "").trim()');
     expect(providerKt).toContain("PendingIntent.getActivity(");

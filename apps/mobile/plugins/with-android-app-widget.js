@@ -87,6 +87,7 @@ package ${packageName}
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -133,8 +134,8 @@ class InkadeTodayWidgetProvider : AppWidgetProvider() {
       val rawSnapshot = prefs.getString("${WIDGET_SNAPSHOT_KEY}", null)
       val isKeyguard = options?.getInt(
         AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
-        AppWidgetManager.WIDGET_CATEGORY_HOME_SCREEN
-      ) == AppWidgetManager.WIDGET_CATEGORY_KEYGUARD
+        AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+      ) == AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
 
       val captureIntent = Intent(Intent.ACTION_VIEW, Uri.parse("inkade://capture")).apply {
         setClass(context, MainActivity::class.java)

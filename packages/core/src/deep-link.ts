@@ -13,6 +13,7 @@ export type InkadeDeepLinkRoute =
   | { readonly kind: "document"; readonly documentId: string; readonly nodeId?: string | undefined; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "task"; readonly taskId: string; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "project"; readonly projectId: string; readonly commentId?: string | undefined; readonly webPath: string }
+  | { readonly kind: "space"; readonly spaceId: string; readonly webPath: string }
   | { readonly kind: "entity"; readonly entityType: EntityType; readonly entityId: string; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "thread"; readonly adeKind: AdeKind; readonly externalThreadId: string; readonly webPath: string }
   | { readonly kind: "threads"; readonly webPath: "/inbox" }
@@ -121,6 +122,10 @@ function parseDocumentDeepLink(
 ): InkadeDeepLinkRoute | null {
   const documentId = segments[0]?.trim();
   if (!documentId) return null;
+  if (documentId.toLowerCase() === "new") {
+    return { kind: "document", documentId, webPath: "/docs/new" };
+  }
+  if (!isPrefixedId(ID_PREFIXES.document, documentId)) return null;
   const nodeId = parseFragmentParam(parsed.hash, "node");
   const commentId = parseOptionalCommentId(parsed);
   const base = `/docs/${encodeURIComponent(documentId)}`;
@@ -172,6 +177,16 @@ function parseProjectDeepLink(
   };
 }
 
+function parseSpaceDeepLink(segments: readonly string[]): InkadeDeepLinkRoute | null {
+  const spaceId = segments[0]?.trim();
+  if (!spaceId || !isPrefixedId(ID_PREFIXES.space, spaceId)) return null;
+  return {
+    kind: "space",
+    spaceId,
+    webPath: `/spaces/${encodeURIComponent(spaceId)}`,
+  };
+}
+
 function buildEntityWebBasePath(entityType: EntityType, entityId: string): string {
   switch (entityType) {
     case CORE_ENTITY_TYPES.byKey.Document:
@@ -209,7 +224,7 @@ function parsePdfDeepLink(
   trimmed: string,
 ): InkadeDeepLinkRoute | null {
   const documentId = segments[0]?.trim();
-  if (!documentId) return null;
+  if (!documentId || !isPrefixedId(ID_PREFIXES.document, documentId)) return null;
   const parsedPdf = parsePdfCitationUri(trimmed);
   const page = parsedPdf?.page;
   const rect = parsedPdf?.rect ?? undefined;
@@ -327,6 +342,7 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
   if (host === "doc" || host === "docs") return parseDocumentDeepLink(segments, parsed);
   if (host === "task") return parseTaskDeepLink(segments, parsed);
   if (host === "project" || host === "projects") return parseProjectDeepLink(segments, parsed);
+  if (host === "space" || host === "spaces") return parseSpaceDeepLink(segments);
   if (host === "entity") return parseEntityDeepLink(segments, parsed);
   if (host === "pdf") return parsePdfDeepLink(segments, trimmed);
   if (host === "thread" || host === "threads") return parseThreadDeepLink(host, segments);

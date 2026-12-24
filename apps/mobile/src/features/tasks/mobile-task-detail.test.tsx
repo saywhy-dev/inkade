@@ -21,6 +21,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { hydrateQueryClientFromReplica } from "@inkade/client-runtime";
 import React, { act } from "react";
 import { computeNextWeekIsoDate } from "./task-helpers.ts";
+import { createOfflineFallbackWhoami } from "../../store/whoami-cache.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
 import type { RecordedMockRequest } from "../../test-utils/rn-mock-client.ts";
 import {
@@ -815,5 +816,72 @@ describe("P1-12 mobile full-screen task detail resolves any task ID independentl
     const commentReplyInputB = screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement;
     expect(subtaskInputB.value).toBe("");
     expect(commentReplyInputB.value).toBe("");
+  });
+
+  test("scoped token sessions never request /workspaces/:id/members on task detail or tasks list while user sessions do", async () => {
+    const task = buildTask(1, { title: "Scoped token visible task" });
+    const tokenWhoami = {
+      ...createOfflineFallbackWhoami("token"),
+      workspaceId: WS,
+      principalKind: "token" as const,
+      scope: {
+        permission: "write" as const,
+        spaceIds: "*" as const,
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      effectiveSummary: {
+        permission: "write" as const,
+        allowedSpaceIds: "*" as const,
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        allowedTrustTiers: null,
+        denyHardDelete: false,
+      },
+    };
+    const isMembersRequest = (path: string): boolean =>
+      path.endsWith("/members") || path.includes("/members/");
+
+    const tokenDetail = await renderDeepLink(task.id, {
+      seedData: { tasks: [task], whoami: tokenWhoami },
+    });
+    activeScreen = tokenDetail;
+    const detailNode = await tokenDetail.waitFor(() => {
+      const node = tokenDetail.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Scoped token visible task") ? node : null;
+    });
+    expect(detailNode.textContent).toContain("Scoped token visible task");
+    expect(tokenDetail.requests.some((req) => isMembersRequest(req.path))).toBe(false);
+    await tokenDetail.unmount();
+    activeScreen = null;
+
+    const userDetail = await renderDeepLink(task.id, {
+      seedData: { tasks: [task] },
+    });
+    activeScreen = userDetail;
+    await userDetail.waitFor(() =>
+      userDetail.requests.some((req) => req.path === `/api/v1/workspaces/${WS}/members`),
+    );
+    await userDetail.unmount();
+    activeScreen = null;
+
+    const tokenList = await renderMobileScreen(<MobileTasksScreen />, {
+      seedData: { tasks: [task], whoami: tokenWhoami },
+    });
+    activeScreen = tokenList;
+    await tokenList.waitFor(() => tokenList.queryByTestId(`task-row-${task.id}`));
+    expect(tokenList.requests.some((req) => isMembersRequest(req.path))).toBe(false);
+    await tokenList.unmount();
+    activeScreen = null;
+
+    const userList = await renderMobileScreen(<MobileTasksScreen />, {
+      seedData: { tasks: [task] },
+    });
+    activeScreen = userList;
+    await userList.waitFor(() => userList.queryByTestId(`task-row-${task.id}`));
+    await userList.waitFor(() =>
+      userList.requests.some((req) => req.path === `/api/v1/workspaces/${WS}/members`),
+    );
   });
 });

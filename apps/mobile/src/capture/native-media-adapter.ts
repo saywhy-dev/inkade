@@ -17,6 +17,14 @@ export class CaptureMediaTooLargeError extends Error {
   }
 }
 
+export class CaptureMicrophonePermissionDeniedError extends Error {
+  readonly code = "ERR_MICROPHONE_PERMISSION_DENIED";
+  constructor() {
+    super("Microphone permission denied");
+    this.name = "CaptureMicrophonePermissionDeniedError";
+  }
+}
+
 export type CaptureMediaAction = "photo" | "file" | "voice";
 
 export interface NativeMediaAsset {
@@ -399,7 +407,7 @@ function buildVoiceAdapter(
       }
       const perm = await audio.requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        return null;
+        throw new CaptureMicrophonePermissionDeniedError();
       }
       await audio.setAudioModeAsync({
         allowsRecording: true,

@@ -45,7 +45,10 @@ import {
 } from "../api/mobile-session-lifecycle.ts";
 import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
-import { resolveAndroidKeyboardInset } from "../shell/keyboard-inset.ts";
+import {
+  resolveAndroidKeyboardInset,
+  resolveConnectScrollBottomPadding,
+} from "../shell/keyboard-inset.ts";
 import {
   buildMobileDocumentRoutePath,
   buildMobileEditorBootstrapScript,
@@ -1252,6 +1255,10 @@ class MainApplication : Application(), ReactApplication {
         bottomSafeAreaInset: 24,
       }),
     ).toBe(0);
+
+    expect(resolveConnectScrollBottomPadding({ keyboardInset: 336, bottomSafeAreaInset: 24 })).toBe(48);
+    expect(resolveConnectScrollBottomPadding({ keyboardInset: 0, bottomSafeAreaInset: 24 })).toBe(48);
+    expect(resolveConnectScrollBottomPadding({ keyboardInset: 336, bottomSafeAreaInset: 0 })).toBe(40);
   });
 });
 

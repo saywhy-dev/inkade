@@ -12,6 +12,7 @@ import type {
 } from "./capture-media-executors.ts";
 import {
   CaptureMediaTooLargeError,
+  CaptureMicrophonePermissionDeniedError,
   MAX_CAPTURE_IMAGE_DIMENSION,
   MAX_CAPTURE_MEDIA_BYTES,
   resetCaptureMediaAdapterCache,
@@ -709,6 +710,93 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
       message: inkadeT("mobile.capture.mediaUnavailable"),
       tone: "warning",
     });
+  });
+
+  test("denied microphone permission rejects with typed error, warns specifically, and skips setAudioModeAsync", async () => {
+    const audioModeCalls: boolean[] = [];
+    const stubFile = class {
+      readonly uri = "";
+      get exists(): boolean {
+        return false;
+      }
+      get size(): number {
+        return 0;
+      }
+      delete(): void {}
+      copy(): Promise<void> {
+        return Promise.resolve();
+      }
+    };
+    const stubDir = class {
+      readonly uri = "";
+      get exists(): boolean {
+        return true;
+      }
+      create(): void {}
+    };
+    const adapter = resolveCaptureMediaAdapter(undefined, {
+      expoDeps: {
+        audio: {
+          RecordingPresets: { HIGH_QUALITY: {} as never, LOW_QUALITY: {} as never },
+          requestRecordingPermissionsAsync: () =>
+            Promise.resolve({
+              granted: false,
+              status: "denied",
+              canAskAgain: false,
+              expires: "never",
+            }) as never,
+          setAudioModeAsync: (mode) => {
+            audioModeCalls.push(Boolean(mode.allowsRecording));
+            return Promise.resolve();
+          },
+          AudioModule: {
+            AudioRecorder: class {
+              uri: string | null = null;
+              prepareToRecordAsync(): Promise<void> {
+                return Promise.resolve();
+              }
+              record(): void {}
+              stop(): Promise<void> {
+                return Promise.resolve();
+              }
+            } as never,
+          } as unknown as NonNullable<ExpoMediaRuntimeDeps["audio"]>["AudioModule"],
+        },
+        fileSystem: {
+          File: stubFile as never,
+          Directory: stubDir as never,
+          Paths: {
+            cache: new stubDir(),
+            document: new stubDir(),
+          } as unknown as NonNullable<ExpoMediaRuntimeDeps["fileSystem"]>["Paths"],
+          UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+        },
+      },
+    });
+
+    let deniedErr: unknown = null;
+    try {
+      await adapter.voice.startRecording();
+    } catch (err) {
+      deniedErr = err;
+    }
+    expect(deniedErr).toBeInstanceOf(CaptureMicrophonePermissionDeniedError);
+
+    const toasts = createToastSpy();
+    const session = await startVoiceRecording({
+      adapter: adapter.voice,
+      showToast: toasts.showToast,
+      t: inkadeT,
+    });
+    expect(session).toBeNull();
+    expect(toasts.toasts).toEqual([
+      {
+        message: inkadeT("mobile.capture.microphonePermissionDenied"),
+        tone: "warning",
+      },
+    ]);
+    expect(toasts.toasts[0]?.message).not.toBe(inkadeT("mobile.capture.mediaUnavailable"));
+    expect(audioModeCalls).toEqual([]);
   });
 
   test("injected voice session transcribes through client.ingestAudio.transcribe", async () => {

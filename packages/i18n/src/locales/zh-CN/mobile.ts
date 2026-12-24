@@ -732,6 +732,7 @@ export const mobileZhCN = {
     mediaFile: "文件",
     mediaVoice: "语音",
     mediaUnavailable: "当前设备暂不支持该媒体操作",
+    microphonePermissionDenied: "需要麦克风权限才能录音，请在系统设置中允许 Inkade 使用麦克风",
     mediaPhotoFailed: "导入照片失败",
     mediaFileFailed: "导入文件失败",
     mediaRetry: "重试",

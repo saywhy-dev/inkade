@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asEntityCommentId,
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
   CORE_ENTITY_TYPES,
   getTaskActionsForSurface,
   isTaskOverdue,
@@ -228,7 +229,11 @@ function useTaskDetailScreenData(taskId: string | undefined) {
   );
   const bindingsQuery = useInkadeThreadBindings({}, { enabled: remoteCollabEnabled });
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
-    enabled: remoteCollabEnabled && isOnline,
+    enabled:
+      remoteCollabEnabled &&
+      isOnline &&
+      connection.status === "connected" &&
+      connection.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
   });
   const sourceLinksQuery = useWorkspaceAdapterValue(
     adapter,

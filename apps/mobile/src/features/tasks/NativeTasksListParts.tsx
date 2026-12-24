@@ -1,4 +1,5 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
   type AdeThreadBinding,
   type PaginatedTaskListResponse,
   type ProjectId,
@@ -39,7 +40,7 @@ import {
   useWorkspaceAdapterValue,
 } from "../../providers/workspace-data-adapter-context.ts";
 import { getWorkspaceAdapterEpoch, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
-import type { useAppStore } from "../../store/app-store.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import {
@@ -144,6 +145,9 @@ export function useNativeTaskLookups(params: {
   const queryClient = useQueryClient();
   const adapter = useMobileWorkspaceDataAdapter();
   const isLocalVaultMode = useIsLocalVaultMode();
+  const principalKind = useAppStore((s) =>
+    s.connection.status === "connected" ? s.connection.whoami.principalKind : null,
+  );
   const remoteCollabEnabled = !isLocalVaultMode && isConnected;
   const adapterEpoch = getWorkspaceAdapterEpoch(adapter);
   const tasksQueryKey = useMemo(
@@ -225,7 +229,10 @@ export function useNativeTaskLookups(params: {
   );
   const bindingsQuery = useInkadeThreadBindings({}, { enabled: remoteCollabEnabled });
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
-    enabled: remoteCollabEnabled && isOnline,
+    enabled:
+      remoteCollabEnabled &&
+      isOnline &&
+      principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
   });
 
   const todayIso = useTodayLocalIso();

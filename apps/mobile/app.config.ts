@@ -63,7 +63,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         photosPermission:
           "Inkade accesses your photo library so you can attach images to notes.",
         cameraPermission: false,
-        microphonePermission: false,
+        microphonePermission:
+          "Inkade accesses your microphone to record voice notes for transcription.",
       },
     ],
     [

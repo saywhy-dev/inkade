@@ -15,6 +15,54 @@ import {
 
 const APP_PACKAGE = "app.inkade.mobile";
 const DEFAULT_OUT_DIR = "test-results/android-smoke";
+export const DEFAULT_VIEWPORT_WIDTH_PX = 1080;
+export const DEFAULT_VIEWPORT_HEIGHT_PX = 2400;
+export const VIEWPORT_TOP_SAFE_PX = 60;
+export const VIEWPORT_BOTTOM_SAFE_PX = 130;
+
+export interface SmokeViewport {
+  readonly width: number;
+  readonly height: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function resolveSafeViewportFromWmSize(wmSizeStdout: string): SmokeViewport {
+  const overrideMatch = /Override size:\s*(\d+)x(\d+)/i.exec(wmSizeStdout);
+  const physicalMatch = /Physical size:\s*(\d+)x(\d+)/i.exec(wmSizeStdout);
+  const match = overrideMatch ?? physicalMatch;
+  const width = match?.[1] ? Number.parseInt(match[1], 10) : DEFAULT_VIEWPORT_WIDTH_PX;
+  const height = match?.[2] ? Number.parseInt(match[2], 10) : DEFAULT_VIEWPORT_HEIGHT_PX;
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : DEFAULT_VIEWPORT_WIDTH_PX;
+  const safeHeight = Number.isFinite(height) && height > 0 ? height : DEFAULT_VIEWPORT_HEIGHT_PX;
+  return {
+    width: safeWidth,
+    height: safeHeight,
+    top: VIEWPORT_TOP_SAFE_PX,
+    bottom: Math.max(VIEWPORT_TOP_SAFE_PX + 1, safeHeight - VIEWPORT_BOTTOM_SAFE_PX),
+  };
+}
+
+function resolveSafeViewport(driver: AdbDriver): SmokeViewport {
+  const res = driver.exec(["shell", "wm", "size"], true);
+  return resolveSafeViewportFromWmSize(res.exitCode === 0 ? res.stdout : "");
+}
+
+export function isNodeInsideViewport(
+  node: Pick<UiNode, "bounds">,
+  viewport: Pick<SmokeViewport, "top" | "bottom">,
+): boolean {
+  const height = node.bounds.bottom - node.bounds.top;
+  return height > 0 && node.bounds.top >= viewport.top && node.bounds.bottom <= viewport.bottom;
+}
+
+export function formatNodeBounds(node: Pick<UiNode, "bounds">): string {
+  return `${node.bounds.left},${node.bounds.top},${node.bounds.right},${node.bounds.bottom}`;
+}
+
+export function hasStableBounds(previousBounds: string | null, nextBounds: string): boolean {
+  return previousBounds !== null && previousBounds === nextBounds;
+}
 
 interface SmokeCliOptions {
   readonly serial?: string | undefined;
@@ -156,35 +204,41 @@ async function authenticateViaConnectScreen(
     driver.pressKey("KEYCODE_BACK");
   }
 
-  let connectBtn = driver.dumpUiNodes().find((n) => matchesLabel(n, /Verify & Connect|验证并连接/));
-  if (!connectBtn) {
-    connectBtn = await revealUiNode(
-      driver,
-      (n) => matchesLabel(n, /Verify & Connect|验证并连接/),
-      "Connect CTA",
-    );
-  }
+  const connectBtn = await revealUiNode(
+    driver,
+    (n) => matchesLabel(n, /Verify & Connect|验证并连接/),
+    "Connect CTA",
+  );
   driver.tapNode(connectBtn);
   dismissAndroidAutofillIfPresent(driver);
-  await waitForUiNode(
-    {
-      dumpUiNodes: () => {
-        const current = driver.dumpUiNodes();
-        if (current.some((n) => hasId(n, "autofill_save") || hasId(n, "save_credential"))) {
-          const noBtn = current.find((n) => hasId(n, "autofill_save_no"));
-          if (noBtn) driver.tapNode(noBtn);
-          else driver.pressKey("KEYCODE_BACK");
-        }
-        return current;
-      },
-    },
-    (n) => hasId(n, "tab-btn-daily") || hasId(n, "tabs-capture-fab"),
-    {
-      timeoutMs: 20_000,
-      label: "Daily tab after auth",
-    },
-  );
-  return driver.dumpUiNodes();
+  let tappedLoginOnly = false;
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    const current = driver.dumpUiNodes();
+    if (current.some((n) => hasId(n, "autofill_save") || hasId(n, "save_credential"))) {
+      const noBtn = current.find((n) => hasId(n, "autofill_save_no"));
+      if (noBtn) driver.tapNode(noBtn);
+      else driver.pressKey("KEYCODE_BACK");
+      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+      continue;
+    }
+    const isLoginOnlyBtn = (n: UiNode): boolean =>
+      hasId(n, "connect-non-empty-login-only-btn") || hasId(n, "connect-empty-login-only-btn");
+    if (!tappedLoginOnly && current.some(isLoginOnlyBtn)) {
+      tappedLoginOnly = true;
+      const loginOnlyBtn = await revealUiNode(driver, isLoginOnlyBtn, "Login without upload");
+      driver.tapNode(loginOnlyBtn);
+      await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+      continue;
+    }
+    const onDaily = current.some((n) => hasId(n, "tab-btn-daily") || hasId(n, "tabs-capture-fab"));
+    const stillOnConnect = current.some((n) => hasId(n, "connect-auth-mode-segmented"));
+    if (onDaily && !stillOnConnect) {
+      return current;
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+  }
+  throw new Error("Timed out after 25000ms waiting for Daily tab after auth.");
 }
 
 async function openTab(driver: AdbDriver, tabId: string, deepLink: string, expectedId: string): Promise<readonly UiNode[]> {
@@ -195,52 +249,121 @@ async function openTab(driver: AdbDriver, tabId: string, deepLink: string, expec
   return driver.dumpUiNodes();
 }
 
+async function waitForSettingsHubSettled(driver: AdbDriver): Promise<void> {
+  let previousSignature: string | null = null;
+  let stableCount = 0;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const nodes = driver.dumpUiNodes();
+    const hasHubAnchor = nodes.some(
+      (n) => hasId(n, "settings-connection-card") || hasId(n, "settings-danger-zone"),
+    );
+    if (hasHubAnchor) {
+      const signature = nodes
+        .filter((n) => n.resourceId.includes("settings-"))
+        .map((n) => `${n.resourceId}@${formatNodeBounds(n)}`)
+        .join("|");
+      stableCount = hasStableBounds(previousSignature, signature) ? stableCount + 1 : 0;
+      previousSignature = signature;
+      if (stableCount >= 1) return;
+    } else {
+      stableCount = 0;
+      previousSignature = null;
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+  }
+}
+
 /**
- * Finds a node that may live below the current viewport by scrolling the active sheet/page up.
- * Used for the tall Settings sheets where surface cards / the danger zone start off-screen.
+ * Finds a node that sits completely within the safe physical viewport by scrolling the active
+ * sheet/page up or down within a bounded number of attempts.
  */
 async function revealUiNode(
   driver: AdbDriver,
   predicate: (node: UiNode) => boolean,
   label: string,
 ): Promise<UiNode> {
-  const visible = driver.dumpUiNodes().find(predicate);
+  const viewport = resolveSafeViewport(driver);
+  const isVisibleInViewport = (node: UiNode): boolean =>
+    predicate(node) && isNodeInsideViewport(node, viewport);
+  let currentNodes = driver.dumpUiNodes();
+  const visible = currentNodes.find(isVisibleInViewport);
   if (visible) return visible;
+  const midX = Math.round(viewport.width / 2);
+  const highY = Math.round(viewport.height * 0.72);
+  const lowY = Math.round(viewport.height * 0.36);
   let lastError: unknown = null;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    driver.swipe({ x: 540, y: 1700 }, { x: 540, y: 900 }, 280);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const offscreen = currentNodes.find(predicate);
+    const swipeDown = Boolean(offscreen && offscreen.bounds.top < viewport.top);
+    driver.swipe(
+      { x: midX, y: swipeDown ? lowY : highY },
+      { x: midX, y: swipeDown ? highY : lowY },
+      280,
+    );
     try {
-      return await waitForUiNode(driver, predicate, { timeoutMs: 4_000, label });
+      return await waitForUiNode(
+        {
+          dumpUiNodes: () => {
+            currentNodes = driver.dumpUiNodes();
+            return currentNodes;
+          },
+        },
+        isVisibleInViewport,
+        { timeoutMs: 2_500, label },
+      );
     } catch (error) {
       lastError = error;
     }
   }
-  if (lastError instanceof Error) throw lastError;
-  return waitForUiNode(driver, predicate, { timeoutMs: 8_000, label });
+  const finalCandidate = currentNodes.find(predicate);
+  const reason = finalCandidate
+    ? `outside safe viewport [${viewport.top}, ${viewport.bottom}] (node=[${finalCandidate.bounds.top}, ${finalCandidate.bounds.bottom}])`
+    : "not found";
+  if (lastError instanceof Error) {
+    throw new Error(`${label} failed to reveal (${reason}): ${lastError.message}`);
+  }
+  throw new Error(`${label} failed to reveal (${reason}).`);
 }
 
-/** Waits until the node's bounds stop moving, so a long-press does not start during fling momentum. */
+/**
+ * Waits until the node is inside the safe viewport and its bounds stop moving, re-revealing it
+ * if async layout shifts push it off-screen before a long-press starts.
+ */
 async function waitForStableNode(
   driver: AdbDriver,
   predicate: (node: UiNode) => boolean,
   label: string,
 ): Promise<UiNode> {
+  const viewport = resolveSafeViewport(driver);
   let previousBounds: string | null = null;
   let stableCount = 0;
-  for (let attempt = 0; attempt < 25; attempt += 1) {
+  let revealCount = 0;
+  let lastReason = "missing";
+  for (let attempt = 0; attempt < 18; attempt += 1) {
     const node = driver.dumpUiNodes().find(predicate);
-    if (node) {
-      const bounds = `${node.bounds.left},${node.bounds.top},${node.bounds.right},${node.bounds.bottom}`;
-      stableCount = bounds === previousBounds ? stableCount + 1 : 0;
+    if (node && isNodeInsideViewport(node, viewport)) {
+      const bounds = formatNodeBounds(node);
+      stableCount = hasStableBounds(previousBounds, bounds) ? stableCount + 1 : 0;
       previousBounds = bounds;
+      lastReason = "moving";
       if (stableCount >= 2) return node;
     } else {
       stableCount = 0;
       previousBounds = null;
+      lastReason = node ? "outside_viewport" : "missing";
+      if (revealCount < 3) {
+        revealCount += 1;
+        await revealUiNode(driver, predicate, label);
+        continue;
+      }
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 200));
   }
-  return waitForUiNode(driver, predicate, { timeoutMs: 5_000, label });
+  return waitForUiNode(
+    driver,
+    (n) => predicate(n) && isNodeInsideViewport(n, viewport),
+    { timeoutMs: 4_000, label: `${label} (${lastReason})` },
+  );
 }
 
 async function runCoreSurfaceSteps(
@@ -251,7 +374,18 @@ async function runCoreSurfaceSteps(
   const { seeded, baseUrl } = smokeServer;
   return [
     await runStep(driver, outDir, "connect-scoped-token", "01-connect-daily.png", async () => {
-      await waitForUiNode(driver, (n) => hasId(n, "connect-auth-mode-segmented"), { timeoutMs: 20_000, label: "Connect screen" });
+      const startNode = await waitForUiNode(
+        driver,
+        (n) => hasId(n, "connect-auth-mode-segmented") || hasId(n, "daily-screen"),
+        { timeoutMs: 20_000, label: "Connect or local-first Daily screen" },
+      );
+      if (!hasId(startNode, "connect-auth-mode-segmented")) {
+        driver.openDeepLink("inkade://connect", APP_PACKAGE);
+        await waitForUiNode(driver, (n) => hasId(n, "connect-auth-mode-segmented"), {
+          timeoutMs: 20_000,
+          label: "Connect screen",
+        });
+      }
       driver.captureScreenshot(join(outDir, "00-connect.png"));
       return authenticateViaConnectScreen(driver, baseUrl, "token", seeded.scopedToken);
     }),
@@ -376,6 +510,7 @@ async function runDocumentAndSettingsSteps(
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "settings-workspace-switcher", "14-settings-workspace-switcher.png", async () => {
+      await waitForSettingsHubSettled(driver);
       const isSwitchServer = (n: UiNode): boolean =>
         n.clickable && matchesLabel(n, /Switch Server|切换服务器/);
       await revealUiNode(driver, isSwitchServer, "Switch server");

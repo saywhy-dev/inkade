@@ -736,6 +736,8 @@ export const mobileEnUS = {
     mediaFile: "File",
     mediaVoice: "Voice",
     mediaUnavailable: "This media action isn't available on this device",
+    microphonePermissionDenied:
+      "Microphone permission is required to record voice notes. Enable it in system settings.",
     mediaPhotoFailed: "Couldn't import photo",
     mediaFileFailed: "Couldn't import file",
     mediaRetry: "Retry",

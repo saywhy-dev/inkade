@@ -37,6 +37,7 @@ import { resolveMobileCaptureClient } from "./capture-source-meta.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   CaptureMediaTooLargeError,
+  CaptureMicrophonePermissionDeniedError,
   MAX_CAPTURE_MEDIA_BYTES,
   type CaptureFileAdapter,
   type CapturePhotoAdapter,
@@ -484,6 +485,13 @@ export async function startVoiceRecording(ctx: {
     return session;
   } catch (err) {
     console.warn("[capture-media] startRecording failed", err);
+    if (err instanceof CaptureMicrophonePermissionDeniedError) {
+      ctx.showToast({
+        message: ctx.t("mobile.capture.microphonePermissionDenied"),
+        tone: "warning",
+      });
+      return null;
+    }
     ctx.showToast({ message: ctx.t("mobile.capture.mediaUnavailable"), tone: "warning" });
     return null;
   }
