@@ -497,6 +497,61 @@ function ViewDisplayFooterActions({
   );
 }
 
+type ViewDisplaySeparatorMode = "none" | "always" | "sm";
+
+function resolveViewDisplaySections(props: {
+  readonly layoutOptions: ViewDisplayPopoverProps["layoutOptions"];
+  readonly onLayoutChange: ViewDisplayPopoverProps["onLayoutChange"];
+  readonly groupByOptions: ViewDisplayPopoverProps["groupByOptions"];
+  readonly onGroupByChange: ViewDisplayPopoverProps["onGroupByChange"];
+  readonly sortControl: ViewDisplayPopoverProps["sortControl"];
+  readonly toggles: ViewDisplayPopoverProps["toggles"];
+  readonly densityValue: ViewDisplayPopoverProps["densityValue"];
+  readonly onDensityChange: ViewDisplayPopoverProps["onDensityChange"];
+  readonly widthControl: NonNullable<ViewDisplayPopoverProps["widthControl"]>;
+  readonly cardOpenModeControl: ViewDisplayPopoverProps["cardOpenModeControl"];
+  readonly extraContent: ViewDisplayPopoverProps["extraContent"];
+  readonly footerActions: ViewDisplayPopoverProps["footerActions"];
+}): {
+  readonly hasLayout: boolean;
+  readonly hasGroupBy: boolean;
+  readonly hasSort: boolean;
+  readonly hasAboveWidth: boolean;
+  readonly isEmpty: boolean;
+  readonly cardOpenModeSeparatorMode: ViewDisplaySeparatorMode;
+  readonly footerSeparatorMode: ViewDisplaySeparatorMode;
+} {
+  const hasLayout = Boolean(props.layoutOptions?.length && props.onLayoutChange);
+  const hasGroupBy = Boolean(props.groupByOptions?.length && props.onGroupByChange);
+  const hasSort = Boolean(props.sortControl?.options.length);
+  const hasToggles = Boolean(props.toggles?.length);
+  const hasDensity = Boolean(props.densityValue && props.onDensityChange);
+  const hasAboveWidth = hasLayout || hasGroupBy || hasSort || hasToggles || hasDensity;
+  const hasWidth = props.widthControl.kind !== "none";
+  const hasExtraContent = Boolean(props.extraContent);
+  const hasFooterActions = Boolean(props.footerActions?.length);
+  const isEmpty =
+    !hasAboveWidth && !hasWidth && !props.cardOpenModeControl && !hasExtraContent && !hasFooterActions;
+
+  let cardOpenModeSeparatorMode: ViewDisplaySeparatorMode = "none";
+  if (hasAboveWidth) cardOpenModeSeparatorMode = "always";
+  else if (hasWidth) cardOpenModeSeparatorMode = "sm";
+
+  let footerSeparatorMode: ViewDisplaySeparatorMode = "none";
+  if (hasAboveWidth || props.cardOpenModeControl || hasExtraContent) footerSeparatorMode = "always";
+  else if (hasWidth) footerSeparatorMode = "sm";
+
+  return {
+    hasLayout,
+    hasGroupBy,
+    hasSort,
+    hasAboveWidth,
+    isEmpty,
+    cardOpenModeSeparatorMode,
+    footerSeparatorMode,
+  };
+}
+
 /**
  * Unified Linear-style Display popover consolidating layout switching, grouping,
  * visible fields, density, width governance, and secondary workspace actions.
@@ -529,37 +584,30 @@ export function ViewDisplayPopover({
   footerActions,
 }: ViewDisplayPopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const hasLayout = Boolean(layoutOptions && layoutOptions.length > 0 && onLayoutChange);
-  const hasGroupBy = Boolean(groupByOptions && groupByOptions.length > 0 && onGroupByChange);
-  const hasSort = Boolean(sortControl && sortControl.options.length > 0);
-  const hasToggles = Boolean(toggles && toggles.length > 0);
-  const hasDensity = Boolean(densityValue && onDensityChange);
   const resolvedAriaLabel = triggerAriaLabel ?? t("display.triggerAria");
-  const hasAboveWidth = hasLayout || hasGroupBy || hasSort || hasToggles || hasDensity;
-  const hasWidth = widthControl.kind !== "none";
-  const hasExtraContent = Boolean(extraContent);
-  const hasFooterActions = Boolean(footerActions && footerActions.length > 0);
-  if (
-    !hasAboveWidth &&
-    !hasWidth &&
-    !cardOpenModeControl &&
-    !hasExtraContent &&
-    !hasFooterActions
-  ) {
-    return null;
-  }
-  let cardOpenModeSeparatorMode: "none" | "always" | "sm" = "none";
-  if (hasAboveWidth) {
-    cardOpenModeSeparatorMode = "always";
-  } else if (hasWidth) {
-    cardOpenModeSeparatorMode = "sm";
-  }
-  let footerSeparatorMode: "none" | "always" | "sm" = "none";
-  if (hasAboveWidth || cardOpenModeControl || hasExtraContent) {
-    footerSeparatorMode = "always";
-  } else if (hasWidth) {
-    footerSeparatorMode = "sm";
-  }
+  const {
+    hasLayout,
+    hasGroupBy,
+    hasSort,
+    hasAboveWidth,
+    isEmpty,
+    cardOpenModeSeparatorMode,
+    footerSeparatorMode,
+  } = resolveViewDisplaySections({
+    layoutOptions,
+    onLayoutChange,
+    groupByOptions,
+    onGroupByChange,
+    sortControl,
+    toggles,
+    densityValue,
+    onDensityChange,
+    widthControl,
+    cardOpenModeControl,
+    extraContent,
+    footerActions,
+  });
+  if (isEmpty) return null;
 
   return (
     <Popover onOpenChange={onOpenChange} open={open}>

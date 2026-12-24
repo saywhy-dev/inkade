@@ -157,7 +157,7 @@ export function TaskDetailCommentsSection({
     }
   }, [hasFocusedComment, focusedCommentId]);
 
-  const submitCommentMarkdown = async (markdownOverride?: string): Promise<void> => {
+  const submitCommentMarkdown = (markdownOverride?: string): void => {
     const rawCandidate =
       markdownOverride ?? composerRef.current?.flushMarkdown() ?? structuredPayload.bodyMarkdown;
     const trimmed = (
@@ -165,18 +165,20 @@ export function TaskDetailCommentsSection({
     ).trim();
     if (!trimmed) return;
     const bindingId = structuredPayload.mentionBindingId ?? null;
-    try {
-      const created = await createComment.mutateAsync({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity, bodyMarkdown: trimmed, bindingId });
-      setDraft("");
-      composerRef.current?.clear();
-      clearMentionSelection();
-      if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
-    } catch { /* handled by mutation onError */ }
+    void (async () => {
+      try {
+        const created = await createComment.mutateAsync({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity, bodyMarkdown: trimmed, bindingId });
+        setDraft("");
+        composerRef.current?.clear();
+        clearMentionSelection();
+        if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
+      } catch { /* handled by mutation onError */ }
+    })();
   };
 
-  const handleSubmit = async (event: React.FormEvent): Promise<void> => {
+  const handleSubmit = (event: React.FormEvent): void => {
     event.preventDefault();
-    await submitCommentMarkdown();
+    submitCommentMarkdown();
   };
 
   const commentPlaceholder = canMentionLiveAgent
@@ -216,12 +218,7 @@ export function TaskDetailCommentsSection({
         </div>
       ) : null}
       {!readonly ? (
-        <form
-          className="flex flex-col gap-1.5"
-          onSubmit={(e) => {
-            void handleSubmit(e).catch(() => undefined);
-          }}
-        >
+        <form className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
           <div className="flex items-end gap-1.5">
             <div className="min-w-0 flex-1 border-b border-border/60 px-1 py-1 transition-colors focus-within:border-[var(--border-focus)]">
               <RichMarkdownComposer
@@ -229,9 +226,7 @@ export function TaskDetailCommentsSection({
                 maxHeightClassName="max-h-36"
                 minRows={1}
                 onChange={setDraft}
-                onSubmit={({ markdown }) => {
-                  void submitCommentMarkdown(markdown).catch(() => undefined);
-                }}
+                onSubmit={({ markdown }) => submitCommentMarkdown(markdown)}
                 placeholder={commentPlaceholder}
                 preset="inline"
                 ref={composerRef}
