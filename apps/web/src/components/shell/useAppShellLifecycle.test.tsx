@@ -198,6 +198,7 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       configurable: true,
       value: false,
     });
+    harness.window.localStorage.setItem("inkade:auth-token", "tok_test_offline_draft");
     const scope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
     await enqueueOfflineCreateDocumentDraft(scope, "offline_shell_1", {
       spaceId: asSpaceId("spc_research"),

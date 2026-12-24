@@ -20,7 +20,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { CommandEntryRow, resolveEntityGroupLabel } from "./CommandEntryRow.tsx";
 import { CommandPaletteFooter, CommandPreviewPane } from "./CommandPreviewPane.tsx";
 import { CommandSearchHeader } from "./CommandSearchHeader.tsx";
-import { buildCommandPaletteGroups, isCommandQuery, stripCommandQueryPrefix } from "./command-helpers.ts";
+import { buildCommandPaletteGroups, isCommandQuery, parseTodoQuickAddQuery, stripCommandQueryPrefix } from "./command-helpers.ts";
 import {
   type CommandPaletteAction,
   type CommandPaletteFilterChip,
@@ -212,7 +212,7 @@ export function CommandPalette({
     highlightedEntryId, setHighlightedEntryId, subPanel, suppressPointerHover, suppressPointerHoverRef,
     recordPointerCoords, handlePointerMoveCapture, clearPointerHoverSuppression, pushSubPanel, popSubPanel,
   } = useCommandPaletteSubPanel(open, onQueryChange, searchInputRef);
-  const isCommandMode = isCommandQuery(query);
+  const isCommandMode = isCommandQuery(query) && parseTodoQuickAddQuery(query) === null;
   const normalizedFilter = isCommandMode
     ? stripCommandQueryPrefix(query).trim().toLowerCase()
     : (filterText ?? query).trim().toLowerCase();

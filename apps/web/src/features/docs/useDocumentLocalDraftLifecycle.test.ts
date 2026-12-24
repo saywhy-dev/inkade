@@ -127,6 +127,7 @@ describe("runDraftMaterialization releases the consume marker on definite create
 
   it("queues unload draft offline without keepalive POST when SyncEngine is offline even if navigator.onLine is true", () => {
     harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.localStorage.setItem("inkade:auth-token", "tok_test_offline_draft");
     const client = createTestInkadeClient();
     let keepaliveCalls = 0;
     client.documents.create = () => {

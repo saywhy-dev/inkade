@@ -189,12 +189,13 @@ describe("GlobalCommandPalette command routing", () => {
       );
       typeInto(input, "/todo Buy milk");
       await waitForCondition(
-        () => harness!.document.body.textContent?.includes("Buy milk") ?? false,
+        () => harness!.document.body.textContent?.includes('Add Todo to Today: "Buy milk"') ?? false,
         { label: "todo quick add action" },
       );
-      const item = [...harness.document.body.querySelectorAll<HTMLElement>("[cmdk-item]")].find(
-        (entry) => entry.textContent?.includes("Buy milk"),
-      );
+      const items = [...harness.document.body.querySelectorAll<HTMLElement>("[cmdk-item]")];
+      const item = items.find((entry) => entry.textContent?.includes('Add Todo to Today: "Buy milk"'));
+      expect(item).toBeDefined();
+      expect(items.some((entry) => entry.textContent?.includes("Create article"))).toBe(false);
       click(item);
       expect(harness.document.body.textContent).toContain("Buy milk");
     } finally {

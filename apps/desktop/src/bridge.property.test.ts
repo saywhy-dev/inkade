@@ -52,9 +52,9 @@ describe("@inkade/desktop bridge deep-link round-trip (property-based)", () => {
         ...(nodeId ? { nodeId } : {}),
       }));
 
-    const docRouteArb: fc.Arbitrary<FormattableRoute> = idSegmentArb.map((documentId) => ({
+    const docRouteArb: fc.Arbitrary<FormattableRoute> = idSegmentArb.map((tail) => ({
       kind: "document" as const,
-      documentId,
+      documentId: `doc_${tail}`,
     }));
 
     const threadRouteArb: fc.Arbitrary<FormattableRoute> = fc

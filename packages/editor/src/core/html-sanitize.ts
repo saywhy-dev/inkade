@@ -199,15 +199,44 @@ export function sanitizeMarkdownRawHtml(rawMarkdown: string): string {
   const nonCodeLines = maskMarkdownNonCodeLines(lines);
   const tableLines = detectGfmTableLineIndexes(nonCodeLines);
 
-  const nextLines = lines.map((line, index) => {
-    if (!nonCodeLines[index] || tableLines.has(index) || !line.includes("<")) {
-      return line;
+  const nextLines: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const isCodeLine = line !== "" && !nonCodeLines[i];
+    if (isCodeLine || tableLines.has(i)) {
+      nextLines.push(line);
+      i += 1;
+      continue;
     }
-    return mapMarkdownOutsideCode(line, stripDangerousRawHtmlFragment, {
-      startsAtLineBoundary: false,
-      singleLineInlineCode: true,
-    });
-  });
+
+    const start = i;
+    let hasAngleBracket = line.includes("<");
+    i += 1;
+    while (i < lines.length) {
+      const curr = lines[i] ?? "";
+      const currIsCode = curr !== "" && !nonCodeLines[i];
+      if (currIsCode || tableLines.has(i)) break;
+      if (curr.includes("<")) hasAngleBracket = true;
+      i += 1;
+    }
+
+    const segmentLines = lines.slice(start, i);
+    if (!hasAngleBracket) {
+      nextLines.push(...segmentLines);
+      continue;
+    }
+
+    const sanitizedSegment = mapMarkdownOutsideCode(
+      segmentLines.join("\n"),
+      stripDangerousRawHtmlFragment,
+      {
+        startsAtLineBoundary: true,
+        singleLineInlineCode: true,
+      },
+    );
+    nextLines.push(...sanitizedSegment.split("\n"));
+  }
 
   return nextLines.join("\n");
 }

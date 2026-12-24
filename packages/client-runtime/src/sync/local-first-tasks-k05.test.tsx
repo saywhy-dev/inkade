@@ -162,13 +162,13 @@ afterEach(async () => {
   if (activeDom) {
     activeDom.window.close();
     activeDom = null;
+    for (const key of DOM_KEYS) {
+      const desc = savedDescriptors.get(key);
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+    savedDescriptors.clear();
   }
-  for (const key of DOM_KEYS) {
-    const desc = savedDescriptors.get(key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-    else delete (globalThis as Record<string, unknown>)[key];
-  }
-  savedDescriptors.clear();
 });
 
 describe("Local-first task K05 hardening & P2 retry invariants", () => {

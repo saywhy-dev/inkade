@@ -431,7 +431,8 @@ describe("apps/mobile thin-shell core logic", () => {
   });
 
   test("unifies inkade:// deep-link routes without %2520 double-encoding and rejects open redirects", () => {
-    expect(mapDeepLinkToShellAction("inkade://doc/doc%2042")).toEqual({
+    expect(mapDeepLinkToShellAction("inkade://doc/doc%2042")).toBeNull();
+    expect(mapDeepLinkToShellAction("inkade://entity/document/doc%2042")).toEqual({
       kind: "native_route",
       path: "/doc/doc%2042",
     });

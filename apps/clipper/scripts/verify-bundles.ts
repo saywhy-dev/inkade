@@ -28,11 +28,15 @@ const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
+const MAX_CONTENT_LOADER_HARD_BYTES = 64 * 1024;
 /**
- * Injected page-UI budget: zod & heavy extractors remain strictly banned via `FORBIDDEN_PAGE_UI_MARKERS`.
+ * Injected page-UI budget: soft WARN at 650 KB, hard ceiling at 1024 KB; zod & heavy extractors
+ * remain strictly banned via `FORBIDDEN_PAGE_UI_MARKERS`.
  */
 const MAX_CONTENT_PAGE_UI_BYTES = 650 * 1024;
+const MAX_CONTENT_PAGE_UI_HARD_BYTES = 1024 * 1024;
 const MAX_BACKGROUND_BYTES = 1250 * 1024;
+const MAX_BACKGROUND_HARD_BYTES = 2500 * 1024;
 const FORBIDDEN_INJECTED_MARKERS = [
   "useVirtualizer",
   "virtual-core",
@@ -365,11 +369,23 @@ function verifyScriptBudgetsAndCss(
     sizes[csName] = assertClassicScriptValid(join(targetDir, csName));
   }
   const loaderBytes = sizes["content-loader.js"] ?? 0;
+  assertCondition(
+    loaderBytes <= MAX_CONTENT_LOADER_HARD_BYTES,
+    `${targetName}: content-loader.js (${(loaderBytes / 1024).toFixed(1)} KB) exceeds ${(
+      MAX_CONTENT_LOADER_HARD_BYTES / 1024
+    ).toFixed(0)} KB hard ceiling`,
+  );
   warnBudget(
     loaderBytes <= MAX_CONTENT_LOADER_BYTES,
     `${targetName}: content-loader.js (${loaderBytes} B) exceeds ${MAX_CONTENT_LOADER_BYTES} B budget`,
   );
   const pageUiBytes = sizes["content-page-ui.js"] ?? 0;
+  assertCondition(
+    pageUiBytes <= MAX_CONTENT_PAGE_UI_HARD_BYTES,
+    `${targetName}: content-page-ui.js (${(pageUiBytes / 1024).toFixed(1)} KB) exceeds ${(
+      MAX_CONTENT_PAGE_UI_HARD_BYTES / 1024
+    ).toFixed(0)} KB hard ceiling — refusing runaway bundle growth`,
+  );
   warnBudget(
     pageUiBytes <= MAX_CONTENT_PAGE_UI_BYTES,
     `${targetName}: content-page-ui.js (${(pageUiBytes / 1024).toFixed(1)} KB) exceeds ${(
@@ -383,6 +399,12 @@ function verifyScriptBudgetsAndCss(
     sizes[pageScript] = statSync(abs).size;
   }
   const backgroundBytes = sizes["background.js"] ?? 0;
+  assertCondition(
+    backgroundBytes <= MAX_BACKGROUND_HARD_BYTES,
+    `${targetName}: background.js (${(backgroundBytes / 1024).toFixed(1)} KB) exceeds ${(
+      MAX_BACKGROUND_HARD_BYTES / 1024
+    ).toFixed(0)} KB hard ceiling`,
+  );
   warnBudget(
     backgroundBytes <= MAX_BACKGROUND_BYTES,
     `${targetName}: background.js (${(backgroundBytes / 1024).toFixed(1)} KB) exceeds ${(

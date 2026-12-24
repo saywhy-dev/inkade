@@ -53,7 +53,8 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     setQuickTagFilter(null);
   }, []);
 
-  const isCommandMode = isCommandQuery(query);
+  const todoQuickAddText = parseTodoQuickAddQuery(query);
+  const isCommandMode = isCommandQuery(query) && todoQuickAddText === null;
   const { allDocs, activeDocs } = useActiveWorkspaceDocuments({ enabled: open });
   const spacesQuery = useInkadeSpaces({ enabled: open });
   const projectsQuery = useInkadeProjects({}, { enabled: open });
@@ -134,7 +135,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   return {
     t, navigate, pathname, query, setQuery, clearQueryAndFilters, isCommandMode, searchMode, setSearchMode, semanticFallbackError,
     lockedSpace, lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter, availableQuickTags,
-    todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, activeProjects, parsedLive, detectedClipUrl,
+    todoQuickAddText, activeSpaces, activeProjects, parsedLive, detectedClipUrl,
     defaultArticleSpace, searchQuery, ...mutations, handleExportZip, docById, waitingBindings, filteredRecentDocs,
     filteredSearchHits, activeFilters, scopeLockChip, ...handlers,
   };

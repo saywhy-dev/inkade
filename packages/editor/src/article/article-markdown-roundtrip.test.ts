@@ -1109,4 +1109,81 @@ describe("R11 GFM table fidelity & idempotence on production createArticleEditor
       env.cleanup();
     }
   });
+
+  it("sanitizes multiline raw HTML tags across newlines while preserving code, tables, and comments", () => {
+    const input = [
+      "<!-- notes: keep this speaker note -->",
+      "",
+      "<img",
+      'src="https://example.com/a.png"',
+      'onerror="alert(1)">',
+      "",
+      "<img",
+      'src="javascript:alert(2)"',
+      'onerror="alert(3)">',
+      "",
+      "<details",
+      "open",
+      'ontoggle="alert(4)">',
+      "<summary>Safe</summary>",
+      "</details>",
+      "",
+      "<a",
+      'href="javascript:alert(5)">x</a>',
+      "",
+      "<script",
+      ">",
+      "alert(6)",
+      "</script>",
+      "",
+      "Inline `<img onerror=keep>` stays verbatim.",
+      "",
+      "`",
+      "<img",
+      'src="x"',
+      'onerror="alert(12)">',
+      "`",
+      "",
+      "```html",
+      "<img",
+      'src="x"',
+      'onerror="alert(7)">',
+      "```",
+      "",
+      "| XSS | Desc |",
+      "| --- | --- |",
+      "| <script>alert(8)</script> | literal |",
+      "| <img src=x onerror=alert(9)> | literal |",
+    ].join("\n");
+
+    const sanitized = sanitizeMarkdownRawHtml(input);
+    expect(sanitized).toContain("<!-- notes: keep this speaker note -->");
+    expect(sanitized).toContain('<img src="https://example.com/a.png">');
+    expect(sanitized).not.toContain('onerror="alert(1)"');
+    expect(sanitized).not.toContain("javascript:alert(2)");
+    expect(sanitized).not.toContain('onerror="alert(3)"');
+    expect(sanitized).toContain("<details open>");
+    expect(sanitized).not.toContain('ontoggle="alert(4)"');
+    expect(sanitized).toContain("<a>x</a>");
+    expect(sanitized).not.toContain("javascript:alert(5)");
+    expect(sanitized).not.toContain("alert(6)");
+    expect(sanitized).toContain("Inline `<img onerror=keep>` stays verbatim.");
+    // Fail-closed: cross-line unmatched backticks must not mask multiline raw HTML XSS.
+    expect(sanitized).not.toContain('onerror="alert(12)"');
+    expect(sanitized).toContain('onerror="alert(7)"');
+    expect(sanitized).toContain("| <script>alert(8)</script> | literal |");
+    expect(sanitized).toContain("| <img src=x onerror=alert(9)> | literal |");
+
+    const singleLine = [
+      "Inline `<img onerror=keep>` stays literal.",
+      "<script\n>alert(10)</script>",
+      "```html",
+      '<details\nopen\nontoggle="alert(11)">',
+      "```",
+    ].join("\n");
+    const sanitizedSingle = sanitizeMarkdownRawHtml(singleLine);
+    expect(sanitizedSingle).toContain("`<img onerror=keep>`");
+    expect(sanitizedSingle).not.toContain("alert(10)");
+    expect(sanitizedSingle).toContain('ontoggle="alert(11)"');
+  });
 });

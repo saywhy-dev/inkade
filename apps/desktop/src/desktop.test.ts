@@ -316,16 +316,18 @@ describe("@inkade/desktop bridge", () => {
   });
 
   test("preserves %20 encoding without double-encoding and supports extended core routes", () => {
-    expect(parseInkadeDeepLink("inkade://doc/doc%2042")).toEqual({
-      kind: "document",
-      documentId: "doc 42",
+    expect(parseInkadeDeepLink("inkade://doc/doc%2042")).toBeNull();
+    expect(parseInkadeDeepLink("inkade://entity/document/doc%2042")).toEqual({
+      kind: "entity",
+      entityType: "document",
+      entityId: "doc 42",
       webPath: "/docs/doc%2042",
     });
-    expect(parseInkadeDeepLink("inkade://docs/doc%2042#node=nod_7")).toEqual({
+    expect(parseInkadeDeepLink("inkade://docs/doc_42#node=nod_7")).toEqual({
       kind: "document",
-      documentId: "doc 42",
+      documentId: "doc_42",
       nodeId: "nod_7",
-      webPath: "/docs/doc%2042?nodeId=nod_7",
+      webPath: "/docs/doc_42?nodeId=nod_7",
     });
     expect(parseInkadeDeepLink("inkade://threads")).toEqual({
       kind: "threads",

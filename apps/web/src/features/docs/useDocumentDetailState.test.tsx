@@ -125,6 +125,7 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
 
   it("persists local snapshot and enqueues offline create mutation when offline or network fails", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.localStorage.setItem("inkade:auth-token", "tok_test_offline_draft");
     const queryClient = createTestQueryClient();
     seedBaseQueries(queryClient);
 

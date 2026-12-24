@@ -158,6 +158,11 @@ describe("clipper verify-bundles closure gates", () => {
     }
   });
 
+  it("rejects an injected page UI that exceeds the 1024 KB hard ceiling", () => {
+    const dir = fixture({ "content-page-ui.js": `(()=>{const p="${"x".repeat(1100 * 1024)}"})();` });
+    expect(() => verifyTargetBundle("chrome", dir)).toThrow(/exceeds 1024 KB hard ceiling/);
+  });
+
   it("rejects a zod runtime that returns to the injected page UI", () => {
     const dir = fixture({ "content-page-ui.js": `(()=>{const p="ZodError"})();` });
     expect(() => verifyTargetBundle("chrome", dir)).toThrow(
