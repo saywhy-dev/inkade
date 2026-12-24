@@ -18,6 +18,7 @@ import {
 } from "./app-config.ts";
 import { createAppLifecycle } from "./app-lifecycle.ts";
 import { registerAppCoreMiddleware } from "./app-middleware.ts";
+import { bindRequestServerHandle } from "./lib/http-connection-close.ts";
 import { registerAppRoutes } from "./app-routes.ts";
 
 export interface InkadeAppFetch {
@@ -213,6 +214,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   async function fetchHandler(req: Request, server?: unknown): Promise<Response> {
     // Bun.serve passes the server instance as the second fetch argument; record the real socket
     // address so untrusted forwarded headers can never split a rate-limit bucket.
+    bindRequestServerHandle(req, server);
     const requestServer = server as
       | { readonly requestIP?: ((req: Request) => { readonly address?: string | null } | null) | undefined }
       | undefined;

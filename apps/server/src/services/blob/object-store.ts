@@ -267,9 +267,61 @@ export function createLocalBlobObjectStore(attachmentsRoot: string): BlobObjectS
       }
       const start = range?.start ?? 0;
       const end = range?.end ?? totalBytes - 1;
-      const file = Bun.file(blobPath);
+      let handle: Awaited<ReturnType<typeof open>> | null = await open(blobPath, "r");
+      let position = start;
+      let closed = false;
+      const closeHandle = async (): Promise<void> => {
+        if (closed) return;
+        closed = true;
+        const current = handle;
+        handle = null;
+        if (current) {
+          await current.close().then(undefined, () => undefined);
+        }
+      };
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (position > end) {
+            await closeHandle();
+            controller.close();
+            return;
+          }
+          const remaining = end - position + 1;
+          const chunkSize = Math.min(64 * 1024, remaining);
+          const buffer = Buffer.allocUnsafe(chunkSize);
+          const current = handle;
+          if (!current) {
+            controller.close();
+            return;
+          }
+          const readResult = await current.read(buffer, 0, chunkSize, position).then(
+            (result) => ({ ok: true as const, result }),
+            (err: unknown) => ({ ok: false as const, err }),
+          );
+          if (!readResult.ok) {
+            await closeHandle();
+            controller.error(readResult.err);
+            return;
+          }
+          const { bytesRead } = readResult.result;
+          if (bytesRead <= 0) {
+            await closeHandle();
+            controller.close();
+            return;
+          }
+          position += bytesRead;
+          controller.enqueue(new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
+          if (position > end) {
+            await closeHandle();
+            controller.close();
+          }
+        },
+        async cancel() {
+          await closeHandle();
+        },
+      });
       return {
-        stream: file.slice(start, end + 1).stream(),
+        stream,
         totalBytes,
         start,
         end,

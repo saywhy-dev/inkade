@@ -22,6 +22,20 @@ async function expectRejects(work: Promise<unknown>): Promise<unknown> {
   );
 }
 
+async function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   const reader = stream.getReader();
@@ -279,6 +293,52 @@ export function runBlobObjectStoreContractTests(
         expect(await harness.store.head(key)).toBeNull();
         expect(await harness.store.getBytes(key, 64)).toBeNull();
         await harness.store.deleteObject(key);
+      } finally {
+        await harness.cleanup?.();
+      }
+    });
+  });
+}
+
+export function runBlobObjectStoreLargeRangeTests(
+  label: string,
+  createHarness: () => Promise<{
+    readonly store: BlobObjectStore;
+    readonly cleanup?: () => Promise<void> | void;
+  }> | {
+    readonly store: BlobObjectStore;
+    readonly cleanup?: () => Promise<void> | void;
+  },
+): void {
+  describe(`BlobObjectStore large ranges: ${label}`, () => {
+    test("openReadStream completes >1 MiB ranged reads promptly and cancel closes handles", async () => {
+      const harness = await createHarness();
+      try {
+        const key = keyFor("large-range");
+        const payload = new Uint8Array(1200 * 1024);
+        for (let i = 0; i < payload.byteLength; i += 1) payload[i] = i & 0xff;
+        await harness.store.putIfAbsent(key, payload);
+
+        const ranged = await harness.store.openReadStream(key, { start: 0, end: 99 });
+        if (ranged === null) throw new Error("Expected ranged stream result");
+        const head = await withDeadline(readAll(ranged.stream), 1_000, "ranged head");
+        expect(head).toEqual(payload.slice(0, 100));
+
+        const tail = await harness.store.openReadStream(key, {
+          start: 1_000_000,
+          end: 1_100_000,
+        });
+        if (tail === null) throw new Error("Expected large ranged stream result");
+        const tailBytes = await withDeadline(readAll(tail.stream), 1_000, "ranged tail");
+        expect(tailBytes.byteLength).toBe(100_001);
+        expect(tailBytes[0]).toBe(payload[1_000_000]);
+
+        const cancelled = await harness.store.openReadStream(key, { start: 0, end: 99 });
+        if (cancelled === null) throw new Error("Expected cancellable stream result");
+        await cancelled.stream.cancel();
+        const again = await harness.store.openReadStream(key, { start: 0, end: 9 });
+        if (again === null) throw new Error("Expected reopened stream result");
+        expect((await withDeadline(readAll(again.stream), 1_000, "reopened stream")).byteLength).toBe(10);
       } finally {
         await harness.cleanup?.();
       }

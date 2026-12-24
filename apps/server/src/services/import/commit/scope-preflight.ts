@@ -34,7 +34,7 @@ import {
 import type { ValidatedStandaloneArchive } from "../standalone-object-zip.ts";
 import type { ImportCommitContext } from "./context.ts";
 import { assertStandaloneObjectTypesAuthorized } from "./standalone-objects.ts";
-import { assertImportTasksPreflightScope } from "./tasks-and-relations.ts";
+import { assertImportTasksPreflightScope } from "./tasks-preflight.ts";
 import {
   assertCanCreateChildSpace,
   assertCanCreateChildSpaceIn,
@@ -287,7 +287,7 @@ export async function assertImportCommitScope(
   // Relations are intentionally resolved after docs/projects/tasks/objects exist: their target ids
   // only exist post-mapping, and the commit stage fails closed per link (denied/missing endpoints
   // are skipped with a structured diagnostic instead of aborting the whole restore).
-  assertImportTasksPreflightScope(ctx, takenManifestSpaceIds);
+  await assertImportTasksPreflightScope(ctx, takenManifestSpaceIds);
 }
 
 /**

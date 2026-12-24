@@ -10,10 +10,8 @@ import {
   type WorkerTaskQueue,
 } from "../../services/worker/task-specs.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import {
-  readRequestBytesWithLimit,
-  shouldCloseConnectionAfterError,
-} from "../http-body-limit.ts";
+import { shouldCloseConnectionAfterError } from "../../lib/http-connection-close.ts";
+import { readRequestBytesWithLimit } from "../http-body-limit.ts";
 import { constantTimeSecretMatch } from "../internal-shutdown.ts";
 
 /**

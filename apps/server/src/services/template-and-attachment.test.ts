@@ -21,6 +21,7 @@ import {
   makeScopedPrincipal,
   registerAutoCleanup,
   startTestServer,
+  TINY_PNG_BYTES,
 } from "../test/harness.ts";
 import { DocumentService } from "./document-service.ts";
 import { OutlineService } from "./outline-service.ts";
@@ -291,6 +292,45 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
     expect((svgRes.headers.get("content-disposition") ?? "").startsWith("attachment;")).toBe(true);
     expect(svgRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(svgRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+  });
+
+  test("attachment downloads force attachment disposition for spoofed MIME/extension and mismatched magic bytes, while valid PNG/PDF stay inline", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-attachment-spoof-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Spoof Attachment Doc",
+      contentMarkdown: "# Attachments",
+    });
+    const htmlBytes = new TextEncoder().encode("<html><body><script>alert(1)</script></body></html>");
+    const upload = (filename: string, mimeType: string, bytes: Uint8Array) =>
+      instance.services.attachment.uploadAttachment(owner, {
+        bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+        filename,
+        mimeType,
+        bytes,
+      });
+    const svgAsPng = await upload("evil.svg", "image/png", htmlBytes);
+    const htmlAsPng = await upload("evil.html", "image/png", htmlBytes);
+    const fakePng = await upload("fake.png", "image/png", htmlBytes);
+    const txtAsPng = await upload("note.txt", "image/png", new TextEncoder().encode("plain text"));
+    const realPng = await upload("ok.png", "image/png", TINY_PNG_BYTES);
+
+    for (const att of [svgAsPng, htmlAsPng, fakePng, txtAsPng]) {
+      const res = await fetch(`${baseUrl}/api/v1/attachments/${att.attachment.id}/download`);
+      expect(res.status).toBe(200);
+      expect((res.headers.get("content-disposition") ?? "").startsWith("attachment;")).toBe(true);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      await res.arrayBuffer();
+    }
+    const inlineOk = await fetch(`${baseUrl}/api/v1/attachments/${realPng.attachment.id}/download`);
+    expect(inlineOk.status).toBe(200);
+    expect((inlineOk.headers.get("content-disposition") ?? "").startsWith("inline;")).toBe(true);
+    await inlineOk.arrayBuffer();
   });
 
   test("[P1-9 / Probe 7 REST] unbindFromEntity enforces attachment_meta write scope and unbind/cleanupOrphans purge att:* FTS entries", async () => {

@@ -60,6 +60,64 @@ describe("generic open-object REST lifecycle", () => {
     await expectInkadeError(client.objects.get(created.id), { status: 404 });
   });
 
+  test("F-P0-02: GET /api/v1/objects without typeId enforces allowedTrustTiers and custom:* wildcard visibility", async () => {
+    const harness = await startTestServer({ prefix: "inkade-objects-fp002-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+    await owner.objectTypes.create({
+      typeId: "custom:canary_asset",
+      name: "Canary asset",
+      pluralName: "Canary assets",
+      allowAgentWrite: true,
+    });
+    const visibleObj = await harness.instance.services.objects.createObject(ownerPrincipal, {
+      typeId: "custom:canary_asset",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Owner authored object",
+    });
+    const externalObj = await harness.instance.services.objects.createObject(ownerPrincipal, {
+      typeId: "custom:canary_asset",
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "EXTERNAL_INGEST_CANARY",
+      trustTier: "external_ingest",
+    });
+    const ownerTierToken = await owner.tokens.create({
+      name: "fp002-owner-tier",
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        includeDescendants: true,
+        allowedTrustTiers: ["owner_authored"],
+        denyHardDelete: true,
+      },
+    });
+    const scoped = createInkadeClient({
+      baseUrl: harness.baseUrl,
+      token: ownerTierToken.rawToken,
+    });
+    const ownerTierList = await scoped.objects.list();
+    expect(ownerTierList.objects.some((item) => item.id === visibleObj.id)).toBe(true);
+    expect(ownerTierList.objects.some((item) => item.id === externalObj.id)).toBe(false);
+    expect(JSON.stringify(ownerTierList)).not.toContain("EXTERNAL_INGEST_CANARY");
+    const wildcardToken = await owner.tokens.create({
+      name: "fp002-custom-wildcard",
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        includeDescendants: true,
+        allowedEntityTypes: ["custom:*"],
+        denyHardDelete: true,
+      },
+    });
+    const wildcard = createInkadeClient({
+      baseUrl: harness.baseUrl,
+      token: wildcardToken.rawToken,
+    });
+    const wildcardList = await wildcard.objects.list();
+    expect(wildcardList.objects.some((item) => item.id === visibleObj.id)).toBe(true);
+    expect(wildcardList.objects.some((item) => item.id === externalObj.id)).toBe(true);
+  });
+
   test("P0-2: blocks cross-space relocation & cross-workspace spaceId, and stops agent trustTier escalation", async () => {
     const harness = await startTestServer({ prefix: "inkade-objects-p02-", inMemory: true });
     const owner = createInkadeClient({ baseUrl: harness.baseUrl });

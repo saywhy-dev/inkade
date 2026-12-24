@@ -16,7 +16,7 @@ import {
 } from "@inkade/ui";
 
 describe("@inkade/ui error metadata 1:1 parity with @inkade/core", () => {
-  it("matches all 6 canonical categories and all 14 InkadeErrorCode metadata entries exactly", () => {
+  it("matches all 6 canonical categories and all 15 InkadeErrorCode metadata entries exactly", () => {
     expect([...UI_ERROR_CATEGORIES]).toEqual([...INKADE_ERROR_CATEGORIES.values]);
 
     const coreCodes = (Object.keys(ERROR_METADATA) as InkadeErrorCode[]).sort();

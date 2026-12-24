@@ -3,6 +3,7 @@ import {
   asOutlineNodeId,
   asSpaceId,
   DOCUMENT_KINDS,
+  InkadeError,
   markdownToPlainText,
   type CreateOutlineNodeInput,
   type DocumentId,
@@ -27,7 +28,7 @@ import type {
   WorkspaceMirrorNodePair,
   WorkspaceOutlineNodeMatch,
 } from "./types.ts";
-import { chunkIdsForInArray, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import { assertStrictIsoTimestamp, chunkIdsForInArray, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { mapOutlineNodeRow } from "../../mappers/documents.ts";
 import {
   assertOutlineCycleSync, insertOutlineNodeRowSync, recordOutlineOrTouchDocSync,
@@ -108,6 +109,36 @@ export class OutlineOps {
         visibility: doc.visibility, occurredAt: ts,
       }]);
       return node;
+    });
+  }
+
+  /** Restores imported outline node timestamps on `outline_nodes` and its `objects` root atomically. */
+  restoreOutlineNodeTimestamps(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    nodeId: OutlineNodeId,
+    createdAt: string,
+    updatedAt: string,
+  ): Promise<void> {
+    assertStrictIsoTimestamp(createdAt, "createdAt");
+    assertStrictIsoTimestamp(updatedAt, "updatedAt");
+    return this.ctx.tx.runAtomic(() => {
+      const result = this.ctx.sqlite
+        .query(
+          "UPDATE outline_nodes SET created_at = ?, updated_at = ? WHERE id = ? AND document_id = ?",
+        )
+        .run(createdAt, updatedAt, nodeId, documentId);
+      const objectResult = this.ctx.sqlite
+        .query(
+          "UPDATE objects SET created_at = ?, updated_at = ? WHERE id = ? AND type_id = 'outline_node' AND workspace_id = ?",
+        )
+        .run(createdAt, updatedAt, nodeId, workspaceId);
+      if (result.changes !== 1 || objectResult.changes !== 1) {
+        throw new InkadeError(
+          "NOT_FOUND",
+          `Imported outline node "${nodeId}" was not found`,
+        );
+      }
     });
   }
 

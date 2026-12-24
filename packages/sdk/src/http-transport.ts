@@ -131,6 +131,9 @@ function raceWithDeadlineSignal<T>(
   onAbort?: (reason: Error) => void,
   onLateResolve?: (value: T) => void,
 ): Promise<T> {
+  // Pre-aborted signals reject before attaching the operation handler; always settle the
+  // underlying promise so a late AbortError never surfaces as an unhandled rejection.
+  void operation.then(undefined, () => undefined);
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const detach = (): void => {

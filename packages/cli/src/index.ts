@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runAuthSubcommand } from "./auth-reset.ts";
-import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
+import { formatDoctorHumanReport, resolveDoctorTimeoutMs, runDoctor } from "./doctor.ts";
 import {
   clampHookTimeoutMs,
   runHookCommand,
@@ -416,6 +416,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
     case "doctor": {
       const jsonOutput = parsed.flags.json === true || parsed.flags.json === "true";
       const targetHarness = readStringFlag(parsed.flags, "harness");
+      const timeoutMs = resolveDoctorTimeoutMs(readStringFlag(parsed.flags, "timeout"));
       const target = await resolveMcpTargetBaseUrlWithSecret({
         explicitUrl: urlFlag,
         profileServerUrl: readProfileServerUrlSafe(targetHarness),
@@ -424,6 +425,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         discoveryPath: io?.discoveryPath,
         fetchImpl: io?.fetchImpl,
         isPidAlive: io?.isPidAlive,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       });
       const report = await runDoctor({
         harness: targetHarness,
@@ -435,6 +437,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         env,
         fetchImpl: io?.fetchImpl,
         isPidAlive: io?.isPidAlive,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       });
       if (jsonOutput) {
         stdout.write(`${JSON.stringify(report, null, 2)}\n`);

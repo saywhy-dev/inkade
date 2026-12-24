@@ -148,22 +148,25 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(extracted).toHaveLength(1);
     expect(extracted[0]?.bytes.byteLength).toBe(1024);
 
-    // 3. Ratio exemption exact boundary: 64 KiB (65536 bytes) all-zero entry is exempt even with low maxCompressionRatio
-    const exempt64k = zipSync({ "zeros-64k.bin": new Uint8Array(64 * 1024) }, { level: 6 });
-    const exemptOut = safeUnzipEntries(exempt64k, {
+    // 3. Ratio exemption exact boundary: 1 MiB all-zero entry is exempt even with low maxCompressionRatio
+    const exempt1MiB = zipSync({ "zeros-1mib.bin": new Uint8Array(1024 * 1024) }, { level: 6 });
+    const exemptOut = safeUnzipEntries(exempt1MiB, {
       maxEntries: 5,
-      maxTotalBytes: 128 * 1024,
+      maxTotalBytes: 2 * 1024 * 1024,
       maxCompressionRatio: 10,
     });
-    expect(exemptOut[0]?.bytes.byteLength).toBe(64 * 1024);
+    expect(exemptOut[0]?.bytes.byteLength).toBe(1024 * 1024);
 
-    // 64 KiB + 1 byte is NOT exempt and trips maxCompressionRatio
-    const overExempt = zipSync({ "zeros-over.bin": new Uint8Array(64 * 1024 + 1) }, { level: 6 });
+    // 1 MiB + 1 byte is NOT exempt and trips maxCompressionRatio
+    const overExempt = zipSync(
+      { "zeros-over.bin": new Uint8Array(1024 * 1024 + 1) },
+      { level: 6 },
+    );
     expect(
       captureSyncError(() =>
         safeUnzipEntries(overExempt, {
           maxEntries: 5,
-          maxTotalBytes: 128 * 1024,
+          maxTotalBytes: 2 * 1024 * 1024,
           maxCompressionRatio: 10,
         }),
       ).message,
@@ -225,6 +228,20 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     const streamedOut = safeUnzipEntries(deflatedStreamingZip, LIMITS);
     expect(streamedOut).toHaveLength(1);
     expect(new TextDecoder().decode(streamedOut[0]?.bytes)).toBe("streaming zip payload");
+  });
+
+  test("accepts a 70 KiB highly repetitive Markdown table export within default import budgets", () => {
+    const table = "| val | val | val | ok |\n".repeat(2800);
+    const bytes = new TextEncoder().encode(table);
+    expect(bytes.byteLength).toBeGreaterThan(64 * 1024);
+    const archive = zipSync({ "table.md": bytes }, { level: 6 });
+    const extracted = safeUnzipEntries(archive, {
+      maxEntries: 100,
+      maxTotalBytes: 10 * 1024 * 1024,
+    });
+    expect(new TextDecoder().decode(extracted[0]?.bytes)).toBe(table);
+    const payloadEntries = extractZipEntries(archive);
+    expect(new TextDecoder().decode(payloadEntries[0]?.bytes)).toBe(table);
   });
 
   test("rejects archives containing path traversal entries", () => {

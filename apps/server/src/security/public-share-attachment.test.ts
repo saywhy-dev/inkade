@@ -121,6 +121,43 @@ describe("Public Share & Public Site scoped inline attachment downloads", () => 
     );
     expect(privateRes.status).toBe(404);
 
+    // 3b. >1 MiB attachment Range request returns 206 and EOF promptly without hanging.
+    const bigBytes = new Uint8Array(1200 * 1024);
+    bigBytes[0] = 0x41;
+    bigBytes[99] = 0x5a;
+    const bigDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Public Share Big Range Doc",
+      tags: ["public"],
+      contentMarkdown: "# Big Range",
+    });
+    const bigAtt = await ownerSdk.attachments.upload({
+      documentId: bigDoc.id,
+      filename: "big-range.txt",
+      mimeType: "text/plain",
+      data: bigBytes,
+    });
+    await ownerSdk.documents.update(bigDoc.id, {
+      contentMarkdown: `# Big Range\n\n![big-range.txt](/api/v1/attachments/${bigAtt.attachment.id}/download)\n`,
+    });
+    const bigShareLink = await ownerSdk.shareLinks.create({ documentId: bigDoc.id });
+    const bigRangeUrl = `/api/v1/public/shares/${bigShareLink.token}/attachments/${bigAtt.attachment.id}`;
+    const bigRangeStarted = Date.now();
+    const bigRangeRes = await fetch(`${baseUrl}${bigRangeUrl}`, {
+      headers: { range: "bytes=0-99" },
+      signal: AbortSignal.timeout(2_000),
+    });
+    expect(bigRangeRes.status).toBe(206);
+    expect(bigRangeRes.headers.get("content-range")).toBe(
+      `bytes 0-99/${bigBytes.byteLength}`,
+    );
+    const bigRangeBody = new Uint8Array(await bigRangeRes.arrayBuffer());
+    expect(bigRangeBody.byteLength).toBe(100);
+    expect(bigRangeBody[0]).toBe(0x41);
+    expect(bigRangeBody[99]).toBe(0x5a);
+    expect(Date.now() - bigRangeStarted).toBeLessThan(1_000);
+
     // 4. Public site (Digital Garden) rewrites & serves referenced attachments while failing closed on unreferenced ones.
     const site = await ownerSdk.publicSites.create({
       slug: "public-diagram-garden",

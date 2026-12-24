@@ -981,4 +981,53 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
       expect(docCountAfter, tc.name).toBe(expectedDocCount);
     }
   });
+
+  test("F-P3-13: missing backup-manifest with other _inkade metadata marks partial while pure Obsidian stays complete", async () => {
+    const server = await startTestServer({ prefix: "inkade-missing-manifest-" });
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+
+    const tasksOnlyZip = zipSync({
+      "research/tasks-only.md": encoder.encode("---\ntitle: Tasks Only Doc\nkind: article\n---\n\nbody\n"),
+      "_inkade/tasks.json": encoder.encode(JSON.stringify({ version: 1, projects: [], tasks: [] })),
+    });
+    const tasksOnly = await postImportZipJson(server.baseUrl, tasksOnlyZip, "tasks-only.zip", spaceId);
+    expect(tasksOnly.status).toBe(201);
+    expect(tasksOnly.body.completeness).toBe("partial");
+    expect(
+      (tasksOnly.body.manifestDiagnostics ?? []).some(
+        (d) =>
+          d.manifestPath === "_inkade/backup-manifest.json" &&
+          d.severity === "error" &&
+          d.code === "missing_manifest",
+      ),
+    ).toBe(true);
+
+    const pureObsidianZip = zipSync({
+      "research/pure-vault.md": encoder.encode("---\ntitle: Pure Vault Doc\nkind: article\n---\n\nbody\n"),
+    });
+    const pureObsidian = await postImportZipJson(server.baseUrl, pureObsidianZip, "pure.zip", spaceId);
+    expect(pureObsidian.status).toBe(201);
+    expect(pureObsidian.body.completeness).toBe("complete");
+    expect(
+      (pureObsidian.body.manifestDiagnostics ?? []).some((d) => d.code === "missing_manifest"),
+    ).toBe(false);
+
+    const warningsOnlyZip = zipSync({
+      "research/warnings-only.md": encoder.encode("---\ntitle: Warnings Only Doc\nkind: article\n---\n\nbody\n"),
+      "_inkade/warnings.json": encoder.encode(JSON.stringify(["legacy warning"])),
+    });
+    const warningsOnly = await postImportZipJson(
+      server.baseUrl,
+      warningsOnlyZip,
+      "warnings-only.zip",
+      spaceId,
+    );
+    expect(warningsOnly.status).toBe(201);
+    expect(warningsOnly.body.completeness).toBe("partial");
+    expect(
+      (warningsOnly.body.manifestDiagnostics ?? []).some(
+        (d) => d.manifestPath === "_inkade/backup-manifest.json" && d.code === "missing_manifest",
+      ),
+    ).toBe(true);
+  });
 });

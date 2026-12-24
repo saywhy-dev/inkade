@@ -28,6 +28,7 @@ export const INKADE_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
   "FORBIDDEN",
   "NOT_FOUND",
   "VALIDATION_ERROR",
+  "PAYLOAD_TOO_LARGE",
   "CONFLICT",
   "VERSION_CONFLICT",
   "INVALID_PARENT_CYCLE",
@@ -97,6 +98,13 @@ export const ERROR_METADATA = {
   VALIDATION_ERROR: {
     category: "permanent",
     httpStatus: 400,
+    retryable: false,
+    permanentSyncRejection: true,
+    outcomeMayBeUnknown: false,
+  },
+  PAYLOAD_TOO_LARGE: {
+    category: "permanent",
+    httpStatus: 413,
     retryable: false,
     permanentSyncRejection: true,
     outcomeMayBeUnknown: false,
@@ -187,6 +195,8 @@ export function resolveInkadeErrorCodeFromHttpStatus(status: number): InkadeErro
       return "NOT_FOUND";
     case 409:
       return "CONFLICT";
+    case 413:
+      return "PAYLOAD_TOO_LARGE";
     case 429:
       return "RATE_LIMITED";
     default:

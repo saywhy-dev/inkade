@@ -6,7 +6,9 @@ import {
   createEntityChangedPayload,
   createEntityLinkInputSchema,
   DOCUMENT_VISIBILITIES,
+  INKADE_ERROR_CODES,
   InkadeError,
+  isInkadeError,
   listEntityLinksQuerySchema,
   updateEntityLinkInputSchema,
   type CreateEntityLinkInput,
@@ -43,6 +45,17 @@ export interface EntityLinkServiceDeps {
 interface EntityVisibilityCheck {
   readonly exists: boolean;
   readonly readable: boolean;
+}
+
+function isHiddenOrMissingSourceError(err: unknown): boolean {
+  return (
+    isInkadeError(err) &&
+    (err.code === INKADE_ERROR_CODES.byKey.NotFound || err.details?.hiddenResource === true)
+  );
+}
+
+function entityLinkNotFound(linkId: LinkId): InkadeError {
+  return new InkadeError("NOT_FOUND", `Entity link "${linkId}" not found`);
 }
 
 export class EntityLinkService {
@@ -367,16 +380,29 @@ export class EntityLinkService {
     const parsed = updateEntityLinkInputSchema.parse(rawInput);
     const existing = await this.deps.kernel.object.getLinkById(principal.workspaceId, linkId);
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Entity link "${linkId}" not found`);
+      throw entityLinkNotFound(linkId);
     }
-    await this.authorizeTarget(principal, existing.srcType, existing.srcId, "write", "write");
-    const dstSpaceId =
-      parsed.dstId !== undefined
-        ? parsed.dstId === null
-          ? null
-          : (await this.authorizeTarget(principal, existing.dstType, parsed.dstId, "read", "read"))
-              .loaded.spaceId
-        : undefined;
+    try {
+      await this.authorizeTarget(principal, existing.srcType, existing.srcId, "write", "write");
+    } catch (err) {
+      if (isHiddenOrMissingSourceError(err)) throw entityLinkNotFound(linkId);
+      throw err;
+    }
+    const effectiveDstType = parsed.dstType ?? existing.dstType;
+    const nextDstId = parsed.dstId !== undefined ? parsed.dstId : existing.dstId;
+    const dstNeedsAuth =
+      parsed.dstId !== undefined ||
+      (parsed.dstType !== undefined && parsed.dstType !== existing.dstType);
+    let dstSpaceId: null | SpaceId | undefined;
+    if (dstNeedsAuth) {
+      if (nextDstId === null) {
+        dstSpaceId = null;
+      } else {
+        dstSpaceId = (
+          await this.authorizeTarget(principal, effectiveDstType, nextDstId, "read", "read")
+        ).loaded.spaceId;
+      }
+    }
 
     const updated = await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.updateLink(principal.workspaceId, linkId, {
@@ -396,15 +422,20 @@ export class EntityLinkService {
     assertNonEmptyWritePrincipal(principal, "delete entity link");
     const existing = await this.deps.kernel.object.getLinkById(principal.workspaceId, linkId);
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Entity link "${linkId}" not found`);
+      throw entityLinkNotFound(linkId);
     }
-    await this.authorizeTarget(
-      principal,
-      existing.srcType,
-      existing.srcId,
-      "write",
-      "soft_delete",
-    );
+    try {
+      await this.authorizeTarget(
+        principal,
+        existing.srcType,
+        existing.srcId,
+        "write",
+        "soft_delete",
+      );
+    } catch (err) {
+      if (isHiddenOrMissingSourceError(err)) throw entityLinkNotFound(linkId);
+      throw err;
+    }
     await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.deleteLink(principal.workspaceId, linkId),
     );

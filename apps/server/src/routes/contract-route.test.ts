@@ -221,11 +221,11 @@ describe("contract-route server helpers", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "This payload is deliberately longer than sixty-four bytes" }),
     });
-    expect(oversizeBody.status).toBe(400);
+    expect(oversizeBody.status).toBe(413);
     const oversizeJson = (await oversizeBody.json()) as {
       error: { code: string; message: string; details?: { maxBytes?: number } };
     };
-    expect(oversizeJson.error.code).toBe("VALIDATION_ERROR");
+    expect(oversizeJson.error.code).toBe("PAYLOAD_TOO_LARGE");
     expect(oversizeJson.error.message).toContain("exceeds maximum 64 bytes");
     expect(oversizeJson.error.details?.maxBytes).toBe(64);
 
@@ -404,11 +404,11 @@ describe("contract-route server helpers", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ expectedVersion: 1, pad: "x".repeat(80) }),
     });
-    expect(oversizeRes.status).toBe(400);
+    expect(oversizeRes.status).toBe(413);
     const oversizeJson = (await oversizeRes.json()) as {
       error: { code: string; message: string };
     };
-    expect(oversizeJson.error.code).toBe("VALIDATION_ERROR");
+    expect(oversizeJson.error.code).toBe("PAYLOAD_TOO_LARGE");
     expect(oversizeJson.error.message).toContain("exceeds maximum 64 bytes");
   });
 

@@ -61,6 +61,7 @@ function mapInkadeErrorCode(code: InkadeErrorCode): SyncPushErrorCode {
     case INKADE_ERROR_CODES.byKey.SessionExpired:
     case INKADE_ERROR_CODES.byKey.TokenRevoked:
     case INKADE_ERROR_CODES.byKey.ValidationError:
+    case INKADE_ERROR_CODES.byKey.PayloadTooLarge:
     case INKADE_ERROR_CODES.byKey.Conflict:
     case INKADE_ERROR_CODES.byKey.VersionConflict:
     case INKADE_ERROR_CODES.byKey.InvalidParentCycle:

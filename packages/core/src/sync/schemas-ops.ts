@@ -119,7 +119,7 @@ import { OUTLINE_BATCH_MAX_OPS } from "./budgets.ts";
 
 export const syncEntityTypeSchema = z
   .string()
-  .refine(isKnownSyncEntityType, "Expected a known Sync V3 entity type or custom:<slug>");
+  .refine(isKnownSyncEntityType, "Expected a known Sync V4 entity type or custom:<slug>");
 
 export const syncPullModeSchema = z.enum(SYNC_PULL_MODES.values);
 export const syncMutationStatusSchema = z.enum(SYNC_MUTATION_STATUSES.values);
@@ -718,7 +718,7 @@ export const syncMutationOpSchema: z.ZodType<SyncMutationOp, unknown> = z
       ctx.addIssue({
         code: "custom",
         path: ["op"],
-        message: `Unsupported or malformed Sync V3 mutation op "${opLabel}"`,
+        message: `Unsupported or malformed Sync V4 mutation op "${opLabel}"`,
       });
       return z.NEVER;
     }

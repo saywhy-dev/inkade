@@ -728,6 +728,166 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
     expect(recovered.trashedAt).toBeNull();
   });
 
+  test("F-P1-22: batch rollback purges batch-created docs in created spaces by default, stays atomic on external blockers, and honors hard_delete scope", async () => {
+    const { kernel, rollbackService } = await setupAuditFixture();
+    const owner: Principal = {
+      kind: "user",
+      userId: asUserId("usr_local_owner"),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
+      scope: resolveScopeForWorkspaceRole("owner"),
+      actorType: "human",
+      actorId: asUserId("usr_local_owner"),
+    };
+    const makeBatch = async (name: string) => {
+      const space = await kernel.workspaceAuth.createSpace(DEFAULT_WORKSPACE_ID, { name });
+      const doc1 = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: space.id,
+        kind: "article",
+        title: `${name} Doc 1`,
+        contentMarkdown: "one",
+      });
+      const doc2 = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: space.id,
+        kind: "article",
+        title: `${name} Doc 2`,
+        contentMarkdown: "two",
+      });
+      const batchId = asAuditBatchId(`bat_fp122_${name}_${Date.now()}_${Math.random()}`);
+      await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+        principalKind: "user",
+        transport: "rest",
+        action: "space.create",
+        resource: `space:${space.id}`,
+        spaceId: space.id,
+        entityType: "space",
+        entityId: space.id,
+        batchId,
+        decision: "allowed",
+        reversible: true,
+      });
+      for (const doc of [doc1, doc2]) {
+        await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+          principalKind: "user",
+          transport: "rest",
+          action: "document.create",
+          resource: `document:${doc.id}`,
+          spaceId: space.id,
+          documentId: doc.id,
+          entityType: "document",
+          entityId: doc.id,
+          batchId,
+          decision: "allowed",
+          reversible: true,
+        });
+      }
+      return { space, doc1, doc2, batchId };
+    };
+
+    const clean = await makeBatch("Vault");
+    const preview = await rollbackService.previewBatchRollback(owner, clean.batchId);
+    expect(preview.irreversible.some((i) => i.reasonCode === "NON_EMPTY_SPACE")).toBe(false);
+    expect(preview.canExecuteBatch).toBe(true);
+    const rolled = await rollbackService.rollbackBatch(owner, clean.batchId);
+    expect(rolled.deletedSpaceIds).toContain(clean.space.id);
+    const deletedDocIds = rolled.deletedDocumentIds ?? [];
+    expect(deletedDocIds).toContain(clean.doc1.id);
+    expect(deletedDocIds).toContain(clean.doc2.id);
+    expect(await kernel.workspaceAuth.getSpaceById(DEFAULT_WORKSPACE_ID, clean.space.id)).toBeNull();
+    expect(await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, clean.doc1.id)).toBeNull();
+    expect(await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, clean.doc2.id)).toBeNull();
+
+    const denied = await makeBatch("DeniedVault");
+    const writeDenyHard: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_fp122_write_deny"),
+      tokenName: "write-deny-hard",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "write",
+        spaceIds: [denied.space.id],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_fp122_write_deny"),
+    };
+    const deniedErr = await rollbackService.rollbackBatch(writeDenyHard, denied.batchId).catch(
+      (err: unknown) => err,
+    );
+    expect(deniedErr).toBeInstanceOf(InkadeError);
+    expect((deniedErr as InkadeError).code).toBe("HARD_DELETE_BLOCKED");
+    expect(await kernel.workspaceAuth.getSpaceById(DEFAULT_WORKSPACE_ID, denied.space.id)).not.toBeNull();
+
+    const mixed = await makeBatch("MixedVault");
+    const externalDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: mixed.space.id,
+      kind: "article",
+      title: "External Blocker",
+      contentMarkdown: "outside batch",
+    });
+    const mixedPreview = await rollbackService.previewBatchRollback(owner, mixed.batchId);
+    expect(mixedPreview.irreversible.some((i) => i.reasonCode === "NON_EMPTY_SPACE")).toBe(true);
+    const mixedErr = await rollbackService.rollbackBatch(owner, mixed.batchId).catch(
+      (err: unknown) => err,
+    );
+    expect(mixedErr).toBeInstanceOf(InkadeError);
+    expect((mixedErr as InkadeError).code).toBe("CONFLICT");
+    expect(await kernel.workspaceAuth.getSpaceById(DEFAULT_WORKSPACE_ID, mixed.space.id)).not.toBeNull();
+    expect(await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, mixed.doc1.id)).not.toBeNull();
+    expect(await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, externalDoc.id)).not.toBeNull();
+  });
+
+  test("F-P1-22: pure document import batch keeps soft-delete rollback for denyHardDelete Editor tokens", async () => {
+    const { kernel, auditService, documentService, rollbackService } = await setupAuditFixture();
+    const batchId = asAuditBatchId(`bat_fp122_puredoc_${Date.now()}`);
+    const parent: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_fp122_editor"),
+      tokenName: "editor",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_fp122_editor"),
+    };
+    const ctx = createExecutionContext({ transport: "rest", batchId, executionMode: "autonomous" });
+    const doc = await documentService.createDocument(
+      parent,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Pure Doc Batch Rollback",
+        contentMarkdown: "soft delete",
+      },
+      ctx,
+    );
+    await auditService.recordCapturedEvent(
+      parent,
+      {
+        action: "document.create",
+        resource: `document:${doc.id}`,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        entityType: "document",
+        entityId: doc.id,
+        entityVersionBefore: null,
+        entityVersionAfter: doc.version,
+        reversible: true,
+        summary: "Created pure doc batch rollback",
+      },
+      ctx,
+    );
+    const rolled = await rollbackService.rollbackBatch(parent, batchId);
+    expect(rolled.trashedDocumentIds ?? []).toContain(doc.id);
+    const trashed = await kernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, doc.id);
+    expect(trashed?.trashedAt).not.toBeNull();
+  });
+
   test("B1 blind-review P1: rollbackBatch fails closed with NOT_FOUND on pure-hidden and mixed created-doc batches without silent skip", async () => {
     const { kernel, rollbackService } = await setupAuditFixture();
     const secretSpace = await kernel.workspaceAuth.createSpace(DEFAULT_WORKSPACE_ID, {

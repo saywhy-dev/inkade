@@ -718,4 +718,98 @@ describe("Cross-workspace import identity collisions", () => {
       ),
     ).toBe(true);
   });
+
+  test("F-P1-14/F-P1-15: overwrite on an unwritable project and same-bundle duplicate projects preflight before any document write", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-preflight-project-" });
+    const owner = makeOwnerPrincipal();
+    await server.instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      name: "Locked Overwrite Project",
+      slug: "locked-overwrite",
+      keyPrefix: "LOCK",
+    });
+    const token = await createScopedToken(server.baseUrl, {
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      allowedEntityTypes: ["document", "space", "project"],
+      denyHardDelete: true,
+    });
+    const lockedFiles = {
+      "research/locked-doc.md": markdownFile(
+        "title: Locked Overwrite Doc\nkind: article",
+        "must not persist",
+      ),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_locked_ow",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Attempted Overwrite",
+              slug: "locked-overwrite",
+              keyPrefix: "LOCK",
+              status: "active",
+            },
+          ],
+          tasks: [],
+        }),
+      ),
+    };
+    const docsBefore = await listLiveDocuments(server.baseUrl);
+    const lockedResult = await postImportPacket({
+      baseUrl: server.baseUrl,
+      token,
+      targetSpaceId: DEFAULT_SPACE_IDS.research,
+      files: lockedFiles,
+      conflictPolicy: "overwrite",
+    });
+    expect(lockedResult.status).not.toBe(201);
+    expect([403, 404]).toContain(lockedResult.status);
+    expect(await listLiveDocuments(server.baseUrl)).toHaveLength(docsBefore.length);
+
+    const duplicateFiles = {
+      "research/self-dup.md": markdownFile("title: Self Duplicate Doc\nkind: article", "ok"),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_self_dup_1",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Self Duplicate One",
+              slug: "self-duplicate",
+              keyPrefix: "DUPX",
+              status: "active",
+            },
+            {
+              id: "prj_self_dup_2",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Self Duplicate Two",
+              slug: "self-duplicate",
+              keyPrefix: "DUPX",
+              status: "active",
+            },
+          ],
+          tasks: [],
+        }),
+      ),
+    };
+    const dupResult = await postImportPacket({
+      baseUrl: server.baseUrl,
+      token,
+      targetSpaceId: DEFAULT_SPACE_IDS.research,
+      files: duplicateFiles,
+      conflictPolicy: "rename",
+    });
+    expect(dupResult.status).toBe(201);
+    expect(dupResult.body.createdDocumentIds?.length ?? 0).toBeGreaterThanOrEqual(1);
+    const projects = (
+      await server.instance.services.project.listProjects(owner)
+    ).filter((project) => project.name.startsWith("Self Duplicate"));
+    expect(projects).toHaveLength(2);
+    expect(new Set(projects.map((project) => project.slug)).size).toBe(2);
+    expect(new Set(projects.map((project) => project.keyPrefix)).size).toBe(2);
+  });
 });

@@ -81,6 +81,7 @@ export const manageEntityLinkStrictSchema = z
     z.object({
       action: z.literal("update"),
       linkId: linkIdSchema,
+      dstType: openEntityTypeSchema.optional(),
       dstId: z.string().trim().min(1).max(160).nullable().optional(),
       dstUnresolvedKey: z.string().trim().min(1).max(300).nullable().optional(),
       relationKind: entityLinkRelationKindSchema.optional(),

@@ -24,6 +24,8 @@ export const IMPORT_DIAGNOSTIC_ERROR_CATEGORY: Readonly<
   missing_attachment: INKADE_ERROR_CATEGORIES.byKey.NotFound,
   missing_parent_space: INKADE_ERROR_CATEGORIES.byKey.NotFound,
   denied_link: INKADE_ERROR_CATEGORIES.byKey.Auth,
+  conflict_resolved: INKADE_ERROR_CATEGORIES.byKey.Conflict,
+  missing_manifest: INKADE_ERROR_CATEGORIES.byKey.NotFound,
   export_partial: INKADE_ERROR_CATEGORIES.byKey.Permanent,
   export_warning: INKADE_ERROR_CATEGORIES.byKey.Permanent,
 };

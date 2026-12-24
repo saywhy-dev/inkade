@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asAuditBatchId,
+  asAuditLogId,
   asEntityCommentId,
   asSpaceId,
   asUserId,
@@ -666,6 +667,54 @@ describe("S5.1 blind-review adversarial security & preview parity regressions", 
       }
       expect(caught).toBeInstanceOf(InkadeError);
       expect((caught as InkadeError).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("F-P1-16: single rollback blinds cross-space irreversible/reversible audit entries before reversible checks", async () => {
+    const { kernel, rollbackService, spaceA, spaceB, makeToken } = await setupFixture();
+    const docB = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: spaceB.id,
+      kind: "article",
+      title: "Hidden Rollback Doc B",
+      contentMarkdown: "hidden",
+    });
+    const irreversibleLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "entity_link.create",
+      resource: "entity_link:lnk_secret_b",
+      spaceId: spaceB.id,
+      entityType: "entity_link",
+      entityId: "lnk_secret_b",
+      decision: "allowed",
+      reversible: false,
+      irreversibleReason: "entity_link.create is not reversible",
+    });
+    const reversibleDocLog = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${docB.id}`,
+      spaceId: spaceB.id,
+      documentId: docB.id,
+      entityType: "document",
+      entityId: docB.id,
+      decision: "allowed",
+      reversible: true,
+    });
+    const tokenA = makeToken("tok_fp116_read_a", [spaceA.id], "read");
+    for (const logId of [irreversibleLog.id, reversibleDocLog.id, asAuditLogId("aud_zzzzzzzzzzzz9999")]) {
+      let caught: unknown;
+      try {
+        await rollbackService.rollback(tokenA, logId);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(InkadeError);
+      const inkadeErr = caught as InkadeError;
+      expect(inkadeErr.code).toBe("NOT_FOUND");
+      expect(inkadeErr.message).toBe(`Audit log "${logId}" not found`);
+      expect(inkadeErr.message).not.toContain("entity_link.create");
     }
   });
 });

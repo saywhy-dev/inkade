@@ -64,7 +64,6 @@ export function isInkadeApiError(error: unknown): error is InkadeApiError {
 const EXTRA_CODE_CATEGORIES: Readonly<Record<string, InkadeErrorCategory>> = {
   SIGNUP_DISABLED: INKADE_ERROR_CATEGORIES.byKey.Auth,
   MISDIRECTED_REQUEST: INKADE_ERROR_CATEGORIES.byKey.Permanent,
-  PAYLOAD_TOO_LARGE: INKADE_ERROR_CATEGORIES.byKey.Permanent,
   BLOB_NOT_FOUND: INKADE_ERROR_CATEGORIES.byKey.NotFound,
   GROUP_ABORTED: INKADE_ERROR_CATEGORIES.byKey.Retryable,
   DEPENDENCY_DEAD_LETTERED: INKADE_ERROR_CATEGORIES.byKey.Permanent,

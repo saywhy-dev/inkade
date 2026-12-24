@@ -316,7 +316,7 @@ describe("createInkadeNotifier", () => {
   });
 
   it("keeps ERROR_CODE_KEY_MAP and status classification aligned with canonical core InkadeErrorCode values", () => {
-    // @inkade/ui cannot import @inkade/core (boundaries/dependencies); keep all 14 canonical codes locked.
+    // @inkade/ui cannot import @inkade/core (boundaries/dependencies); keep all 15 canonical codes locked.
     const coreCodes = [
       "UNAUTHORIZED",
       "SESSION_EXPIRED",
@@ -324,6 +324,7 @@ describe("createInkadeNotifier", () => {
       "FORBIDDEN",
       "NOT_FOUND",
       "VALIDATION_ERROR",
+      "PAYLOAD_TOO_LARGE",
       "CONFLICT",
       "VERSION_CONFLICT",
       "INVALID_PARENT_CYCLE",
@@ -340,6 +341,12 @@ describe("createInkadeNotifier", () => {
       expect(resolved.description).not.toContain("internal detail");
     }
     expect(resolveUserFacingError({ status: 422, message: "cycle" }).code).toBe("INVALID_PARENT_CYCLE");
+    expect(resolveUserFacingError({ status: 413, message: "too large" }).code).toBe("PAYLOAD_TOO_LARGE");
+    expect(resolveUserFacingError({ code: "PAYLOAD_TOO_LARGE", message: "too large" })).toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
+      category: "permanent",
+      description: String(t("common.errorPayloadTooLarge")),
+    });
     expect(resolveUserFacingError({ status: 403, message: "denied" }).code).toBe("FORBIDDEN");
     expect([...UI_ERROR_CATEGORIES]).toEqual([
       "retryable",

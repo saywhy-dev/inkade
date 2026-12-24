@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { extname } from "node:path";
 import {
   asAttachmentId,
   asEntityAttachmentId,
@@ -39,10 +40,7 @@ import {
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../services/blob/blob-limits.ts";
-import {
-  isUnrestrictedAdmin,
-  rethrowAsResourceNotFound,
-} from "../../services/scope-guard.ts";
+import { isUnrestrictedAdmin } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
@@ -72,6 +70,123 @@ const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "image/avif",
   "application/pdf",
 ]);
+
+const FORCE_ATTACHMENT_EXTENSIONS = new Set([
+  ".svg",
+  ".svgz",
+  ".html",
+  ".htm",
+  ".xhtml",
+  ".xml",
+  ".js",
+  ".mjs",
+  ".mhtml",
+]);
+
+const SAFE_INLINE_EXTENSIONS_BY_MIME: Readonly<Record<string, ReadonlySet<string>>> = {
+  "image/png": new Set([".png"]),
+  "image/jpeg": new Set([".jpg", ".jpeg"]),
+  "image/jpg": new Set([".jpg", ".jpeg"]),
+  "image/gif": new Set([".gif"]),
+  "image/webp": new Set([".webp"]),
+  "image/avif": new Set([".avif"]),
+  "application/pdf": new Set([".pdf"]),
+};
+
+const MAGIC_PREFIX_BYTES = 64;
+
+function safeInlineExtension(filename: string | undefined): string {
+  if (!filename) return "";
+  return extname(filename.trim()).toLowerCase();
+}
+
+function bytesMatchSignature(
+  bytes: Uint8Array,
+  signature: readonly number[],
+  offset = 0,
+): boolean {
+  if (bytes.length < offset + signature.length) return false;
+  for (let index = 0; index < signature.length; index += 1) {
+    if (bytes[offset + index] !== signature[index]) return false;
+  }
+  return true;
+}
+
+function bytesMatchAscii(bytes: Uint8Array, text: string, offset = 0): boolean {
+  if (bytes.length < offset + text.length) return false;
+  for (let index = 0; index < text.length; index += 1) {
+    if (bytes[offset + index] !== text.charCodeAt(index)) return false;
+  }
+  return true;
+}
+
+function matchesInlineMagic(mime: string, bytes: Uint8Array): boolean {
+  switch (mime) {
+    case "image/png":
+      return bytesMatchSignature(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case "image/jpeg":
+    case "image/jpg":
+      return bytesMatchSignature(bytes, [0xff, 0xd8, 0xff]);
+    case "image/gif":
+      return bytesMatchAscii(bytes, "GIF87a") || bytesMatchAscii(bytes, "GIF89a");
+    case "image/webp":
+      return bytesMatchAscii(bytes, "RIFF") && bytesMatchAscii(bytes, "WEBP", 8);
+    case "image/avif":
+      return (
+        bytesMatchAscii(bytes, "ftyp", 4) &&
+        (bytesMatchAscii(bytes, "avif", 8) ||
+          bytesMatchAscii(bytes, "avis", 8) ||
+          bytesMatchAscii(bytes, "mif1", 8) ||
+          bytesMatchAscii(bytes, "msf1", 8))
+      );
+    case "application/pdf":
+      return bytesMatchAscii(bytes, "%PDF-");
+    default:
+      return false;
+  }
+}
+
+async function openMagicPrefix(
+  store: ResolvedBlobHandle["store"],
+  storageKey: string,
+  totalBytes: number,
+): Promise<Uint8Array | null> {
+  const end = Math.min(MAGIC_PREFIX_BYTES - 1, totalBytes - 1);
+  const opened = await store.openReadStream(storageKey, { start: 0, end });
+  if (!opened) return null;
+  const reader = opened.stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < MAGIC_PREFIX_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const slice = value.subarray(0, MAGIC_PREFIX_BYTES - total);
+      chunks.push(slice);
+      total += slice.byteLength;
+      if (total >= MAGIC_PREFIX_BYTES) break;
+    }
+  } finally {
+    await reader.cancel().then(undefined, () => undefined);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+function readMagicPrefix(
+  store: ResolvedBlobHandle["store"],
+  storageKey: string,
+  totalBytes: number,
+): Promise<Uint8Array | null> {
+  if (totalBytes <= 0) return Promise.resolve(new Uint8Array());
+  return openMagicPrefix(store, storageKey, totalBytes).then(undefined, () => null);
+}
 
 function resolveUploadBindTarget(input: {
   readonly entityType?: OpenEntityType | undefined;
@@ -139,11 +254,30 @@ export async function buildAttachmentStreamResponse(
   const filename = options?.filename ?? attachment.filename;
   const fallbackFilename = options?.fallbackFilename ?? "attachment.bin";
   const normalizedMime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const isSafeInline =
+  const extension = safeInlineExtension(filename) || safeInlineExtension(fallbackFilename);
+  const declaredSafeInline =
     SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) ||
     normalizedMime.startsWith("audio/") ||
     normalizedMime.startsWith("video/");
-  const disposition = options?.disposition ?? (isSafeInline ? "inline" : "attachment");
+  const allowedExtensions = SAFE_INLINE_EXTENSIONS_BY_MIME[normalizedMime];
+  const extensionMismatch =
+    allowedExtensions !== undefined && extension.length > 0 && !allowedExtensions.has(extension);
+  const forcedByExtension =
+    FORCE_ATTACHMENT_EXTENSIONS.has(extension) || extensionMismatch;
+  let magicMismatch = false;
+  if (
+    declaredSafeInline &&
+    SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) &&
+    !forcedByExtension
+  ) {
+    const prefix = await readMagicPrefix(store, storageKey, totalBytes);
+    magicMismatch = prefix === null || !matchesInlineMagic(normalizedMime, prefix);
+  }
+  const mustForceAttachment = forcedByExtension || magicMismatch;
+  const isSafeInline = declaredSafeInline && !mustForceAttachment;
+  const disposition: DownloadDisposition = mustForceAttachment
+    ? "attachment"
+    : (options?.disposition ?? (isSafeInline ? "inline" : "attachment"));
   const sharedHeaders: Record<string, string> = {
     "accept-ranges": "bytes",
     "x-content-type-options": "nosniff",
@@ -522,7 +656,7 @@ export function registerAttachmentRoutes(
         if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.Forbidden && !isUnrestrictedAdmin(principal)) {
           throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
         }
-        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+        throw err;
       }
     },
   );
@@ -534,17 +668,13 @@ export function registerAttachmentRoutes(
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
-      try {
-        const result = await services.commandPipeline.run(
-          bindCommand,
-          principal,
-          { attachmentId, binding: c.req.valid("json") },
-          c.get("execCtx"),
-        );
-        return contractJson(c, POST_ATTACHMENT_BIND_ENDPOINT, result);
-      } catch (err) {
-        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
-      }
+      const result = await services.commandPipeline.run(
+        bindCommand,
+        principal,
+        { attachmentId, binding: c.req.valid("json") },
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_ATTACHMENT_BIND_ENDPOINT, result);
     },
   );
 
@@ -555,17 +685,13 @@ export function registerAttachmentRoutes(
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
-      try {
-        const result = await services.commandPipeline.run(
-          unbindCommand,
-          principal,
-          { attachmentId, binding: c.req.valid("json") },
-          c.get("execCtx"),
-        );
-        return contractJson(c, POST_ATTACHMENT_UNBIND_ENDPOINT, result);
-      } catch (err) {
-        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
-      }
+      const result = await services.commandPipeline.run(
+        unbindCommand,
+        principal,
+        { attachmentId, binding: c.req.valid("json") },
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_ATTACHMENT_UNBIND_ENDPOINT, result);
     },
   );
 
@@ -576,19 +702,13 @@ export function registerAttachmentRoutes(
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
-      try {
-        const result = await services.commandPipeline.run(
-          extractTextCommand,
-          principal,
-          { attachmentId, extractedText: c.req.valid("json").extractedText },
-          c.get("execCtx"),
-        );
-        return contractJson(c, POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT, result);
-      } catch (err) {
-        // An attachment whose parent document is hidden or trashed is already a NOT_FOUND from the
-        // service; visible-but-insufficient permissions keep their 403 denial.
-        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
-      }
+      const result = await services.commandPipeline.run(
+        extractTextCommand,
+        principal,
+        { attachmentId, extractedText: c.req.valid("json").extractedText },
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT, result);
     },
   );
 
@@ -627,7 +747,7 @@ export function registerAttachmentRoutes(
       if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.Forbidden && !isUnrestrictedAdmin(principal)) {
         throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
       }
-      rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+      throw err;
     }
       return await buildAttachmentStreamResponse(c.req.header("range"), resolved);
     },

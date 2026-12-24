@@ -1023,8 +1023,8 @@ describe("Inkade Server & SDK Integration", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ a: "x".repeat(64) }),
     });
-    expect(overPost.status).toBe(400);
-    expect((await overPost.json()) as { code: string }).toEqual({ code: "VALIDATION_ERROR" });
+    expect(overPost.status).toBe(413);
+    expect((await overPost.json()) as { code: string }).toEqual({ code: "PAYLOAD_TOO_LARGE" });
     await mini.request("/echo", {
       method: "GET",
       headers: { "content-type": "application/json" },

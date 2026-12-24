@@ -62,11 +62,7 @@ function isRedirectStatus(status: number): boolean {
 
 async function cancelResponseBody(response: Response): Promise<void> {
   if (response.body === null) return;
-  try {
-    await response.body.cancel();
-  } catch (err) {
-    ignoreExpectedError(err, "stream_closed");
-  }
+  await response.body.cancel().then(undefined, () => undefined);
 }
 
 function createEmptyStream(): ReadableStream<Uint8Array> {

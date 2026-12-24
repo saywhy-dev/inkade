@@ -58,6 +58,11 @@ export interface ZipEntryFile {
   readonly bytes: Uint8Array;
 }
 
+export interface OutlineNodeTimestamp {
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 /** A parsed document candidate, format-agnostic: everything the commit stage needs to write it. */
 export interface ParsedImportDocCandidate {
   readonly sourcePath: string;
@@ -74,6 +79,10 @@ export interface ParsedImportDocCandidate {
   readonly updatedAt?: string | undefined;
   /** Original exported outline node ids in materialization order, for attachment rebinding. */
   readonly outlineNodeIds?: readonly string[] | undefined;
+  /** Original exported outline node timestamps keyed by original node id. */
+  readonly outlineNodeTimestamps?:
+    | Readonly<Record<string, OutlineNodeTimestamp>>
+    | undefined;
   readonly markdownBody: string;
   readonly tags: readonly string[];
   readonly aliases: readonly string[];

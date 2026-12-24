@@ -65,6 +65,8 @@ export function createProseTreeStore(ctx: SqliteRepoContext): ProseTreeStore {
     getOutlineNodeById: (documentId, nodeId) => outline.getOutlineNodeById(documentId, nodeId),
     findDocumentIdByNodeId: (workspaceId, nodeId) => outline.findDocumentIdByNodeId(workspaceId, nodeId),
     createOutlineNode: (workspaceId, input, options) => outline.createOutlineNode(workspaceId, input, options),
+    restoreOutlineNodeTimestamps: (workspaceId, documentId, nodeId, createdAt, updatedAt) =>
+      outline.restoreOutlineNodeTimestamps(workspaceId, documentId, nodeId, createdAt, updatedAt),
     updateOutlineNode: (workspaceId, documentId, nodeId, input, options) => outline.updateOutlineNode(workspaceId, documentId, nodeId, input, options),
     moveOutlineNode: (workspaceId, documentId, nodeId, input, options) => outline.moveOutlineNode(workspaceId, documentId, nodeId, input, options),
     softDeleteOutlineNode: (workspaceId, documentId, nodeId, options) => outline.softDeleteOutlineNode(workspaceId, documentId, nodeId, options),

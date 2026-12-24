@@ -103,6 +103,17 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
     const docOnlyClient = await connectMcp(baseUrl, {
       token: docOnlyToken,
     });
+    const { rawToken: zeroEntityTypeToken } = await adminSdk.tokens.create({
+      name: "v2-zero-visible-tools",
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        includeDescendants: true,
+        allowedEntityTypes: [],
+        denyHardDelete: true,
+      },
+    });
+    const zeroVisibleClient = await connectMcp(baseUrl, { token: zeroEntityTypeToken });
 
     try {
       // Global server instructions advertised during MCP initialize
@@ -181,12 +192,39 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       expect(docOnlyNames).not.toContain("manage_project");
       expect(docOnlyNames).not.toContain("manage_comment");
       expect(docOnlyNames).not.toContain("manage_entity_link");
+
+      // allowedEntityTypes: [] exposes an empty tools/list result instead of JSON-RPC -32601.
+      const zeroListed = await zeroVisibleClient.listTools();
+      expect(zeroListed.tools).toEqual([]);
+      const rawListRes = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${zeroEntityTypeToken}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list", params: {} }),
+      });
+      expect(rawListRes.status).toBe(200);
+      const rawListJson = (await rawListRes.json()) as {
+        result?: { tools?: unknown[] };
+        error?: { code?: number };
+      };
+      expect(rawListJson.error?.code).toBeUndefined();
+      expect(rawListJson.result?.tools).toEqual([]);
+      const deniedCall = await zeroVisibleClient.callTool({
+        name: "list_documents",
+        arguments: {},
+      });
+      expect(deniedCall.isError).toBe(true);
+      expect(readToolText(deniedCall)).toContain("FORBIDDEN");
     } finally {
       await Promise.all([
         adminClient.close(),
         knowledgeWriteClient.close(),
         headerKnowledgeReadClient.close(),
         docOnlyClient.close(),
+        zeroVisibleClient.close(),
       ]);
     }
   });

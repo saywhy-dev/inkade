@@ -11,6 +11,7 @@ import {
   type DoctorReport,
 } from "./index.ts";
 import { fetchJsonSafely } from "./checks/server-connectivity.ts";
+import { resolveDoctorTimeoutMs } from "./doctor.ts";
 
 const tempDirs: string[] = [];
 const activeServers: ReturnType<typeof Bun.serve>[] = [];
@@ -454,6 +455,59 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
     expect(report.ok).toBe(true);
     expect(report.checks.find((c) => c.id === "server_connectivity")?.status).toBe("pass");
     expect(report.checks.find((c) => c.id === "token_scope")?.status).toBe("pass");
+  });
+
+  test("doctor --timeout propagates to probes and discovery, parses bounded ms, and avoids the 5s default", async () => {
+    expect(resolveDoctorTimeoutMs("800")).toBe(800);
+    expect(resolveDoctorTimeoutMs(undefined)).toBeUndefined();
+    expect(resolveDoctorTimeoutMs("abc")).toBeUndefined();
+    expect(resolveDoctorTimeoutMs("-1")).toBeUndefined();
+    expect(resolveDoctorTimeoutMs("0")).toBeUndefined();
+    expect(resolveDoctorTimeoutMs("20")).toBe(100);
+    expect(resolveDoctorTimeoutMs("999999")).toBe(120_000);
+
+    const hangingFetch = (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        const rejectAbort = (): void => {
+          const reason: unknown = init?.signal?.reason;
+          reject(reason instanceof Error ? reason : new DOMException("aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) rejectAbort();
+        else init?.signal?.addEventListener("abort", rejectAbort, { once: true });
+      });
+
+    const started = Date.now();
+    let output = "";
+    const code = await runCli(
+      ["doctor", "--json", "--timeout", "150", "--url", "http://127.0.0.1:4321"],
+      {
+        env: {},
+        homeDir: makeTempDir("inkade-doctor-timeout-"),
+        fetchImpl: hangingFetch,
+        stdout: {
+          write: (chunk) => {
+            output += chunk;
+            return true;
+          },
+        },
+      },
+    );
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(code).toBe(1);
+    const report = JSON.parse(output) as DoctorReport;
+    expect(report.checks.find((c) => c.id === "server_connectivity")?.status).toBe("fail");
+
+    const directStarted = Date.now();
+    const direct = await runDoctor({
+      url: "http://127.0.0.1:4321",
+      timeoutMs: 120,
+      fetchImpl: hangingFetch,
+    });
+    expect(Date.now() - directStarted).toBeLessThan(1_000);
+    expect(direct.ok).toBe(false);
   });
 
   test("warns fail-closed when allowedEntityTypes is an empty array", async () => {

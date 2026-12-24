@@ -72,11 +72,6 @@ export const SYNC_ONLY_ERROR_METADATA = {
     retryable: false,
     permanentSyncRejection: true,
   },
-  PAYLOAD_TOO_LARGE: {
-    category: INKADE_ERROR_CATEGORIES.byKey.Permanent,
-    retryable: false,
-    permanentSyncRejection: true,
-  },
   // Sibling abort inside an atomic group may succeed once isolated or retried.
   GROUP_ABORTED: {
     category: INKADE_ERROR_CATEGORIES.byKey.Retryable,

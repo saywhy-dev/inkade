@@ -126,6 +126,9 @@ interface PlannedWorkspaceDocument {
   readonly refs: readonly ExtractedAttachmentUrlRef[];
   readonly candidates: readonly PlannedAttachmentCandidate[];
   readonly outlineNodeIds: readonly string[];
+  readonly outlineNodeTimestamps: Readonly<
+    Record<string, { readonly createdAt: string; readonly updatedAt: string }>
+  >;
 }
 
 async function planWorkspaceDocumentExports(
@@ -224,6 +227,11 @@ async function planWorkspaceDocumentExports(
       });
     }
 
+    const outlineNodeTimestamps: Record<string, { createdAt: string; updatedAt: string }> = {};
+    for (const node of outlineNodes) {
+      if (node.deletedAt !== null) continue;
+      outlineNodeTimestamps[node.id] = { createdAt: node.createdAt, updatedAt: node.updatedAt };
+    }
     plannedDocs.push({
       candidatePath,
       documentId: doc.id,
@@ -231,6 +239,7 @@ async function planWorkspaceDocumentExports(
       refs,
       candidates,
       outlineNodeIds: outlineNodeIdsInExportOrder(outlineNodes),
+      outlineNodeTimestamps,
     });
   }
   return { plannedDocs, exportedDocumentAssets, exportedCount, exportedSpaceIds };
@@ -858,14 +867,24 @@ export class ExportService {
       );
     }
 
+    const outlineDocs = plannedDocs.filter((planned) => planned.outlineNodeIds.length > 0);
     const outlineNodesByDocumentPath = Object.fromEntries(
-      plannedDocs
-        .filter((planned) => planned.outlineNodeIds.length > 0)
-        .map((planned) => [planned.candidatePath, planned.outlineNodeIds]),
+      outlineDocs.map((planned) => [planned.candidatePath, planned.outlineNodeIds]),
     );
-    if (Object.keys(outlineNodesByDocumentPath).length > 0) {
+    const outlineNodeTimestampsByDocumentPath = Object.fromEntries(
+      outlineDocs.map((planned) => [planned.candidatePath, planned.outlineNodeTimestamps]),
+    );
+    if (outlineDocs.length > 0) {
       files[INKADE_OUTLINE_NODES_PATH] = encoder.encode(
-        JSON.stringify({ version: 1, documents: outlineNodesByDocumentPath }, null, 2),
+        JSON.stringify(
+          {
+            version: 1,
+            documents: outlineNodesByDocumentPath,
+            nodeTimestamps: outlineNodeTimestampsByDocumentPath,
+          },
+          null,
+          2,
+        ),
       );
     }
     if (exportedDocumentAssets.length > 0) {

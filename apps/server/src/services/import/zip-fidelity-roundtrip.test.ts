@@ -2176,4 +2176,297 @@ describe("Oracle 3: parity-driven serverZipBackup and mobileZipBackup invariants
       db.close();
     }
   });
+
+  test("F-P1-13: 70 KiB repetitive Markdown table self-export imports cleanly", async () => {
+    const source = await createTestApp({ prefix: "inkade-fp113-src-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const table = "| val | val | val | ok |\n".repeat(2800);
+    await source.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Repeated Table Export",
+      contentMarkdown: table,
+    });
+    const exported = await source.instance.services.export.exportWorkspaceZip(owner);
+    const dst = await createTestApp({ prefix: "inkade-fp113-dst-", inMemory: true });
+    const payloadBase64 = Buffer.from(exported.bytes).toString("base64");
+    const preview = await dst.instance.services.importHub.previewImport(owner, {
+      format: "obsidian",
+      filename: exported.filename,
+      payloadBase64,
+      conflictPolicy: "rename",
+    });
+    expect(preview.completeness).toBe("complete");
+    const imported = await dst.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: exported.filename,
+      payloadBase64,
+      conflictPolicy: "rename",
+    });
+    expect(imported.createdDocumentIds.length).toBeGreaterThan(0);
+    const restored = await dst.instance.services.document.listDocuments(owner, { limit: 100 });
+    expect(restored.some((doc) => doc.title === "Repeated Table Export")).toBe(true);
+  });
+
+  test("F-P1-14: project conflictPolicy rename/skip/overwrite resolves preview warnings and avoids half-committed 409", async () => {
+    const source = await createTestApp({ prefix: "inkade-fp114-src-", inMemory: true, seedMode: "structure_only" });
+    const owner = makeOwnerPrincipal();
+    const spaceId = DEFAULT_SPACE_IDS.research;
+    await source.instance.services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Project Import Doc",
+      contentMarkdown: "doc body",
+    });
+    const sourceProject = await source.instance.services.project.createProject(owner, {
+      spaceId,
+      name: "Reimport Project",
+      slug: "reimport-project",
+      keyPrefix: "RIMP",
+      summary: "source summary",
+    });
+    await source.instance.services.task.createTask(owner, {
+      spaceId,
+      projectId: sourceProject.id,
+      title: "Reimport Project Task",
+    });
+    const exported = await source.instance.services.export.exportWorkspaceZip(owner);
+    const payloadBase64 = Buffer.from(exported.bytes).toString("base64");
+    const importInput = {
+      format: "obsidian" as const,
+      filename: exported.filename,
+      payloadBase64,
+      conflictPolicy: "rename" as const,
+    };
+
+    const renameDst = await createTestApp({ prefix: "inkade-fp114-rename-", inMemory: true, seedMode: "structure_only" });
+    const first = await renameDst.instance.services.importHub.commitImport(owner, importInput);
+    expect(first.restoredProjects).toBe(1);
+    const previewSecond = await renameDst.instance.services.importHub.previewImport(owner, importInput);
+    expect(
+      (previewSecond.manifestDiagnostics ?? []).some(
+        (d) => d.code === "conflict_resolved" && d.severity === "warning",
+      ),
+    ).toBe(true);
+    expect(previewSecond.warnings.some((w) => /conflict/i.test(w))).toBe(true);
+    const second = await renameDst.instance.services.importHub.commitImport(owner, importInput);
+    expect(second.restoredProjects).toBe(1);
+    const renamedProjects = (
+      await renameDst.instance.services.project.listProjects(owner)
+    ).filter((p) => p.name === "Reimport Project");
+    expect(renamedProjects).toHaveLength(2);
+    expect(new Set(renamedProjects.map((p) => p.slug)).size).toBe(2);
+    expect(new Set(renamedProjects.map((p) => p.keyPrefix)).size).toBe(2);
+
+    const skipDst = await createTestApp({ prefix: "inkade-fp114-skip-", inMemory: true, seedMode: "structure_only" });
+    const existingSkip = await skipDst.instance.services.project.createProject(owner, {
+      spaceId,
+      name: "Existing Skip Project",
+      slug: "reimport-project",
+      keyPrefix: "SKIPX",
+    });
+    const skipped = await skipDst.instance.services.importHub.commitImport(owner, {
+      ...importInput,
+      conflictPolicy: "skip",
+    });
+    expect(skipped.restoredProjects).toBe(0);
+    const skipProjects = await skipDst.instance.services.project.listProjects(owner);
+    expect(skipProjects.filter((p) => p.slug === "reimport-project")).toHaveLength(1);
+    const skippedTask = (
+      await skipDst.instance.services.task.listTasks(owner, { includeCompleted: true, limit: 100 })
+    ).find((task) => task.title === "Reimport Project Task");
+    expect(skippedTask?.projectId).toBe(existingSkip.id);
+
+    const overwriteDst = await createTestApp({ prefix: "inkade-fp114-overwrite-", inMemory: true, seedMode: "structure_only" });
+    const existingOverwrite = await overwriteDst.instance.services.project.createProject(owner, {
+      spaceId,
+      name: "Stale Overwrite Name",
+      slug: "reimport-project",
+      keyPrefix: "OVRW",
+      summary: "stale summary",
+    });
+    const overwritten = await overwriteDst.instance.services.importHub.commitImport(owner, {
+      ...importInput,
+      conflictPolicy: "overwrite",
+    });
+    expect(overwritten.restoredProjects).toBe(1);
+    const overwriteProjects = await overwriteDst.instance.services.project.listProjects(owner);
+    expect(overwriteProjects.filter((p) => p.slug === "reimport-project")).toHaveLength(1);
+    expect(overwriteProjects.find((p) => p.id === existingOverwrite.id)?.name).toBe(
+      "Reimport Project",
+    );
+    expect(overwriteProjects.find((p) => p.id === existingOverwrite.id)?.summary).toBe(
+      "source summary",
+    );
+  });
+
+  test("F-P1-15 / F-P2-21: overlong tasks.json fields are bounded with partial diagnostics and never 500", async () => {
+    const currentJournalIdx =
+      INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 3;
+    const overlongTag = "t".repeat(121);
+    const tags = [overlongTag, ...Array.from({ length: 101 }, (_, i) => `tag${i}`)];
+    const files = {
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_overlong",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "P".repeat(200),
+              summary: "S".repeat(5000),
+              color: "c".repeat(40),
+              icon: "constructor",
+              leadId: "l".repeat(129),
+              descriptionDocId: "bad-doc-id",
+              slug: "overlong-project",
+              keyPrefix: "OVLG",
+              status: "active",
+            },
+          ],
+          tasks: [
+            {
+              id: "tsk_overlong",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "T".repeat(1500),
+              descriptionMarkdown: "D".repeat(200_001),
+              timezone: "z".repeat(90),
+              assigneeId: "a".repeat(129),
+              reporterId: "r".repeat(129),
+              tags,
+            },
+          ],
+        }),
+      ),
+      "_inkade/backup-manifest.json": encoder.encode(
+        JSON.stringify({
+          manifestVersion: 1,
+          syncProtocolVersion: 4,
+          dbSchemaJournalIdx: currentJournalIdx,
+          exportedAt: "2026-01-01T00:00:00.000Z",
+          completeness: "complete",
+        }),
+      ),
+    };
+    const target = await createTestApp({ prefix: "inkade-fp115-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const imported = await target.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "overlong-tasks.zip",
+      payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(imported.completeness).toBe("partial");
+    const messages = (imported.manifestDiagnostics ?? [])
+      .filter((d) => d.manifestPath === "_inkade/tasks.json" && d.code === "invalid_entry")
+      .map((d) => d.message);
+    for (const needle of [
+      "overlong task tag",
+      "Truncated task tags",
+      "task title",
+      "task descriptionMarkdown",
+      "project name",
+      "project summary",
+      "project color",
+      "project icon",
+      "project leadId",
+      "project descriptionDocId",
+    ]) {
+      expect(messages.some((m) => m.includes(needle)), needle).toBe(true);
+    }
+    const restoredProject = (
+      await target.instance.services.project.listProjects(owner)
+    ).find((p) => p.slug === "overlong-project");
+    expect(restoredProject?.name).toHaveLength(160);
+    expect(restoredProject?.summary).toHaveLength(4000);
+    expect(restoredProject?.color).toHaveLength(32);
+    expect(restoredProject?.icon).toBeNull();
+    expect(restoredProject?.leadId).toBeNull();
+    expect(restoredProject?.descriptionDocId).toBeNull();
+    const restoredTask = (
+      await target.instance.services.task.listTasks(owner, { includeCompleted: true, limit: 50 })
+    )[0];
+    expect(restoredTask?.title).toHaveLength(1000);
+    expect(restoredTask?.descriptionMarkdown).toHaveLength(200_000);
+    expect(restoredTask?.timezone).toHaveLength(80);
+    expect(restoredTask?.assigneeId).toBeNull();
+    expect(restoredTask?.tags).toHaveLength(100);
+  });
+
+  test("F-P3-12: outline node timestamps round-trip through nodeTimestamps with legacy-format compatibility", async () => {
+    const source = await createTestApp({ prefix: "inkade-fp312-src-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const doc = await source.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Timestamp Outline",
+      contentMarkdown: "",
+    });
+    const root = await source.instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: doc.id,
+      contentMarkdown: "Root node",
+    });
+    const child = await source.instance.kernel.proseTree.createOutlineNode(owner.workspaceId, {
+      documentId: doc.id,
+      parentNodeId: root.id,
+      contentMarkdown: "Child node",
+    });
+    const rootTimes = { createdAt: "2024-02-03T04:05:06.000Z", updatedAt: "2024-03-04T05:06:07.000Z" };
+    const childTimes = { createdAt: "2024-04-05T06:07:08.000Z", updatedAt: "2024-05-06T07:08:09.000Z" };
+    await source.instance.kernel.proseTree.restoreOutlineNodeTimestamps(
+      owner.workspaceId, doc.id, root.id, rootTimes.createdAt, rootTimes.updatedAt,
+    );
+    await source.instance.kernel.proseTree.restoreOutlineNodeTimestamps(
+      owner.workspaceId, doc.id, child.id, childTimes.createdAt, childTimes.updatedAt,
+    );
+    const exported = await source.instance.services.export.exportWorkspaceZip(owner);
+    const entries = unzipSync(exported.bytes);
+    const outlineManifest = JSON.parse(strFromU8(entries["_inkade/outline-nodes.json"]!)) as {
+      readonly version: number;
+      readonly documents: Record<string, readonly string[]>;
+      readonly nodeTimestamps: Record<string, Record<string, { createdAt: string; updatedAt: string }>>;
+    };
+    const manifestDocPath = Object.keys(outlineManifest.nodeTimestamps)[0]!;
+    const exportedTimestamps = Object.values(outlineManifest.nodeTimestamps[manifestDocPath]!);
+    expect(exportedTimestamps).toContainEqual(rootTimes);
+    expect(exportedTimestamps).toContainEqual(childTimes);
+
+    const dst = await createTestApp({ prefix: "inkade-fp312-dst-", inMemory: true });
+    const imported = await dst.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: exported.filename,
+      payloadBase64: Buffer.from(exported.bytes).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    const importedDoc = (
+      await dst.instance.services.document.listDocuments(owner, { limit: 100 })
+    ).find((d) => d.title === "Timestamp Outline");
+    expect(importedDoc).toBeDefined();
+    const nodes = await dst.instance.kernel.proseTree.listOutlineNodes(importedDoc!.id);
+    const restoredRoot = nodes.find((node) => node.contentMarkdown === "Root node");
+    const restoredChild = nodes.find((node) => node.contentMarkdown === "Child node");
+    expect(restoredRoot?.createdAt).toBe(rootTimes.createdAt);
+    expect(restoredRoot?.updatedAt).toBe(rootTimes.updatedAt);
+    expect(restoredChild?.createdAt).toBe(childTimes.createdAt);
+    expect(restoredChild?.updatedAt).toBe(childTimes.updatedAt);
+    expect(imported.completeness).toBe("complete");
+
+    const legacyEntries = { ...entries };
+    legacyEntries["_inkade/outline-nodes.json"] = encoder.encode(
+      JSON.stringify({ version: 1, documents: outlineManifest.documents }),
+    );
+    const legacyDst = await createTestApp({ prefix: "inkade-fp312-legacy-", inMemory: true });
+    const legacyImport = await legacyDst.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "legacy-outline.zip",
+      payloadBase64: Buffer.from(zipSync(legacyEntries)).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(legacyImport.createdDocumentIds.length).toBeGreaterThan(0);
+    expect(
+      (legacyImport.manifestDiagnostics ?? []).some(
+        (d) => d.manifestPath === "_inkade/outline-nodes.json" && d.severity === "error",
+      ),
+    ).toBe(false);
+  });
 });

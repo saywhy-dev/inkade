@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import {
   buildMinimalPdfBytes,
   cleanupAllTestServers,
@@ -810,5 +811,247 @@ describe("scoped token existence oracle · secondary resource families", () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  test("F-P2-22: target 404s pass through for entity links, attachment bind, and projects; dstType updates; hidden source/target stay oracle-safe", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-link-target-oracle-", localAutoAuth: true });
+    const jsonCall = (path: string, method: string, body?: unknown, token?: string) =>
+      fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    const readJson = async <T,>(res: Response): Promise<T> => (await res.json()) as T;
+
+    const docA = (
+      await readJson<{ document: { id: string } }>(
+        await jsonCall("/api/v1/documents", "POST", {
+          spaceId: "spc_research",
+          kind: "article",
+          title: "Visible Source Doc",
+          contentMarkdown: "source",
+        }),
+      )
+    ).document;
+    const docA2 = (
+      await readJson<{ document: { id: string } }>(
+        await jsonCall("/api/v1/documents", "POST", {
+          spaceId: "spc_research",
+          kind: "article",
+          title: "Visible Target Doc",
+          contentMarkdown: "target",
+        }),
+      )
+    ).document;
+    const hiddenB = (
+      await readJson<{ document: { id: string } }>(
+        await jsonCall("/api/v1/documents", "POST", {
+          spaceId: "spc_inbox",
+          kind: "article",
+          title: HIDDEN_TITLE,
+          contentMarkdown: "hidden",
+        }),
+      )
+    ).document;
+    const hiddenC = (
+      await readJson<{ document: { id: string } }>(
+        await jsonCall("/api/v1/documents", "POST", {
+          spaceId: "spc_inbox",
+          kind: "article",
+          title: "HIDDEN_TARGET_TITLE",
+          contentMarkdown: "hidden2",
+        }),
+      )
+    ).document;
+    const task = (
+      await readJson<{ task: { id: string } }>(
+        await jsonCall("/api/v1/tasks", "POST", { spaceId: "spc_research", title: "Link Target Task" }),
+      )
+    ).task;
+
+    const linkRes = await jsonCall("/api/v1/entity-links", "POST", {
+      srcType: "document",
+      srcId: docA.id,
+      dstType: "task",
+      dstId: task.id,
+      relationKind: "relates_to",
+    });
+    expect(linkRes.status).toBe(201);
+    const link = (await readJson<{ link: { id: string } }>(linkRes)).link;
+    const retargeted = await jsonCall(`/api/v1/entity-links/${link.id}`, "PATCH", {
+      dstType: "document",
+      dstId: docA2.id,
+    });
+    expect(retargeted.status).toBe(200);
+    const retargetedBody = await readJson<{ link: { dstType: string; dstId: string } }>(retargeted);
+    expect(retargetedBody.link.dstType).toBe("document");
+    expect(retargetedBody.link.dstId).toBe(docA2.id);
+
+    const missingTargetDoc = "doc_missing999";
+    const linkMissing = await jsonCall(`/api/v1/entity-links/${link.id}`, "PATCH", {
+      dstType: "document",
+      dstId: missingTargetDoc,
+    });
+    expect(linkMissing.status).toBe(404);
+    const linkMissingText = await linkMissing.text();
+    expect(linkMissingText).toContain("NOT_FOUND");
+    expect(linkMissingText).toContain(missingTargetDoc);
+    expect(linkMissingText).not.toContain(link.id);
+
+    const attachment = (
+      await readJson<{ attachment: { id: string } }>(
+        await jsonCall("/api/v1/attachments", "POST", {
+          filename: "oracle-bind.txt",
+          mimeType: "text/plain",
+          contentBase64: "aGVsbG8=",
+          documentId: docA.id,
+        }),
+      )
+    ).attachment;
+    const bindMissing = await jsonCall(`/api/v1/attachments/${attachment.id}/bind`, "POST", {
+      entityType: "document",
+      entityId: missingTargetDoc,
+      role: "inline",
+    });
+    expect(bindMissing.status).toBe(404);
+    const bindMissingText = await bindMissing.text();
+    expect(bindMissingText).toContain(missingTargetDoc);
+    expect(bindMissingText).not.toContain(attachment.id);
+
+    const project = (
+      await readJson<{ project: { id: string } }>(
+        await jsonCall("/api/v1/projects", "POST", {
+          spaceId: "spc_research",
+          name: "Oracle Target Project",
+        }),
+      )
+    ).project;
+    const projectMissing = await jsonCall(`/api/v1/projects/${project.id}`, "PATCH", {
+      spaceId: "spc_missing999",
+    });
+    expect(projectMissing.status).toBe(404);
+    const projectMissingText = await projectMissing.text();
+    expect(projectMissingText).toContain("spc_missing999");
+    expect(projectMissingText).not.toContain(project.id);
+
+    const token = (
+      await readJson<{ rawToken: string }>(
+        await jsonCall("/api/v1/tokens", "POST", {
+          name: "link-target-oracle-token",
+          scope: {
+            permission: "write",
+            spaceIds: ["spc_research"],
+            includeDescendants: true,
+            denyHardDelete: true,
+          },
+        }),
+      )
+    ).rawToken;
+
+    const hiddenTarget = await jsonCall(
+      `/api/v1/entity-links/${link.id}`,
+      "PATCH",
+      { dstType: "document", dstId: hiddenB.id },
+      token,
+    );
+    const absentTarget = await jsonCall(
+      `/api/v1/entity-links/${link.id}`,
+      "PATCH",
+      { dstType: "document", dstId: RANDOM_DOC_ID },
+      token,
+    );
+    expect(hiddenTarget.status).toBe(404);
+    expect(absentTarget.status).toBe(404);
+    const hiddenTargetText = await hiddenTarget.text();
+    const absentTargetText = await absentTarget.text();
+    expect(hiddenTargetText).not.toContain(HIDDEN_TITLE);
+    expect(hiddenTargetText.split(hiddenB.id).join("<ID>")).toBe(
+      absentTargetText.split(RANDOM_DOC_ID).join("<ID>"),
+    );
+
+    const hiddenLink = (
+      await readJson<{ link: { id: string } }>(
+        await jsonCall("/api/v1/entity-links", "POST", {
+          srcType: "document",
+          srcId: hiddenB.id,
+          dstType: "document",
+          dstId: hiddenC.id,
+          relationKind: "relates_to",
+        }),
+      )
+    ).link;
+    const absentLinkId = "lnk_zzzzzzzzzzzz9999";
+    const hiddenSource = await jsonCall(
+      `/api/v1/entity-links/${hiddenLink.id}`,
+      "PATCH",
+      { dstType: "document", dstId: docA.id },
+      token,
+    );
+    const absentLink = await jsonCall(
+      `/api/v1/entity-links/${absentLinkId}`,
+      "PATCH",
+      { dstType: "document", dstId: docA.id },
+      token,
+    );
+    expect(hiddenSource.status).toBe(404);
+    expect(absentLink.status).toBe(404);
+    const hiddenSourceText = await hiddenSource.text();
+    const absentLinkText = await absentLink.text();
+    expect(hiddenSourceText).not.toContain(HIDDEN_TITLE);
+    expect(hiddenSourceText.split(hiddenLink.id).join("<ID>")).toBe(
+      absentLinkText.split(absentLinkId).join("<ID>"),
+    );
+  });
+
+  test("F-P1-16: single audit rollback returns the same blinded 404 for hidden and absent entries", async () => {
+    const server = await startTestServer({ prefix: "inkade-audit-rollback-oracle-", localAutoAuth: true });
+    const hiddenLog = await server.instance.kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "entity_link.create",
+      resource: "entity_link:lnk_hidden_oracle",
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      entityType: "entity_link",
+      entityId: "lnk_hidden_oracle",
+      decision: "allowed",
+      reversible: false,
+      irreversibleReason: "entity_link.create is not reversible",
+    });
+    const tokenRes = await fetch(`${server.baseUrl}/api/v1/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "oracle-rollback-token",
+        scope: {
+          permission: "admin",
+          spaceIds: ["spc_research"],
+          includeDescendants: true,
+          denyHardDelete: false,
+        },
+      }),
+    });
+    expect(tokenRes.status).toBe(201);
+    const token = ((await tokenRes.json()) as { rawToken: string }).rawToken;
+    const absentId = "aud_zzzzzzzzzzzz9999";
+    const request = (id: string) =>
+      fetch(`${server.baseUrl}/api/v1/audit-logs/${id}/rollback`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+    const hiddenRes = await request(hiddenLog.id);
+    const absentRes = await request(absentId);
+    expect(hiddenRes.status).toBe(404);
+    expect(absentRes.status).toBe(404);
+    const hiddenText = await hiddenRes.text();
+    const absentText = await absentRes.text();
+    expect(hiddenText).toContain("NOT_FOUND");
+    expect(absentText).toContain("NOT_FOUND");
+    expect(hiddenText).not.toContain("entity_link.create");
+    expect(hiddenText.split(hiddenLog.id).join("<ID>")).toBe(
+      absentText.split(absentId).join("<ID>"),
+    );
   });
 });

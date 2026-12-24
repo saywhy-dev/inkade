@@ -44,6 +44,18 @@ export interface DoctorReport {
   };
 }
 
+const DEFAULT_DOCTOR_TIMEOUT_MS = 5_000;
+const MIN_DOCTOR_TIMEOUT_MS = 100;
+const MAX_DOCTOR_TIMEOUT_MS = 120_000;
+
+/** Parses the CLI `--timeout <ms>` flag into a bounded positive timeout, or undefined for default. */
+export function resolveDoctorTimeoutMs(raw: string | number | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = typeof raw === "number" ? raw : Number(raw.trim());
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) return undefined;
+  return Math.min(MAX_DOCTOR_TIMEOUT_MS, Math.max(MIN_DOCTOR_TIMEOUT_MS, value));
+}
+
 export interface RunDoctorOptions {
   readonly harness?: string | undefined;
   readonly url?: string | undefined;
@@ -84,6 +96,7 @@ async function resolveDoctorContext(options: RunDoctorOptions): Promise<DoctorCo
       discoveryPath: options.discoveryPath,
       fetchImpl: rawFetchImpl,
       isPidAlive,
+      timeoutMs: options.timeoutMs,
     });
     baseUrl = target.baseUrl;
     sidecarSecret = sidecarSecret ?? target.sidecarSecret;
@@ -97,7 +110,7 @@ async function resolveDoctorContext(options: RunDoctorOptions): Promise<DoctorCo
     baseUrl,
     token: conn.token,
     fetchImpl,
-    timeoutMs: options.timeoutMs ?? 5_000,
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCTOR_TIMEOUT_MS,
     homeDir,
     configDir: options.configDir ?? getDefaultHarnessesConfigDir(homeDir),
     isPidAlive,

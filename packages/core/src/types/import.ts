@@ -27,7 +27,7 @@ export const IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
 export const IMPORT_ARCHIVE_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 export const IMPORT_ARCHIVE_MAX_NESTING_DEPTH = 3;
 export const IMPORT_ARCHIVE_MAX_COMPRESSION_RATIO = 100;
-export const IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES = 64 * 1024;
+export const IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES = 1024 * 1024;
 /** Exact Base64 ASCII character count required to encode `IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES`. */
 export const IMPORT_PAYLOAD_BASE64_MAX_CHARS =
   Math.ceil(IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES / 3) * 4;
@@ -59,6 +59,8 @@ export type ImportManifestDiagnosticCode =
   | "missing_attachment"
   | "missing_parent_space"
   | "denied_link"
+  | "conflict_resolved"
+  | "missing_manifest"
   | "export_partial"
   | "export_warning";
 

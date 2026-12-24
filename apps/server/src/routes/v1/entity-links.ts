@@ -15,7 +15,6 @@ import {
 import { defineCommand } from "../../application/command-contract.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
-import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
@@ -180,20 +179,16 @@ export function registerEntityLinkRoutes(
     validateContractJson(UPDATE_ENTITY_LINK_ENDPOINT, updateEntityLinkInputSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
-      try {
-        const result = await commandPipeline.run(
-          commands.update,
-          c.get("principal"),
-          {
-            linkId,
-            ...c.req.valid("json"),
-          },
-          c.get("execCtx"),
-        );
-        return contractJson(c, UPDATE_ENTITY_LINK_ENDPOINT, result);
-      } catch (err) {
-        rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
-      }
+      const result = await commandPipeline.run(
+        commands.update,
+        c.get("principal"),
+        {
+          linkId,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return contractJson(c, UPDATE_ENTITY_LINK_ENDPOINT, result);
     },
   );
 
@@ -202,17 +197,13 @@ export function registerEntityLinkRoutes(
     validateContractParam(DELETE_ENTITY_LINK_ENDPOINT, entityLinkIdParamSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
-      try {
-        const result = await commandPipeline.run(
-          commands.remove,
-          c.get("principal"),
-          { linkId },
-          c.get("execCtx"),
-        );
-        return contractJson(c, DELETE_ENTITY_LINK_ENDPOINT, result);
-      } catch (err) {
-        rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
-      }
+      const result = await commandPipeline.run(
+        commands.remove,
+        c.get("principal"),
+        { linkId },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_ENTITY_LINK_ENDPOINT, result);
     },
   );
 }

@@ -606,6 +606,27 @@ describe("strict RFC 4648 Base64 validation across all REST write entrypoints", 
     expect(missingBlobErr).toBeInstanceOf(Error);
     expect((missingBlobErr as Error).message).toMatch(/missing on disk/);
 
+    // Explicit options.disposition=inline is still overridden for high-risk spoofed MIME.
+    const spoofRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "override.svg",
+        mimeType: "image/png",
+        contentBase64: Buffer.from("<html><script>alert(1)</script></html>").toString("base64"),
+      }),
+    });
+    const spoofId = ((await spoofRes.json()) as { attachment: { id: string } }).attachment.id;
+    const spoofResolved = await instance.services.attachment.resolveDownloadBlob(
+      owner,
+      asAttachmentId(spoofId),
+    );
+    const forced = await buildAttachmentStreamResponse(undefined, spoofResolved, {
+      disposition: "inline",
+    });
+    expect((forced.headers.get("content-disposition") ?? "").startsWith("attachment;")).toBe(true);
+    await forced.arrayBuffer();
+
     // Scoped token restricted to research receives 404 (not 403) on projects-only attachment metadata and download.
     const projectsOnlyBytes = new TextEncoder().encode("projects-only-secret");
     const projectsOnlyRes = await instance.app.request("/api/v1/attachments", {

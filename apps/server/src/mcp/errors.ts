@@ -89,6 +89,11 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
     executionStatus: "not_executed",
     fix: "Invalid arguments. Check parameter formats/ID prefixes or inspect discover_schema before retrying.",
   },
+  PAYLOAD_TOO_LARGE: {
+    category: ERROR_METADATA.PAYLOAD_TOO_LARGE.category,
+    executionStatus: "not_executed",
+    fix: "Request payload exceeds the maximum accepted size. Reduce the payload or stage large content via sync blobs.",
+  },
   CONFLICT: {
     category: ERROR_METADATA.CONFLICT.category,
     executionStatus: "not_executed",

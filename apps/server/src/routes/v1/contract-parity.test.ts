@@ -705,14 +705,14 @@ describe("Contract SSOT route parity guards", () => {
 
       // P1-2 regression: optional JSON body routes enforce the streaming JSON byte cap via c.req.raw.
       const oversizedPayload = JSON.stringify({ pad: "x".repeat(3_200_000) });
-      for (const path of ["/api/v1/audit/batches/aub_1/rollback", "/api/v1/briefings/jobs/brj_1/run"]) {
+      for (const path of ["/api/v1/audit/batches/bat_1/rollback", "/api/v1/briefings/jobs/brj_1/run"]) {
         const oversizedRes = await instance.app.request(`http://localhost${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: oversizedPayload,
         });
-        expect(oversizedRes.status).toBe(400);
-        expect(responseErrorBody(await oversizedRes.json()).code).toBe("VALIDATION_ERROR");
+        expect(oversizedRes.status).toBe(413);
+        expect(responseErrorBody(await oversizedRes.json()).code).toBe("PAYLOAD_TOO_LARGE");
       }
 
       // Bug 3 regression: POST /api/v1/thread-bindings/request-decision accepts custom:* OpenEntityType via REST validator.

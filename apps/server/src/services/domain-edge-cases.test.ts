@@ -352,7 +352,7 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
       },
       body: "A".repeat(1024 * 1024 + 128),
     });
-    expect(hugeWebhookRes.status).toBe(400);
+    expect(hugeWebhookRes.status).toBe(413);
 
     const chunkedStream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -368,7 +368,7 @@ describe("Core domain services: edge cases, invariants, and transactional rollba
       headers: { "content-type": "text/plain" },
       body: chunkedStream,
     });
-    expect(hugeChunkedWebhookRes.status).toBe(400);
+    expect(hugeChunkedWebhookRes.status).toBe(413);
 
     const unauthAudioRes = await fetch(`${baseUrl}/api/v1/ingest/audio`, {
       method: "POST",

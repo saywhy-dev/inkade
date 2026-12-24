@@ -235,6 +235,7 @@ export const UI_ERROR_CODE_METADATA = {
   NOT_FOUND: { category: "not_found", httpStatus: 404, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
   SECTION_NOT_FOUND: { category: "not_found", httpStatus: 404, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
   VALIDATION_ERROR: { category: "permanent", httpStatus: 400, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
+  PAYLOAD_TOO_LARGE: { category: "permanent", httpStatus: 413, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
   INVALID_PARENT_CYCLE: { category: "permanent", httpStatus: 422, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
   CONFLICT: { category: "conflict", httpStatus: 409, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
   VERSION_CONFLICT: { category: "conflict", httpStatus: 409, retryable: false, permanentSyncRejection: true, outcomeMayBeUnknown: false },
@@ -246,7 +247,6 @@ export const UI_ERROR_CODE_METADATA = {
 const CLIENT_ERROR_CODE_CATEGORIES: Readonly<Record<string, UiErrorCategory>> = {
   SCOPE_DENIED: "auth",
   BLOB_NOT_FOUND: "not_found",
-  PAYLOAD_TOO_LARGE: "permanent",
   NETWORK_ERROR: "retryable",
   TIMEOUT: "retryable",
   SYNC_TIMEOUT: "retryable",

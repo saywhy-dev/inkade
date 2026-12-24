@@ -9,7 +9,10 @@ import {
 import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
 import { AttachmentService } from "../attachment-service.ts";
 import { retryPendingBlobUnlinksWithIntent } from "../attachment-orphan-gc.ts";
-import { runBlobObjectStoreContractTests } from "./object-store-contract.ts";
+import {
+  runBlobObjectStoreContractTests,
+  runBlobObjectStoreLargeRangeTests,
+} from "./object-store-contract.ts";
 import { BlobRangeError, type BlobObjectStore } from "./object-store.ts";
 import {
   createS3BlobObjectStore,
@@ -217,6 +220,12 @@ function createFakeS3(): FakeS3 {
 }
 
 runBlobObjectStoreContractTests("s3", () => {
+  const fake = createFakeS3();
+  const store = createS3BlobObjectStore(BASE_OPTIONS, { fetchFn: fake.fetchFn });
+  return { store };
+});
+
+runBlobObjectStoreLargeRangeTests("s3", () => {
   const fake = createFakeS3();
   const store = createS3BlobObjectStore(BASE_OPTIONS, { fetchFn: fake.fetchFn });
   return { store };

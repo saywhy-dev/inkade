@@ -778,6 +778,16 @@ async function materializeImportedOutline(
     const originalNodeId = candidate.outlineNodeIds?.[opIndex];
     if (originalNodeId) {
       ctx.outlineNodeIdBySourceId.set(originalNodeId, node.id);
+      const originalTimestamps = candidate.outlineNodeTimestamps?.[originalNodeId];
+      if (originalTimestamps) {
+        await ctx.deps.kernel.proseTree.restoreOutlineNodeTimestamps(
+          ctx.principal.workspaceId,
+          documentId,
+          node.id,
+          originalTimestamps.createdAt,
+          originalTimestamps.updatedAt,
+        );
+      }
     }
   }
 }

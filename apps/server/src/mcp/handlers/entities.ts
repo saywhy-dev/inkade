@@ -108,6 +108,7 @@ async function handleManageEntityLink(
         principal,
         args.linkId,
         {
+          ...(args.dstType !== undefined ? { dstType: args.dstType } : {}),
           ...(args.dstId !== undefined ? { dstId: args.dstId } : {}),
           ...(args.dstUnresolvedKey !== undefined ? { dstUnresolvedKey: args.dstUnresolvedKey } : {}),
           ...(args.relationKind !== undefined ? { relationKind: args.relationKind } : {}),

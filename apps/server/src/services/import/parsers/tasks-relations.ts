@@ -18,12 +18,24 @@ import {
   TASK_SOURCE_KINDS,
   taskRecurrenceRuleSchema,
   taskSourceKindSchema,
+  documentIdSchema,
+  spaceIconSchema,
+  PROJECT_NAME_MAX_LENGTH,
+  PROJECT_SUMMARY_MAX_LENGTH,
+  PROJECT_COLOR_MAX_LENGTH,
+  PROJECT_LEAD_ID_MAX_LENGTH,
   type ImportManifestDiagnostic,
   type ProjectStatus,
   type TaskPriority,
   type TaskRecurrenceMode,
   type TaskScheduleSlot,
 } from "@inkade/core";
+import {
+  TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH,
+  TASK_TAGS_MAX_COUNT,
+  TASK_TAG_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+} from "@inkade/core/validators";
 import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
   ParsedImportProjectCandidate,
@@ -131,6 +143,44 @@ function readStringArray(record: Record<string, unknown>, key: string): string[]
   return [...new Set(out)];
 }
 
+function readBoundedTaskTags(
+  record: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+): string[] {
+  const candidates = readStringArray(record, "tags");
+  const accepted: string[] = [];
+  for (const tag of candidates) {
+    if (tag.length > TASK_TAG_MAX_LENGTH) {
+      reportInvalid(
+        `Ignored overlong task tag (${tag.length} > ${TASK_TAG_MAX_LENGTH} characters) in manifest entry.`,
+      );
+      continue;
+    }
+    accepted.push(tag);
+  }
+  if (accepted.length > TASK_TAGS_MAX_COUNT) {
+    reportInvalid(
+      `Truncated task tags from ${accepted.length} to ${TASK_TAGS_MAX_COUNT} in manifest entry.`,
+    );
+    return accepted.slice(0, TASK_TAGS_MAX_COUNT);
+  }
+  return accepted;
+}
+
+function boundOptionalText(
+  value: string | null,
+  maxLength: number,
+  label: string,
+  reportInvalid: InvalidEntryReporter,
+): string | undefined {
+  if (!value) return undefined;
+  if (value.length <= maxLength) return value;
+  reportInvalid(
+    `Truncated ${label} from ${value.length} to ${maxLength} characters in manifest entry.`,
+  );
+  return value.slice(0, maxLength);
+}
+
 const PROJECT_STATUS_SYNONYMS: Readonly<Record<string, ProjectStatus>> = {
   active: PROJECT_STATUSES.byKey.InProgress,
   doing: PROJECT_STATUSES.byKey.InProgress,
@@ -217,19 +267,53 @@ function parseProjectEntry(
   }
   const sortOrderRaw = raw["sortOrder"];
   const properties = isPlainRecord(raw["properties"]) ? raw["properties"] : undefined;
-  const icon = readNonEmptyString(raw, "icon");
-  const color = readNonEmptyString(raw, "color");
+  const rawIcon = readNonEmptyString(raw, "icon");
+  let icon: string | undefined;
+  if (rawIcon) {
+    const parsedIcon = spaceIconSchema.safeParse(rawIcon);
+    if (parsedIcon.success) icon = parsedIcon.data;
+    else reportInvalid(`Ignored invalid project icon in manifest entry at index ${index}.`);
+  }
+  const rawColor = readNonEmptyString(raw, "color");
+  const color = boundOptionalText(rawColor, PROJECT_COLOR_MAX_LENGTH, "project color", reportInvalid);
   const startDate = readOptionalDate(raw, "startDate", reportInvalid, "project startDate");
   const targetDate = readOptionalDate(raw, "targetDate", reportInvalid, "project targetDate");
-  const leadId = readNonEmptyString(raw, "leadId");
-  const descriptionDocId = readNonEmptyString(raw, "descriptionDocId");
-  const guidanceDocId = readNonEmptyString(raw, "guidanceDocId");
+  const rawLeadId = readNonEmptyString(raw, "leadId");
+  let leadId: string | undefined;
+  if (rawLeadId) {
+    if (rawLeadId.length > PROJECT_LEAD_ID_MAX_LENGTH) {
+      reportInvalid(
+        `Ignored overlong project leadId (${rawLeadId.length} > ${PROJECT_LEAD_ID_MAX_LENGTH} characters) in manifest entry.`,
+      );
+    } else {
+      leadId = rawLeadId;
+    }
+  }
+  const rawDescriptionDocId = readNonEmptyString(raw, "descriptionDocId");
+  let descriptionDocId: string | undefined;
+  if (rawDescriptionDocId) {
+    if (documentIdSchema.safeParse(rawDescriptionDocId).success) descriptionDocId = rawDescriptionDocId;
+    else reportInvalid(`Ignored invalid project descriptionDocId in manifest entry at index ${index}.`);
+  }
+  const rawGuidanceDocId = readNonEmptyString(raw, "guidanceDocId");
+  let guidanceDocId: string | undefined;
+  if (rawGuidanceDocId) {
+    if (documentIdSchema.safeParse(rawGuidanceDocId).success) guidanceDocId = rawGuidanceDocId;
+    else reportInvalid(`Ignored invalid project guidanceDocId in manifest entry at index ${index}.`);
+  }
+  const boundedName = boundOptionalText(name, PROJECT_NAME_MAX_LENGTH, "project name", reportInvalid) ?? name.slice(0, PROJECT_NAME_MAX_LENGTH);
+  const boundedSummary = boundOptionalText(
+    readStringOrEmpty(raw, "summary"),
+    PROJECT_SUMMARY_MAX_LENGTH,
+    "project summary",
+    reportInvalid,
+  ) ?? "";
 
   return {
     sourceId,
     sourceSpaceId: readNonEmptyString(raw, "spaceId"),
-    name: name.slice(0, 160),
-    summary: readStringOrEmpty(raw, "summary").slice(0, 4000),
+    name: boundedName,
+    summary: boundedSummary,
     status,
     archived,
     ...(archivedAt ? { archivedAt } : {}),
@@ -239,7 +323,7 @@ function parseProjectEntry(
     ...(slugParsed?.success ? { slug: slugParsed.data } : {}),
     ...(prefixParsed?.success ? { keyPrefix: prefixParsed.data } : {}),
     ...(icon ? { icon } : {}),
-    ...(color ? { color: color.slice(0, 32) } : {}),
+    ...(color ? { color } : {}),
     ...(startDate ? { startDate } : {}),
     ...(targetDate ? { targetDate } : {}),
     ...(properties ? { properties } : {}),
@@ -367,9 +451,27 @@ function parseTaskEntry(
   const properties = isPlainRecord(raw["properties"]) ? raw["properties"] : undefined;
   const trustTier = parseTaskTrustTier(raw, reportInvalid);
   const sourceKind = parseTaskSourceKind(raw, reportInvalid);
-  const assigneeId = readNonEmptyString(raw, "assigneeId");
+  const rawAssigneeId = readNonEmptyString(raw, "assigneeId");
+  let assigneeId: string | undefined;
+  if (rawAssigneeId) {
+    if (rawAssigneeId.length > 128) reportInvalid(`Ignored overlong task assigneeId in manifest entry at index ${index}.`);
+    else assigneeId = rawAssigneeId;
+  }
   const milestoneId = readNonEmptyString(raw, "milestoneId");
-  const reporterId = readNonEmptyString(raw, "reporterId");
+  const rawReporterId = readNonEmptyString(raw, "reporterId");
+  let reporterId: string | undefined;
+  if (rawReporterId) {
+    if (rawReporterId.length > 128) reportInvalid(`Ignored overlong task reporterId in manifest entry at index ${index}.`);
+    else reporterId = rawReporterId;
+  }
+  const boundedTitle = boundOptionalText(title, TASK_TITLE_MAX_LENGTH, "task title", reportInvalid) ?? title.slice(0, TASK_TITLE_MAX_LENGTH);
+  const boundedDescription = boundOptionalText(
+    descriptionMarkdown,
+    TASK_DESCRIPTION_MARKDOWN_MAX_LENGTH,
+    "task descriptionMarkdown",
+    reportInvalid,
+  ) ?? "";
+  const boundedTimezone = boundOptionalText(timezone, 80, "task timezone", reportInvalid);
   const completedAt = readOptionalTimestamp(raw, "completedAt", reportInvalid, "task completedAt");
   const canceledAt = readOptionalTimestamp(raw, "canceledAt", reportInvalid, "task canceledAt");
   const trashedAt = readOptionalTimestamp(raw, "trashedAt", reportInvalid, "task trashedAt");
@@ -379,8 +481,8 @@ function parseTaskEntry(
     sourceSpaceId: readNonEmptyString(raw, "spaceId"),
     sourceProjectId: readNonEmptyString(raw, "projectId"),
     sourceParentTaskId: readNonEmptyString(raw, "parentTaskId"),
-    title: title.slice(0, 1000),
-    descriptionMarkdown: descriptionMarkdown.slice(0, 200_000),
+    title: boundedTitle,
+    descriptionMarkdown: boundedDescription,
     statusId: readNonEmptyString(raw, "statusId"),
     ...(priority ? { priority } : {}),
     ...(orderKey ? { orderKey } : {}),
@@ -390,10 +492,10 @@ function parseTaskEntry(
     ...(milestoneId ? { milestoneId } : {}),
     ...(reporterId ? { reporterId } : {}),
     ...(estimate !== undefined ? { estimate } : {}),
-    ...(timezone ? { timezone: timezone.slice(0, 80) } : {}),
+    ...(boundedTimezone ? { timezone: boundedTimezone } : {}),
     ...parseTaskScheduleFields(raw, reportInvalid),
     ...(properties ? { properties } : {}),
-    tags: readStringArray(raw, "tags").slice(0, 100),
+    tags: readBoundedTaskTags(raw, reportInvalid),
     completedAt: completedAt ?? null,
     canceledAt: canceledAt ?? null,
     trashedAt: trashedAt ?? null,

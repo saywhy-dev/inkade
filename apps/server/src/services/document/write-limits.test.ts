@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { zipSync } from "fflate";
 import {
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES,
@@ -242,6 +243,89 @@ describe("R6 merged final-state write limits", () => {
       }),
       { status: 400, code: "VALIDATION_ERROR" },
     );
+  });
+
+  test("HTTP document POST/PATCH accepts 1.2M and 2M CJK bodies and imported CJK docs stay editable", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-r6-http-doc-cjk-",
+      inMemory: true,
+      localAutoAuth: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const spaceId = DEFAULT_SPACE_IDS.research;
+    const createCjk = await instance.app.request("http://inkade.test/api/v1/documents", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        spaceId,
+        kind: "article",
+        title: "HTTP 1.2M CJK",
+        contentMarkdown: "界".repeat(1_200_000),
+      }),
+    });
+    expect(createCjk.status).toBe(201);
+    const created = (await createCjk.json()) as { document: { id: string } };
+    const patchCjk = await instance.app.request(
+      `http://inkade.test/api/v1/documents/${created.document.id}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contentMarkdown: "界".repeat(1_200_000) }),
+      },
+    );
+    expect(patchCjk.status).toBe(200);
+    const patched = (await patchCjk.json()) as { document: { contentMarkdown: string } };
+    expect(patched.document.contentMarkdown).toHaveLength(1_200_000);
+
+    const maxCjk = "界".repeat(DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH);
+    const createMax = await instance.app.request("http://inkade.test/api/v1/documents", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        spaceId,
+        kind: "article",
+        title: "HTTP 2M CJK",
+        contentMarkdown: maxCjk,
+      }),
+    });
+    expect(createMax.status).toBe(201);
+    const createdMax = (await createMax.json()) as { document: { id: string } };
+    const patchMax = await instance.app.request(
+      `http://inkade.test/api/v1/documents/${createdMax.document.id}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contentMarkdown: maxCjk }),
+      },
+    );
+    expect(patchMax.status).toBe(200);
+
+    const importedBody = "汉".repeat(1_200_000);
+    const zip = zipSync(
+      {
+        "research/cjk-import.md": new TextEncoder().encode(
+          `---\ntitle: Imported CJK\nkind: article\n---\n\n${importedBody}`,
+        ),
+      },
+      { level: 0 },
+    );
+    const imported = await instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "cjk-import.zip",
+      payloadBase64: Buffer.from(zip).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    const importedId = imported.createdDocumentIds[0];
+    expect(importedId).toBeDefined();
+    const patchImported = await instance.app.request(
+      `http://inkade.test/api/v1/documents/${importedId}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contentMarkdown: "汉".repeat(1_200_000) }),
+      },
+    );
+    expect(patchImported.status).toBe(200);
   });
 
   test("updateDocument moves active space, persists normalized sourceMeta, and enforces outline merged tag limits", async () => {

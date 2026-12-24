@@ -114,12 +114,18 @@ export function createEntityLinkStore(ctx: SqliteRepoContext) {
         }
 
         const nextDstId = input.dstId !== undefined ? input.dstId : existing.dstId;
+        const nextDstType = input.dstType ?? existing.dstType;
         const nextDstSpaceId =
-          input.dstSpaceId !== undefined ? input.dstSpaceId : input.dstId !== undefined ? lookupTargetSpaceId(ctx, workspaceId, existing.dstType, nextDstId) : existing.dstSpaceId;
+          input.dstSpaceId !== undefined
+            ? input.dstSpaceId
+            : input.dstId !== undefined || input.dstType !== undefined
+              ? lookupTargetSpaceId(ctx, workspaceId, nextDstType, nextDstId)
+              : existing.dstSpaceId;
         const ts = nowIso();
         const updated = ctx.db
           .update(entityLinks)
           .set({
+            dstType: nextDstType,
             dstId: nextDstId,
             dstSpaceId: nextDstSpaceId,
             dstUnresolvedKey: input.dstUnresolvedKey !== undefined ? input.dstUnresolvedKey : existing.dstUnresolvedKey,

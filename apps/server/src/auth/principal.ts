@@ -47,10 +47,28 @@ function parseCookieValue(cookieHeader: string | null, cookieName: string): stri
   return null;
 }
 
+export function extractRequestedWorkspaceHeader(req: Request): string | null {
+  const rawHeader = req.headers.get("x-inkade-workspace");
+  if (rawHeader === null) return null;
+  const fromHeader = rawHeader.trim();
+  if (fromHeader.length === 0) return null;
+  return fromHeader;
+}
+
 export function extractRequestedWorkspaceId(req: Request): string | null {
-  const fromHeader = req.headers.get("x-inkade-workspace")?.trim();
+  const fromHeader = extractRequestedWorkspaceHeader(req);
   if (fromHeader) return fromHeader;
   return parseCookieValue(req.headers.get("cookie"), WORKSPACE_COOKIE_NAME);
+}
+
+function assertExplicitWorkspaceHeaderMatches(
+  req: Request,
+  tokenWorkspaceId: WorkspaceId,
+): void {
+  const requestedWorkspaceId = extractRequestedWorkspaceHeader(req);
+  if (requestedWorkspaceId !== null && requestedWorkspaceId !== tokenWorkspaceId) {
+    throw new InkadeError("FORBIDDEN", "Access to requested workspace is forbidden");
+  }
 }
 
 function shouldTouchLastUsed(
@@ -263,13 +281,16 @@ export async function resolvePrincipalContextFromRequest(
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session token");
       }
       const activePrincipal = await assertEmbedPrincipalActive(details.principal, deps.kernel);
+      assertExplicitWorkspaceHeaderMatches(req, activePrincipal.workspaceId);
       return {
         principal: activePrincipal,
         embedSessionId: details.embedSessionId,
       };
     }
 
-    return resolveApiTokenPrincipal(bearerToken, deps);
+    const resolved = await resolveApiTokenPrincipal(bearerToken, deps);
+    assertExplicitWorkspaceHeaderMatches(req, resolved.principal.workspaceId);
+    return resolved;
   }
 
   const reqUrl = new URL(req.url);
@@ -283,6 +304,7 @@ export async function resolvePrincipalContextFromRequest(
         );
       }
       const resolved = await resolveApiTokenPrincipal(queryToken, deps, { requireFeedOnly: true });
+      assertExplicitWorkspaceHeaderMatches(req, resolved.principal.workspaceId);
       return {
         principal: {
           ...resolved.principal,
@@ -399,21 +421,22 @@ async function resolveLocalAutoAuthPrincipal(
   let workspaceRole: WorkspaceRole = WORKSPACE_ROLES.byKey.Owner;
   let scope: TokenScope = ADMIN_USER_SCOPE;
 
-  if (
-    requestedWorkspaceId !== null &&
-    isPrefixedId(ID_PREFIXES.workspace, requestedWorkspaceId) &&
-    requestedWorkspaceId !== deps.defaultWorkspaceId
-  ) {
-    const membership = await deps.kernel.workspaceAuth.getWorkspaceMembership(
-      requestedWorkspaceId,
-      ownerId,
-    );
-    if (!membership) {
+  if (requestedWorkspaceId !== null) {
+    if (!isPrefixedId(ID_PREFIXES.workspace, requestedWorkspaceId)) {
       throw new InkadeError("FORBIDDEN", "Access to requested workspace is forbidden");
     }
-    workspaceId = membership.workspaceId;
-    workspaceRole = membership.role;
-    scope = resolveScopeForWorkspaceRole(membership.role);
+    if (requestedWorkspaceId !== deps.defaultWorkspaceId) {
+      const membership = await deps.kernel.workspaceAuth.getWorkspaceMembership(
+        requestedWorkspaceId,
+        ownerId,
+      );
+      if (!membership) {
+        throw new InkadeError("FORBIDDEN", "Access to requested workspace is forbidden");
+      }
+      workspaceId = membership.workspaceId;
+      workspaceRole = membership.role;
+      scope = resolveScopeForWorkspaceRole(membership.role);
+    }
   }
 
   return {

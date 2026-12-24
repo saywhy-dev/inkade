@@ -17,7 +17,10 @@ import {
 import { createBunCompressMiddleware } from "./lib/compress-middleware.ts";
 import { crossOriginMutationForbidden, isCrossSiteFetchMetadata } from "./lib/host-guards.ts";
 import { createRequestLoggerMiddleware, type ServerLogger } from "./logger.ts";
-import { shouldCloseConnectionAfterError } from "./routes/http-body-limit.ts";
+import {
+  scheduleConnectionCloseIfNeeded,
+  shouldCloseConnectionAfterError,
+} from "./lib/http-connection-close.ts";
 import {
   constantTimeSecretMatch,
   registerInternalShutdownRoutes,
@@ -132,6 +135,7 @@ function registerAppErrorHandler(app: Hono<InkadeAppEnv>, logger: ServerLogger):
         // RFC 9112 §9.6: aborting a chunked/streaming body early must close the connection so
         // unread request bytes cannot desync the next HTTP/1.1 keep-alive request.
         c.header("Connection", "close");
+        scheduleConnectionCloseIfNeeded(err, c.req.raw);
       }
       return c.json(
         {

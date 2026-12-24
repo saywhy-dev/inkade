@@ -17,6 +17,34 @@ import {
   type AuditRollbackServiceDeps,
   type PendingSseEvent,
 } from "./contracts.ts";
+
+export interface SpaceBlockersSnapshot {
+  readonly documentIds: readonly string[];
+  readonly projectIds: readonly string[];
+  readonly taskIds: readonly string[];
+  readonly objectIds: readonly { readonly typeId: string; readonly id: string }[];
+  readonly childSpaceIds: readonly string[];
+}
+
+/**
+ * A created Space stays rollback-eligible only when every blocker is a batch-created document
+ * (those documents are purged first inside the rollback transaction). Any external document,
+ * task, project, custom object, or child Space blocks atomic deletion.
+ */
+export function hasExternalSpaceBlockers(
+  blockers: SpaceBlockersSnapshot,
+  batchCreatedDocIds: ReadonlySet<string>,
+  batchCreatedSpaceIds: ReadonlySet<string> = new Set(),
+): boolean {
+  if (blockers.documentIds.some((id) => !batchCreatedDocIds.has(id))) return true;
+  if (blockers.projectIds.length > 0) return true;
+  if (blockers.taskIds.length > 0) return true;
+  if (blockers.childSpaceIds.some((id) => !batchCreatedSpaceIds.has(id))) return true;
+  return blockers.objectIds.some(
+    (object) =>
+      object.typeId !== CORE_ENTITY_TYPES.byKey.Document || !batchCreatedDocIds.has(object.id),
+  );
+}
 import { spaceEntityEvent } from "./events.ts";
 
 export interface SpaceEntriesRollbackOutcome {

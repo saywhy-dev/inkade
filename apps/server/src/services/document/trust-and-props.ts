@@ -88,7 +88,10 @@ export async function getSchemaValidationHintsOp(
   return validation;
 }
 
-type ListDocumentsServiceOptions = ListDocumentsOptions & { readonly q?: string | undefined };
+export type ListDocumentsServiceOptions = ListDocumentsOptions & {
+  readonly q?: string | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
+};
 
 const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
   { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
@@ -218,8 +221,11 @@ async function prepareListDocumentOptions(
   }
 
   let allowedTrustTiers = scopeFilter.allowedTrustTiers;
-  if (options?.allowedTrustTiers) {
-    const requestedTrustTiers = new Set(options.allowedTrustTiers);
+  const requestedTrustTiers = new Set<ContentTrustTier>([
+    ...(options?.allowedTrustTiers ?? []),
+    ...(options?.trustTier !== undefined ? [options.trustTier] : []),
+  ]);
+  if (options?.allowedTrustTiers !== undefined || options?.trustTier !== undefined) {
     allowedTrustTiers = (allowedTrustTiers ?? [...requestedTrustTiers]).filter((tier) =>
       requestedTrustTiers.has(tier),
     );

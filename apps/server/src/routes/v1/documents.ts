@@ -75,6 +75,7 @@ import {
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
+import { DOCUMENT_JSON_BODY_MAX_BYTES } from "../http-body-limit.ts";
 import { registerDocumentTransferRoutes } from "./document-transfer.ts";
 import { replayOrNull, restWriteCommand } from "./write-command.ts";
 
@@ -499,7 +500,9 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(CREATE_DOCUMENT_ENDPOINT),
-    validateContractJson(CREATE_DOCUMENT_ENDPOINT, createDocumentInputSchema),
+    validateContractJson(CREATE_DOCUMENT_ENDPOINT, createDocumentInputSchema, {
+      maxBytes: DOCUMENT_JSON_BODY_MAX_BYTES,
+    }),
     async (c) => {
       const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
       const input = c.req.valid("json");
@@ -521,7 +524,9 @@ function registerDocumentCrudRoutes(
 
   router.post(
     v1Subpath(SCAFFOLD_DOCUMENT_ENDPOINT),
-    validateContractJson(SCAFFOLD_DOCUMENT_ENDPOINT, scaffoldDocumentInputSchema),
+    validateContractJson(SCAFFOLD_DOCUMENT_ENDPOINT, scaffoldDocumentInputSchema, {
+      maxBytes: DOCUMENT_JSON_BODY_MAX_BYTES,
+    }),
     async (c) => {
       const result = await commandPipeline.run(
         commands.scaffold,
@@ -587,7 +592,9 @@ function registerDocumentCrudRoutes(
   router.patch(
     v1Subpath(UPDATE_DOCUMENT_ENDPOINT),
     validateContractParam(UPDATE_DOCUMENT_ENDPOINT, documentIdParamSchema),
-    validateContractJson(UPDATE_DOCUMENT_ENDPOINT, updateDocumentInputSchema),
+    validateContractJson(UPDATE_DOCUMENT_ENDPOINT, updateDocumentInputSchema, {
+      maxBytes: DOCUMENT_JSON_BODY_MAX_BYTES,
+    }),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -633,7 +640,9 @@ function registerDocumentCrudRoutes(
   router.post(
     v1Subpath(PATCH_DOCUMENT_SECTION_ENDPOINT),
     validateContractParam(PATCH_DOCUMENT_SECTION_ENDPOINT, documentIdParamSchema),
-    validateContractJson(PATCH_DOCUMENT_SECTION_ENDPOINT, patchDocumentSectionInputSchema),
+    validateContractJson(PATCH_DOCUMENT_SECTION_ENDPOINT, patchDocumentSectionInputSchema, {
+      maxBytes: DOCUMENT_JSON_BODY_MAX_BYTES,
+    }),
     async (c) => {
       const document = await commandPipeline.run(
         commands.patchSection,

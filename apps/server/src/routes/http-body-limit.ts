@@ -1,39 +1,37 @@
-import { InkadeError, SYNC_JSON_BODY_MAX_BYTES } from "@inkade/core";
+import {
+  DOCUMENT_WRITE_JSON_MAX_BYTES,
+  ignoreExpectedError,
+  InkadeError,
+  SYNC_JSON_BODY_MAX_BYTES,
+} from "@inkade/core";
+import { markConnectionCloseRequired } from "../lib/http-connection-close.ts";
 
-/** Default hard cap for ordinary JSON endpoints (documents, sync, bootstrap, ...). */
+/** Default hard cap for ordinary JSON endpoints (sync, bootstrap, ...). */
 export const DEFAULT_JSON_BODY_MAX_BYTES = SYNC_JSON_BODY_MAX_BYTES;
-/** `/mcp` uses the same ordinary JSON budget; oversize blobs go through `/sync/blobs`. */
-export const MCP_JSON_BODY_MAX_BYTES = DEFAULT_JSON_BODY_MAX_BYTES;
+/** Document create/update/scaffold/section-patch JSON budget aligned with the 6 MiB Markdown cap. */
+export const DOCUMENT_JSON_BODY_MAX_BYTES = DOCUMENT_WRITE_JSON_MAX_BYTES;
+/** `/mcp` accepts full-size document writes; oversize blobs go through `/sync/blobs`. */
+export const MCP_JSON_BODY_MAX_BYTES = DOCUMENT_JSON_BODY_MAX_BYTES;
 /** Multipart/base64 uploads must fit the largest legitimate service cap (100 MiB attachments). */
 export const UPLOAD_BODY_MAX_BYTES = 128 * 1024 * 1024;
 
-const CLOSE_CONNECTION_ERRORS = new WeakSet<InkadeError>();
 const MAX_ABORT_DRAIN_BYTES = 512 * 1024;
 const MAX_ABORT_DRAIN_MS = 50;
 
 function payloadTooLargeError(maxBytes: number): InkadeError {
-  const err = new InkadeError("VALIDATION_ERROR", `Request body exceeds maximum ${maxBytes} bytes`, {
+  const err = new InkadeError("PAYLOAD_TOO_LARGE", `Request body exceeds maximum ${maxBytes} bytes`, {
     maxBytes,
   });
-  CLOSE_CONNECTION_ERRORS.add(err);
+  markConnectionCloseRequired(err);
   return err;
-}
-
-/**
- * Reports whether an error occurred after aborting a request stream early and therefore requires
- * `Connection: close` (RFC 9112 §9.6) on the HTTP response.
- */
-export function shouldCloseConnectionAfterError(err: unknown): boolean {
-  return err instanceof InkadeError && CLOSE_CONNECTION_ERRORS.has(err);
 }
 
 async function drainBoundedExcess(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  maxBytes: number,
+  drainBudget: number,
 ): Promise<boolean> {
-  // Discard a small bounded tail without buffering so near-limit chunked requests finish their
-  // terminating `0\r\n\r\n` frame instead of poisoning HTTP/1.1 keep-alive reuse in Bun.serve.
-  const drainBudget = Math.min(maxBytes, MAX_ABORT_DRAIN_BYTES);
+  // Discard a bounded tail without buffering so near-limit requests finish their terminating
+  // frame instead of poisoning HTTP/1.1 keep-alive reuse in Bun.serve.
   const deadline = Date.now() + MAX_ABORT_DRAIN_MS;
   let drained = 0;
   while (drained <= drainBudget) {
@@ -66,6 +64,25 @@ export async function readRequestBytesWithLimit(
 ): Promise<Uint8Array> {
   const declaredLength = Number(req.headers.get("content-length") ?? "");
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    const body = req.body;
+    if (body) {
+      const reader = body.getReader();
+      const nearLimit = declaredLength <= maxBytes + 4 * 1024 * 1024;
+      const drainBudget = nearLimit
+        ? declaredLength
+        : Math.min(maxBytes, MAX_ABORT_DRAIN_BYTES);
+      const drained = await drainBoundedExcess(reader, drainBudget).then(
+        (ok) => ok,
+        () => false,
+      );
+      if (drained) {
+        reader.releaseLock();
+      } else {
+        await reader.cancel().then(undefined, (err: unknown) => {
+          ignoreExpectedError(err, "stream_closed");
+        });
+      }
+    }
     throw payloadTooLargeError(maxBytes);
   }
   const body = req.body;
@@ -94,7 +111,10 @@ export async function readRequestBytesWithLimit(
     }
 
     if (exceeded && !reachedEof) {
-      reachedEof = await drainBoundedExcess(reader, maxBytes);
+      reachedEof = await drainBoundedExcess(
+        reader,
+        Math.min(maxBytes, MAX_ABORT_DRAIN_BYTES),
+      );
       throw payloadTooLargeError(maxBytes);
     }
   } finally {

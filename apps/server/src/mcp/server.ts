@@ -131,7 +131,10 @@ export function createInkadeMcpServer(
   const activeToolsets = deps.activeToolsets ?? parseMcpToolsets(undefined);
   const server = new McpServer(
     { name: "inkade", version: INKADE_VERSION },
-    { instructions: INKADE_MCP_INSTRUCTIONS },
+    {
+      instructions: INKADE_MCP_INSTRUCTIONS,
+      capabilities: { tools: { listChanged: true } },
+    },
   );
 
   const toolDeps = {

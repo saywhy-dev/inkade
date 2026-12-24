@@ -21,7 +21,7 @@ import type {
   UpdateDocumentInput,
   WorkspaceId,
 } from "@inkade/core";
-import type { ListDocumentsOptions, ListRevisionsOptions } from "@inkade/db";
+import type { ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import {
   prepareDocumentUpdateWrite,
@@ -67,6 +67,7 @@ import {
   getSchemaValidationHintsOp,
   listDocumentsOp,
   listDocumentsPageOp,
+  type ListDocumentsServiceOptions,
 } from "./document/trust-and-props.ts";
 import type {
   AttestOwnerDocumentInput,
@@ -119,11 +120,17 @@ export class DocumentService {
     return getSchemaValidationHintsOp(this.deps, principal, spaceId, properties);
   }
 
-  listDocuments(principal: Principal, options?: ListDocumentsOptions & { readonly q?: string | undefined }): Promise<readonly DocumentSummary[]> {
+  listDocuments(
+    principal: Principal,
+    options?: ListDocumentsServiceOptions,
+  ): Promise<readonly DocumentSummary[]> {
     return listDocumentsOp(this.deps, principal, options);
   }
 
-  listDocumentsPage(principal: Principal, options?: ListDocumentsOptions & { readonly q?: string | undefined }): Promise<PaginatedDocumentListResponse> {
+  listDocumentsPage(
+    principal: Principal,
+    options?: ListDocumentsServiceOptions,
+  ): Promise<PaginatedDocumentListResponse> {
     return listDocumentsPageOp(this.deps, principal, options);
   }
 

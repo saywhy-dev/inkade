@@ -5,8 +5,10 @@ import {
   computeDocumentListFingerprint,
   encodeBoundCursor,
   evaluateScopeAccess,
+  intersectEntityTypePatterns,
   INKADE_ERROR_CODES,
   InkadeError,
+  isEntityTypePattern,
   isInkadeError,
   isSystemInternalDocument,
   isTrustTierScopedEntityType,
@@ -224,11 +226,16 @@ export type ScopedEntityPushdownFilter = Omit<EntityScopePushdownFilter, "spaceI
 export function buildEntityScopePushdown(
   principal: Principal,
   allSpaces: readonly Space[],
-  entityType: OpenEntityType,
+  entityType: OpenEntityType | "custom:*",
   extra?: Partial<ScopedEntityPushdownFilter>,
 ): { readonly filter: ScopedEntityPushdownFilter; readonly isEmpty: boolean } {
   const base = buildScopeFilter(principal, allSpaces);
-  const entityAllowed = matchesAnyEntityType(entityType, base.allowedEntityTypes);
+  const entityAllowed =
+    base.allowedEntityTypes === undefined ||
+    intersectEntityTypePatterns(
+      isEntityTypePattern(entityType) ? [entityType] : [],
+      base.allowedEntityTypes,
+    ).length > 0;
   const isEmpty = base.isEmpty || !entityAllowed;
   const filter: ScopedEntityPushdownFilter = {
     ...(base.spaceIds !== undefined ? { spaceIds: base.spaceIds } : {}),

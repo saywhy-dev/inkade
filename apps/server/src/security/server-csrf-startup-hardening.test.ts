@@ -338,7 +338,7 @@ describe("W1 S06-06: webhook ingest authenticates before reading and caps body b
     expect(body.error.code).toBe("UNAUTHORIZED");
   });
 
-  test("a streamed chunked body past the limit is cut off with 400 VALIDATION_ERROR", async () => {
+  test("a streamed chunked body past the limit is cut off with 413 PAYLOAD_TOO_LARGE", async () => {
     const { instance } = await createTestApp({
       prefix: "inkade-w1-webhook-cap-",
       inMemory: true,
@@ -362,9 +362,9 @@ describe("W1 S06-06: webhook ingest authenticates before reading and caps body b
       // @ts-expect-error Bun accepts duplex streaming bodies for Request-like calls.
       duplex: "half",
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(413);
     const body = (await res.json()) as { readonly error: { readonly code: string; readonly message: string } };
-    expect(body.error.code).toBe("VALIDATION_ERROR");
+    expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
     expect(body.error.message).toContain("exceeds maximum");
   });
 
@@ -468,22 +468,33 @@ describe("W1 S06-06: webhook ingest authenticates before reading and caps body b
           headers: { "content-type": "text/plain" },
           body: chunked,
         });
-        expect(oversized.status).toBe(400);
+        expect(oversized.status).toBe(413);
         expect(oversized.headers.get("connection")?.toLowerCase()).toBe("close");
         const errPayload = (await oversized.json()) as {
           readonly error: { readonly details?: Record<string, unknown> };
         };
         expect(errPayload.error.details).toEqual({ maxBytes: 1024 * 1024 });
 
-        const nextReq = await fetch(`${running.baseUrl}/api/v1/ingest/audio`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            filename: "memo.webm",
-            mimeType: "audio/webm",
-            contentBase64: Buffer.from("fake").toString("base64"),
-          }),
+        const audioBody = JSON.stringify({
+          filename: "memo.webm",
+          mimeType: "audio/webm",
+          contentBase64: Buffer.from("fake").toString("base64"),
         });
+        const postAudio = () =>
+          fetch(`${running.baseUrl}/api/v1/ingest/audio`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: audioBody,
+          });
+        let nextReq: Response;
+        try {
+          nextReq = await postAudio();
+        } catch (err) {
+          // Bun's fetch pool can race a just-closed keep-alive socket once; reconnect retry must succeed.
+          const code = (err as { readonly code?: string }).code;
+          if (code !== "ECONNRESET") throw err;
+          nextReq = await postAudio();
+        }
         expect(nextReq.status).toBe(401);
       }
     } finally {

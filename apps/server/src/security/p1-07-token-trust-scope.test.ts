@@ -206,6 +206,29 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       }
       expect(restDenied).toBe(true);
 
+      // 1b. Explicit query trustTier narrows the REST list to that tier only.
+      const clipOnly = await restricted.documents.list({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        trustTier: "external_clip",
+      });
+      expect(clipOnly).toEqual([]);
+      const wideTokenForQuery = await owner.tokens.create({
+        name: "p107-all-tiers-query",
+        scope: { ...OWNER_SCOPE, allowedTrustTiers: ["owner_authored", "external_clip"] },
+      });
+      const wideClientForQuery = createInkadeClient({ baseUrl, token: wideTokenForQuery.rawToken });
+      const clipTierList = await wideClientForQuery.documents.list({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        trustTier: "external_clip",
+      });
+      expect(clipTierList.map((d) => d.id)).toEqual([clipDoc.id]);
+      const ownerTierList = await wideClientForQuery.documents.list({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        trustTier: "owner_authored",
+      });
+      expect(ownerTierList.map((d) => d.id)).toContain(ownerDoc.id);
+      expect(ownerTierList.map((d) => d.id)).not.toContain(clipDoc.id);
+
       // 2. MCP (tool retrieval, get-by-id and search)
       const mcp = await connectMcpClient(baseUrl, { token: created.rawToken });
       try {
@@ -629,6 +652,24 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
     expect(spacePushdown.filter.allowedTrustTiers).toBeUndefined();
     const docPushdown = buildEntityScopePushdown(ownerTierPrincipal(), [], "document");
     expect(docPushdown.filter.allowedTrustTiers).toEqual(["owner_authored"]);
+    const customWildcardPushdown = buildEntityScopePushdown(
+      ownerTierPrincipal(),
+      [],
+      "custom:*",
+    );
+    expect(customWildcardPushdown.isEmpty).toBe(false);
+    expect(customWildcardPushdown.filter.allowedTrustTiers).toEqual(["owner_authored"]);
+    const customWildcardToken: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_p107_custom_wildcard"),
+      tokenName: "p107-custom-wildcard",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: { ...OWNER_SCOPE, allowedEntityTypes: ["custom:*"] },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_p107_custom_wildcard"),
+    };
+    expect(buildEntityScopePushdown(customWildcardToken, [], "custom:*").isEmpty).toBe(false);
+    expect(buildEntityScopePushdown(customWildcardToken, [], "document").isEmpty).toBe(true);
 
     let getByIdCalls = 0;
     const emptyMap = await loadDocumentMapByIds(

@@ -21,6 +21,7 @@ import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
+import { scheduleConnectionCloseIfNeeded } from "../lib/http-connection-close.ts";
 import { mcpFailure } from "./errors.ts";
 import { MCP_APPS_UI_EXTENSION, McpAppsCardStore, principalKeyOf } from "./mcp-apps.ts";
 import { createInkadeMcpServer } from "./server.ts";
@@ -158,6 +159,7 @@ async function parseMcpPostBody(
     if (err instanceof InkadeError) {
       if (deps.shouldCloseConnectionAfterError?.(err)) {
         c.header("Connection", "close");
+        scheduleConnectionCloseIfNeeded(err, c.req.raw);
       }
       return {
         ok: false,

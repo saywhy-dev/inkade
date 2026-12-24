@@ -473,4 +473,53 @@ describe("packages/sdk http-transport", () => {
     expect(isTimeoutError(syncPushErr)).toBe(true);
     expect(seenSignals.every((s) => s?.aborted === true)).toBe(true);
   });
+
+  test("pre-aborted AbortSignal handles the underlying rejection and a fresh Bun process exits 0", async () => {
+    let unhandled = false;
+    const onUnhandled = (): void => {
+      unhandled = true;
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const ac = new AbortController();
+      ac.abort();
+      const transport = new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        fetch: (_input: string | URL | Request, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const rejectAbort = (): void => {
+              reject(new DOMException("pre-aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted) rejectAbort();
+            else init?.signal?.addEventListener("abort", rejectAbort, { once: true });
+          }),
+      });
+      const err = await transport
+        .requestJson("/api/v1/health", { signal: ac.signal })
+        .catch((e: unknown) => e);
+      expect(isAbortError(err)).toBe(true);
+      await Bun.sleep(30);
+      expect(unhandled).toBe(false);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+
+    const transportPath = JSON.stringify(`${import.meta.dir}/http-transport.ts`);
+    const errorsPath = JSON.stringify(`${import.meta.dir}/errors.ts`);
+    const script = [
+      `import { InkadeHttpTransport } from ${transportPath};`,
+      `import { isAbortError } from ${errorsPath};`,
+      "const ac = new AbortController(); ac.abort();",
+      "const t = new InkadeHttpTransport({ baseUrl: 'http://127.0.0.1:4311', fetch: (_i, init) => new Promise((_res, rej) => { const s = init?.signal; const fail = () => rej(new DOMException('aborted', 'AbortError')); if (s?.aborted) fail(); else s?.addEventListener('abort', fail, { once: true }); }) });",
+      "let caught; try { await t.requestJson('/api/v1/health', { signal: ac.signal }); } catch (err) { caught = err; }",
+      "await Bun.sleep(30);",
+      "console.log('isAbort:' + isAbortError(caught));",
+      "process.exit(isAbortError(caught) ? 0 : 1);",
+    ].join("\n");
+    const child = Bun.spawnSync([process.execPath, "-e", script], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(child.exitCode).toBe(0);
+  });
 });

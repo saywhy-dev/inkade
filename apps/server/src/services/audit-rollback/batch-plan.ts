@@ -32,7 +32,11 @@ import {
 import { assertHistoricalAuditEntrySpaceAccess } from "./entity-inspect.ts";
 import { inspectAndAuthorizeEntityUndo } from "./entity-restore.ts";
 import { computeTargetEntityCascade } from "./ledger.ts";
-import { authorizeSpaceRollbackEntries, resolveSpaceIdForAuditEntry } from "./space-entries.ts";
+import {
+  authorizeSpaceRollbackEntries,
+  hasExternalSpaceBlockers,
+  resolveSpaceIdForAuditEntry,
+} from "./space-entries.ts";
 
 export type BatchRollbackPlanResult =
   | { readonly kind: "already-reversed"; readonly skippedAlreadyReversedCount: number }
@@ -69,6 +73,7 @@ async function resolveDocRollbackContext(
   allSpaces: readonly Space[],
   force: boolean,
   purgeCreated: boolean,
+  createdSpaceIds: ReadonlySet<string>,
 ): Promise<{ context?: BatchDocRollbackContext; conflict?: BatchRollbackConflict } | null> {
   const ordered = [...docBatchEntries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const earliestEntry = ordered[0];
@@ -114,7 +119,9 @@ async function resolveDocRollbackContext(
     allSpaces,
     `Document "${docId}" not found`,
   );
-  if (isCreatedImport && purgeCreated) {
+  const effectivePurgeCreated =
+    purgeCreated || (isCreatedImport && createdSpaceIds.has(rawDoc.spaceId));
+  if (isCreatedImport && effectivePurgeCreated) {
     assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
   }
   const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
@@ -192,7 +199,7 @@ async function resolveDocRollbackContext(
         .map((e) => e.afterRevisionId)
         .filter((id): id is RevisionId => id != null),
       isCreatedImport,
-      purgeCreated,
+      purgeCreated: effectivePurgeCreated,
     },
   };
 }
@@ -320,18 +327,32 @@ export async function planBatchRollback(
     else entityEntriesByKey.set(key, { target, list: [entry] });
   }
 
+  const batchCreatedDocIds = new Set<string>();
+  for (const [docId, entries] of docEntriesById) {
+    const earliest = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    if (earliest && isCreatedDocBatchEntry(earliest)) batchCreatedDocIds.add(docId);
+  }
+  const createdSpaceIds = new Set<string>();
+  for (const spaceEntry of reversibleSpaceEntries) {
+    const spaceId = resolveSpaceIdForAuditEntry(spaceEntry);
+    if (spaceId) createdSpaceIds.add(spaceId);
+  }
+
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   authorizeSpaceRollbackEntries(principal, reversibleSpaceEntries, allSpaces);
   // Pre-flight empty-space check aligned with previewBatchRollback (`NON_EMPTY_SPACE`).
-  // When `purgeCreated` is true, newly created docs in the same batch are purged inside the tx first.
-  if (!purgeCreated && reversibleSpaceEntries.length > 0) {
+  // Batch-created documents in created Spaces are purged inside the tx first; any external blocker fails closed.
+  if (reversibleSpaceEntries.length > 0) {
     for (const spaceEntry of reversibleSpaceEntries) {
       const spaceId = resolveSpaceIdForAuditEntry(spaceEntry);
       if (!spaceId) continue;
       const existing = await deps.kernel.workspaceAuth.getSpaceById(principal.workspaceId, spaceId);
       if (!existing) continue;
-      const isEmpty = await deps.kernel.workspaceAuth.isSpaceEmpty(principal.workspaceId, spaceId);
-      if (!isEmpty) {
+      const blockers = await deps.kernel.workspaceAuth.listSpaceBlockers(
+        principal.workspaceId,
+        spaceId,
+      );
+      if (hasExternalSpaceBlockers(blockers, batchCreatedDocIds, createdSpaceIds)) {
         throw new InkadeError(
           "CONFLICT",
           `Space "${existing.name}" is not empty and cannot be deleted on rollback`,
@@ -354,6 +375,7 @@ export async function planBatchRollback(
       allSpaces,
       force,
       purgeCreated,
+      createdSpaceIds,
     );
     if (!resolved) continue;
     if (resolved.conflict) conflicts.push(resolved.conflict);

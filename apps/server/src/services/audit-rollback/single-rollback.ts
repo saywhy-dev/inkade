@@ -25,7 +25,10 @@ import {
   hasScopeAccess,
   type AuthorizedDocument,
 } from "../scope-guard.ts";
-import { loadWriteAuthorizedDocument } from "./access.ts";
+import {
+  assertAuditEntryReadableForRollback,
+  loadWriteAuthorizedDocument,
+} from "./access.ts";
 import { recordRollbackAuditAndMarkReversed } from "./audit-stamp.ts";
 import {
   isCreatedEntityAction,
@@ -199,6 +202,7 @@ export async function resolveSingleRollbackTarget(
     throw new InkadeError("NOT_FOUND", `Audit log "${auditLogId}" not found`);
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+  await assertAuditEntryReadableForRollback(deps.kernel.proseTree, principal, record, allSpaces);
   if (!record.reversible || record.reversedByAuditId != null) {
     if (record.reversedByAuditId != null) {
       throw new InkadeError("CONFLICT", `Audit log "${auditLogId}" was already reversed`);

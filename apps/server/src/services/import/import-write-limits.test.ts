@@ -11,7 +11,7 @@ import {
   type ImportManifestDiagnostic,
   type Space,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import { createCommandPipeline } from "../../application/command-pipeline.ts";
 import { createExecutionContext } from "../../application/execution-context.ts";
 import { createPostCommitQueue } from "../../application/post-commit.ts";
@@ -777,5 +777,87 @@ describe("assertImportCommitScope pre-flight invariants", () => {
       null,
     );
     expect(asDocumentId(existingDoc.id)).toBe(existingDoc.id);
+
+    // 13. F-P1-15/P2-21: unrepairable schema error rejects preflight with zero writes; overlong fields never 500.
+    const docsBeforeSchemaReject = (
+      await instance.kernel.proseTree.listDocumentSummaries(owner.workspaceId, {
+        includeTrashed: true,
+        limit: null,
+      })
+    ).length;
+    const invalidTaskCandidate = {
+      sourceId: "tsk_schema_invalid",
+      sourceSpaceId: rootSpace.id,
+      sourceProjectId: null,
+      sourceParentTaskId: null,
+      title: "Schema invalid tags",
+      descriptionMarkdown: "",
+      statusId: null,
+      tags: uniqueTags(101, "too-many"),
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+    };
+    await expectInkadeError(
+      assertImportCommitScope(
+        makeCtx({
+          bundle: makeBundle({
+            tasksBundle: { projects: [], tasks: [invalidTaskCandidate] },
+          }),
+        }),
+        null,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
+    const docsAfterSchemaReject = (
+      await instance.kernel.proseTree.listDocumentSummaries(owner.workspaceId, {
+        includeTrashed: true,
+        limit: null,
+      })
+    ).length;
+    expect(docsAfterSchemaReject).toBe(docsBeforeSchemaReject);
+
+    const currentJournalIdx =
+      INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 3;
+    const overlongZip = zipSync({
+      "_inkade/tasks.json": new TextEncoder().encode(
+        JSON.stringify({
+          version: 1,
+          projects: [],
+          tasks: [
+            {
+              id: "tsk_overlong_http",
+              spaceId: rootSpace.id,
+              title: "T".repeat(1500),
+              tags: ["x".repeat(121)],
+            },
+          ],
+        }),
+      ),
+      "_inkade/backup-manifest.json": new TextEncoder().encode(
+        JSON.stringify({
+          manifestVersion: 1,
+          syncProtocolVersion: 4,
+          dbSchemaJournalIdx: currentJournalIdx,
+          exportedAt: "2026-01-01T00:00:00.000Z",
+          completeness: "complete",
+        }),
+      ),
+    });
+    const overlongHttp = await instance.app.request(
+      "http://inkade.test/api/v1/import/commit",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          format: "obsidian",
+          filename: "overlong-http.zip",
+          payloadBase64: Buffer.from(overlongZip).toString("base64"),
+          conflictPolicy: "rename",
+        }),
+      },
+    );
+    expect(overlongHttp.status).toBe(201);
+    expect(overlongHttp.status).not.toBe(500);
   });
 });

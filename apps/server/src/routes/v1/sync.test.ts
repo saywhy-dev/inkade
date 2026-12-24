@@ -377,10 +377,10 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       },
     );
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(413);
     expect(res.headers.get("connection")?.toLowerCase()).toBe("close");
     const body = (await res.json()) as { error: { code: string; message: string } };
-    expect(body.error.code).toBe("VALIDATION_ERROR");
+    expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
     expect(body.error.message).toContain("exceeds maximum");
   });
 
@@ -766,6 +766,19 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       createdAt: new Date().toISOString(),
       op: { op: "legacy.unknown" },
     };
+    const malformedOpOut = await postJson("/api/v1/sync/push", {
+      clientId: "c1",
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mutations: [{ ...invalidPushMutation, op: { op: null } }],
+    });
+    expect(malformedOpOut.status).toBe(400);
+    expect(malformedOpOut.json.error?.code).toBe("VALIDATION_ERROR");
+    const malformedOpMessage = String(
+      (malformedOpOut.json.error as { details?: { issues?: Array<{ message?: string }> } })
+        ?.details?.issues?.[0]?.message ?? "",
+    );
+    expect(malformedOpMessage).toContain("Sync V4");
+    expect(malformedOpMessage).not.toContain("Sync V3");
     for (const [path, payload] of [
       ["/api/v1/sync/push", { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: [invalidPushMutation] }],
       ["/api/v1/sync/push", { clientId: "c1", mutations: [invalidPushMutation] }],

@@ -35,7 +35,11 @@ import {
   inspectAndAuthorizeEntityUndo,
 } from "./entity-inspect.ts";
 import { computeTargetEntityCascade } from "./ledger.ts";
-import { resolveSpaceIdForAuditEntry } from "./space-entries.ts";
+import {
+  hasExternalSpaceBlockers,
+  resolveSpaceIdForAuditEntry,
+} from "./space-entries.ts";
+import { canReadEntrySpace, hasEmptyDenyAllConstraint } from "./access.ts";
 
 function classifyOperationType(action: string): BatchRollbackOperationType {
   const normalized = action.trim().toLowerCase();
@@ -113,49 +117,6 @@ function buildRedactedPermissionItem(entry: AuditLogRecord): BatchRollbackPrevie
   });
 }
 
-function hasEmptyDenyAllConstraint(principal: Principal): boolean {
-  const { tagAllowlist, allowedEntityTypes, allowedTrustTiers } = principal.scope;
-  if (tagAllowlist !== undefined && tagAllowlist.length === 0) return true;
-  if (allowedEntityTypes !== undefined && allowedEntityTypes.length === 0) return true;
-  if (allowedTrustTiers !== undefined && allowedTrustTiers.length === 0) return true;
-  return false;
-}
-
-function canReadEntrySpace(
-  principal: Principal,
-  entry: AuditLogRecord,
-  allSpaces: readonly Space[],
-): boolean {
-  if (hasEmptyDenyAllConstraint(principal)) {
-    return false;
-  }
-  const { tagAllowlist, allowedTrustTiers } = principal.scope;
-  // When an entity record is missing/unsupported and cannot have its tags or trustTier inspected,
-  // fail closed for callers constrained by tagAllowlist or allowedTrustTiers.
-  if (tagAllowlist !== undefined || allowedTrustTiers !== undefined) {
-    return false;
-  }
-  if (entry.spaceId) {
-    const spaceAllowed = hasScopeAccess(
-      principal.scope,
-      "read",
-      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: entry.spaceId },
-      allSpaces,
-    );
-    if (!spaceAllowed) return false;
-    if (entry.entityType && entry.entityType !== CORE_ENTITY_TYPES.byKey.Space) {
-      return hasScopeAccess(
-        principal.scope,
-        "read",
-        { entityType: entry.entityType, spaceId: entry.spaceId },
-        allSpaces,
-      );
-    }
-    return true;
-  }
-  return hasUnrestrictedEntityReadScope(principal);
-}
-
 function buildVersionConflictMessage(
   externalCount: number,
   expectedVersionAfter: number | null,
@@ -175,6 +136,7 @@ async function previewDocumentEntry(
   docId: DocumentId,
   batchDocEntries: readonly AuditLogRecord[],
   allSpaces: readonly Space[],
+  createdSpaceIds: ReadonlySet<string>,
 ): Promise<BatchRollbackPreviewItem> {
   const ordered = [...batchDocEntries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const earliestEntry = ordered[0] ?? entry;
@@ -209,6 +171,13 @@ async function previewDocumentEntry(
     return buildRedactedPermissionItem(entry);
   }
   if (!hasScopeAccess(principal.scope, "write", scopeTarget, allSpaces)) {
+    return buildRedactedPermissionItem(entry);
+  }
+  if (
+    isCreatedImport &&
+    createdSpaceIds.has(rawDoc.spaceId) &&
+    !hasScopeAccess(principal.scope, "hard_delete", scopeTarget, allSpaces)
+  ) {
     return buildRedactedPermissionItem(entry);
   }
   if (rawDoc.trashedAt !== null) {
@@ -297,6 +266,8 @@ async function previewSpaceEntry(
   principal: Principal,
   entry: AuditLogRecord,
   allSpaces: readonly Space[],
+  batchCreatedDocIds: ReadonlySet<string>,
+  batchCreatedSpaceIds: ReadonlySet<string>,
 ): Promise<BatchRollbackPreviewItem> {
   const spaceId = resolveSpaceIdForAuditEntry(entry);
   if (!spaceId) {
@@ -323,8 +294,11 @@ async function previewSpaceEntry(
   if (!hasScopeAccess(principal.scope, "hard_delete", spaceTarget, allSpaces)) {
     return buildRedactedPermissionItem(entry);
   }
-  const isEmpty = await deps.kernel.workspaceAuth.isSpaceEmpty(principal.workspaceId, spaceId);
-  if (!isEmpty) {
+  const blockers = await deps.kernel.workspaceAuth.listSpaceBlockers(
+    principal.workspaceId,
+    spaceId,
+  );
+  if (hasExternalSpaceBlockers(blockers, batchCreatedDocIds, batchCreatedSpaceIds)) {
     return buildIrreversibleItem(entry, {
       target: { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId },
       targetTitle: space.name,
@@ -557,6 +531,19 @@ export async function previewBatchRollback(
     }
   }
   const { docEntriesById, entityEntriesByKey } = groupReversibleBatchEntries(batchEntries);
+  const batchCreatedDocIds = new Set<string>();
+  for (const [docId, entries] of docEntriesById) {
+    const earliest = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    if (earliest && isCreatedEntityAction(earliest.action) && earliest.beforeRevisionId == null) {
+      batchCreatedDocIds.add(docId);
+    }
+  }
+  const createdSpaceIds = new Set<string>();
+  for (const entry of batchEntries) {
+    if (!isReversibleSpaceCreationEntry(entry)) continue;
+    const spaceId = resolveSpaceIdForAuditEntry(entry);
+    if (spaceId) createdSpaceIds.add(spaceId);
+  }
 
   const reversible: BatchRollbackPreviewItem[] = [];
   const needsComparison: BatchRollbackPreviewItem[] = [];
@@ -605,7 +592,16 @@ export async function previewBatchRollback(
       continue;
     }
     if (isReversibleSpaceCreationEntry(entry)) {
-      pushItem(await previewSpaceEntry(deps, principal, entry, allSpaces));
+      pushItem(
+        await previewSpaceEntry(
+          deps,
+          principal,
+          entry,
+          allSpaces,
+          batchCreatedDocIds,
+          createdSpaceIds,
+        ),
+      );
       continue;
     }
     const target = resolveAuditEntryTarget(entry);
@@ -627,7 +623,18 @@ export async function previewBatchRollback(
     if (target.entityType === CORE_ENTITY_TYPES.byKey.Document && !entry.undoPayload) {
       const docId = entry.documentId ?? asDocumentId(target.entityId);
       const group = docEntriesById.get(docId) ?? [entry];
-      pushItem(await previewDocumentEntry(deps, principal, batchId, entry, docId, group, allSpaces));
+      pushItem(
+        await previewDocumentEntry(
+          deps,
+          principal,
+          batchId,
+          entry,
+          docId,
+          group,
+          allSpaces,
+          createdSpaceIds,
+        ),
+      );
       continue;
     }
     if (!entry.undoPayload) {

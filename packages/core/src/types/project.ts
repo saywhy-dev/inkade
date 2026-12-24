@@ -25,12 +25,18 @@ export const projectKeyPrefixSchema = z
     message: "Project keyPrefix must be 2-8 uppercase alphanumeric characters starting with A-Z",
   });
 
+export const PROJECT_NAME_MAX_LENGTH = 160;
+export const PROJECT_SUMMARY_MAX_LENGTH = 4000;
+export const PROJECT_COLOR_MAX_LENGTH = 32;
+export const PROJECT_LEAD_ID_MAX_LENGTH = 128;
+export const PROJECT_SLUG_MAX_LENGTH = 120;
+
 export const projectSlugSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(1)
-  .max(120)
+  .max(PROJECT_SLUG_MAX_LENGTH)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
     message: "Project slug must use lowercase alphanumeric characters and single hyphens",
   });
@@ -77,12 +83,12 @@ export const createProjectInputSchema = z.object({
   spaceId: spaceIdSchema,
   slug: projectSlugSchema.optional(),
   keyPrefix: projectKeyPrefixSchema.optional(),
-  name: z.string().trim().min(1).max(160),
-  summary: z.string().trim().max(4000).default(""),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
+  summary: z.string().trim().max(PROJECT_SUMMARY_MAX_LENGTH).default(""),
   icon: spaceIconSchema.nullable().optional(),
-  color: z.string().trim().min(1).max(32).default("indigo"),
+  color: z.string().trim().min(1).max(PROJECT_COLOR_MAX_LENGTH).default("indigo"),
   status: projectStatusSchema.default("planned"),
-  leadId: z.string().trim().min(1).max(128).nullable().optional(),
+  leadId: z.string().trim().min(1).max(PROJECT_LEAD_ID_MAX_LENGTH).nullable().optional(),
   descriptionDocId: documentIdSchema.nullable().optional(),
   guidanceDocId: documentIdSchema.nullable().optional(),
   startDate: dailyDateSchema.nullable().optional(),
@@ -96,12 +102,12 @@ export type ParsedCreateProjectInput = z.infer<typeof createProjectInputSchema>;
 export const updateProjectInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
   slug: projectSlugSchema.optional(),
-  name: z.string().trim().min(1).max(160).optional(),
-  summary: z.string().trim().max(4000).optional(),
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
+  summary: z.string().trim().max(PROJECT_SUMMARY_MAX_LENGTH).optional(),
   icon: spaceIconSchema.nullable().optional(),
-  color: z.string().trim().min(1).max(32).optional(),
+  color: z.string().trim().min(1).max(PROJECT_COLOR_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
-  leadId: z.string().trim().min(1).max(128).nullable().optional(),
+  leadId: z.string().trim().min(1).max(PROJECT_LEAD_ID_MAX_LENGTH).nullable().optional(),
   descriptionDocId: documentIdSchema.nullable().optional(),
   guidanceDocId: documentIdSchema.nullable().optional(),
   startDate: dailyDateSchema.nullable().optional(),

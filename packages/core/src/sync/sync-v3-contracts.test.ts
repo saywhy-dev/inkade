@@ -1223,4 +1223,21 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
       expect(validPatch.patch.slug).toBe("patched-slug");
     }
   });
+
+  test("malformed Sync V4 mutation ops and unknown entity types report Sync V4 wording", () => {
+    const badOp = syncMutationOpSchema.safeParse({ op: null });
+    expect(badOp.success).toBe(false);
+    if (!badOp.success) {
+      const message = badOp.error.issues[0]?.message ?? "";
+      expect(message).toContain("Sync V4");
+      expect(message).not.toContain("Sync V3");
+    }
+    const badEntity = syncEntityTypeSchema.safeParse("legacy_unknown_entity");
+    expect(badEntity.success).toBe(false);
+    if (!badEntity.success) {
+      const message = badEntity.error.issues[0]?.message ?? "";
+      expect(message).toContain("Sync V4");
+      expect(message).not.toContain("Sync V3");
+    }
+  });
 });

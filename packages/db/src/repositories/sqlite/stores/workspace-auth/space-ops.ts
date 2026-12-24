@@ -237,19 +237,70 @@ function computeSpaceSummarySync(
   };
 }
 
+interface SpaceBlockersSnapshot {
+  readonly documentIds: readonly string[];
+  readonly projectIds: readonly string[];
+  readonly taskIds: readonly string[];
+  readonly objectIds: readonly { readonly typeId: string; readonly id: string }[];
+  readonly childSpaceIds: readonly string[];
+}
+
+function collectSpaceBlockersSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId,
+): SpaceBlockersSnapshot {
+  const documentIds = ctx.db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.workspaceId, workspaceId), eq(documents.spaceId, spaceId)))
+    .all()
+    .map((row) => row.id);
+  const projectIds = ctx.db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, workspaceId), eq(projects.spaceId, spaceId)))
+    .all()
+    .map((row) => row.id);
+  const taskIds = ctx.db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.spaceId, spaceId)))
+    .all()
+    .map((row) => row.id);
+  const objectIds = ctx.db
+    .select({ typeId: objects.typeId, id: objects.id })
+    .from(objects)
+    .where(
+      and(
+        eq(objects.workspaceId, workspaceId),
+        eq(objects.spaceId, spaceId),
+        or(ne(objects.typeId, "space"), ne(objects.id, spaceId)),
+      ),
+    )
+    .all();
+  const childSpaceIds = ctx.db
+    .select({ id: spaces.id })
+    .from(spaces)
+    .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.parentId, spaceId)))
+    .all()
+    .map((row) => row.id);
+  return { documentIds, projectIds, taskIds, objectIds, childSpaceIds };
+}
+
 function hasSpaceBlockersSync(
   ctx: SqliteRepoContext,
   workspaceId: WorkspaceId,
   spaceId: SpaceId,
 ): boolean {
-  const blockers = [
-    ctx.db.select({ id: documents.id }).from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.spaceId, spaceId))).get(),
-    ctx.db.select({ id: projects.id }).from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.spaceId, spaceId))).get(),
-    ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.spaceId, spaceId))).get(),
-    ctx.db.select({ id: objects.id }).from(objects).where(and(eq(objects.workspaceId, workspaceId), eq(objects.spaceId, spaceId), or(ne(objects.typeId, "space"), ne(objects.id, spaceId)))).get(),
-    ctx.db.select({ id: spaces.id }).from(spaces).where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.parentId, spaceId))).get(),
-  ];
-  return blockers.some(Boolean);
+  const blockers = collectSpaceBlockersSync(ctx, workspaceId, spaceId);
+  return (
+    blockers.documentIds.length > 0 ||
+    blockers.projectIds.length > 0 ||
+    blockers.taskIds.length > 0 ||
+    blockers.objectIds.length > 0 ||
+    blockers.childSpaceIds.length > 0
+  );
 }
 
 export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorkspaceAuthStoreOptions) {
@@ -364,6 +415,10 @@ export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorks
       authOptions?.onSpacesMutated?.(workspaceId);
       return mapSpaceRow({ ...current, archivedAt: ts, updatedAt: ts });
     });
+  },
+
+  listSpaceBlockers(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<SpaceBlockersSnapshot> {
+    return syncToPromise(() => collectSpaceBlockersSync(ctx, workspaceId, spaceId));
   },
 
   isSpaceEmpty(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<boolean> {

@@ -40,6 +40,7 @@ import type {
   ZipEntryFile,
 } from "../types.ts";
 import { folderSegmentsOf, isObsidianAttachment, normalizeFrontmatterTags } from "./common.ts";
+import { readInkadeOutlineNodesManifest } from "./outline-nodes.ts";
 import {
   readInkadeRelationsManifest,
   readInkadeTasksManifest,
@@ -48,7 +49,6 @@ import {
 const INKADE_SPACE_MANIFEST_PATH = "_inkade/spaces.json";
 const INKADE_DOCUMENT_SCHEMAS_PATH = "_inkade/document-schemas.json";
 const INKADE_DOCUMENT_ASSETS_PATH = "_inkade/document-assets.json";
-const INKADE_OUTLINE_NODES_PATH = "_inkade/outline-nodes.json";
 const INKADE_WARNINGS_PATH = "_inkade/warnings.json";
 
 interface InkadeSpaceManifestIndex {
@@ -60,6 +60,10 @@ interface InkadeExportIndex {
   readonly bySlugPath: ReadonlyMap<string, InkadeWorkspaceSpaceManifestEntry>;
   readonly attachmentEntryPaths: ReadonlySet<string>;
   readonly outlineNodeIdsByDocumentPath: ReadonlyMap<string, readonly string[]>;
+  readonly outlineNodeTimestampsByDocumentPath: ReadonlyMap<
+    string,
+    Readonly<Record<string, { readonly createdAt: string; readonly updatedAt: string }>>
+  >;
 }
 
 function parseOptionalSpaceMeta(
@@ -569,59 +573,6 @@ function readInkadeDocumentAssetMetadata(
   }
 }
 
-function readInkadeOutlineNodeIds(
-  entries: readonly ZipEntryFile[],
-  warnings: string[],
-  diagnostics: ImportManifestDiagnostic[],
-): Map<string, readonly string[]> {
-  const bytes = entries.find((entry) => entry.path === INKADE_OUTLINE_NODES_PATH)?.bytes;
-  const result = new Map<string, readonly string[]>();
-  if (!bytes) return result;
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    const rawDocs = isPlainRecord(parsed) ? parsed.documents : parsed;
-    if (!isPlainRecord(rawDocs)) {
-      throw new Error("expected documents map");
-    }
-    for (const [documentPath, rawIds] of Object.entries(rawDocs)) {
-      if (!Array.isArray(rawIds)) {
-        recordImportDiagnostic(diagnostics, warnings, {
-          manifestPath: INKADE_OUTLINE_NODES_PATH,
-          severity: "error",
-          code: "invalid_entry",
-          entryPath: documentPath,
-          message: `Invalid outline node manifest entry for "${documentPath}": expected an array of node IDs.`,
-        });
-        continue;
-      }
-      const ids: string[] = [];
-      for (let index = 0; index < rawIds.length; index += 1) {
-        const id: unknown = rawIds[index];
-        if (typeof id === "string" && id.trim().length > 0) ids.push(id);
-        else {
-          recordImportDiagnostic(diagnostics, warnings, {
-            manifestPath: INKADE_OUTLINE_NODES_PATH,
-            severity: "error",
-            code: "invalid_entry",
-            entryPath: documentPath,
-            message: `Invalid outline node ID at "${documentPath}"[${index}].`,
-          });
-        }
-      }
-      if (ids.length > 0) result.set(documentPath, ids);
-    }
-    return result;
-  } catch (err) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: INKADE_OUTLINE_NODES_PATH,
-      severity: "error",
-      code: "malformed_manifest",
-      message: `Ignored malformed Inkade outline node manifest: ${err instanceof Error ? err.message : String(err)}`,
-    });
-    return result;
-  }
-}
-
 function sha256Of(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -645,7 +596,21 @@ function readInkadeBackupManifest(
   diagnostics: ImportManifestDiagnostic[],
 ): void {
   const bytes = entries.find((entry) => entry.path === INKADE_WORKSPACE_BACKUP_MANIFEST_PATH)?.bytes;
-  if (!bytes) return;
+  if (!bytes) {
+    const hasInkadeMetadata = entries.some(
+      (entry) => entry.path.startsWith("_inkade/") && !entry.path.endsWith("/"),
+    );
+    if (hasInkadeMetadata) {
+      recordImportDiagnostic(diagnostics, warnings, {
+        manifestPath: INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+        severity: "error",
+        code: "missing_manifest",
+        message:
+          "ZIP contains _inkade metadata but is missing _inkade/backup-manifest.json; backup completeness cannot be verified.",
+      });
+    }
+    return;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(bytes));
@@ -847,11 +812,12 @@ export function parseObsidianBundle(
     warnings,
     manifestDiagnostics,
   );
-  const outlineNodeIdsByDocumentPath = readInkadeOutlineNodeIds(
+  const outlineManifest = readInkadeOutlineNodesManifest(
     entries,
     warnings,
     manifestDiagnostics,
   );
+  const outlineNodeIdsByDocumentPath = outlineManifest.idsByDocumentPath;
   const tasksBundle = readInkadeTasksManifest(entries, warnings, manifestDiagnostics);
   const relationsManifest = readInkadeRelationsManifest(entries, warnings, manifestDiagnostics);
   const attachmentManifest = readInkadeAttachmentManifest(entries, warnings, manifestDiagnostics);
@@ -871,6 +837,7 @@ export function parseObsidianBundle(
     bySlugPath: manifest?.bySlugPath ?? new Map(),
     attachmentEntryPaths: new Set(declaredByEntryPath.keys()),
     outlineNodeIdsByDocumentPath,
+    outlineNodeTimestampsByDocumentPath: outlineManifest.timestampsByDocumentPath,
   };
   const { docs, attachments } = collectBundleEntries(
     entries,
@@ -958,6 +925,7 @@ function toObsidianDoc(
   const hasWorkspaceManifest = exportIndex.bySlugPath.size > 0 && Boolean(rootSlug);
 
   const outlineNodeIds = exportIndex.outlineNodeIdsByDocumentPath.get(entry.path);
+  const outlineNodeTimestamps = exportIndex.outlineNodeTimestampsByDocumentPath.get(entry.path);
   return {
     sourcePath: entry.path,
     folderSegments: hasWorkspaceManifest ? manifestChildSegments : rawSegments,
@@ -973,6 +941,7 @@ function toObsidianDoc(
     createdAt: imported.createdAt,
     ...(imported.updatedAt ? { updatedAt: imported.updatedAt } : {}),
     ...(outlineNodeIds ? { outlineNodeIds } : {}),
+    ...(outlineNodeTimestamps ? { outlineNodeTimestamps } : {}),
     markdownBody: imported.bodyMarkdown.trim(),
     tags,
     aliases,

@@ -468,6 +468,22 @@ describe("object services", () => {
         trustTier: "external_ingest",
       });
       expect(bypassed.objects.some((item) => item.id === externalObj.id)).toBe(false);
+      const omittedTypeId = await objects.listObjects(ownerOnlyToken, {});
+      expect(omittedTypeId.objects.some((item) => item.id === createdObj.id)).toBe(true);
+      expect(omittedTypeId.objects.some((item) => item.id === externalObj.id)).toBe(false);
+      const customWildcardOwnerTier: Principal = {
+        ...ownerOnlyToken,
+        tokenId: asApiTokenId("tok_custom_wildcard_owner_tier"),
+        actorId: asApiTokenId("tok_custom_wildcard_owner_tier"),
+        scope: {
+          ...ownerOnlyToken.scope,
+          allowedEntityTypes: ["custom:*"],
+          allowedTrustTiers: ["owner_authored"],
+        },
+      };
+      const wildcardList = await objects.listObjects(customWildcardOwnerTier, {});
+      expect(wildcardList.objects.some((item) => item.id === createdObj.id)).toBe(true);
+      expect(wildcardList.objects.some((item) => item.id === externalObj.id)).toBe(false);
       const visibleViaScope = await objects.listObjects(ownerOnlyToken, {
         typeId: "custom:cmd_asset",
       });

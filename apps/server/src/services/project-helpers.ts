@@ -5,6 +5,7 @@ import {
   InkadeError,
   projectKeyPrefixSchema,
   projectSlugSchema,
+  PROJECT_SLUG_MAX_LENGTH,
   validateGuidanceAttestation,
   type DocumentId,
   type ProjectRecord,
@@ -112,6 +113,70 @@ export async function resolveUniqueProjectSlug(
     }
   }
   return deriveSlugCandidate(name, Date.now().toString(36));
+}
+
+/** Rename-policy allocator: appends `-2`..`-100` while respecting the 120-char slug ceiling. */
+export async function resolveUniqueImportProjectSlug(
+  kernel: Pick<InkadeDbKernel, "work">,
+  principal: Principal,
+  requestedSlug: string | undefined,
+  name: string,
+  takenSlugs: ReadonlySet<string> = new Set(),
+): Promise<string> {
+  const isTaken = async (candidate: string): Promise<boolean> =>
+    takenSlugs.has(candidate) ||
+    Boolean(await kernel.work.getProjectBySlug(principal.workspaceId, candidate));
+  if (requestedSlug === undefined) {
+    const base = deriveSlugCandidate(name);
+    if (!(await isTaken(base))) return base;
+    for (let i = 1; i < 100; i += 1) {
+      const candidate = deriveSlugCandidate(name, String(i + 1));
+      if (!(await isTaken(candidate))) return candidate;
+    }
+    return deriveSlugCandidate(name, `${Date.now().toString(36)}`);
+  }
+  const base = projectSlugSchema.parse(requestedSlug);
+  if (!(await isTaken(base))) return base;
+  for (let i = 2; i <= 100; i += 1) {
+    const suffix = `-${i}`;
+    const stem = base
+      .slice(0, Math.max(1, PROJECT_SLUG_MAX_LENGTH - suffix.length))
+      .replace(/-+$/g, "");
+    const parsed = projectSlugSchema.safeParse(`${stem}${suffix}`);
+    if (parsed.success && !(await isTaken(parsed.data))) return parsed.data;
+  }
+  return deriveSlugCandidate(`${name}-${Date.now().toString(36)}`);
+}
+
+/** Rename-policy allocator for import project key prefixes (2-8 uppercase alphanumerics). */
+export async function resolveUniqueImportProjectKeyPrefix(
+  kernel: Pick<InkadeDbKernel, "work">,
+  principal: Principal,
+  name: string,
+  requestedPrefix: string | undefined,
+  takenPrefixes: ReadonlySet<string> = new Set(),
+): Promise<string> {
+  const base = deriveKeyPrefixBase(name);
+  const requested = requestedPrefix === undefined ? undefined : projectKeyPrefixSchema.parse(requestedPrefix);
+  const isTaken = async (candidate: string): Promise<boolean> =>
+    takenPrefixes.has(candidate) ||
+    Boolean(await kernel.work.getProjectByKeyPrefix(principal.workspaceId, candidate));
+  const explicit = requested !== undefined && requested !== base ? requested : undefined;
+  if (explicit !== undefined) {
+    if (!(await isTaken(explicit))) return explicit;
+    for (let i = 2; i <= 100; i += 1) {
+      const suffix = String(i);
+      const stem = explicit.slice(0, Math.max(2, 8 - suffix.length));
+      const candidate = `${stem}${suffix}`;
+      if (!(await isTaken(candidate))) return candidate;
+    }
+  }
+  for (let i = 0; i < 99; i += 1) {
+    const suffix = i === 0 ? "" : String(i);
+    const candidate = `${base.slice(0, Math.max(2, 8 - suffix.length))}${suffix}`;
+    if (!(await isTaken(candidate))) return candidate;
+  }
+  return `P${Date.now().toString(36).toUpperCase().slice(-5)}`;
 }
 
 export async function resolveUniqueProjectKeyPrefix(

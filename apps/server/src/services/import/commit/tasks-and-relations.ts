@@ -2,6 +2,7 @@ import {
   ACTOR_TYPES,
   AUDIT_PRINCIPAL_KINDS,
   CONTENT_TRUST_TIERS,
+  IMPORT_CONFLICT_POLICIES,
   asDocumentId,
   asOutlineNodeId,
   asProjectId,
@@ -35,10 +36,15 @@ import { defineCommand } from "../../../application/command-contract.ts";
 import type { Principal } from "../../../types.ts";
 import { loadEntityTargetRecord, toLoadedScopeTarget } from "../../entity-target-auth.ts";
 import {
-  resolveUniqueProjectKeyPrefix,
-  resolveUniqueProjectSlug,
+  resolveUniqueImportProjectKeyPrefix,
+  resolveUniqueImportProjectSlug,
 } from "../../project-helpers.ts";
-import { assertScope, hasScopeAccess, isWorkspaceOwnerPrincipal } from "../../scope-guard.ts";
+import {
+  assertScope,
+  hasScopeAccess,
+  isWorkspaceOwnerPrincipal,
+  loadAuthorizedProject,
+} from "../../scope-guard.ts";
 import { pickMinimumTrustTier, resolveTaskAuthorTrustTier } from "../../task/types.ts";
 import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
@@ -47,10 +53,7 @@ import type {
   ParsedImportTaskCandidate,
 } from "../types.ts";
 import type { ImportCommitContext } from "./context.ts";
-import {
-  projectImportSpacesForPreflight,
-  resolveProjectedImportSpace,
-} from "./space-tree.ts";
+import { resolveProjectedImportSpace } from "./space-tree.ts";
 
 function resolveTargetSpaceWithFallback(
   ctx: ImportCommitContext,
@@ -64,58 +67,6 @@ function resolveTargetSpaceWithFallback(
     importedSpaceIdBySourceId,
     ctx.rootSpace.id,
   );
-}
-
-function resolveTargetSpaceId(
-  ctx: ImportCommitContext,
-  sourceSpaceId: string | null,
-  spaces: readonly Space[],
-  importedSpaceIdBySourceId?: ReadonlyMap<string, SpaceId>,
-): SpaceId {
-  return resolveTargetSpaceWithFallback(ctx, sourceSpaceId, spaces, importedSpaceIdBySourceId).spaceId;
-}
-
-/**
- * Preflight scope authorization for `_inkade/tasks.json` so a restricted caller fails closed
- * before any space, blob, or document mutation begins.
- */
-export function assertImportTasksPreflightScope(
-  ctx: ImportCommitContext,
-  takenSpaceIds?: ReadonlySet<string>,
-): void {
-  const bundle = ctx.bundle.tasksBundle;
-  if (!bundle) return;
-  const projection = projectImportSpacesForPreflight(ctx, takenSpaceIds);
-  const projectedSpaces = projection.spaces;
-  for (const project of bundle.projects) {
-    const spaceId = resolveTargetSpaceId(
-      ctx,
-      project.sourceSpaceId,
-      projectedSpaces,
-      projection.importedSpaceIdBySourceId,
-    );
-    assertScope(
-      ctx.principal.scope,
-      "write",
-      { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId },
-      projectedSpaces,
-    );
-  }
-  for (const task of bundle.tasks) {
-    const spaceId = resolveTargetSpaceId(
-      ctx,
-      task.sourceSpaceId,
-      projectedSpaces,
-      projection.importedSpaceIdBySourceId,
-    );
-    const trustTier = resolveRestoredTaskTrustTier(ctx.principal, task.trustTier);
-    assertScope(
-      ctx.principal.scope,
-      "write",
-      { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId, tags: [...task.tags], trustTier },
-      projectedSpaces,
-    );
-  }
 }
 
 export function resolveRestoredTaskTrustTier(
@@ -350,6 +301,23 @@ function resolveWorkflowStatusId(
   return undefined;
 }
 
+interface ImportedProjectOutcome {
+  readonly project: ProjectRecord;
+  readonly action: "created" | "skipped" | "overwritten";
+}
+
+function normalizeImportWrite<T>(work: Promise<T>, label: string): Promise<T> {
+  return work.then(
+    (value) => value,
+    (err: unknown) => {
+      if (err instanceof Error && err.name === "ZodError") {
+        throw new InkadeError("VALIDATION_ERROR", `Invalid imported ${label}: ${err.message}`);
+      }
+      throw err;
+    },
+  );
+}
+
 function createProjectCommand(ctx: ImportCommitContext) {
   return defineCommand<
     {
@@ -358,7 +326,7 @@ function createProjectCommand(ctx: ImportCommitContext) {
       readonly entryPath: string;
     },
     undefined,
-    ProjectRecord
+    ImportedProjectOutcome
   >({
     kind: "import.project.create",
     mutatesSync: true,
@@ -368,18 +336,22 @@ function createProjectCommand(ctx: ImportCommitContext) {
     commit: async ({ kernel, principal, input }) => {
       const { candidate, spaceId, entryPath } = input;
       assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId }, ctx.allSpaces);
-      const slug = await resolveUniqueProjectSlug(
-        kernel,
-        principal,
-        candidate.name,
-        candidate.slug,
-      );
-      const keyPrefix = await resolveUniqueProjectKeyPrefix(
-        kernel,
-        principal,
-        candidate.name,
-        candidate.keyPrefix,
-      );
+      const existing = candidate.slug
+        ? await kernel.work.getProjectBySlug(principal.workspaceId, candidate.slug)
+        : null;
+      if (existing && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) {
+        await loadAuthorizedProject(kernel, principal, existing.id, "read", {
+          allSpaces: ctx.allSpaces,
+        });
+        recordTasksDiagnostic(
+          ctx,
+          entryPath,
+          "warning",
+          "conflict_resolved",
+          `Skipped project "${candidate.name}" because slug "${existing.slug}" already exists.`,
+        );
+        return { project: existing, action: "skipped" };
+      }
       const descriptionDocId = resolveProjectDocumentRef(
         ctx,
         candidate.descriptionDocId,
@@ -392,30 +364,101 @@ function createProjectCommand(ctx: ImportCommitContext) {
         candidate.guidanceDocId,
         entryPath,
       );
-      const created = await kernel.work.createProject(principal.workspaceId, {
-        spaceId,
-        slug,
-        keyPrefix,
-        name: candidate.name,
-        summary: candidate.summary,
-        status: candidate.status,
-        sortOrder: candidate.sortOrder,
-        ...(candidate.icon ? { icon: candidate.icon } : {}),
-        ...(candidate.color ? { color: candidate.color } : {}),
-        ...(candidate.leadId ? { leadId: candidate.leadId } : {}),
-        ...(descriptionDocId ? { descriptionDocId } : {}),
-        ...(guidanceDocId ? { guidanceDocId } : {}),
-        ...(candidate.startDate ? { startDate: candidate.startDate } : {}),
-        ...(candidate.targetDate ? { targetDate: candidate.targetDate } : {}),
-        ...(candidate.properties ? { properties: candidate.properties } : {}),
-      });
+      if (existing && ctx.policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
+        await loadAuthorizedProject(kernel, principal, existing.id, "write", {
+          allSpaces: ctx.allSpaces,
+        });
+        let updated = await normalizeImportWrite(
+          kernel.work.updateProject(principal.workspaceId, existing.id, {
+            spaceId,
+            name: candidate.name,
+            summary: candidate.summary,
+            status: candidate.status,
+            sortOrder: candidate.sortOrder,
+            ...(candidate.icon ? { icon: candidate.icon } : {}),
+            ...(candidate.color ? { color: candidate.color } : {}),
+            ...(candidate.leadId ? { leadId: candidate.leadId } : {}),
+            ...(descriptionDocId ? { descriptionDocId } : {}),
+            ...(guidanceDocId ? { guidanceDocId } : {}),
+            ...(candidate.startDate ? { startDate: candidate.startDate } : {}),
+            ...(candidate.targetDate ? { targetDate: candidate.targetDate } : {}),
+            ...(candidate.properties ? { properties: candidate.properties } : {}),
+          }),
+          "project",
+        );
+        if (candidate.archivedAt) {
+          updated = await normalizeImportWrite(
+            kernel.work.archiveProject(principal.workspaceId, existing.id, candidate.archivedAt),
+            "project",
+          );
+        } else if (candidate.archived) {
+          updated = await normalizeImportWrite(
+            kernel.work.archiveProject(principal.workspaceId, existing.id),
+            "project",
+          );
+        }
+        recordTasksDiagnostic(
+          ctx,
+          entryPath,
+          "warning",
+          "conflict_resolved",
+          `Overwrote existing project "${existing.slug}" with imported "${candidate.name}".`,
+        );
+        return { project: updated, action: "overwritten" };
+      }
+      const slug = await resolveUniqueImportProjectSlug(
+        kernel,
+        principal,
+        candidate.slug,
+        candidate.name,
+      );
+      const keyPrefix = await resolveUniqueImportProjectKeyPrefix(
+        kernel,
+        principal,
+        candidate.name,
+        candidate.keyPrefix,
+      );
+      if (candidate.slug && candidate.slug !== slug) {
+        recordTasksDiagnostic(
+          ctx,
+          entryPath,
+          "warning",
+          "conflict_resolved",
+          `Renamed project slug "${candidate.slug}" to "${slug}" to avoid an existing project conflict.`,
+        );
+      }
+      let created = await normalizeImportWrite(
+        kernel.work.createProject(principal.workspaceId, {
+          spaceId,
+          slug,
+          keyPrefix,
+          name: candidate.name,
+          summary: candidate.summary,
+          status: candidate.status,
+          sortOrder: candidate.sortOrder,
+          ...(candidate.icon ? { icon: candidate.icon } : {}),
+          ...(candidate.color ? { color: candidate.color } : {}),
+          ...(candidate.leadId ? { leadId: candidate.leadId } : {}),
+          ...(descriptionDocId ? { descriptionDocId } : {}),
+          ...(guidanceDocId ? { guidanceDocId } : {}),
+          ...(candidate.startDate ? { startDate: candidate.startDate } : {}),
+          ...(candidate.targetDate ? { targetDate: candidate.targetDate } : {}),
+          ...(candidate.properties ? { properties: candidate.properties } : {}),
+        }),
+        "project",
+      );
       if (candidate.archivedAt) {
-        return kernel.work.archiveProject(principal.workspaceId, created.id, candidate.archivedAt);
+        created = await normalizeImportWrite(
+          kernel.work.archiveProject(principal.workspaceId, created.id, candidate.archivedAt),
+          "project",
+        );
+      } else if (candidate.archived) {
+        created = await normalizeImportWrite(
+          kernel.work.archiveProject(principal.workspaceId, created.id),
+          "project",
+        );
       }
-      if (candidate.archived) {
-        return kernel.work.archiveProject(principal.workspaceId, created.id);
-      }
-      return created;
+      return { project: created, action: "created" };
     },
   });
 }
@@ -473,40 +516,43 @@ function createTaskCommand(
         candidate.completedAt,
         candidate.canceledAt,
       );
-      const created = await kernel.work.createTask(
-        principal.workspaceId,
-        {
-          spaceId,
-          projectId,
-          parentTaskId,
-          title: candidate.title,
-          descriptionMarkdown: candidate.descriptionMarkdown,
-          tags: [...candidate.tags],
-          parseQuickSyntax: false,
-          ...(statusId ? { statusId } : {}),
-          ...(candidate.priority ? { priority: candidate.priority } : {}),
-          ...(candidate.orderKey ? { orderKey: candidate.orderKey } : {}),
-          ...(candidate.sourceKind ? { sourceKind: candidate.sourceKind } : {}),
-          ...(candidate.assigneeId ? { assigneeId: candidate.assigneeId } : {}),
-          ...(candidate.estimate !== undefined ? { estimate: candidate.estimate } : {}),
-          ...(candidate.timezone ? { timezone: candidate.timezone } : {}),
-          ...(candidate.scheduledDate ? { scheduledDate: candidate.scheduledDate } : {}),
-          ...(candidate.scheduledEndDate ? { scheduledEndDate: candidate.scheduledEndDate } : {}),
-          ...(candidate.scheduledSlot ? { scheduledSlot: candidate.scheduledSlot } : {}),
-          ...(candidate.scheduledStartMin !== undefined
-            ? { scheduledStartMin: candidate.scheduledStartMin }
-            : {}),
-          ...(candidate.durationMin !== undefined ? { durationMin: candidate.durationMin } : {}),
-          ...(candidate.dueDate ? { dueDate: candidate.dueDate } : {}),
-          ...(candidate.dueTimeMin !== undefined ? { dueTimeMin: candidate.dueTimeMin } : {}),
-          ...(candidate.recurrenceRule ? { recurrenceRule: candidate.recurrenceRule } : {}),
-          ...(candidate.recurrenceMode ? { recurrenceMode: candidate.recurrenceMode } : {}),
-          ...(candidate.properties ? { properties: candidate.properties } : {}),
-        },
-        {
-          trustTier,
-          ...(candidate.reporterId ? { reporterId: asUserId(candidate.reporterId) } : {}),
-        },
+      const created = await normalizeImportWrite(
+        kernel.work.createTask(
+          principal.workspaceId,
+          {
+            spaceId,
+            projectId,
+            parentTaskId,
+            title: candidate.title,
+            descriptionMarkdown: candidate.descriptionMarkdown,
+            tags: [...candidate.tags],
+            parseQuickSyntax: false,
+            ...(statusId ? { statusId } : {}),
+            ...(candidate.priority ? { priority: candidate.priority } : {}),
+            ...(candidate.orderKey ? { orderKey: candidate.orderKey } : {}),
+            ...(candidate.sourceKind ? { sourceKind: candidate.sourceKind } : {}),
+            ...(candidate.assigneeId ? { assigneeId: candidate.assigneeId } : {}),
+            ...(candidate.estimate !== undefined ? { estimate: candidate.estimate } : {}),
+            ...(candidate.timezone ? { timezone: candidate.timezone } : {}),
+            ...(candidate.scheduledDate ? { scheduledDate: candidate.scheduledDate } : {}),
+            ...(candidate.scheduledEndDate ? { scheduledEndDate: candidate.scheduledEndDate } : {}),
+            ...(candidate.scheduledSlot ? { scheduledSlot: candidate.scheduledSlot } : {}),
+            ...(candidate.scheduledStartMin !== undefined
+              ? { scheduledStartMin: candidate.scheduledStartMin }
+              : {}),
+            ...(candidate.durationMin !== undefined ? { durationMin: candidate.durationMin } : {}),
+            ...(candidate.dueDate ? { dueDate: candidate.dueDate } : {}),
+            ...(candidate.dueTimeMin !== undefined ? { dueTimeMin: candidate.dueTimeMin } : {}),
+            ...(candidate.recurrenceRule ? { recurrenceRule: candidate.recurrenceRule } : {}),
+            ...(candidate.recurrenceMode ? { recurrenceMode: candidate.recurrenceMode } : {}),
+            ...(candidate.properties ? { properties: candidate.properties } : {}),
+          },
+          {
+            trustTier,
+            ...(candidate.reporterId ? { reporterId: asUserId(candidate.reporterId) } : {}),
+          },
+        ),
+        "task",
       );
       return restoreTaskTimestampsAndTrash(kernel, principal.workspaceId, created, candidate);
     },
@@ -702,14 +748,14 @@ export async function commitImportedTasksAndRelations(
           "Project referenced an unknown or archived space and was restored into the target root space.",
         );
       }
-      const created = await ctx.commandPipeline.run(
+      const outcome = await ctx.commandPipeline.run(
         projectCmd,
         ctx.principal,
         { candidate, spaceId: resolvedSpace.spaceId, entryPath },
         ctx.execCtx,
       );
-      ctx.importedProjectIdBySourceId.set(candidate.sourceId, created.id);
-      restoredProjects += 1;
+      ctx.importedProjectIdBySourceId.set(candidate.sourceId, outcome.project.id);
+      if (outcome.action !== "skipped") restoredProjects += 1;
     }
 
     const workflowStates = await ctx.deps.kernel.work.listWorkflowStates(ctx.principal.workspaceId);

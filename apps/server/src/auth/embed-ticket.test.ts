@@ -20,6 +20,7 @@ import { createInkadeClient } from "@inkade/sdk";
 import type { InkadeAuth } from "./better-auth.ts";
 import { EmbedTicketManager } from "./embed-ticket.ts";
 import {
+  extractRequestedWorkspaceHeader,
   extractRequestedWorkspaceId,
   resolveCurrentPrincipalScope,
   resolvePrincipalContextFromRequest,
@@ -630,6 +631,21 @@ function membershipSummary(
 describe("principal resolution session, local-auto-auth, cookie and LRU boundary contracts", () => {
   test("extractRequestedWorkspaceId prefers the header, rejects blank cookies, and separates UNAUTHORIZED from SESSION_EXPIRED", async () => {
     expect(extractRequestedWorkspaceId(new Request("http://localhost/api/v1/whoami"))).toBeNull();
+    expect(extractRequestedWorkspaceHeader(new Request("http://localhost/api/v1/whoami"))).toBeNull();
+    expect(
+      extractRequestedWorkspaceHeader(
+        new Request("http://localhost/api/v1/whoami", {
+          headers: { cookie: "inkade_workspace_id=ws_cookie_only" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      extractRequestedWorkspaceHeader(
+        new Request("http://localhost/api/v1/whoami", {
+          headers: { "x-inkade-workspace": " ws_header ", cookie: "inkade_workspace_id=ws_cookie" },
+        }),
+      ),
+    ).toBe("ws_header");
     expect(
       extractRequestedWorkspaceId(
         new Request("http://localhost/api/v1/whoami", {
@@ -831,24 +847,198 @@ describe("principal resolution session, local-auto-auth, cookie and LRU boundary
       expect(otherPrincipal.principal.workspaceRole).toBe("editor");
     }
 
-    // Non-prefixed pointer and the default workspace itself both resolve to the local owner default
-    for (const pointer of ["garbage", "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV", "ws_default"]) {
-      const resolved = await resolveWithHeader(pointer);
-      expect(resolved.principal.kind).toBe("user");
-      if (resolved.principal.kind === "user") {
-        expect(resolved.principal.workspaceId).toBe(wsDefault);
-        expect(resolved.principal.workspaceRole).toBe("owner");
-      }
+    const defaultResolved = await resolveWithHeader("ws_default");
+    expect(defaultResolved.principal.kind).toBe("user");
+    if (defaultResolved.principal.kind === "user") {
+      expect(defaultResolved.principal.workspaceId).toBe(wsDefault);
+      expect(defaultResolved.principal.workspaceRole).toBe("owner");
     }
 
-    let forbidden: unknown = null;
-    try {
-      await resolveWithHeader("ws_missing_membership");
-    } catch (error) {
-      forbidden = error;
+    for (const pointer of [
+      "garbage",
+      "doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "ws-evil-not-valid",
+      "ws_missing_membership",
+      "invalid_ws_id",
+    ]) {
+      let forbidden: unknown = null;
+      try {
+        await resolveWithHeader(pointer);
+      } catch (error) {
+        forbidden = error;
+      }
+      expect(forbidden).toBeInstanceOf(InkadeError);
+      expect((forbidden as InkadeError).code).toBe("FORBIDDEN");
     }
-    expect(forbidden).toBeInstanceOf(InkadeError);
-    expect((forbidden as InkadeError).code).toBe("FORBIDDEN");
+  });
+
+  test("bearer and embed tokens enforce only explicit X-Inkade-Workspace headers and ignore ambient workspace cookies", async () => {
+    const workspaceId = asWorkspaceId("ws_token_header_owner");
+    const rawToken = "ink_tok_header_contract_123456";
+    const record: ApiTokenRecord = {
+      id: asApiTokenId("tok_header_contract"),
+      workspaceId,
+      name: "header-contract",
+      tokenPrefix: rawToken.slice(0, 8),
+      scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+      lastUsedAt: null,
+      expiresAt: null,
+      revokedAt: null,
+    };
+    const hash = await sha256Hex(rawToken);
+    const workspaceRepo = {
+      findApiTokenByHash: (candidate: string) =>
+        Promise.resolve(candidate === hash ? { token: record, workspaceId } : null),
+      getApiTokenById: (_wsId: string, id: string) =>
+        Promise.resolve(id === record.id ? record : null),
+      touchApiTokenLastUsed: () => Promise.resolve(),
+    } as unknown as WorkspaceAuthStore;
+    const embedTickets = new EmbedTicketManager();
+    const deps: PrincipalResolverDeps = {
+      kernel: testKernel(workspaceRepo),
+      auth: { api: { getSession: () => Promise.resolve(null) } } as unknown as InkadeAuth,
+      embedTickets,
+      defaultWorkspaceId: wsDefault,
+      localAutoAuth: false,
+    };
+    const resolveBearer = (headers: Record<string, string>) =>
+      resolvePrincipalContextFromRequest(
+        new Request("http://localhost/api/v1/whoami", {
+          headers: { authorization: `Bearer ${rawToken}`, ...headers },
+        }),
+        deps,
+      );
+
+    const wrongHeader = await resolveBearer({ "x-inkade-workspace": "ws_other" }).catch(
+      (err: unknown) => err,
+    );
+    expect(wrongHeader).toBeInstanceOf(InkadeError);
+    expect((wrongHeader as InkadeError).code).toBe("FORBIDDEN");
+    const goodHeader = await resolveBearer({ "x-inkade-workspace": workspaceId });
+    expect(goodHeader.principal.workspaceId).toBe(workspaceId);
+    const cookieOnlyWrong = await resolveBearer({
+      cookie: "inkade_workspace_id=ws_other",
+    });
+    expect(cookieOnlyWrong.principal.workspaceId).toBe(workspaceId);
+    const conflictingHeader = await resolveBearer({
+      "x-inkade-workspace": "ws_other",
+      cookie: `inkade_workspace_id=${workspaceId}`,
+    }).catch((err: unknown) => err);
+    expect((conflictingHeader as InkadeError).code).toBe("FORBIDDEN");
+
+    // ink_emb_ branch shares the same explicit-header contract.
+    const embedPrincipal = makeOwnerPrincipal({ workspaceId });
+    const ticket = await embedTickets.issueTicket(embedPrincipal);
+    const session = await embedTickets.exchangeTicket(ticket.ticket);
+    expect(session?.accessToken.startsWith("ink_emb_")).toBe(true);
+    const resolveEmbed = (headers: Record<string, string>) =>
+      resolvePrincipalContextFromRequest(
+        new Request("http://localhost/api/v1/whoami", {
+          headers: { authorization: `Bearer ${session!.accessToken}`, ...headers },
+        }),
+        deps,
+      );
+    const embedWrong = await resolveEmbed({ "x-inkade-workspace": "ws_other" }).catch(
+      (err: unknown) => err,
+    );
+    expect((embedWrong as InkadeError).code).toBe("FORBIDDEN");
+    const embedOk = await resolveEmbed({ "x-inkade-workspace": workspaceId });
+    expect(embedOk.principal.workspaceId).toBe(workspaceId);
+    const embedCookieWrong = await resolveEmbed({ cookie: "inkade_workspace_id=ws_other" });
+    expect(embedCookieWrong.principal.workspaceId).toBe(workspaceId);
+  });
+
+  test("HTTP bearer token rejects mismatched workspace header across REST/SSE/MCP while localAutoAuth rejects malformed pointers", async () => {
+    const server = await startTestServer({
+      prefix: "inkade-workspace-header-contract-",
+      inMemory: true,
+      localAutoAuth: true,
+    });
+    try {
+      const owner = createInkadeClient({ baseUrl: server.baseUrl });
+      const { rawToken } = await owner.tokens.create({
+        name: "header-contract-http",
+        scope: {
+          permission: "read",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: true,
+        },
+      });
+      const authHeaders = { authorization: `Bearer ${rawToken}` };
+
+      for (const path of ["/api/v1/whoami", "/api/v1/documents?limit=5"]) {
+        const wrong = await fetch(`${server.baseUrl}${path}`, {
+          headers: { ...authHeaders, "x-inkade-workspace": "ws_other" },
+        });
+        expect(wrong.status).toBe(403);
+        expect(((await wrong.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN");
+        const cookieOnly = await fetch(`${server.baseUrl}${path}`, {
+          headers: { ...authHeaders, cookie: "inkade_workspace_id=ws_other" },
+        });
+        expect(cookieOnly.status).toBe(200);
+        await cookieOnly.arrayBuffer();
+        const matching = await fetch(`${server.baseUrl}${path}`, {
+          headers: { ...authHeaders, "x-inkade-workspace": "ws_default" },
+        });
+        expect(matching.status).toBe(200);
+        await matching.arrayBuffer();
+      }
+
+      const wrongSse = await fetch(`${server.baseUrl}/api/v1/events`, {
+        headers: { ...authHeaders, "x-inkade-workspace": "ws_other" },
+      });
+      expect(wrongSse.status).toBe(403);
+      await wrongSse.arrayBuffer();
+      const okSse = await fetch(`${server.baseUrl}/api/v1/events`, { headers: authHeaders });
+      expect(okSse.status).toBe(200);
+      await okSse.body?.cancel();
+
+      const mcpBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+      const wrongMcp = await fetch(`${server.baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          ...authHeaders,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "x-inkade-workspace": "ws_other",
+        },
+        body: mcpBody,
+      });
+      expect(wrongMcp.status).toBe(403);
+      await wrongMcp.arrayBuffer();
+      const okMcp = await fetch(`${server.baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          ...authHeaders,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: mcpBody,
+      });
+      expect(okMcp.status).toBe(200);
+      await okMcp.arrayBuffer();
+
+      const malformed = await fetch(`${server.baseUrl}/api/v1/documents?limit=5`, {
+        headers: { "x-inkade-workspace": "invalid_ws_id" },
+      });
+      expect(malformed.status).toBe(403);
+      await malformed.arrayBuffer();
+      const missing = await fetch(`${server.baseUrl}/api/v1/documents?limit=5`, {
+        headers: { "x-inkade-workspace": "ws_nonexistent_999" },
+      });
+      expect(missing.status).toBe(403);
+      await missing.arrayBuffer();
+      const defaultOk = await fetch(`${server.baseUrl}/api/v1/documents?limit=5`, {
+        headers: { "x-inkade-workspace": "ws_default" },
+      });
+      expect(defaultOk.status).toBe(200);
+      await defaultOk.arrayBuffer();
+    } finally {
+      await server.cleanup();
+    }
   });
 
   test("resolveCurrentPrincipalScope refreshes user roles and fails closed for removed members and stale tokens", async () => {

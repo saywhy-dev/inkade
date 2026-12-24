@@ -801,7 +801,7 @@ const SHARED_SCHEMA_PAIRS: readonly SharedSchemaKeysPair[] = [
     counterpartExclusions: excludeKeys(["action", "linkId", "reanchorStatus", "includeUnresolved", "expectedVersion", "limit"], "MCP action/link selector plus update/list branch fields"),
   }),
   mcpPair("entity_link.update", updateEntityLinkInputSchema, "updateEntityLinkInputSchema", "manage_entity_link", {
-    counterpartExclusions: excludeKeys(["action", "linkId", "srcType", "srcId", "dstType", "includeUnresolved", "limit"], "MCP action/link selector, create-branch endpoints, and list controls"),
+    counterpartExclusions: excludeKeys(["action", "linkId", "srcType", "srcId", "includeUnresolved", "limit"], "MCP action/link selector, create-branch endpoints, and list controls"),
   }),
 ];
 

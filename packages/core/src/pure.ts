@@ -147,6 +147,7 @@ export {
   resolveSyncOpMetadata,
 } from "./sync/op-metadata.ts";
 export {
+  DOCUMENT_WRITE_JSON_MAX_BYTES,
   OUTLINE_BATCH_MAX_OPS,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_JSON_BODY_MAX_BYTES,

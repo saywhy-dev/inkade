@@ -29,7 +29,7 @@ void _assertSampleSyncCode;
 const ALL_ERROR_CODES = Object.keys(ERROR_METADATA) as InkadeErrorCode[];
 
 describe("core error metadata single source of truth", () => {
-  test("covers all 14 InkadeErrorCode entries and preserves the 6-value I3 category union", () => {
+  test("covers all 15 InkadeErrorCode entries and preserves the 6-value I3 category union", () => {
     expect(INKADE_ERROR_CATEGORIES.values).toEqual([
       "retryable",
       "permanent",
@@ -38,7 +38,7 @@ describe("core error metadata single source of truth", () => {
       "conflict",
       "not_found",
     ]);
-    expect(ALL_ERROR_CODES).toHaveLength(14);
+    expect(ALL_ERROR_CODES).toHaveLength(15);
     expect(Object.keys(ERROR_HTTP_STATUS).sort()).toEqual([...ALL_ERROR_CODES].sort());
 
     for (const code of ALL_ERROR_CODES) {
@@ -51,6 +51,10 @@ describe("core error metadata single source of truth", () => {
       expect(INKADE_ERROR_CATEGORIES.values).toContain(meta.category);
     }
 
+    expect(ERROR_METADATA.PAYLOAD_TOO_LARGE.httpStatus).toBe(413);
+    expect(ERROR_METADATA.PAYLOAD_TOO_LARGE.category).toBe("permanent");
+    expect(ERROR_METADATA.PAYLOAD_TOO_LARGE.retryable).toBe(false);
+    expect(ERROR_METADATA.PAYLOAD_TOO_LARGE.permanentSyncRejection).toBe(true);
     expect(ERROR_METADATA.PROTOCOL_VERSION_MISMATCH.httpStatus).toBe(400);
     expect(ERROR_METADATA.PROTOCOL_VERSION_MISMATCH.category).toBe("protocol");
     expect(ERROR_METADATA.HARD_DELETE_BLOCKED.httpStatus).toBe(403);
@@ -67,7 +71,6 @@ describe("core error metadata single source of truth", () => {
     expect(Object.keys(SYNC_ONLY_ERROR_METADATA).sort()).toEqual([
       "BLOB_NOT_FOUND",
       "GROUP_ABORTED",
-      "PAYLOAD_TOO_LARGE",
     ]);
 
     for (const code of SYNC_PUSH_ERROR_CODES.values) {
@@ -129,6 +132,7 @@ describe("core error metadata single source of truth", () => {
     expect(resolveInkadeErrorCodeFromHttpStatus(403)).toBe("FORBIDDEN");
     expect(resolveInkadeErrorCodeFromHttpStatus(404)).toBe("NOT_FOUND");
     expect(resolveInkadeErrorCodeFromHttpStatus(409)).toBe("CONFLICT");
+    expect(resolveInkadeErrorCodeFromHttpStatus(413)).toBe("PAYLOAD_TOO_LARGE");
     expect(resolveInkadeErrorCodeFromHttpStatus(429)).toBe("RATE_LIMITED");
     expect(resolveInkadeErrorCodeFromHttpStatus(418)).toBe("VALIDATION_ERROR");
     expect(resolveInkadeErrorCodeFromHttpStatus(500)).toBe("INTERNAL_ERROR");

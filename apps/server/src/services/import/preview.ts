@@ -13,7 +13,7 @@ import {
 import type { Principal } from "../../types.ts";
 import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "../scope-guard.ts";
 import { parseImportBundle } from "./bundle.ts";
-import { resolveImportCompleteness } from "./diagnostics.ts";
+import { recordImportDiagnostic, resolveImportCompleteness } from "./diagnostics.ts";
 import { collectPayloadEntries } from "./payload.ts";
 import { inspectStandaloneObjectArchiveForPreview } from "./standalone-object-zip.ts";
 import {
@@ -142,6 +142,29 @@ export async function planImportPreview(
     ...standaloneDiagnostics,
   ];
   const warnings = [...bundle.warnings, ...standaloneWarnings];
+  const seenProjectSlugs = new Set<string>();
+  for (const [index, project] of (bundle.tasksBundle?.projects ?? []).entries()) {
+    if (!project.slug) continue;
+    const existing = await deps.kernel.work.getProjectBySlug(
+      principal.workspaceId,
+      project.slug,
+    );
+    if (existing || seenProjectSlugs.has(project.slug)) {
+      let resolution = "renamed with a unique slug";
+      if (policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) resolution = "skipped";
+      else if (policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
+        resolution = "overwritten in place";
+      }
+      recordImportDiagnostic(manifestDiagnostics, warnings, {
+        manifestPath: "_inkade/tasks.json",
+        severity: "warning",
+        code: "conflict_resolved",
+        entryPath: `_inkade/tasks.json#projects[${index}]`,
+        message: `Project "${project.name}" conflicts with slug "${project.slug}" and will be ${resolution}.`,
+      });
+    }
+    seenProjectSlugs.add(project.slug);
+  }
   return {
     format: input.format,
     targetSpaceId: rootSpace.id,

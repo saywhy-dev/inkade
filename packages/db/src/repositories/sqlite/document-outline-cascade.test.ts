@@ -735,4 +735,56 @@ describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outlin
       env.sqlite.close();
     }
   });
+
+  test("F-P3-12: restoreOutlineNodeTimestamps mirrors outline_nodes and objects rows transactionally", async () => {
+    const env = setupCascadeEnv();
+    try {
+      const ws = env.insertWorkspace(asWorkspaceId("ws_node_ts"), "node-ts", "Node Timestamps");
+      const space = await env.spaceRepo.createSpace(ws, { slug: "research", name: "Research" });
+      const doc = await env.docRepo.createDocument(ws, {
+        spaceId: space.id,
+        kind: "outline",
+        title: "Timestamp Repo Outline",
+      });
+      const node = await env.outlineRepo.createOutlineNode(ws, {
+        documentId: doc.id,
+        contentMarkdown: "node",
+      });
+      const createdAt = "2023-01-02T03:04:05.000Z";
+      const updatedAt = "2023-02-03T04:05:06.000Z";
+      await env.outlineRepo.restoreOutlineNodeTimestamps(
+        ws,
+        doc.id,
+        node.id,
+        createdAt,
+        updatedAt,
+      );
+      expect(
+        env.sqlite
+          .query<{ created_at: string; updated_at: string }, [string]>(
+            "SELECT created_at, updated_at FROM outline_nodes WHERE id = ?",
+          )
+          .get(node.id),
+      ).toEqual({ created_at: createdAt, updated_at: updatedAt });
+      expect(
+        env.sqlite
+          .query<{ created_at: string; updated_at: string }, [string]>(
+            "SELECT created_at, updated_at FROM objects WHERE type_id = 'outline_node' AND id = ?",
+          )
+          .get(node.id),
+      ).toEqual({ created_at: createdAt, updated_at: updatedAt });
+      await expectErrorCode(
+        env.outlineRepo.restoreOutlineNodeTimestamps(
+          ws,
+          doc.id,
+          asOutlineNodeId("nod_missing"),
+          createdAt,
+          updatedAt,
+        ),
+        "NOT_FOUND",
+      );
+    } finally {
+      env.sqlite.close();
+    }
+  });
 });

@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalBlobObjectStore } from "./object-store.ts";
-import { runBlobObjectStoreContractTests } from "./object-store-contract.ts";
+import {
+  runBlobObjectStoreContractTests,
+  runBlobObjectStoreLargeRangeTests,
+} from "./object-store-contract.ts";
 
 const tempRoots: string[] = [];
 
@@ -19,6 +22,17 @@ runBlobObjectStoreContractTests("local", () => {
   return {
     store: createLocalBlobObjectStore(root),
     rootPath: root,
+    cleanup: () => {
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+});
+
+runBlobObjectStoreLargeRangeTests("local", () => {
+  const root = mkdtempSync(join(tmpdir(), "inkade-object-store-range-"));
+  tempRoots.push(root);
+  return {
+    store: createLocalBlobObjectStore(root),
     cleanup: () => {
       rmSync(root, { recursive: true, force: true });
     },

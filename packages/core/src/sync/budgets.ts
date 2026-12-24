@@ -33,6 +33,9 @@ export const DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH = 2 * 1024 * 1024;
 /** Hard domain bound for document Markdown in UTF-8 bytes (3× UTF-16 cap: full 6 MiB CJK/emoji room). */
 export const DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES =
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH * 3;
+/** Maximum raw HTTP JSON body for document write endpoints (max Markdown UTF-8 + envelope headroom). */
+export const DOCUMENT_WRITE_JSON_MAX_BYTES =
+  DOCUMENT_CONTENT_MARKDOWN_MAX_UTF8_BYTES + 256 * 1024;
 
 /** Shared hard maximum number of operations in a single outline batch (REST and Sync V3). */
 export const OUTLINE_BATCH_MAX_OPS = 500 as const;

@@ -118,5 +118,9 @@ export const TRUST_TIER_ENTITY_TYPES: ReadonlySet<string> = /*#__PURE__*/ define
 ).set;
 
 export function isTrustTierScopedEntityType(entityType: string): boolean {
-  return TRUST_TIER_ENTITY_TYPES.has(entityType) || CUSTOM_ENTITY_TYPE_RE.test(entityType);
+  return (
+    entityType === "custom:*" ||
+    TRUST_TIER_ENTITY_TYPES.has(entityType) ||
+    CUSTOM_ENTITY_TYPE_RE.test(entityType)
+  );
 }

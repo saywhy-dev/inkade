@@ -19,10 +19,10 @@ import type { ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import type { SseHub } from "./realtime/sse-hub.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import { shouldCloseConnectionAfterError } from "./lib/http-connection-close.ts";
 import {
   MCP_JSON_BODY_MAX_BYTES,
   readRequestBytesWithLimit,
-  shouldCloseConnectionAfterError,
 } from "./routes/http-body-limit.ts";
 import { registerSandboxHostRoutes } from "./routes/sandbox-host.ts";
 import { registerStaticSpaRoutes } from "./routes/static-spa.ts";
