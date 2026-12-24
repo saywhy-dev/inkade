@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildFtsMatchQuery,
+  buildFtsQueryPlan,
+  encodeEmojiToken,
+  extractFtsSearchTerms,
   rewriteWikilinksTitle,
   tokenizeForFtsIndex,
   tokenizeForSearch,
@@ -71,6 +74,36 @@ describe("CJK search tokenization and query builder", () => {
     expect(tokens).toContain("末行");
     expect(tokens).toContain("独有");
     expect(tokens).toContain("标记");
+
+    // 2 MiB single contiguous CJK run preserves head + tail recall under bounded maxTokens
+    const headRun = Array.from({ length: 4_000 }, (_, i) => String.fromCharCode(0x4e00 + (i % 2_000))).join("");
+    const middlePad = "一".repeat(1_900_000);
+    const tailRun = "末尾独有锚点词组";
+    const hugeSingleCjk = `${headRun}${middlePad}${tailRun}`;
+    const ftsTokens = tokenizeForFtsIndex(hugeSingleCjk);
+    expect(ftsTokens).toContain("末尾");
+    expect(ftsTokens).toContain("锚点");
+    expect(ftsTokens).toContain(headRun.slice(0, 2));
+  });
+
+  test("F-P2-16 indexes and queries emoji clusters while keeping raw emoji in search tokens and terms", () => {
+    expect(encodeEmojiToken("🚀")).toBe("emoji1f680");
+    expect(encodeEmojiToken("❤️")).toBe("emoji2764");
+    expect(encodeEmojiToken("👨‍💻")).toBe("emoji1f468x200dx1f4bb");
+
+    const ftsIndex = tokenizeForFtsIndex("部署 🚀🔥 和 ❤️ 完成");
+    expect(ftsIndex).toContain("emoji1f680");
+    expect(ftsIndex).toContain("emoji1f525");
+    expect(ftsIndex).toContain("emoji2764");
+
+    expect(buildFtsMatchQuery("🚀")).toBe('"emoji1f680"');
+    expect(buildFtsMatchQuery("部署 🚀🔥")).toBe('"部署" "emoji1f680" "emoji1f525"');
+    const plan = buildFtsQueryPlan("部署 🚀");
+    expect(plan?.matchExpr).toBe('"部署" "emoji1f680"');
+    expect(plan?.terms).toContain("🚀");
+
+    expect(tokenizeForSearch("发布 🚀 进展")).toContain("🚀");
+    expect(extractFtsSearchTerms("发布 🚀 进展")).toContain("🚀");
   });
 
   test("rewriteWikilinksTitle updates prose wikilinks while ignoring code blocks", () => {

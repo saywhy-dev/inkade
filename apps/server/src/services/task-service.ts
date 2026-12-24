@@ -14,6 +14,7 @@ import type {
   TaskAssignmentRecord,
   TaskAssignmentReleaseReason,
   TaskId,
+  TaskProjectionStats,
   TaskRecord,
   TaskReminderId,
   TaskReminderRecord,
@@ -40,6 +41,7 @@ import {
 import {
   getTaskByKeyOp,
   getTaskOp,
+  getTaskStatsOp,
   listSubtasksOp,
   listTasksOp,
   listTasksPageOp,
@@ -107,6 +109,10 @@ export class TaskService {
 
   listTasks(principal: Principal, query?: ListTasksQuery): Promise<readonly TaskRecord[]> {
     return listTasksOp(this.deps, principal, query);
+  }
+
+  getTaskStats(principal: Principal, query?: ListTasksQuery): Promise<TaskProjectionStats> {
+    return getTaskStatsOp(this.deps, principal, query);
   }
 
   getTask(

@@ -16,17 +16,22 @@ import type {
 import {
   asSpaceId,
   asWorkspaceId,
+  buildLibraryDocumentCursorKey,
+  compareCodePointsAsc,
   computeDocumentListFingerprint,
   decodeBoundCursor,
   deduplicateTags,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   encodeBoundCursor,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   stripMarkdownToExcerpt,
   InkadeError,
+  normalizeLibrarySortText,
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
   OBJECT_QUERY_SORT_FIELDS,
+  resolveLibrarySortSpec,
   stripTagPrefix,
   BOUND_CURSOR_DOMAINS,
   QUERY_FILTER_OPERATORS,
@@ -203,7 +208,11 @@ function buildDocumentListAst(
     limit,
   };
 
+  const isDefaultSort =
+    (params.sortBy === undefined || params.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) &&
+    (params.sortDir === undefined || params.sortDir === SORT_DIRECTIONS.byKey.Desc);
   const canUseDirectPage =
+    isDefaultSort &&
     !hasEmptySpaceParam &&
     wantTrashed !== true &&
     params.tag === undefined &&
@@ -217,19 +226,14 @@ function buildDocumentListAst(
   return { ast, hasEmptyStringParam: hasEmptySpaceParam, canUseDirectPage };
 }
 
-const REPLICA_DOC_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
-const REPLICA_DOC_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
-
 export function buildReplicaDocumentCursorContext(filter: ReadReplicaDocumentsParams) {
   const isTrash = (filter.trashed ?? filter.trashedOnly) === true;
-  const sort = isTrash ? REPLICA_DOC_TRASH_SORT : REPLICA_DOC_REGULAR_SORT;
+  const spec = resolveLibrarySortSpec({
+    sortBy: filter.sortBy,
+    sortDir: filter.sortDir,
+    trashedOnly: isTrash,
+  });
+  const sort: readonly BoundCursorSortEntry[] = spec.cursorSort;
   const fingerprint = computeDocumentListFingerprint({
     scopeHash: "replica",
     spaceId: filter.spaceId,
@@ -244,44 +248,159 @@ export function buildReplicaDocumentCursorContext(filter: ReadReplicaDocumentsPa
     query: filter.q,
     sort,
   });
-  return { isTrash, sort, fingerprint };
+  return { isTrash, spec, sort, fingerprint };
+}
+
+function compareReplicaDocsBySpec(
+  a: Pick<DocumentSummary, "id" | "pinned" | "updatedAt" | "createdAt" | "trashedAt" | "title" | "kind" | "spaceId">,
+  b: Pick<DocumentSummary, "id" | "pinned" | "updatedAt" | "createdAt" | "trashedAt" | "title" | "kind" | "spaceId">,
+  spec: ReturnType<typeof resolveLibrarySortSpec>,
+  spaceNameById?: ReadonlyMap<Space["id"], string>,
+): number {
+  if (spec.isTrash) {
+    const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
+    return trashCmp !== 0 ? trashCmp : compareCodePointsAsc(a.id, b.id);
+  }
+  const dir = spec.sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    const cmp = compareCodePointsAsc(a.updatedAt, b.updatedAt);
+    return cmp !== 0 ? cmp * dir : compareCodePointsAsc(a.id, b.id);
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    const cmp = compareCodePointsAsc(a.createdAt, b.createdAt);
+    if (cmp !== 0) return cmp * dir;
+    const updCmp = compareCodePointsAsc(b.updatedAt, a.updatedAt);
+    return updCmp !== 0 ? updCmp : compareCodePointsAsc(a.id, b.id);
+  }
+  let cmp = 0;
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
+    cmp = compareCodePointsAsc(normalizeLibrarySortText(a.title), normalizeLibrarySortText(b.title));
+  } else if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
+    cmp = compareCodePointsAsc(a.kind, b.kind);
+  } else {
+    cmp = compareCodePointsAsc(
+      normalizeLibrarySortText(spaceNameById?.get(a.spaceId) ?? a.spaceId),
+      normalizeLibrarySortText(spaceNameById?.get(b.spaceId) ?? b.spaceId),
+    );
+  }
+  if (cmp !== 0) return cmp * dir;
+  const updCmp = compareCodePointsAsc(b.updatedAt, a.updatedAt);
+  return updCmp !== 0 ? updCmp : compareCodePointsAsc(a.id, b.id);
+}
+
+function isAfterRecencyCursor(
+  doc: DocumentSummary,
+  sortBy:
+    | typeof LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt
+    | typeof LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt,
+  key: readonly (string | number | boolean | null)[],
+  dir: number,
+): boolean {
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    const [pinnedVal, updatedAt, id] = key;
+    if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+      return true;
+    }
+    const docPinned = doc.pinned ? 1 : 0;
+    if (docPinned !== pinnedVal) return docPinned < pinnedVal;
+    const updatedCmp = compareCodePointsAsc(doc.updatedAt, updatedAt) * dir;
+    return updatedCmp > 0 || (updatedCmp === 0 && compareCodePointsAsc(doc.id, id) > 0);
+  }
+  const [pinnedVal, createdAt, updatedAt, id] = key;
+  if (
+    (pinnedVal !== 0 && pinnedVal !== 1) ||
+    typeof createdAt !== "string" ||
+    typeof updatedAt !== "string" ||
+    typeof id !== "string"
+  ) {
+    return true;
+  }
+  const docPinned = doc.pinned ? 1 : 0;
+  if (docPinned !== pinnedVal) return docPinned < pinnedVal;
+  const createdCmp = compareCodePointsAsc(doc.createdAt, createdAt) * dir;
+  if (createdCmp !== 0) return createdCmp > 0;
+  const updatedCmp = compareCodePointsAsc(updatedAt, doc.updatedAt);
+  return updatedCmp > 0 || (updatedCmp === 0 && compareCodePointsAsc(doc.id, id) > 0);
+}
+
+function resolveDocPrimarySortKey(
+  doc: DocumentSummary,
+  sortBy: ReturnType<typeof resolveLibrarySortSpec>["sortBy"],
+  spaceNameById?: ReadonlyMap<Space["id"], string>,
+): string {
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) return normalizeLibrarySortText(doc.title);
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) return doc.kind;
+  return normalizeLibrarySortText(spaceNameById?.get(doc.spaceId) ?? doc.spaceId);
 }
 
 export function isDocumentStrictlyAfterCursor(
   doc: DocumentSummary,
   isTrash: boolean,
   key: readonly (string | number | boolean | null)[],
+  spec?: ReturnType<typeof resolveLibrarySortSpec>,
+  spaceNameById?: ReadonlyMap<Space["id"], string>,
 ): boolean {
-  if (isTrash) {
+  const effectiveSpec = spec ?? resolveLibrarySortSpec({ trashedOnly: isTrash });
+  if (effectiveSpec.isTrash) {
     const [trashedAt, id] = key;
     if (typeof trashedAt !== "string" || typeof id !== "string") return true;
-    const docTrashed = doc.trashedAt ?? "";
-    const trashCmp = compareLexicalDesc(docTrashed, trashedAt);
-    return trashCmp > 0 || (trashCmp === 0 && compareLexicalAsc(doc.id, id) > 0);
+    const trashCmp = compareLexicalDesc(doc.trashedAt ?? "", trashedAt);
+    return trashCmp > 0 || (trashCmp === 0 && compareCodePointsAsc(doc.id, id) > 0);
   }
-  const [pinnedVal, updatedAt, id] = key;
-  if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+  const dir = effectiveSpec.sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
+  if (
+    effectiveSpec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt ||
+    effectiveSpec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt
+  ) {
+    return isAfterRecencyCursor(doc, effectiveSpec.sortBy, key, dir);
+  }
+  const [primaryVal, updatedAt, id] = key;
+  if (typeof primaryVal !== "string" || typeof updatedAt !== "string" || typeof id !== "string") {
     return true;
   }
-  const docPinned = doc.pinned ? 1 : 0;
-  if (docPinned !== pinnedVal) return docPinned < pinnedVal;
-  const updatedCmp = compareLexicalDesc(doc.updatedAt, updatedAt);
-  return updatedCmp > 0 || (updatedCmp === 0 && compareLexicalAsc(doc.id, id) > 0);
+  const primaryCmp =
+    compareCodePointsAsc(resolveDocPrimarySortKey(doc, effectiveSpec.sortBy, spaceNameById), primaryVal) * dir;
+  if (primaryCmp !== 0) return primaryCmp > 0;
+  const updatedCmp = compareCodePointsAsc(updatedAt, doc.updatedAt);
+  return updatedCmp > 0 || (updatedCmp === 0 && compareCodePointsAsc(doc.id, id) > 0);
 }
 
 function assertValidDocumentCursorKey(
   isTrash: boolean,
   key: readonly (string | number | boolean | null)[],
+  spec?: ReturnType<typeof resolveLibrarySortSpec>,
 ): void {
-  if (isTrash) {
+  const effectiveSpec = spec ?? resolveLibrarySortSpec({ trashedOnly: isTrash });
+  if (effectiveSpec.isTrash) {
     const [trashedAt, id] = key;
     if (typeof trashedAt !== "string" || typeof id !== "string") {
       throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
     }
     return;
   }
-  const [pinnedVal, updatedAt, id] = key;
-  if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+  if (effectiveSpec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    const [pinnedVal, updatedAt, id] = key;
+    if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    return;
+  }
+  if (effectiveSpec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    const [pinnedVal, createdAt, updatedAt, id] = key;
+    if (
+      (pinnedVal !== 0 && pinnedVal !== 1) ||
+      typeof createdAt !== "string" ||
+      typeof updatedAt !== "string" ||
+      typeof id !== "string"
+    ) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    return;
+  }
+  const [primaryVal, updatedAt, id] = key;
+  if (typeof primaryVal !== "string" || typeof updatedAt !== "string" || typeof id !== "string") {
     throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
   }
 }
@@ -306,9 +425,9 @@ export function tryDecodeReplicaDocumentCursorKey(
       domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
       fingerprint: ctx.fingerprint,
       sort: ctx.sort,
-      keyLength: ctx.isTrash ? 2 : 3,
+      keyLength: ctx.sort.length,
     });
-    assertValidDocumentCursorKey(ctx.isTrash, decoded.key);
+    assertValidDocumentCursorKey(ctx.isTrash, decoded.key, ctx.spec);
     return { isTrash: ctx.isTrash, key: decoded.key };
   } catch {
     // intentional-fallback: server-scoped or unrelated cursors return null and pass through.
@@ -317,8 +436,7 @@ export function tryDecodeReplicaDocumentCursorKey(
 }
 
 /**
- * Paginates local replica documents using bound keyset cursors matching server order
- * (`trashedAt DESC, id ASC` in trash; `pinned DESC, updatedAt DESC, id ASC` otherwise).
+ * Paginates local replica documents using bound keyset cursors matching server order.
  */
 export async function readReplicaDocumentPage(
   replicaStore: LocalReplicaStore,
@@ -328,26 +446,31 @@ export async function readReplicaDocumentPage(
   engineBootstrapped = false,
 ): Promise<PaginatedDocumentListResponse | null> {
   const { limit: _ignoredLimit, cursor: _ignoredCursor, ...filterWithoutPaging } = filter;
-  const [meta, allMatched] = await Promise.all([
+  const ctx = buildReplicaDocumentCursorContext(filterWithoutPaging);
+  const [meta, allMatched, spaceNameById] = await Promise.all([
     replicaStore.getMeta(),
     readReplicaDocuments(replicaStore, filterWithoutPaging),
+    ctx.spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space
+      ? readReplicaSpaces(replicaStore, { includeArchived: true }).then(
+          (spaces) => new Map<Space["id"], string>(spaces.map((s) => [s.id, s.name])),
+        )
+      : Promise.resolve(undefined),
   ]);
   if (!engineBootstrapped && !hasBootstrappedReplica(meta) && allMatched.length === 0) {
     return null;
   }
-  const ctx = buildReplicaDocumentCursorContext(filterWithoutPaging);
   let remaining = allMatched;
   if (typeof cursor === "string" && cursor.length > 0) {
     const decoded = decodeBoundCursor(cursor, {
       domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
       fingerprint: ctx.fingerprint,
       sort: ctx.sort,
-      keyLength: ctx.isTrash ? 2 : 3,
+      keyLength: ctx.sort.length,
       allowForeignFingerprint: true,
     });
-    assertValidDocumentCursorKey(ctx.isTrash, decoded.key);
+    assertValidDocumentCursorKey(ctx.isTrash, decoded.key, ctx.spec);
     remaining = allMatched.filter((doc) =>
-      isDocumentStrictlyAfterCursor(doc, ctx.isTrash, decoded.key),
+      isDocumentStrictlyAfterCursor(doc, ctx.isTrash, decoded.key, ctx.spec, spaceNameById),
     );
   }
   const slice = remaining.slice(0, pageSize);
@@ -359,9 +482,7 @@ export async function readReplicaDocumentPage(
           domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
           fingerprint: ctx.fingerprint,
           sort: ctx.sort,
-          key: ctx.isTrash
-            ? [lastDoc.trashedAt ?? "", lastDoc.id]
-            : [lastDoc.pinned ? 1 : 0, lastDoc.updatedAt, lastDoc.id],
+          key: buildLibraryDocumentCursorKey(lastDoc, ctx.spec, spaceNameById),
         })
       : null;
   return {
@@ -422,15 +543,20 @@ export async function readReplicaDocuments(
       matched.push(doc);
     }
   }
-  const sorted = [...matched].sort((a, b) => {
-    if (wantTrashed === true) {
-      const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
-      return trashCmp !== 0 ? trashCmp : compareLexicalAsc(a.id, b.id);
-    }
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    const updatedCmp = compareLexicalDesc(a.updatedAt, b.updatedAt);
-    return updatedCmp !== 0 ? updatedCmp : compareLexicalAsc(a.id, b.id);
+  const sortSpec = resolveLibrarySortSpec({
+    sortBy: params.sortBy,
+    sortDir: params.sortDir,
+    trashedOnly: wantTrashed === true,
   });
+  const spaceNameById =
+    sortSpec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space
+      ? new Map<Space["id"], string>(
+          (await readReplicaSpaces(replicaStore, { includeArchived: true })).map((s) => [s.id, s.name]),
+        )
+      : undefined;
+  const sorted = [...matched].sort((a, b) =>
+    compareReplicaDocsBySpec(a, b, sortSpec, spaceNameById),
+  );
   const end = params.limit !== undefined && params.limit >= 0 ? params.limit : undefined;
   return sorted.slice(0, end).map(buildDocumentSummary);
 }

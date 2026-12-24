@@ -13,6 +13,7 @@ import {
   createSqliteDatabase,
   DEFAULT_SPACE_IDS,
   DEFAULT_WORKSPACE_ID,
+  ensureSearchFtsTokenizerVersionSync,
   seedDefaultWorkspace,
   type InkadeDbKernel,
 } from "@inkade/db";
@@ -537,5 +538,33 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     } finally {
       performance.now = origPerfNow;
     }
+  });
+
+  test("F-P2-16 ensureSearchFtsTokenizerVersionSync backfills stale pre-v2 emoji FTS rows in place", async () => {
+    const { kernel, sqlite } = createTestKernel();
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+
+    const doc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Launch Notes",
+      contentMarkdown: "Deploy checklist 🚀 ready for launch 🔥",
+    });
+    // Simulate legacy v1 tokenizer row lacking encoded emoji tokens and reset version metadata.
+    sqlite
+      .query("UPDATE search_fts SET tokens = 'launch notes deploy checklist ready for launch' WHERE entity_id = ?")
+      .run(doc.id);
+    sqlite.query("DROP TABLE IF EXISTS search_fts_meta").run();
+
+    expect(await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "🚀")).toHaveLength(0);
+
+    const updated = ensureSearchFtsTokenizerVersionSync(sqlite);
+    expect(updated).toBeGreaterThanOrEqual(1);
+    const hits = await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "🚀");
+    expect(hits.map((h) => h.entityId)).toEqual([doc.id]);
+    expect(await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "🔥")).toHaveLength(1);
+
+    // Second run is a no-op once tokenizer version matches.
+    expect(ensureSearchFtsTokenizerVersionSync(sqlite)).toBe(0);
   });
 });

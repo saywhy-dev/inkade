@@ -826,4 +826,65 @@ describe("replica-readers unit boundaries", () => {
     expect(authSnap.serverAuthoritative).toBe(true);
     expect(authSnap.nodes.map((n) => n.id)).toContain(asOutlineNodeId("ond_auth"));
   });
+
+  test("F-P2-10 readReplicaDocumentPage pushes dynamic sortBy/sortDir (ASCII fold, codepoint, space) and rejects cross-sort cursors", async () => {
+    const store = new MemoryReplicaStore("rep_doc_dynamic_sort");
+    const spaceAlpha: Space = {
+      id: SPC_A,
+      workspaceId: WS_ID,
+      parentId: null,
+      slug: "alpha",
+      name: "Alpha Space",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
+    };
+    const spaceZeta: Space = { ...spaceAlpha, id: SPC_B, slug: "zeta", name: "Zeta Space" };
+    const docs = [
+      makeDoc("doc_s_emoji", { title: "🚀Rocket", spaceId: SPC_B }),
+      makeDoc("doc_s_pua", { title: "\uE000PUA", spaceId: SPC_B }),
+      makeDoc("doc_s_elower", { title: "élan", spaceId: SPC_A }),
+      makeDoc("doc_s_eupper", { title: "Éclair", spaceId: SPC_B }),
+      makeDoc("doc_s_b", { title: "Banana", spaceId: SPC_A }),
+      makeDoc("doc_s_a", { title: "apple", spaceId: SPC_B }),
+      makeDoc("doc_s_empty", { title: "", spaceId: SPC_A }),
+    ];
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("space", spaceAlpha.id, spaceAlpha, { spaceId: spaceAlpha.id, scopeRootType: "space", scopeRootId: spaceAlpha.id, updatedAt: FIXED_TEST_ISO }),
+      buildReplicaEntityRecord("space", spaceZeta.id, spaceZeta, { spaceId: spaceZeta.id, scopeRootType: "space", scopeRootId: spaceZeta.id, updatedAt: FIXED_TEST_ISO }),
+      ...docs.map((doc) =>
+        buildReplicaEntityRecord("document", doc.id, doc, { spaceId: doc.spaceId, scopeRootType: "document", scopeRootId: doc.id, updatedAt: doc.updatedAt }),
+      ),
+    ]);
+
+    const p1 = await readReplicaDocumentPage(store, { sortBy: "title", sortDir: "asc" }, null, 4, true);
+    const p2 = await readReplicaDocumentPage(store, { sortBy: "title", sortDir: "asc" }, p1?.nextCursor, 4, true);
+    expect([...(p1?.documents ?? []), ...(p2?.documents ?? [])].map((d) => d.id)).toEqual([
+      asDocumentId("doc_s_empty"),
+      asDocumentId("doc_s_a"),
+      asDocumentId("doc_s_b"),
+      asDocumentId("doc_s_eupper"),
+      asDocumentId("doc_s_elower"),
+      asDocumentId("doc_s_pua"),
+      asDocumentId("doc_s_emoji"),
+    ]);
+
+    let crossErr: unknown = null;
+    try {
+      await readReplicaDocumentPage(store, { sortBy: "space", sortDir: "desc" }, p1?.nextCursor, 4, true);
+    } catch (err) {
+      crossErr = err;
+    }
+    expect(crossErr).toBeInstanceOf(Error);
+    expect((crossErr as { readonly code?: string }).code).toBe("VALIDATION_ERROR");
+
+    const bySpace = await readReplicaDocumentPage(store, { sortBy: "space", sortDir: "asc" }, null, 10, true);
+    expect(bySpace?.documents.slice(0, 3).every((d) => d.spaceId === SPC_A)).toBe(true);
+    expect(bySpace?.documents.slice(3).every((d) => d.spaceId === SPC_B)).toBe(true);
+  });
 });

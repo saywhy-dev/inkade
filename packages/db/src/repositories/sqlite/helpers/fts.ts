@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import {
+  FTS_TOKENIZER_VERSION,
   tokenizeForFtsIndex,
   type ContentTrustTier,
   type OpenEntityType,
@@ -425,4 +426,121 @@ export function deleteSearchIndexByPrefixSync(sqlite: Database, prefix: string):
     .query("DELETE FROM pending_index_jobs WHERE entity_key LIKE ? ESCAPE '\\'")
     .run(`${escaped}%`);
   sqlite.query("DELETE FROM search_index WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
+}
+
+interface SearchFtsBackfillRow {
+  readonly rowid: number;
+  readonly entity_key: string;
+  readonly workspace_id: string;
+  readonly entity_type: string;
+  readonly entity_id: string;
+  readonly scope_root_id: string;
+  readonly space_id: string;
+  readonly entity_subtype: string | null;
+  readonly title: string;
+  readonly body: string;
+  readonly tokens: string;
+}
+
+const FTS_TOKENIZER_BACKFILL_BATCH_SIZE = 200;
+
+/**
+ * Checks the persisted FTS tokenizer version (stored outside frozen Drizzle migrations) and
+ * incrementally refreshes `search_fts.tokens` only for rows whose output changed (e.g. Emoji).
+ */
+export function ensureSearchFtsTokenizerVersionSync(sqlite: Database): number {
+  sqlite.exec(
+    "CREATE TABLE IF NOT EXISTS search_fts_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);",
+  );
+  const current = sqlite
+    .query<{ value: string }, []>("SELECT value FROM search_fts_meta WHERE key = 'tokenizer_version'")
+    .get();
+  if (Number(current?.value ?? 0) >= FTS_TOKENIZER_VERSION) {
+    return 0;
+  }
+
+  let updated = 0;
+  const hasAny = sqlite.query<{ ok: number }, []>("SELECT 1 AS ok FROM search_fts LIMIT 1").get();
+  if (hasAny) {
+    let lastRowid = 0;
+    const selectBatch = sqlite.prepare<SearchFtsBackfillRow, [number, number]>(
+      `SELECT rowid, entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+              entity_subtype, title, body, tokens
+       FROM search_fts
+       WHERE rowid > ?
+       ORDER BY rowid ASC
+       LIMIT ?`,
+    );
+    const deleteStmt = sqlite.prepare("DELETE FROM search_fts WHERE rowid = ?");
+    const insertStmt = sqlite.prepare(
+      `INSERT INTO search_fts (
+         entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+         entity_subtype, title, body, tokens
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const mapStmt = sqlite.prepare(
+      `INSERT INTO search_fts_rowid_map (
+         entity_key, fts_rowid, workspace_id, entity_type, entity_id, scope_root_id
+       ) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(entity_key) DO UPDATE SET fts_rowid = excluded.fts_rowid`,
+    );
+    try {
+      for (;;) {
+        const rows = selectBatch.all(lastRowid, FTS_TOKENIZER_BACKFILL_BATCH_SIZE);
+        if (rows.length === 0) break;
+        const maxRowidInBatch = rows[rows.length - 1]?.rowid ?? lastRowid;
+        lastRowid = maxRowidInBatch;
+        const changed: Array<{ readonly row: SearchFtsBackfillRow; readonly nextTokens: string }> = [];
+        for (const row of rows) {
+          const nextTokens = tokenizeForFtsIndex(`${row.title} ${row.body}`);
+          if (nextTokens !== row.tokens) {
+            changed.push({ row, nextTokens });
+          }
+        }
+        if (changed.length === 0) continue;
+        sqlite.exec("BEGIN IMMEDIATE");
+        try {
+          for (const item of changed) {
+            const { row, nextTokens } = item;
+            deleteStmt.run(row.rowid);
+            const res = insertStmt.run(
+              row.entity_key,
+              row.workspace_id,
+              row.entity_type,
+              row.entity_id,
+              row.scope_root_id,
+              row.space_id,
+              row.entity_subtype,
+              row.title,
+              row.body,
+              nextTokens,
+            );
+            mapStmt.run(
+              row.entity_key,
+              Number(res.lastInsertRowid),
+              row.workspace_id,
+              row.entity_type,
+              row.entity_id,
+              row.scope_root_id,
+            );
+            updated += 1;
+          }
+          sqlite.exec("COMMIT");
+        } catch (err) {
+          sqlite.exec("ROLLBACK");
+          throw err;
+        }
+      }
+    } finally {
+      selectBatch.finalize();
+      deleteStmt.finalize();
+      insertStmt.finalize();
+      mapStmt.finalize();
+    }
+  }
+
+  sqlite
+    .query("INSERT OR REPLACE INTO search_fts_meta (key, value) VALUES ('tokenizer_version', ?)")
+    .run(String(FTS_TOKENIZER_VERSION));
+  return updated;
 }

@@ -37,7 +37,12 @@ export const listTasksRouteQuerySchema = listTasksQuerySchema
   .extend({
     includeCompleted: optionalBooleanQuerySchema,
     includeTrashed: optionalBooleanQuerySchema,
+    trashedOnly: optionalBooleanQuerySchema,
   })
+  .strict();
+
+export const taskStatsRouteQuerySchema = listTasksRouteQuerySchema
+  .omit({ cursor: true, limit: true })
   .strict();
 
 export const completeTaskBodySchema = z.object({

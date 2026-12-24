@@ -101,6 +101,10 @@ function collectClauseScalarFields(clause: ObjectQueryFilterClause, used: Set<Ob
   }
   if (isScalarFilterField(clause.field)) {
     used.add(clause.field);
+  } else if (clause.field === "project_name") {
+    used.add("project_id");
+  } else if (clause.field === "description_markdown") {
+    used.add("description_text");
   }
 }
 
@@ -726,6 +730,11 @@ function appendTagFtsAndFilterClauses(
       }
     } else {
       appendTagExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, ast.tags);
+    }
+  }
+  if (ast.tagGroups !== undefined) {
+    for (const group of ast.tagGroups) {
+      appendTagExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, group);
     }
   }
   if (ast.tagPrefixes !== undefined) {

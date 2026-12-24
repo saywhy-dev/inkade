@@ -1,6 +1,7 @@
 import {
   isDocumentSavedView,
   isOpenObjectSavedView,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   LIBRARY_VIEW_MODES,
   type LibrarySortField,
   type LibraryViewMode,
@@ -313,7 +314,8 @@ export function useLibraryViewState({
 
   const currentDisplayMode: SavedViewDisplayMode =
     viewMode === LIBRARY_VIEW_MODES.byKey.Table || viewMode === LIBRARY_VIEW_MODES.byKey.Board ? viewMode : "grid";
-  const persistableSortBy: LibrarySortField | undefined = sortBy === "space" ? undefined : sortBy;
+  const persistableSortBy: LibrarySortField | undefined =
+    sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space ? undefined : sortBy;
 
   return {
     canvasWidth: globalPrefs.layout.workspaceCanvasWidth,

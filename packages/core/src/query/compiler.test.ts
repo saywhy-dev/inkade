@@ -567,4 +567,78 @@ describe("Server Profile EXPLAIN QUERY PLAN & Real Execution", () => {
     expect(replicaFts.sql).not.toContain("MATERIALIZED");
     expect(replicaFts.sql).not.toContain("search_fts");
   });
+
+  test("F-P1-07 compiles tagGroups (OR within group, AND across groups) and OR search subquery clauses", async () => {
+    const db = await loadServerSchemaIntoMemoryDb();
+    try {
+      seedPopulatedServerDb(db);
+      const ts = "2026-12-10T10:00:00.000Z";
+      db.prepare(
+        `INSERT INTO object_types (workspace_id, type_id, name, plural_name, created_at, updated_at)
+         VALUES ('ws_1', 'project', 'project', 'projects', ?, ?)`,
+      ).run(ts, ts);
+      db.prepare(
+        `INSERT INTO objects (id, type_id, workspace_id, space_id, title, trust_tier, visibility, data_json, created_at, updated_at)
+         VALUES ('prj_q1', 'project', 'ws_1', 'spc_1', 'Apollo', 'owner_authored', 'user', '{}', ?, ?)`,
+      ).run(ts, ts);
+      db.prepare(
+        `INSERT INTO projects (id, workspace_id, space_id, slug, key_prefix, name, created_at, updated_at)
+         VALUES ('prj_q1', 'ws_1', 'spc_1', 'apollo', 'APL', 'Apollo', ?, ?)`,
+      ).run(ts, ts);
+      db.prepare("UPDATE tasks SET project_id = 'prj_q1' WHERE id = 'tsk_001'").run();
+      db.prepare("UPDATE tasks SET description_markdown = 'hidden-md-needle' WHERE id = 'tsk_002'").run();
+      const insertTag = db.prepare(
+        `INSERT INTO entity_tags (id, workspace_id, space_id, entity_type, entity_id, tag_key, created_at)
+         VALUES (?, 'ws_1', 'spc_1', 'task', ?, ?, ?)`,
+      );
+      insertTag.run("et_t1", "tsk_003", "alpha", ts);
+      insertTag.run("et_t2", "tsk_003", "team/core", ts);
+      insertTag.run("et_t3", "tsk_004", "beta", ts);
+      insertTag.run("et_t4", "tsk_004", "team/core", ts);
+      insertTag.run("et_t5", "tsk_005", "alpha", ts);
+
+      const groupCompiled = compileObjectQueryToSql(
+        {
+          entityTypes: ["task"],
+          tagGroups: [["alpha", "beta"], ["team/core"]],
+          sort: [{ field: "id", dir: "asc" }],
+          limit: 20,
+        },
+        { workspaceId: "ws_1" },
+        "server",
+      );
+      const groupIds = db
+        .query<{ readonly id: string }, (string | number)[]>(groupCompiled.sql)
+        .all(...groupCompiled.params)
+        .map((r) => r.id);
+      expect(groupIds).toEqual(["tsk_003", "tsk_004"]);
+
+      const orSearchCompiled = compileObjectQueryToSql(
+        {
+          entityTypes: ["task"],
+          filters: [
+            {
+              or: [
+                { field: "title", op: "contains", value: "Task 006" },
+                { field: "project_name", op: "contains", value: "apollo" },
+                { field: "description_markdown", op: "contains", value: "hidden-md-needle" },
+                { field: "tag_key", op: "contains", value: "beta" },
+              ],
+            },
+          ],
+          sort: [{ field: "id", dir: "asc" }],
+          limit: 20,
+        },
+        { workspaceId: "ws_1" },
+        "server",
+      );
+      const orIds = db
+        .query<{ readonly id: string }, (string | number)[]>(orSearchCompiled.sql)
+        .all(...orSearchCompiled.params)
+        .map((r) => r.id);
+      expect(orIds).toEqual(["tsk_001", "tsk_002", "tsk_004", "tsk_006"]);
+    } finally {
+      db.close();
+    }
+  });
 });

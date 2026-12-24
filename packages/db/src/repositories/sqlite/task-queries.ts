@@ -8,12 +8,14 @@ import {
   InkadeError,
   OBJECT_QUERY_SORT_FIELDS,
   shouldIncludeCompletedTasks,
+  todayLocalDateString,
   type ObjectQueryAST,
   type ObjectQueryFilterClause,
   type ObjectQueryScopeFilter,
   type PaginatedTaskListResponse,
   type TaskId,
   type TaskPriority,
+  type TaskProjectionStats,
   type TaskRecord,
   type TaskRecurrenceMode,
   type TaskScheduleSlot,
@@ -36,6 +38,7 @@ import {
 import { mapTaskRow } from "./mappers/work-items.ts";
 import {
   appendScheduledStateFilter,
+  fetchTerminalWorkflowStatusIdsSync,
   translateTaskSpecToAstPartsSync,
 } from "./task-query-conditions.ts";
 
@@ -193,17 +196,8 @@ export function hydrateTaskRowsSync(
   return rows.map((row) => mapTaskRow(row, tagsMap.get(row.id) ?? []));
 }
 
-function buildCompiledTaskQuery(
-  ctx: SqliteRepoContext,
-  workspaceId: WorkspaceId,
-  options: ListTasksOptions | undefined,
-  limit: number,
-  cursorToken: string | undefined,
-) {
-  const scopeFilterOpt = options?.scope;
-  const spec = buildTaskQuerySpec(options ?? {});
+function collectTaskScalarFilters(options: ListTasksOptions | undefined): ObjectQueryFilterClause[] {
   const filters: ObjectQueryFilterClause[] = [];
-
   if (options?.spaceId) filters.push({ field: "space_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.spaceId });
   if (options?.projectId) filters.push({ field: "project_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.projectId });
   if (options?.milestoneId) filters.push({ field: "milestone_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.milestoneId });
@@ -215,6 +209,44 @@ function buildCompiledTaskQuery(
   if (options?.scheduledDate) filters.push({ field: "scheduled_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.scheduledDate });
   if (options?.dueDate) filters.push({ field: "due_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: options.dueDate });
   appendScheduledStateFilter(filters, options?.scheduledState);
+  return filters;
+}
+
+function buildTaskScopeFilter(
+  workspaceId: WorkspaceId,
+  scopeFilterOpt: ListTasksOptions["scope"],
+): ObjectQueryScopeFilter {
+  return {
+    workspaceId,
+    ...(scopeFilterOpt?.spaceIds !== undefined ? { spaceIds: scopeFilterOpt.spaceIds } : {}),
+    ...(scopeFilterOpt?.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: scopeFilterOpt.allowedEntityTypes }
+      : {}),
+    ...(scopeFilterOpt?.tagAllowlist !== undefined
+      ? { tagAllowlist: scopeFilterOpt.tagAllowlist }
+      : {}),
+    ...(scopeFilterOpt?.allowedTrustTiers !== undefined
+      ? { allowedTrustTiers: scopeFilterOpt.allowedTrustTiers }
+      : {}),
+    ...(scopeFilterOpt?.visibility !== undefined
+      ? { allowedVisibilities: [scopeFilterOpt.visibility] }
+      : {}),
+    ...(scopeFilterOpt?.entitySubtypes !== undefined
+      ? { entitySubtypes: scopeFilterOpt.entitySubtypes }
+      : {}),
+  };
+}
+
+function buildCompiledTaskQuery(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  options: ListTasksOptions | undefined,
+  limit: number,
+  cursorToken: string | undefined,
+) {
+  const scopeFilterOpt = options?.scope;
+  const spec = buildTaskQuerySpec(options ?? {});
+  const filters = collectTaskScalarFilters(options);
 
   if (options?.statusCategory) {
     const statusRows = ctx.sqlite
@@ -237,38 +269,27 @@ function buildCompiledTaskQuery(
   if (translated.failClosed) return null;
   filters.push(...translated.filters);
 
+  const tagGroups: (readonly string[])[] = [...(translated.tagGroups ?? [])];
   if (scopeFilterOpt?.spaceId) {
     filters.push({ field: "space_id", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: scopeFilterOpt.spaceId });
   }
   if (scopeFilterOpt?.tag) {
-    const tagMatched = ctx.sqlite
-      .query<{ readonly entity_id: string }, [string, string]>(
-        "SELECT DISTINCT entity_id FROM entity_tags WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND tag_key = ?",
-      )
-      .all(workspaceId, scopeFilterOpt.tag);
-    if (tagMatched.length === 0) return null;
-    filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
+    tagGroups.push([scopeFilterOpt.tag]);
   }
   if (scopeFilterOpt?.tags !== undefined) {
     if (scopeFilterOpt.tags.length === 0) return null;
-    const placeholders = scopeFilterOpt.tags.map(() => "?").join(", ");
-    const tagMatched = ctx.sqlite
-      .query<{ readonly entity_id: string }, string[]>(
-        `SELECT DISTINCT entity_id FROM entity_tags WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND tag_key IN (${placeholders})`,
-      )
-      .all(workspaceId, ...scopeFilterOpt.tags);
-    if (tagMatched.length === 0) return null;
-    filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: tagMatched.map((r) => r.entity_id).slice(0, 500) });
+    tagGroups.push(scopeFilterOpt.tags);
   }
 
-  const includeTrashed = scopeFilterOpt?.includeTrashed ?? options?.includeTrashed ?? false;
+  const trashedOnly = scopeFilterOpt?.trashedOnly ?? options?.trashedOnly ?? false;
+  const includeTrashed = trashedOnly || (scopeFilterOpt?.includeTrashed ?? options?.includeTrashed ?? false);
   const ast: ObjectQueryAST = {
     entityTypes: ["task"],
     ...(scopeFilterOpt?.spaceIds !== undefined ? { spaceIds: scopeFilterOpt.spaceIds } : {}),
-    ...(translated.tags !== undefined ? { tags: translated.tags } : {}),
+    ...(tagGroups.length > 0 ? { tagGroups } : {}),
     ...(translated.excludeTags !== undefined ? { excludeTags: translated.excludeTags } : {}),
+    ...(trashedOnly ? { trashedOnly: true } : {}),
     ...(includeTrashed ? { includeTrashed: true } : {}),
-    ...(scopeFilterOpt?.trashedOnly ? { trashedOnly: true } : {}),
     ...(scopeFilterOpt?.includeSystem ? { includeSystem: true } : {}),
     filters,
     sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: SORT_DIRECTIONS.byKey.Asc }],
@@ -276,27 +297,7 @@ function buildCompiledTaskQuery(
     ...(cursorToken ? { cursor: cursorToken } : {}),
   };
 
-  const scopeFilter: ObjectQueryScopeFilter = {
-    workspaceId,
-    ...(scopeFilterOpt?.spaceIds !== undefined ? { spaceIds: scopeFilterOpt.spaceIds } : {}),
-    ...(scopeFilterOpt?.allowedEntityTypes !== undefined
-      ? { allowedEntityTypes: scopeFilterOpt.allowedEntityTypes }
-      : {}),
-    ...(scopeFilterOpt?.tagAllowlist !== undefined
-      ? { tagAllowlist: scopeFilterOpt.tagAllowlist }
-      : {}),
-    ...(scopeFilterOpt?.allowedTrustTiers !== undefined
-      ? { allowedTrustTiers: scopeFilterOpt.allowedTrustTiers }
-      : {}),
-    ...(scopeFilterOpt?.visibility !== undefined
-      ? { allowedVisibilities: [scopeFilterOpt.visibility] }
-      : {}),
-    ...(scopeFilterOpt?.entitySubtypes !== undefined
-      ? { entitySubtypes: scopeFilterOpt.entitySubtypes }
-      : {}),
-  };
-
-  const compiled = compileObjectQueryToSql(ast, scopeFilter, "server", {
+  const compiled = compileObjectQueryToSql(ast, buildTaskScopeFilter(workspaceId, scopeFilterOpt), "server", {
     overfetchOne: true,
   });
   if (compiled.isEmpty) return null;
@@ -348,6 +349,113 @@ export function listTasksSync(
     total,
     hasMore,
     nextCursor,
+  };
+}
+
+const EMPTY_TASK_PROJECTION_STATS: TaskProjectionStats = {
+  open: 0,
+  completed: 0,
+  total: 0,
+  completionPercent: 0,
+  today: 0,
+  overdue: 0,
+  anytime: 0,
+  ade: 0,
+};
+
+interface RawTaskStatsRow {
+  readonly open_count: number | null;
+  readonly completed_count: number | null;
+  readonly today_count: number | null;
+  readonly overdue_count: number | null;
+  readonly anytime_count: number | null;
+  readonly ade_count: number | null;
+}
+
+/**
+ * Computes authorized top-level task KPI aggregates in SQL without pagination caps.
+ * Matches Web/core semantics: `parent_task_id IS NULL`, caller `today`, non-trashed rows,
+ * and `ade` covering both `delegated_binding_id` and `ade_thread_bindings`.
+ */
+export function getTaskStatsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  options?: ListTasksOptions,
+): TaskProjectionStats {
+  const built = buildCompiledTaskQuery(
+    ctx,
+    workspaceId,
+    {
+      ...options,
+      includeTrashed: false,
+      trashedOnly: false,
+    },
+    1,
+    undefined,
+  );
+  if (!built) return EMPTY_TASK_PROJECTION_STATS;
+
+  const { compiled } = built;
+  const fromMarker = "SELECT COUNT(*) AS total FROM ";
+  const markerIdx = compiled.countSql.indexOf(fromMarker);
+  if (markerIdx < 0) {
+    throw new InkadeError("INTERNAL_ERROR", "Unexpected compiled task count SQL shape");
+  }
+  const suffixFromWhere = compiled.countSql.slice(markerIdx + fromMarker.length);
+  const ctePrefix = compiled.countSql.slice(0, markerIdx);
+  const todayIso = options?.today?.trim() || todayLocalDateString();
+  const terminalStatusIds = fetchTerminalWorkflowStatusIdsSync(ctx, workspaceId);
+
+  const doneParts = ["e.completed_at IS NOT NULL", "e.canceled_at IS NOT NULL"];
+  const doneParams: (string | number)[] = [];
+  if (terminalStatusIds.length > 0) {
+    doneParts.push(`e.status_id IN (${terminalStatusIds.map(() => "?").join(", ")})`);
+    doneParams.push(...terminalStatusIds);
+  }
+  const doneExpr = `(${doneParts.join(" OR ")})`;
+  const effectiveDateExpr = "COALESCE(e.scheduled_date, e.due_date)";
+  const adeExpr =
+    "(e.delegated_binding_id IS NOT NULL OR EXISTS (SELECT 1 FROM ade_thread_bindings atb WHERE atb.workspace_id = e.workspace_id AND atb.target_type = 'task' AND atb.target_id = e.id))";
+
+  const statsSql = `${ctePrefix}SELECT
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} THEN 1 ELSE 0 END), 0) AS open_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND ${doneExpr} THEN 1 ELSE 0 END), 0) AS completed_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} = ? THEN 1 ELSE 0 END), 0) AS today_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} IS NOT NULL AND ${effectiveDateExpr} < ? THEN 1 ELSE 0 END), 0) AS overdue_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} IS NULL THEN 1 ELSE 0 END), 0) AS anytime_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND ${adeExpr} THEN 1 ELSE 0 END), 0) AS ade_count
+  FROM ${suffixFromWhere} AND e.parent_task_id IS NULL`;
+
+  const cteParamCount = (ctePrefix.match(/\?/g) ?? []).length;
+  const cteParams = compiled.countParams.slice(0, cteParamCount);
+  const whereParams = compiled.countParams.slice(cteParamCount);
+  const statsParams: (string | number)[] = [
+    ...cteParams,
+    ...doneParams,
+    ...doneParams,
+    ...doneParams,
+    todayIso,
+    ...doneParams,
+    todayIso,
+    ...doneParams,
+    ...whereParams,
+  ];
+
+  const row = ctx.sqlite
+    .query<RawTaskStatsRow, (string | number)[]>(statsSql)
+    .get(...statsParams);
+  const open = Number(row?.open_count ?? 0);
+  const completed = Number(row?.completed_count ?? 0);
+  const total = open + completed;
+  return {
+    open,
+    completed,
+    total,
+    completionPercent: total > 0 ? Math.round((completed / total) * 100) : 0,
+    today: Number(row?.today_count ?? 0),
+    overdue: Number(row?.overdue_count ?? 0),
+    anytime: Number(row?.anytime_count ?? 0),
+    ade: Number(row?.ade_count ?? 0),
   };
 }
 

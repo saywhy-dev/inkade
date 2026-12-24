@@ -359,9 +359,10 @@ export class SyncRuntimeCoordinator {
         entries: readonly StoredSyncEntity[],
         deletes?: readonly EntityDeleteRef[],
         metaUpdate?: Partial<ReplicaSyncMeta>,
+        options?: Parameters<LocalReplicaStore["applyEntriesMonotonic"]>[3],
       ) =>
         this.runFenced(async () => {
-          const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate);
+          const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate, options);
           const settledUpserts = entries.filter((entry) => entry.syncSeq > 0);
           const hasChanges =
             (res.appliedCount > 0 && settledUpserts.length > 0) || (deletes?.length ?? 0) > 0;

@@ -19,6 +19,7 @@ import {
   type RescheduleTaskInput,
   type SpaceId,
   type TaskId,
+  type TaskProjectionStats,
   type TaskRecord,
   type ThreadBindingId,
   type UpdateTaskInput,
@@ -42,7 +43,7 @@ import {
 } from "../../helpers/index.ts";
 import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 import {
-  getTaskByIdSync, getTaskByKeySync, getTaskSubtreeSync, hydrateTaskRowsSync, listSubtasksSync, listTasksSync,
+  getTaskByIdSync, getTaskByKeySync, getTaskStatsSync, getTaskSubtreeSync, hydrateTaskRowsSync, listSubtasksSync, listTasksSync,
 } from "../../task-queries.ts";
 import {
   allocateTaskSequenceSync, assertTaskMilestoneSync, assertTaskParentCycleSync,
@@ -200,6 +201,10 @@ export class TaskOps {
 
   listTasks(workspaceId: WorkspaceId, options?: ListTasksOptions): Promise<PaginatedTaskListResponse> {
     return syncToPromise(() => listTasksSync(this.ctx, workspaceId, options));
+  }
+
+  getTaskStats(workspaceId: WorkspaceId, options?: ListTasksOptions): Promise<TaskProjectionStats> {
+    return syncToPromise(() => getTaskStatsSync(this.ctx, workspaceId, options));
   }
 
   getTaskById(workspaceId: WorkspaceId, taskId: TaskId): Promise<TaskRecord | null> {

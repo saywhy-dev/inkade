@@ -4,6 +4,7 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   formatRelativeTime,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   LIBRARY_SORT_FIELDS,
   projectLibraryDocuments,
   SAVED_VIEW_TARGETS,
@@ -209,9 +210,9 @@ export interface DocumentRowMetaSignal {
 }
 
 const SORT_MODE_TO_FIELD: Readonly<Record<LibrarySortMode, LibraryProjectionSortField>> = {
-  updated: "updatedAt",
-  created: "createdAt",
-  title: "title",
+  updated: LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt,
+  created: LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt,
+  title: LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title,
 };
 
 function compareLexicalAsc(a: string, b: string): number {

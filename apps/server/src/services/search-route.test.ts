@@ -494,4 +494,60 @@ describe("Search routes allowedTrustTiers query forwarding & scope intersection"
     expect(page2.hits).toHaveLength(2);
     expect(page2.hits.some((h) => h.entityId === exactDoc.id)).toBe(false);
   });
+
+  test("F-P2-16 searches emoji queries and POST /api/v1/search/reindex rebuilds stale FTS tokens", async () => {
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-search-emoji-reindex-",
+    });
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Release 🚀 Checklist",
+      contentMarkdown: "Smoke test 🔥 complete",
+    });
+    const proj = await instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Rocket Project 🚀",
+      keyPrefix: "RKT",
+    });
+    const task = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      projectId: proj.id,
+      title: "Deploy 🚀 build",
+    });
+
+    const emojiRes = await instance.app.request(`/api/v1/search?q=${encodeURIComponent("🚀")}`);
+    expect(emojiRes.status).toBe(200);
+    const emojiIds = ((await emojiRes.json()) as { hits: Array<{ entityId: string }> }).hits.map(
+      (h) => h.entityId,
+    );
+    expect(emojiIds).toContain(doc.id);
+    expect(emojiIds).toContain(proj.id);
+    expect(emojiIds).toContain(task.id);
+
+    const mixedRes = await instance.app.request(`/api/v1/search?q=${encodeURIComponent("Smoke 🔥")}`);
+    expect(mixedRes.status).toBe(200);
+    expect(
+      ((await mixedRes.json()) as { hits: Array<{ entityId: string }> }).hits.map((h) => h.entityId),
+    ).toContain(doc.id);
+
+    // Corrupt stored FTS tokens to simulate legacy pre-v2 index rows, then rebuild via /api/v1/search/reindex.
+    instance.sqlite.query("UPDATE search_fts SET tokens = 'legacy stale tokens'").run();
+    const staleRes = await instance.app.request(`/api/v1/search?q=${encodeURIComponent("🚀")}`);
+    expect(((await staleRes.json()) as { hits: unknown[] }).hits).toEqual([]);
+
+    const reindexRes = await instance.app.request("/api/v1/search/reindex", { method: "POST" });
+    expect(reindexRes.status).toBe(200);
+
+    const rebuiltRes = await instance.app.request(`/api/v1/search?q=${encodeURIComponent("🚀")}`);
+    expect(rebuiltRes.status).toBe(200);
+    const rebuiltIds = ((await rebuiltRes.json()) as { hits: Array<{ entityId: string }> }).hits.map(
+      (h) => h.entityId,
+    );
+    expect(rebuiltIds).toContain(doc.id);
+    expect(rebuiltIds).toContain(proj.id);
+    expect(rebuiltIds).toContain(task.id);
+  });
 });

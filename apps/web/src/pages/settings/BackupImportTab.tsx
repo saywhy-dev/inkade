@@ -175,8 +175,16 @@ function useBackupImportMutations(
     {
       mutationFn: (
         client,
-        vars: { readonly batchId: ImportCommitResult["batchId"]; readonly force: boolean },
-      ) => client.auditLogs.rollbackBatch(vars.batchId, { force: vars.force }),
+        vars: {
+          readonly batchId: ImportCommitResult["batchId"];
+          readonly force: boolean;
+          readonly purgeCreated: boolean;
+        },
+      ) =>
+        client.auditLogs.rollbackBatch(
+          vars.batchId,
+          vars.purgeCreated ? { force: vars.force, purgeCreated: true } : { force: vars.force },
+        ),
       onSuccessInvalidate: ({ queryClient }) => invalidateAfterImport(queryClient),
     },
     {
@@ -349,7 +357,11 @@ function BackupImportWorkflow({
               patchFields({ selectedImportFile: null, textPayload: "" });
             }}
             onRollback={() =>
-              rollbackMutation.mutateAsync({ batchId: workflow.commit.batchId, force: false })
+              rollbackMutation.mutateAsync({
+                batchId: workflow.commit.batchId,
+                force: false,
+                purgeCreated: workflow.commit.createdSpaceIds.length > 0,
+              })
             }
             rollbackLoading={rollbackMutation.isPending}
             rolledBack={workflow.rolledBack}
@@ -362,7 +374,11 @@ function BackupImportWorkflow({
             destructive
             onConfirm={() => {
               if (!forceRollbackTarget) return;
-              rollbackMutation.mutate({ batchId: forceRollbackTarget.batchId, force: true });
+              rollbackMutation.mutate({
+                batchId: forceRollbackTarget.batchId,
+                force: true,
+                purgeCreated: workflow.commit.createdSpaceIds.length > 0,
+              });
             }}
             onOpenChange={(open) => {
               if (!open && !rollbackMutation.isPending) setForceRollbackTarget(null);

@@ -148,6 +148,21 @@ describe("Library server filter pushdown & URL filter reset", () => {
       expect(initialDocReq).toContain("pinnedOnly=true");
       expect(initialDocReq).toContain("unreadOnly=true");
       expect(initialDocReq).toContain("q=needle");
+      // Default sortBy=updatedAt / sortDir=desc omitted from wire query
+      expect(initialDocReq).not.toContain("sortBy=");
+      expect(initialDocReq).not.toContain("sortDir=");
+
+      // F-P2-10: non-default sortBy/sortDir are pushed down to /api/v1/documents
+      requestedUrls.length = 0;
+      act(() => {
+        latestWorkspace.setSortBy("title");
+        latestWorkspace.setSortDir("asc");
+      });
+      const sortedDocReq = await waitForCondition(
+        () => requestedUrls.find((u) => u.includes("/api/v1/documents") && u.includes("sortBy=title")),
+        { label: "library sort pushdown request" },
+      );
+      expect(sortedDocReq).toContain("sortDir=asc");
 
       // Clearing filters resets local state AND writes cleared params back via onUrlStateChange
       urlPatches.length = 0;

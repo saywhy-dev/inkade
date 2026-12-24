@@ -51,6 +51,8 @@ export interface GraphServiceDeps {
 const WORKSPACE_GRAPH_CACHE_MAX_ENTRIES = 64;
 const WORKSPACE_GRAPH_RESULT_CACHE_MAX_ENTRIES = 16;
 const SEMANTIC_GRAPH_MAX_CANDIDATES = 400;
+const SEMANTIC_GRAPH_MAX_NEIGHBORS_PER_NODE = 12;
+const SEMANTIC_GRAPH_MAX_EDGES = 2_000;
 const SEMANTIC_DOCUMENT_GRAPH_CANDIDATE_LIMIT = 20;
 const SEMANTIC_DOCUMENT_GRAPH_MAX_NEIGHBORS = 6;
 const SEMANTIC_DOCUMENT_GRAPH_MIN_SIMILARITY = 0.3;
@@ -729,9 +731,14 @@ export class GraphService {
     }
     const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
     const scopedSpaceIds = await this.resolveWorkspaceGraphScope(principal, query, allSpaces);
-    const requestedTypes: readonly OpenEntityType[] = query.kind
-      ? ["document"]
-      : query.entityTypes?.length ? query.entityTypes : ["document", "task", "project"];
+    let requestedTypes: readonly OpenEntityType[];
+    if (query.kind) {
+      requestedTypes = ["document"];
+    } else if (query.entityTypes?.length) {
+      requestedTypes = query.entityTypes;
+    } else {
+      requestedTypes = ["document", "task", "project"];
+    }
     const tagFilter = query.tag ? normalizeTagKey(query.tag) || undefined : undefined;
     const rawNodes = new Map<string, RawWorkspaceGraphNode>();
 
@@ -821,7 +828,7 @@ export class GraphService {
       return computed;
     };
 
-    const result: WorkspaceGraphEdge[] = [];
+    const candidates: WorkspaceGraphEdge[] = [];
     for (let i = 0; i < pool.length; i++) {
       const entryA = pool[i];
       if (!entryA) continue;
@@ -837,18 +844,57 @@ export class GraphService {
         if (!vecB) continue;
         const sim = dotUnitVectors(vecA, vecB);
         if (sim >= semanticThreshold) {
-          result.push({
-            id: `semantic:${keyA}:${keyB}`,
-            sourceType: nodeA.entityType,
-            source: nodeA.id,
-            targetType: nodeB.entityType,
-            target: nodeB.id,
+          const orderedA = keyA <= keyB ? keyA : keyB;
+          const orderedB = keyA <= keyB ? keyB : keyA;
+          const sourceNode = orderedA === keyA ? nodeA : nodeB;
+          const targetNode = orderedA === keyA ? nodeB : nodeA;
+          candidates.push({
+            id: `semantic:${orderedA}:${orderedB}`,
+            sourceType: sourceNode.entityType,
+            source: sourceNode.id,
+            targetType: targetNode.entityType,
+            target: targetNode.id,
             kind: WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic,
             weight: Number(sim.toFixed(3)),
           });
         }
       }
     }
-    return result;
+    return selectDegreeBoundedSemanticEdges(candidates);
   }
+}
+
+function selectDegreeBoundedSemanticEdges(
+  candidates: readonly WorkspaceGraphEdge[],
+): WorkspaceGraphEdge[] {
+  if (candidates.length === 0) return [];
+  const sorted = [...candidates].sort((a, b) => {
+    if (b.weight !== a.weight) return b.weight - a.weight;
+    const keyAA = `${a.sourceType}:${a.source}`;
+    const keyBA = `${b.sourceType}:${b.source}`;
+    if (keyAA !== keyBA) return keyAA < keyBA ? -1 : 1;
+    const keyAB = `${a.targetType}:${a.target}`;
+    const keyBB = `${b.targetType}:${b.target}`;
+    if (keyAB !== keyBB) return keyAB < keyBB ? -1 : 1;
+    return 0;
+  });
+  const degreeByNode = new Map<string, number>();
+  const selected: WorkspaceGraphEdge[] = [];
+  for (const edge of sorted) {
+    if (selected.length >= SEMANTIC_GRAPH_MAX_EDGES) break;
+    const keyA = `${edge.sourceType}:${edge.source}`;
+    const keyB = `${edge.targetType}:${edge.target}`;
+    const degA = degreeByNode.get(keyA) ?? 0;
+    const degB = degreeByNode.get(keyB) ?? 0;
+    if (
+      degA >= SEMANTIC_GRAPH_MAX_NEIGHBORS_PER_NODE ||
+      degB >= SEMANTIC_GRAPH_MAX_NEIGHBORS_PER_NODE
+    ) {
+      continue;
+    }
+    degreeByNode.set(keyA, degA + 1);
+    degreeByNode.set(keyB, degB + 1);
+    selected.push(edge);
+  }
+  return selected;
 }

@@ -4,6 +4,7 @@ import {
   type ListTasksQuery,
   type PaginatedTaskListResponse,
   type TaskId,
+  type TaskProjectionStats,
   type TaskRecord,
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
@@ -46,8 +47,11 @@ export async function listTasksPageOp(
     );
   }
 
+  const trashedOnly = query.trashedOnly === true;
+  const includeTrashed = trashedOnly || (query.includeTrashed === true);
   const pushdown = buildEntityScopePushdown(principal, allSpaces, "task", {
-    includeTrashed: query.includeTrashed,
+    includeTrashed,
+    ...(trashedOnly ? { trashedOnly: true } : {}),
   });
   if (pushdown.isEmpty) {
     return { tasks: [], total: 0, hasMore: false, nextCursor: null };
@@ -55,6 +59,63 @@ export async function listTasksPageOp(
 
   return deps.kernel.work.listTasks(principal.workspaceId, {
     ...query,
+    includeTrashed,
+    trashedOnly,
+    scope: pushdown.filter,
+  });
+}
+
+const EMPTY_TASK_STATS: TaskProjectionStats = {
+  open: 0,
+  completed: 0,
+  total: 0,
+  completionPercent: 0,
+  today: 0,
+  overdue: 0,
+  anytime: 0,
+  ade: 0,
+};
+
+export async function getTaskStatsOp(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  rawQuery?: ListTasksQuery,
+): Promise<TaskProjectionStats> {
+  const query = listTasksQuerySchema.parse(rawQuery ?? {});
+  const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+
+  if (query.spaceId) {
+    const spaceMap = resolveVisibleSpacesMap(allSpaces);
+    if (!spaceMap.has(query.spaceId)) {
+      throw new InkadeError("NOT_FOUND", `Space "${query.spaceId}" not found`);
+    }
+    assertScope(principal.scope, "read", {
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
+      spaceId: query.spaceId,
+      ...(query.tag ? { tags: [query.tag] } : {}),
+    }, allSpaces);
+  }
+
+  if (query.projectId) {
+    await loadAuthorizedProject(
+      deps.kernel,
+      principal,
+      query.projectId,
+      "read",
+    );
+  }
+
+  const pushdown = buildEntityScopePushdown(principal, allSpaces, "task", {
+    includeTrashed: false,
+  });
+  if (pushdown.isEmpty) {
+    return EMPTY_TASK_STATS;
+  }
+
+  return deps.kernel.work.getTaskStats(principal.workspaceId, {
+    ...query,
+    includeTrashed: false,
+    trashedOnly: false,
     scope: pushdown.filter,
   });
 }

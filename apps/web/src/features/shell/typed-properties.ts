@@ -1,5 +1,6 @@
 import {
   extractSourceDomain,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   SORT_DIRECTIONS,
   type DocumentKind,
   type DocumentRecord,
@@ -299,7 +300,7 @@ export function sortDocuments<
   >,
 >(
   docs: readonly T[],
-  sortBy: DocumentSortField = "updatedAt",
+  sortBy: DocumentSortField = LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt,
   sortDir: SortDirection = SORT_DIRECTIONS.byKey.Desc,
   options: SortDocumentsOptions = {},
 ): readonly T[] {
@@ -312,15 +313,15 @@ export function sortDocuments<
     }
 
     let cmp = 0;
-    if (sortBy === "updatedAt") {
+    if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
       cmp = compareIsoTimestamps(a.updatedAt, b.updatedAt);
-    } else if (sortBy === "createdAt") {
+    } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
       cmp = compareIsoTimestamps(a.createdAt, b.createdAt);
-    } else if (sortBy === "title") {
+    } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
       cmp = a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
-    } else if (sortBy === "kind") {
+    } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
       cmp = a.kind.localeCompare(b.kind);
-    } else if (sortBy === "space") {
+    } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space) {
       const sa = spaceNameById?.get(a.spaceId) ?? a.spaceId;
       const sb = spaceNameById?.get(b.spaceId) ?? b.spaceId;
       cmp = sa.localeCompare(sb, undefined, { sensitivity: "base" });

@@ -1036,6 +1036,115 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(rollbackBtn!.disabled).toBe(true);
   });
 
+  it("F-P2-43 #20 BackupImportTab passes purgeCreated:true only when commit created spaces", async () => {
+    const batchId = "batch_space_import_1";
+    const rollbackBodies: unknown[] = [];
+    let attempt = 0;
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/import/preview")) {
+        return Promise.resolve(
+          jsonResponse({
+            format: "docx",
+            conflictPolicy: "rename",
+            totalFiles: 1,
+            spacesToCreate: 1,
+            documentsToCreate: 1,
+            documentsToUpdate: 0,
+            documentsSkipped: 0,
+            attachmentsToImport: 0,
+            wikilinksToRebind: 0,
+            schemaFieldsToAdd: 0,
+            warnings: [],
+            items: [{ sourcePath: "New.docx", title: "New", kind: "article", targetSpaceName: "Imported Space", action: "create", tags: [], wikilinksCount: 0, attachmentCount: 0, schemaFieldsCount: 0 }],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/import/commit")) {
+        return Promise.resolve(
+          jsonResponse({
+            format: "docx",
+            batchId,
+            createdSpaceIds: [asSpaceId("spc_created_99")],
+            createdDocumentIds: [asDocumentId("doc_created_99")],
+            updatedDocumentIds: [],
+            skippedCount: 0,
+            attachmentIds: [],
+            wikilinksReboundCount: 0,
+            schemaUpdatedSpaceIds: [],
+            warnings: [],
+          }),
+        );
+      }
+      if (url.includes(`/api/v1/audit/batches/${batchId}/rollback`)) {
+        attempt += 1;
+        rollbackBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) : null);
+        if (attempt === 1) {
+          return Promise.resolve(
+            jsonResponse({
+              batchId,
+              rolledBackCount: 0,
+              skippedAlreadyReversedCount: 0,
+              conflicts: [{ auditId: "aud_s1", entityType: "document", entityId: "doc_created_99", reason: "modified" }],
+              items: [],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ batchId, rolledBackCount: 2, skippedAlreadyReversedCount: 0, conflicts: [], items: [] }));
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+    const space = makeTestSpace({ id: asSpaceId("spc_base"), name: "Base", slug: "base" });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<BackupImportTab activeSpaces={[space]} />, { container, client });
+    await flushUi(4);
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(fileInput, "files", {
+      configurable: true,
+      value: [new File(["PK\x03\x04fake"], "New.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })],
+    });
+    await act(async () => {
+      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button")).at(-1)!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button")).at(-1)!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>("button"))[0]!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.includes("回滚") || b.textContent?.includes("Roll back batch"))!
+        .click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    const forceDialog = document.body.querySelector('[data-testid="import-force-rollback-confirm-dialog"]')!;
+    await act(async () => {
+      Array.from(forceDialog.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.includes("Force roll back") || b.textContent?.includes("仍要强制回滚"))!
+        .click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    expect(rollbackBodies).toEqual([
+      { force: false, purgeCreated: true },
+      { force: true, purgeCreated: true },
+    ]);
+  });
+
   it("SyncAndMirrorSettings shows the honest Web export surface instead of a fake directory mirror", async () => {
     const testSpace = makeTestSpace({ id: asSpaceId("spc_backup_1"), name: "Notes" });
     const testDoc = {

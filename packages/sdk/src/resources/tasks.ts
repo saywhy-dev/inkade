@@ -5,6 +5,7 @@ import type {
   PaginatedTaskListResponse,
   TaskAssignmentRecord,
   TaskId,
+  TaskProjectionStats,
   TaskRecord,
   TaskReminderId,
   TaskReminderRecord,
@@ -23,6 +24,7 @@ import {
   TASKS_REORDER_ENDPOINT,
   TASKS_RESCHEDULE_ENDPOINT,
   TASKS_RESTORE_ENDPOINT,
+  TASKS_STATS_ENDPOINT,
   TASKS_SUBTASKS_ENDPOINT,
   TASKS_UPDATE_ENDPOINT,
   TASK_ASSIGNMENTS_ASSIGN_ENDPOINT,
@@ -56,9 +58,10 @@ import {
   type UpdateTaskBodyInput,
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
-import type { TaskListFilter } from "../query-keys.ts";
+import type { TaskListFilter, TaskStatsFilter } from "../query-keys.ts";
 
 export type ListTasksParams = TaskListFilter;
+export type TaskStatsParams = TaskStatsFilter;
 export type DelegateTaskResponse = CoreDelegateTaskResponse;
 export type BatchUpdateTasksResponse = CoreBatchUpdateTasksResponse;
 export type ClaimedDueReminder = CoreClaimedDueReminder;
@@ -72,6 +75,10 @@ export interface TasksResource {
     params?: ListTasksParams,
     options?: { readonly signal?: AbortSignal | undefined },
   ): Promise<PaginatedTaskListResponse>;
+  stats(
+    params?: TaskStatsParams,
+    options?: { readonly signal?: AbortSignal | undefined },
+  ): Promise<TaskProjectionStats>;
   get(taskId: TaskId): Promise<TaskRecord>;
   create(
     input: CreateTaskBodyInput,
@@ -136,6 +143,17 @@ function createTaskCrudActions(transport: InkadeHttpTransport) {
     },
     listPage: (params?: ListTasksParams, options?: { readonly signal?: AbortSignal | undefined }) =>
       listTaskPage(transport, params, options),
+    async stats(
+      params: TaskStatsParams = {},
+      options?: { readonly signal?: AbortSignal | undefined },
+    ) {
+      const res = await transport.requestContract(
+        TASKS_STATS_ENDPOINT,
+        { query: params },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
+      return res.stats;
+    },
     async get(taskId: TaskId) {
       const res = await transport.requestContract(TASKS_GET_ENDPOINT, {
         params: { id: taskId },

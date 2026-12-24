@@ -24,6 +24,7 @@ import type {
 } from "../open-objects/types.ts";
 import type { DispatchEntityCommentResponse } from "./work-collab.ts";
 import type { ObjectDefaultLayout, WORKFLOW_SCOPE_TYPES } from "../domain-constants-pure.ts";
+import type { LibraryProjectionSortField } from "../projections/library-projection.ts";
 import type {
   DocumentVisibility,
   SortDirection,
@@ -111,6 +112,8 @@ export interface ListDocumentsQueryInput {
   readonly unreadOnly?: boolean | undefined;
   readonly captureSource?: CaptureSource | undefined;
   readonly captureOriginGroup?: CaptureOriginGroup | undefined;
+  readonly sortBy?: LibraryProjectionSortField | undefined;
+  readonly sortDir?: SortDirection | undefined;
   readonly q?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;

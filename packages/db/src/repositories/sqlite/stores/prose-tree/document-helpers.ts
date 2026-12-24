@@ -16,6 +16,7 @@ import {
   jsonRecordSchema,
   parseJsonWithSchema,
   resolveCaptureSourceIntersection,
+  resolveLibrarySortSpec,
   type ActorType,
   type BoundCursorSortEntry,
   type DocumentKind,
@@ -25,6 +26,7 @@ import {
   type ExtractedWikilink,
   BOUND_CURSOR_DOMAINS,
   CORE_ENTITY_TYPES,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   SORT_DIRECTIONS,
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
@@ -170,21 +172,32 @@ export function buildDocumentListConditions(
   return conditions;
 }
 
-const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
-const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
+const DOCUMENT_TITLE_SORT_EXPR = sql`LOWER(TRIM(COALESCE(${documents.title}, '')))`;
+const DOCUMENT_SPACE_SORT_EXPR = sql`LOWER(TRIM(COALESCE(${spaces.name}, ${documents.spaceId})))`;
 
 export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
-  if (options?.trashedOnly) {
+  const spec = resolveLibrarySortSpec({
+    sortBy: options?.sortBy,
+    sortDir: options?.sortDir,
+    trashedOnly: options?.trashedOnly,
+  });
+  if (spec.isTrash) {
     return [desc(documents.trashedAt), asc(documents.id)];
   }
-  return [desc(documents.pinned), desc(documents.updatedAt), asc(documents.id)];
+  const dirFn = spec.sortDir === SORT_DIRECTIONS.byKey.Asc ? asc : desc;
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    return [desc(documents.pinned), dirFn(documents.updatedAt), asc(documents.id)];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    return [desc(documents.pinned), dirFn(documents.createdAt), desc(documents.updatedAt), asc(documents.id)];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
+    return [dirFn(DOCUMENT_TITLE_SORT_EXPR), desc(documents.updatedAt), asc(documents.id)];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
+    return [dirFn(documents.kind), desc(documents.updatedAt), asc(documents.id)];
+  }
+  return [dirFn(DOCUMENT_SPACE_SORT_EXPR), desc(documents.updatedAt), asc(documents.id)];
 }
 
 export function resolveDocumentCursorPredicate(
@@ -200,8 +213,12 @@ export function resolveDocumentCursorPredicate(
     allowedTrustTiers: options.allowedTrustTiers,
     includeSystem: options.includeSystem,
   });
-  const isTrash = options.trashedOnly === true;
-  const sort = isTrash ? DOCUMENT_TRASH_SORT : DOCUMENT_REGULAR_SORT;
+  const spec = resolveLibrarySortSpec({
+    sortBy: options.sortBy,
+    sortDir: options.sortDir,
+    trashedOnly: options.trashedOnly,
+  });
+  const sort: readonly BoundCursorSortEntry[] = spec.cursorSort;
   const fingerprint = computeDocumentListFingerprint({
     scopeHash,
     spaceId: options.spaceId,
@@ -221,24 +238,56 @@ export function resolveDocumentCursorPredicate(
     domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
-    keyLength: isTrash ? 2 : 3,
+    keyLength: sort.length,
   });
-  if (isTrash) {
+  if (spec.isTrash) {
     const [trashedAt, id] = payload.key;
     if (typeof trashedAt !== "string" || typeof id !== "string") {
       throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
     }
     return sql`(${documents.trashedAt} < ${trashedAt} OR (${documents.trashedAt} = ${trashedAt} AND ${documents.id} > ${id}))`;
   }
-  const [pinnedVal, updatedAt, id] = payload.key;
-  if (
-    (pinnedVal !== 0 && pinnedVal !== 1) ||
-    typeof updatedAt !== "string" ||
-    typeof id !== "string"
-  ) {
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    const [pinnedVal, updatedAt, id] = payload.key;
+    if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    const cmpSql = spec.sortDir === SORT_DIRECTIONS.byKey.Asc
+      ? sql`${documents.updatedAt} > ${updatedAt}`
+      : sql`${documents.updatedAt} < ${updatedAt}`;
+    return sql`(${documents.pinned} < ${pinnedVal} OR (${documents.pinned} = ${pinnedVal} AND ${cmpSql}) OR (${documents.pinned} = ${pinnedVal} AND ${documents.updatedAt} = ${updatedAt} AND ${documents.id} > ${id}))`;
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    const [pinnedVal, createdAt, updatedAt, id] = payload.key;
+    if (
+      (pinnedVal !== 0 && pinnedVal !== 1) ||
+      typeof createdAt !== "string" ||
+      typeof updatedAt !== "string" ||
+      typeof id !== "string"
+    ) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    const cmpSql = spec.sortDir === SORT_DIRECTIONS.byKey.Asc
+      ? sql`${documents.createdAt} > ${createdAt}`
+      : sql`${documents.createdAt} < ${createdAt}`;
+    return sql`(${documents.pinned} < ${pinnedVal} OR (${documents.pinned} = ${pinnedVal} AND ${cmpSql}) OR (${documents.pinned} = ${pinnedVal} AND ${documents.createdAt} = ${createdAt} AND ${documents.updatedAt} < ${updatedAt}) OR (${documents.pinned} = ${pinnedVal} AND ${documents.createdAt} = ${createdAt} AND ${documents.updatedAt} = ${updatedAt} AND ${documents.id} > ${id}))`;
+  }
+  const [primaryVal, updatedAt, id] = payload.key;
+  if (typeof primaryVal !== "string" || typeof updatedAt !== "string" || typeof id !== "string") {
     throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
   }
-  return sql`(${documents.pinned} < ${pinnedVal} OR (${documents.pinned} = ${pinnedVal} AND ${documents.updatedAt} < ${updatedAt}) OR (${documents.pinned} = ${pinnedVal} AND ${documents.updatedAt} = ${updatedAt} AND ${documents.id} > ${id}))`;
+  let primaryExpr: SQL | typeof documents.kind;
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
+    primaryExpr = DOCUMENT_TITLE_SORT_EXPR;
+  } else if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
+    primaryExpr = documents.kind;
+  } else {
+    primaryExpr = DOCUMENT_SPACE_SORT_EXPR;
+  }
+  const cmpSql = spec.sortDir === SORT_DIRECTIONS.byKey.Asc
+    ? sql`${primaryExpr} > ${primaryVal}`
+    : sql`${primaryExpr} < ${primaryVal}`;
+  return sql`(${cmpSql} OR (${primaryExpr} = ${primaryVal} AND ${documents.updatedAt} < ${updatedAt}) OR (${primaryExpr} = ${primaryVal} AND ${documents.updatedAt} = ${updatedAt} AND ${documents.id} > ${id}))`;
 }
 
 export function encodeOptionalJson(

@@ -31,6 +31,9 @@ test("task writes retain their own replay, completion version, and hard-delete c
     `http://inkade.test/api/v1/tasks/${task.id}?hard=${hard}`, { method: "DELETE" },
   ));
   expect(await (await del(false)).json()).toMatchObject({ id: task.id, deleted: true, hard: false });
+  const trashedListRes = await instance.fetch(new Request("http://inkade.test/api/v1/tasks?trashedOnly=true&includeCompleted=true"));
+  expect(trashedListRes.status).toBe(200);
+  expect(((await trashedListRes.json()) as { tasks: { id: string }[] }).tasks.map((t) => t.id)).toEqual([task.id]);
   expect((await send(`/${task.id}/restore`, {})).status).toBe(200);
   expect(await (await del(true)).json()).toMatchObject({ id: task.id, deleted: true, hard: true });
   expect((await send(`/${task.id}/restore`, {})).status).toBe(404);

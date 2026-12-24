@@ -80,6 +80,8 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: true,
       concurrentNormalSearchOk: true,
       idle3000RssUnder600MbObservation: true,
+      idleRecoveryDeltaSoftLimitMb: 800,
+      idleRecoveryDeltaSoftWarn: false,
       rssNoUnboundedGrowthOk: true,
     });
     expect(
@@ -101,6 +103,43 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: false,
       concurrentNormalSearchOk: false,
       idle3000RssUnder600MbObservation: false,
+      idleRecoveryDeltaSoftLimitMb: 800,
+      idleRecoveryDeltaSoftWarn: true,
+      rssNoUnboundedGrowthOk: false,
+    });
+    // Large DB native/page retention: deltaIdle above static 800 MiB is DB-scaled soft WARN,
+    // while recovery-above-drain (+150 MiB) and peak delta (<2500 MiB) remain hard blocking gates.
+    expect(
+      evaluatePerfBudgets({
+        healthDuringWriteP95Ms: 59,
+        healthDuringSearchP95Ms: 58,
+        largeWriteP95Ms: 218,
+        largeSearchP95Ms: 144,
+        concurrentNormalSearchP95Ms: 41,
+        idle3000RssMb: 515.66,
+        afterWriteDrainRssMb: 1_303.63,
+        afterIdleRecoveryRssMb: 1_387.33,
+        peakDuringRunRssMb: 1_387.41,
+        dbBytes: 9_812_291_584,
+      }),
+    ).toMatchObject({
+      idleRecoveryDeltaSoftWarn: false,
+      rssNoUnboundedGrowthOk: true,
+    });
+    expect(
+      evaluatePerfBudgets({
+        healthDuringWriteP95Ms: 59,
+        healthDuringSearchP95Ms: 58,
+        largeWriteP95Ms: 218,
+        largeSearchP95Ms: 144,
+        concurrentNormalSearchP95Ms: 41,
+        idle3000RssMb: 515,
+        afterWriteDrainRssMb: 1_200,
+        afterIdleRecoveryRssMb: 1_351,
+        peakDuringRunRssMb: 1_400,
+        dbBytes: 9_812_291_584,
+      }),
+    ).toMatchObject({
       rssNoUnboundedGrowthOk: false,
     });
   });
@@ -113,6 +152,8 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: true,
       concurrentNormalSearchOk: true,
       idle3000RssUnder600MbObservation: true,
+      idleRecoveryDeltaSoftLimitMb: 800,
+      idleRecoveryDeltaSoftWarn: false,
       rssNoUnboundedGrowthOk: true,
     };
     const okHealth = { count: 10, errors: 0, timeouts: 0, missedScheduleCount: 0 };

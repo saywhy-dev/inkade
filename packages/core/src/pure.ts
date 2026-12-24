@@ -326,7 +326,16 @@ export {
   isSelfAuthoredInboxComment,
   resolveInboxSpaceId,
 } from "./projections/inbox-rules.ts";
-export { tagMatchesHierarchyFilter } from "./projections/library-projection.ts";
+export {
+  buildLibraryDocumentCursorKey,
+  compareCodePointsAsc,
+  foldAsciiLower,
+  isLibrarySortPinnedFirst,
+  LIBRARY_PROJECTION_SORT_FIELDS,
+  normalizeLibrarySortText,
+  resolveLibrarySortSpec,
+  tagMatchesHierarchyFilter,
+} from "./projections/library-projection.ts";
 export {
   SEARCH_MATCH_TIERS,
   classifySearchMatchTier,

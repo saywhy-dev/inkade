@@ -194,6 +194,8 @@ export function useLibraryFilters(options: UseLibraryFiltersOptions) {
     singles: effectiveSingles,
     matchingSpaceIds: spacesMeta.matchingSpaceIds,
     debouncedSearchText: effectiveDebouncedSearchText,
+    sortBy,
+    sortDir,
   });
   const { docsQuery, allDocs, allWorkspaceTags } = useLibraryDocsQuery(
     serverFilter,

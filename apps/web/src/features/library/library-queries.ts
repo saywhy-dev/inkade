@@ -74,7 +74,6 @@ export function filterAndSortLibraryDocs({
     showEmptyDailies,
     sortBy,
     sortDir,
-    pinnedFirst: sortBy === "updatedAt",
     spaceNameById,
   });
   return {

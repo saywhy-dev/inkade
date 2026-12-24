@@ -1,4 +1,6 @@
+import { FTS_TOKENIZER_VERSION } from "@inkade/core/worker-safe";
 import type {
+  SqliteBatchStatement,
   SqliteExecutor,
   SqliteIntegrityCheckResult,
   SqliteJournalMode,
@@ -6,6 +8,8 @@ import type {
   SqlitePragmaSnapshot,
   SqliteSynchronousMode,
 } from "../types/index.ts";
+import { augmentTextForSqliteFts } from "./fts-tokenizer.ts";
+import { runInSqliteTransaction, runSqliteBatchInTx } from "./tx.ts";
 
 export const OUTBOX_ZONE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS local_outbox_mutations (
@@ -329,6 +333,119 @@ async function backfillReplicaFtsRowidMap(executor: SqliteExecutor): Promise<voi
   );
 }
 
+const FTS_TOKENIZER_META_KEY = "fts_tokenizer_version";
+const REPLICA_FTS_BACKFILL_BATCH_SIZE = 200;
+
+interface ReplicaDocForFtsRow {
+  readonly entity_id: string;
+  readonly space_id: string | null;
+  readonly updated_at: string;
+  readonly title: string | null;
+  readonly data_title: string | null;
+  readonly data_tags: string | null;
+  readonly data_body: string | null;
+}
+
+const TOKENIZER_VERSION_META_RE = /^\s*(?:\{\s*"version"\s*:\s*(\d+)\s*\}|(\d+))\s*$/;
+
+function readStoredTokenizerVersion(metaJson: string | undefined): number {
+  if (!metaJson) return 0;
+  const match = TOKENIZER_VERSION_META_RE.exec(metaJson);
+  const raw = match?.[1] ?? match?.[2];
+  return raw ? Number(raw) : 0;
+}
+
+/**
+ * Checks `local_replica_meta['fts_tokenizer_version']` and rebuilds `local_replica_fts` from
+ * `local_replica_entities` when upgrading from an older tokenizer (e.g. adding Emoji tokens).
+ */
+export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor): Promise<number> {
+  const metaRow = await executor.get<{ readonly meta_json: string }>(
+    "SELECT meta_json FROM local_replica_meta WHERE key = ?",
+    [FTS_TOKENIZER_META_KEY],
+  );
+  if (readStoredTokenizerVersion(metaRow?.meta_json) >= FTS_TOKENIZER_VERSION) {
+    return 0;
+  }
+
+  let rebuilt = 0;
+  const hasFts = await executor.get<{ readonly ok: number }>(
+    "SELECT 1 AS ok FROM local_replica_fts LIMIT 1",
+  );
+  if (hasFts) {
+    await runInSqliteTransaction(executor, async (tx) => {
+      const clearStmts: SqliteBatchStatement[] = [
+        { kind: "run", sql: "DELETE FROM local_replica_fts" },
+        { kind: "run", sql: "DELETE FROM local_replica_fts_rowid_map" },
+      ];
+      await runSqliteBatchInTx(tx, clearStmts);
+      let lastId = "";
+      for (;;) {
+        const rows = await tx.all<ReplicaDocForFtsRow>(
+          `SELECT entity_id, space_id, updated_at, title,
+                  CASE WHEN json_valid(data_json) AND json_type(data_json, '$.title') = 'text'
+                       THEN json_extract(data_json, '$.title') ELSE NULL END AS data_title,
+                  CASE WHEN json_valid(data_json) AND json_type(data_json, '$.tags') = 'array'
+                       THEN (SELECT group_concat(value, ' ') FROM json_each(data_json, '$.tags') WHERE type = 'text')
+                       ELSE NULL END AS data_tags,
+                  CASE WHEN json_valid(data_json)
+                       THEN COALESCE(
+                         CASE WHEN json_type(data_json, '$.contentText') = 'text' THEN json_extract(data_json, '$.contentText') ELSE NULL END,
+                         CASE WHEN json_type(data_json, '$.contentMarkdown') = 'text' THEN json_extract(data_json, '$.contentMarkdown') ELSE NULL END
+                       ) ELSE NULL END AS data_body
+           FROM local_replica_entities
+           WHERE entity_type = 'document'
+             AND trashed_at IS NULL
+             AND entity_id > ?
+           ORDER BY entity_id ASC
+           LIMIT ?`,
+          [lastId, REPLICA_FTS_BACKFILL_BATCH_SIZE],
+        );
+        if (rows.length === 0) break;
+        lastId = rows[rows.length - 1]?.entity_id ?? lastId;
+        const stmts: SqliteBatchStatement[] = [];
+        for (const row of rows) {
+          const title = row.data_title ?? row.title ?? "";
+          const tags = row.data_tags ?? "";
+          const body = row.data_body ?? "";
+          stmts.push(
+            {
+              kind: "run",
+              sql: `INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body)
+                    VALUES (?, ?, ?, ?, ?, ?)`,
+              params: [
+                row.entity_id,
+                row.space_id ?? "",
+                row.updated_at,
+                augmentTextForSqliteFts(title),
+                augmentTextForSqliteFts(tags),
+                augmentTextForSqliteFts(body),
+              ],
+            },
+            {
+              kind: "run",
+              sql: `INSERT INTO local_replica_fts_rowid_map (doc_id, fts_rowid)
+                    VALUES (?, last_insert_rowid())
+                    ON CONFLICT(doc_id) DO UPDATE SET fts_rowid = excluded.fts_rowid`,
+              params: [row.entity_id],
+            },
+          );
+          rebuilt += 1;
+        }
+        if (stmts.length > 0) {
+          await runSqliteBatchInTx(tx, stmts);
+        }
+      }
+    });
+  }
+
+  await executor.run(
+    `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
+    [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
+  );
+  return rebuilt;
+}
+
 export async function ensurePendingBlobColumns(executor: SqliteExecutor): Promise<void> {
   const columns = await executor.all<{ readonly name: string }>(
     "PRAGMA table_info(local_pending_blobs)",
@@ -348,6 +465,7 @@ export async function initializeSqliteSyncSchema(executor: SqliteExecutor): Prom
   await ensureReplicaColumns(executor);
   await executor.exec(REPLICA_ENTITY_HOT_INDEXES_SQL);
   await backfillReplicaFtsRowidMap(executor);
+  await ensureReplicaFtsTokenizerVersion(executor);
 }
 
 const ALLOWED_JOURNAL_MODES = new Set<SqliteJournalMode>([

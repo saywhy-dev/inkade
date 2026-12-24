@@ -70,6 +70,7 @@ export const REST_ROUTE_KERNEL_COVERAGE = {
   "POST /api/v1/attachments/:id/unbind": { status: "rest_only", reason: "Owner/UI entity attachment binding" },
 
   // Unified Tasks, delegation, reminders, focus & thread lifecycle
+  "GET /api/v1/tasks/stats": { status: "rest_only", reason: "Web KPI aggregate over authorized task scope" },
   "POST /api/v1/tasks/batch": { status: "exposed", mcpTool: "manage_task" },
   "GET /api/v1/tasks/:id": { status: "exposed", mcpTool: "manage_task" },
   "PATCH /api/v1/tasks/:id": { status: "exposed", mcpTool: "manage_task" },

@@ -50,15 +50,14 @@ import {
   RESERVED_BUILT_IN_COLS,
 } from "../table/column-registry.ts";
 import type { LibraryHighlightsSummary } from "../types.ts";
-import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS, SAVED_VIEW_DISPLAY_MODES } from "@inkade/core";
+import {
+  LIBRARY_PROJECTION_SORT_FIELDS,
+  LIBRARY_VIEW_MODES,
+  SORT_DIRECTIONS,
+  SAVED_VIEW_DISPLAY_MODES,
+} from "@inkade/core";
 
-const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = [
-  "updatedAt",
-  "createdAt",
-  "title",
-  "kind",
-  "space",
-];
+const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = LIBRARY_PROJECTION_SORT_FIELDS.values;
 
 function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopoverProps["sortControl"] {
   const {

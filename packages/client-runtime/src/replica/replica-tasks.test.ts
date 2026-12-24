@@ -2410,4 +2410,35 @@ describe("task cache optimism calendar schedule clearing", () => {
       dueTimeMin: 1080,
     });
   });
+
+  test("F-P2-11 readReplicaTaskPage honors trashedOnly precedence over includeTrashed", async () => {
+    const store = new MemoryReplicaStore("rep_task_trashed_only");
+    const wsId = asWorkspaceId("ws_rep_trash");
+    const spcA = asSpaceId("spc_rep_trash");
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_trash",
+      lastSeq: 2,
+      scopeHash: "sc_trash",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_trash",
+    });
+    const active = makeTestTask({ id: asTaskId("tsk_t_active"), workspaceId: wsId, spaceId: spcA, trashedAt: null });
+    const trashed = makeTestTask({ id: asTaskId("tsk_t_del"), workspaceId: wsId, spaceId: spcA, trashedAt: FIXED_TEST_ISO });
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", active.id, active, { spaceId: spcA, scopeRootType: "task", scopeRootId: active.id, updatedAt: FIXED_TEST_ISO }),
+      buildReplicaEntityRecord("task", trashed.id, trashed, { spaceId: spcA, scopeRootType: "task", scopeRootId: trashed.id, updatedAt: FIXED_TEST_ISO }),
+    ]);
+
+    const onlyTrashed = await readReplicaTaskPage(store, { trashedOnly: true, includeCompleted: true });
+    expect(onlyTrashed?.tasks.map((t) => t.id)).toEqual([trashed.id]);
+    const activeOnly = await readReplicaTaskPage(store, { trashedOnly: false, includeCompleted: true });
+    expect(activeOnly?.tasks.map((t) => t.id)).toEqual([active.id]);
+  });
 });

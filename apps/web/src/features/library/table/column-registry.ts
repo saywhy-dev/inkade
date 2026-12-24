@@ -1,3 +1,4 @@
+import { LIBRARY_PROJECTION_SORT_FIELDS } from "@inkade/core";
 import type React from "react";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
 
@@ -45,13 +46,8 @@ export const DEFAULT_HIDDEN_BUILTIN_COLS: ReadonlySet<string> = new Set([
   BUILTIN_COLUMN_IDS.priority,
 ]);
 
-export const PERSISTABLE_SORT_FIELDS: ReadonlySet<DocumentSortField> = new Set([
-  "updatedAt",
-  "createdAt",
-  "title",
-  "kind",
-  "space",
-]);
+export const PERSISTABLE_SORT_FIELDS: ReadonlySet<DocumentSortField> =
+  LIBRARY_PROJECTION_SORT_FIELDS.set;
 
 export function isPersistableSortField(columnId: string): columnId is DocumentSortField {
   return (PERSISTABLE_SORT_FIELDS as ReadonlySet<string>).has(columnId);

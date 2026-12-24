@@ -322,4 +322,147 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
       true,
     );
   });
+
+  test("F-P2-11 GET /api/v1/tasks honors trashedOnly=true/false/omitted three-state and scope", async () => {
+    const { baseUrl } = await startTestServer({
+      prefix: "inkade-fp211-tasks-trash-",
+      localAutoAuth: true,
+    });
+    const sdk = createInkadeClient({ baseUrl });
+    const active = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Active Research Task",
+      parseQuickSyntax: false,
+    });
+    const trashedResearch = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Trashed Research Task",
+      parseQuickSyntax: false,
+    });
+    const trashedInbox = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      title: "Trashed Inbox Task",
+      parseQuickSyntax: false,
+    });
+    await sdk.tasks.delete(trashedResearch.id, { hard: false });
+    await sdk.tasks.delete(trashedInbox.id, { hard: false });
+
+    const onlyTrashed = await fetch(`${baseUrl}/api/v1/tasks?trashedOnly=true&includeCompleted=true`);
+    expect(onlyTrashed.status).toBe(200);
+    const onlyTrashedJson = (await onlyTrashed.json()) as { tasks: { id: string }[]; total: number };
+    expect(onlyTrashedJson.total).toBe(2);
+    expect(onlyTrashedJson.tasks.map((t) => t.id).sort()).toEqual(
+      [trashedResearch.id, trashedInbox.id].sort(),
+    );
+
+    const explicitFalse = await fetch(`${baseUrl}/api/v1/tasks?trashedOnly=false&includeCompleted=true`);
+    expect(explicitFalse.status).toBe(200);
+    const explicitFalseJson = (await explicitFalse.json()) as { tasks: { id: string }[]; total: number };
+    expect(explicitFalseJson.tasks.map((t) => t.id)).toEqual([active.id]);
+
+    const omitted = await fetch(`${baseUrl}/api/v1/tasks?includeCompleted=true`);
+    expect(omitted.status).toBe(200);
+    const omittedJson = (await omitted.json()) as { tasks: { id: string }[]; total: number };
+    expect(omittedJson.tasks.map((t) => t.id)).toEqual([active.id]);
+
+    const researchTok = await sdk.tokens.create({
+      name: "trash-research-only",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.research], includeDescendants: true, denyHardDelete: true },
+    });
+    const scopedRes = await fetch(`${baseUrl}/api/v1/tasks?trashedOnly=true&includeCompleted=true`, {
+      headers: { Authorization: `Bearer ${researchTok.rawToken}` },
+    });
+    expect(scopedRes.status).toBe(200);
+    const scopedJson = (await scopedRes.json()) as { tasks: { id: string }[] };
+    expect(scopedJson.tasks.map((t) => t.id)).toEqual([trashedResearch.id]);
+  });
+
+  test("F-P2-10 GET /api/v1/documents pushes global sortBy/sortDir with ASCII fold, codepoint order, space join, and cursor binding", async () => {
+    const { baseUrl } = await startTestServer({
+      prefix: "inkade-fp210-doc-sort-",
+      localAutoAuth: true,
+    });
+    const sdk = createInkadeClient({ baseUrl });
+    const spaceA = await sdk.spaces.create({ name: "Alpha Space", slug: "alpha-sort" });
+    const spaceZ = await sdk.spaces.create({ name: "Zeta Space", slug: "zeta-sort" });
+
+    const createdDocs = [
+      { title: "🚀Rocket", spaceId: spaceZ.id, kind: "article" as const },
+      { title: "\uE000PUA", spaceId: spaceZ.id, kind: "article" as const },
+      { title: "élan", spaceId: spaceA.id, kind: "clip" as const },
+      { title: "Éclair", spaceId: spaceZ.id, kind: "article" as const },
+      { title: "Banana", spaceId: spaceA.id, kind: "outline" as const },
+      { title: "apple", spaceId: spaceZ.id, kind: "article" as const },
+      { title: "", spaceId: spaceA.id, kind: "article" as const },
+    ];
+    for (const item of createdDocs) {
+      await sdk.documents.create({ ...item, tags: ["sort-fp210"], contentMarkdown: "sort test body" });
+    }
+    const extraTitles = Array.from({ length: 145 }, (_, i) => `z_pad_${String(145 - i).padStart(3, "0")}`);
+    for (const title of extraTitles) {
+      await sdk.documents.create({
+        spaceId: spaceZ.id,
+        kind: "article",
+        title,
+        tags: ["sort-fp210"],
+        contentMarkdown: "pad",
+      });
+    }
+
+    const titlePage1Res = await fetch(`${baseUrl}/api/v1/documents?tag=sort-fp210&sortBy=title&sortDir=asc&limit=7`);
+    expect(titlePage1Res.status).toBe(200);
+    const titlePage1 = (await titlePage1Res.json()) as {
+      documents: { title: string }[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    };
+    expect(titlePage1.hasMore).toBe(true);
+    expect(titlePage1.nextCursor).toBeTruthy();
+    // ASCII "z_pad_*" (0x7a) sorts strictly before non-ASCII "Éclair" (U+00C9) under UTF-8 BINARY collation.
+    expect(titlePage1.documents.map((d) => d.title)).toEqual([
+      "",
+      "apple",
+      "Banana",
+      "z_pad_001",
+      "z_pad_002",
+      "z_pad_003",
+      "z_pad_004",
+    ]);
+
+    const allSortedTitles: string[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const qs = new URLSearchParams({ tag: "sort-fp210", sortBy: "title", sortDir: "asc", limit: "60" });
+      if (cursor) qs.set("cursor", cursor);
+      const res = await fetch(`${baseUrl}/api/v1/documents?${qs.toString()}`);
+      expect(res.status).toBe(200);
+      const page = (await res.json()) as {
+        documents: { title: string }[];
+        hasMore: boolean;
+        nextCursor: string | null;
+      };
+      allSortedTitles.push(...page.documents.map((d) => d.title));
+      if (!page.hasMore) break;
+      cursor = page.nextCursor;
+      expect(cursor).toBeTruthy();
+    }
+    expect(allSortedTitles).toHaveLength(152);
+    expect(allSortedTitles.slice(0, 3)).toEqual(["", "apple", "Banana"]);
+    expect(allSortedTitles.slice(-4)).toEqual(["Éclair", "élan", "\uE000PUA", "🚀Rocket"]);
+
+    // Cross-sort cursor rejection: using title/asc cursor with sortBy=space&sortDir=desc must 400.
+    const crossSortRes = await fetch(
+      `${baseUrl}/api/v1/documents?tag=sort-fp210&sortBy=space&sortDir=desc&limit=7&cursor=${encodeURIComponent(titlePage1.nextCursor!)}`,
+    );
+    expect(crossSortRes.status).toBe(400);
+
+    // Space sort ASC places Alpha Space docs before Zeta Space docs
+    const spaceRes = await fetch(`${baseUrl}/api/v1/documents?tag=sort-fp210&sortBy=space&sortDir=asc&limit=10`);
+    expect(spaceRes.status).toBe(200);
+    const spaceJson = (await spaceRes.json()) as { documents: { spaceId: string }[] };
+    const firstAlpha = spaceJson.documents.findIndex((d) => d.spaceId === spaceA.id);
+    const firstZeta = spaceJson.documents.findIndex((d) => d.spaceId === spaceZ.id);
+    expect(firstAlpha).toBeGreaterThanOrEqual(0);
+    if (firstZeta >= 0) expect(firstAlpha).toBeLessThan(firstZeta);
+  });
 });

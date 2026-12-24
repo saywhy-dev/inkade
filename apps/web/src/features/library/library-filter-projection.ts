@@ -1,9 +1,11 @@
-import type {
-  DocumentId,
-  DocumentKind,
-  DocumentSummary,
-  SortDirection,
-  SpaceId,
+import {
+  LIBRARY_PROJECTION_SORT_FIELDS,
+  SORT_DIRECTIONS,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentSummary,
+  type SortDirection,
+  type SpaceId,
 } from "@inkade/core";
 import type { ListDocumentsParams } from "@inkade/sdk";
 import { useMemo } from "react";
@@ -20,10 +22,15 @@ function buildLibraryServerFilter(params: {
   readonly pinnedOnly: boolean;
   readonly unreadOnly: boolean;
   readonly debouncedSearchText: string;
+  readonly sortBy: DocumentSortField;
+  readonly sortDir: SortDirection;
 }): ListDocumentsParams {
   const canPushSpaceId =
     Boolean(params.spaceFilterId) &&
     (!params.matchingSpaceIds || params.matchingSpaceIds.size <= 1);
+  const isDefaultSort =
+    params.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt &&
+    params.sortDir === SORT_DIRECTIONS.byKey.Desc;
   return {
     ...(canPushSpaceId && params.spaceFilterId ? { spaceId: params.spaceFilterId } : {}),
     ...(params.kindFilter !== "all" ? { kind: params.kindFilter } : {}),
@@ -31,6 +38,7 @@ function buildLibraryServerFilter(params: {
     ...(params.pinnedOnly ? { pinnedOnly: true } : {}),
     ...(params.unreadOnly ? { unreadOnly: true } : {}),
     ...(params.debouncedSearchText ? { q: params.debouncedSearchText } : {}),
+    ...(!isDefaultSort ? { sortBy: params.sortBy, sortDir: params.sortDir } : {}),
   };
 }
 
@@ -39,8 +47,10 @@ export function useLibraryServerFilter(params: {
   readonly singles: LibraryFilterSingles;
   readonly matchingSpaceIds: ReadonlySet<SpaceId> | null;
   readonly debouncedSearchText: string;
+  readonly sortBy: DocumentSortField;
+  readonly sortDir: SortDirection;
 }) {
-  const { singles, matchingSpaceIds, debouncedSearchText } = params;
+  const { singles, matchingSpaceIds, debouncedSearchText, sortBy, sortDir } = params;
   const serverFilter = useMemo(
     () =>
       buildLibraryServerFilter({
@@ -51,6 +61,8 @@ export function useLibraryServerFilter(params: {
         pinnedOnly: singles.pinnedOnly,
         unreadOnly: singles.unreadOnly,
         debouncedSearchText,
+        sortBy,
+        sortDir,
       }),
     [
       debouncedSearchText,
@@ -60,6 +72,8 @@ export function useLibraryServerFilter(params: {
       singles.spaceFilterId,
       singles.tagFilter,
       singles.unreadOnly,
+      sortBy,
+      sortDir,
     ],
   );
   const hasServerFilterActive = Boolean(

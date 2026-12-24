@@ -484,4 +484,40 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     const sitesRemaining = await adminSdk.publicSites.list();
     expect(sitesRemaining).toHaveLength(0);
   });
+
+  test("F-P1-08 bounds semantic edges on 80 dense tied docs (degree <= 12, total <= 2000, deterministic)", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const sharedBody =
+      "Dense semantic graph clustering benchmark identical corpus vector similarity budget test.";
+
+    const createdIds: string[] = [];
+    for (let i = 0; i < 80; i += 1) {
+      const doc = await adminSdk.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: `Dense Peer ${String(i).padStart(2, "0")}`,
+        contentMarkdown: sharedBody,
+      });
+      createdIds.push(doc.id);
+      const full = await instance.kernel.proseTree.getDocumentById(doc.workspaceId, doc.id);
+      if (full) await instance.services.semanticSearch.indexDocument(full);
+    }
+
+    const first = await adminSdk.workspace.graph({ semanticThreshold: 0.1, includeSemantic: true });
+    const second = await adminSdk.workspace.graph({ semanticThreshold: 0.1, includeSemantic: true });
+
+    const semanticEdges = first.edges.filter((e) => e.kind === "semantic");
+    expect(semanticEdges.length).toBeGreaterThan(0);
+    expect(semanticEdges.length).toBeLessThanOrEqual(2_000);
+    const degreeByNode = new Map<string, number>();
+    for (const edge of semanticEdges) {
+      degreeByNode.set(edge.source, (degreeByNode.get(edge.source) ?? 0) + 1);
+      degreeByNode.set(edge.target, (degreeByNode.get(edge.target) ?? 0) + 1);
+    }
+    for (const degree of degreeByNode.values()) {
+      expect(degree).toBeLessThanOrEqual(12);
+    }
+    expect(second.edges).toEqual(first.edges);
+  });
 });

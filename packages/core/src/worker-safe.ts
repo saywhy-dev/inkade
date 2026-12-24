@@ -11,6 +11,7 @@ export { assertNever } from "./domain-literals.ts";
 export { ignoreExpectedError } from "./errors.ts";
 export { CJK_CHAR_REGEX } from "./text.ts";
 export {
+  FTS_TOKENIZER_VERSION,
   buildFtsQueryPlan,
   tokenizeForFtsIndex,
   type FtsQueryPlan,

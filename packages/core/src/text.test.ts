@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
+import { computeReadingStats, stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 
 describe("text.ts excerpt stripping", () => {
   it("preserves math and comparison operators alongside real markdown syntax", () => {
@@ -45,5 +45,29 @@ describe("text.ts excerpt stripping", () => {
 
     const backtickInfo = ["```ts `meta`", "# OutsideFence", "**text**"].join("\n");
     expect(stripMarkdownToPlainText(backtickInfo)).toBe("ts meta OutsideFence text");
+  });
+
+  it("computeReadingStats counts mixed CJK, Latin, unicode whitespace, and strips code fences accurately", () => {
+    const sample = "# 标题\u3000hello你好world!\n```ts\nconst ignored = 1;\n```\n`inline` foo\u00a0bar\t汉字 🚀";
+    // CJK: 标,题,你,好,汉,字 = 6; Latin/other runs: hello, world, foo, bar, 🚀 = 5
+    expect(computeReadingStats(sample)).toEqual({
+      words: 11,
+      cjkChars: 6,
+      latinWords: 5,
+      readingMinutes: 1,
+    });
+    expect(computeReadingStats("   \n\t ")).toEqual({
+      words: 0,
+      cjkChars: 0,
+      latinWords: 0,
+      readingMinutes: 0,
+    });
+    const big = "汉".repeat(500_000);
+    expect(computeReadingStats(big)).toEqual({
+      words: 500_000,
+      cjkChars: 500_000,
+      latinWords: 0,
+      readingMinutes: Math.ceil(500_000 / 260),
+    });
   });
 });

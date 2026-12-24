@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import {
   asDocumentId,
   asSpaceId,
@@ -13,8 +13,9 @@ import {
   type UserId,
   type WorkspaceId,
   CORE_ENTITY_TYPES,
+  LIBRARY_PROJECTION_SORT_FIELDS,
 } from "@inkade/core";
-import { documents } from "../../../../schema/sqlite.ts";
+import { documents, spaces } from "../../../../schema/sqlite.ts";
 import type {
   CreateDocumentOptions,
   DocumentIndexFreshnessMeta,
@@ -84,9 +85,13 @@ export class DocumentOps {
       let query = this.ctx.db
         .select(DOCUMENT_SUMMARY_COLUMNS)
         .from(documents)
-        .where(and(...conditions))
-        .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
+      if (options?.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space) {
+        query = query.leftJoin(spaces, eq(spaces.id, documents.spaceId));
+      }
+      query = query
+        .where(and(...conditions))
+        .orderBy(...buildDocumentListOrder(options));
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100);
       }
@@ -117,11 +122,15 @@ export class DocumentOps {
       if (!conditions) return [];
       if (keysetPredicate) conditions.push(keysetPredicate);
       let query = this.ctx.db
-        .select()
+        .select(getTableColumns(documents))
         .from(documents)
-        .where(and(...conditions))
-        .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
+      if (options?.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space) {
+        query = query.leftJoin(spaces, eq(spaces.id, documents.spaceId));
+      }
+      query = query
+        .where(and(...conditions))
+        .orderBy(...buildDocumentListOrder(options));
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100);
       }

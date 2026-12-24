@@ -137,4 +137,40 @@ describe("P1-10 task query spec", () => {
     expect(matchesTaskQuerySpec(unschedWithDue, allSpec)).toBe(true);
     expect(matchesTaskQuerySpec(schedTask, allSpec)).toBe(true);
   });
+
+  test("F-P2-09 normalizes positive status=all and open+completed while keeping is_not all fail-closed", () => {
+    const openTask = { ...baseTask, completedAt: null, canceledAt: null };
+    const doneTask = { ...baseTask, completedAt: "2026-12-06T00:00:00.000Z" };
+
+    for (const values of [["all"], ["open", "all"], ["open", "completed"]] as const) {
+      const spec = buildTaskQuerySpec({
+        filterRules: encodeFilterRulesToParam([
+          { dimId: "status", operator: values.length === 1 ? "is" : "is_any_of", values: [...values] },
+        ]),
+        includeCompleted: false,
+      });
+      expect(spec.includeCompleted).toBe(true);
+      expect(matchesTaskQuerySpec(openTask, spec)).toBe(true);
+      expect(matchesTaskQuerySpec(doneTask, spec)).toBe(true);
+    }
+
+    const negAll = buildTaskQuerySpec({
+      filterRules: encodeFilterRulesToParam([
+        { dimId: "status", operator: "is_not", values: ["all"] },
+      ]),
+      includeCompleted: true,
+    });
+    expect(matchesTaskQuerySpec(openTask, negAll)).toBe(false);
+    expect(matchesTaskQuerySpec(doneTask, negAll)).toBe(false);
+  });
+
+  test("F-P2-11 trashedOnly takes precedence over includeTrashed", () => {
+    const activeTask = { ...baseTask, trashedAt: null };
+    const trashedTask = { ...baseTask, trashedAt: "2026-12-06T00:00:00.000Z" };
+    const spec = buildTaskQuerySpec({ trashedOnly: true, includeTrashed: false });
+    expect(spec.trashedOnly).toBe(true);
+    expect(spec.includeTrashed).toBe(true);
+    expect(matchesTaskQuerySpec(activeTask, spec)).toBe(false);
+    expect(matchesTaskQuerySpec(trashedTask, spec)).toBe(true);
+  });
 });

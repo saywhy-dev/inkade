@@ -56,12 +56,15 @@ export type UnifiedSearchQueryFilter = Omit<
 export type ThreadBindingListFilter = ThreadBindingsListQuery;
 
 export type TaskListFilter = ClientQueryInput<
-  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "limit">
+  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "trashedOnly" | "limit">
 > & {
   readonly includeCompleted?: boolean | undefined;
   readonly includeTrashed?: boolean | undefined;
+  readonly trashedOnly?: boolean | undefined;
   readonly limit?: number | undefined;
 };
+
+export type TaskStatsFilter = Omit<TaskListFilter, "cursor" | "limit">;
 
 export type ProjectListFilter = ProjectsListQuery;
 
@@ -183,6 +186,7 @@ export const inkadeQueryKeys = {
     queryCollectionKey("thread-conflicts", { targetType, targetId }),
   tasksPrefix: () => queryCollectionKey("tasks"),
   tasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter),
+  taskStats: (filter: TaskStatsFilter = {}) => queryCollectionKey("tasks", "stats", filter),
   infiniteTasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter, "infinite"),
   taskPrefix: () => queryCollectionKey("task"),
   task: (taskId: TaskId) => queryCollectionKey("task", taskId),

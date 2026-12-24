@@ -48,6 +48,7 @@ export interface TaskQuerySpecInput {
   readonly q?: string | null | undefined;
   readonly includeCompleted?: boolean | null | undefined;
   readonly includeTrashed?: boolean | null | undefined;
+  readonly trashedOnly?: boolean | null | undefined;
 }
 
 /** Canonical task query: every filter is resolved before SQL/replica pagination and counting. */
@@ -56,6 +57,7 @@ export interface TaskQuerySpec {
   readonly rules: readonly CanonicalFilterRule[];
   readonly includeCompleted: boolean;
   readonly includeTrashed: boolean;
+  readonly trashedOnly: boolean;
   readonly today: string | null;
   readonly statusCategory: WorkflowStateCategory | null;
   readonly milestoneId: string | null;
@@ -112,18 +114,45 @@ function collectScalarRules(input: TaskQuerySpecInput): CanonicalFilterRule[] {
   return rules;
 }
 
+function normalizeTaskStatusAllRule(rules: readonly CanonicalFilterRule[]): {
+  readonly rules: CanonicalFilterRule[];
+  readonly impliesIncludeCompleted: boolean;
+} {
+  let impliesIncludeCompleted = false;
+  const nextRules: CanonicalFilterRule[] = [];
+  for (const rule of rules) {
+    const isPositiveStatus =
+      rule.dimId === "status" &&
+      (rule.operator === FILTER_RULE_OPERATORS.byKey.Is ||
+        rule.operator === FILTER_RULE_OPERATORS.byKey.IsAnyOf);
+    const matchesAll =
+      isPositiveStatus &&
+      (rule.values.includes("all") ||
+        (rule.values.includes("open") && rule.values.includes("completed")));
+    if (matchesAll) {
+      impliesIncludeCompleted = true;
+      continue;
+    }
+    nextRules.push(rule);
+  }
+  return { rules: nextRules, impliesIncludeCompleted };
+}
+
 /** Normalizes scalar task filters and encoded canonical rules into a single executable spec. */
 export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
   const decoded = decodeFilterRulesFromParam(input.filterRules);
-  const rules = normalizeFilterRules([...decoded, ...collectScalarRules(input)]).filter((rule) =>
+  const rawRules = normalizeFilterRules([...decoded, ...collectScalarRules(input)]).filter((rule) =>
     TASK_FILTER_RULE_DIMENSIONS.is(rule.dimId),
   );
+  const { rules, impliesIncludeCompleted } = normalizeTaskStatusAllRule(rawRules);
+  const trashedOnly = input.trashedOnly === true;
   const q = typeof input.q === "string" ? input.q.trim().toLowerCase() : "";
   return {
     q: q || null,
     rules,
-    includeCompleted: input.includeCompleted === true,
-    includeTrashed: input.includeTrashed === true,
+    includeCompleted: input.includeCompleted === true || impliesIncludeCompleted,
+    includeTrashed: input.includeTrashed === true || trashedOnly,
+    trashedOnly,
     today: typeof input.today === "string" && input.today.length > 0 ? input.today : null,
     statusCategory: input.statusCategory ?? null,
     milestoneId: nonEmpty(input.milestoneId),
@@ -258,6 +287,13 @@ function matchesRule(
   actualValues: readonly string[],
   dateContext: DateRuleContext,
 ): boolean {
+  if (
+    rule.dimId === "status" &&
+    rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot &&
+    rule.values.includes("all")
+  ) {
+    return false;
+  }
   const matched = rule.values.some((value) => valueMatches(rule, actualValues, value, dateContext));
   return rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot ? !matched : matched;
 }
@@ -314,7 +350,11 @@ export function matchesTaskQuerySpec(
   spec: TaskQuerySpec,
   context: TaskQueryMatchContext = {},
 ): boolean {
-  if (!spec.includeTrashed && task.trashedAt) return false;
+  if (spec.trashedOnly) {
+    if (!task.trashedAt) return false;
+  } else if (!spec.includeTrashed && task.trashedAt) {
+    return false;
+  }
   if (!shouldIncludeCompletedTasks(spec) && taskStatusValue(task, context) === "completed") {
     return false;
   }

@@ -15,10 +15,12 @@ import type {
   EntityTypePattern,
   ExecutionMode,
   InboxFeedKind,
+  LibraryProjectionSortField,
   OutlineNode,
   OutlineNodeId,
   ParsedMarkdownDocument,
   RevisionId,
+  SortDirection,
   SpaceId,
   UserId,
   WorkspaceId,
@@ -53,6 +55,8 @@ export interface ListDocumentsOptions {
   readonly unreadOnly?: boolean | undefined;
   readonly captureSource?: CaptureSource | undefined;
   readonly captureOriginGroup?: CaptureOriginGroup | undefined;
+  readonly sortBy?: LibraryProjectionSortField | undefined;
+  readonly sortDir?: SortDirection | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | null | undefined;
 }

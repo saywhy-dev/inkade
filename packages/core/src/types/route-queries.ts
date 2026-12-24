@@ -47,7 +47,9 @@ import {
   adeThreadStatusSchema,
   COMMENT_STATUS_FILTERS,
   documentKindSchema,
+  sortDirectionSchema,
 } from "./common.ts";
+import { LIBRARY_PROJECTION_SORT_FIELDS } from "../projections/library-projection.ts";
 import { BRIDGE_SESSION_STATUSES } from "../wake.ts";
 import { objectBlobRoleSchema, openEntityTypeSchema } from "../open-objects/types.ts";
 import { projectStatusSchema } from "./project.ts";
@@ -88,6 +90,8 @@ export const listDocumentsQuerySchema = z
     unreadOnly: httpQueryBooleanSchema.optional(),
     captureSource: z.enum(CAPTURE_SOURCES.values).optional(),
     captureOriginGroup: z.enum(CAPTURE_ORIGIN_GROUPS.values).optional(),
+    sortBy: z.enum(LIBRARY_PROJECTION_SORT_FIELDS.values).optional(),
+    sortDir: sortDirectionSchema.optional(),
     q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
     cursor: z.string().trim().min(1).max(1024).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),

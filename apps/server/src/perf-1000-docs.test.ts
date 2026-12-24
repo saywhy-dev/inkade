@@ -289,9 +289,11 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
     }
 
     const warmStats = summarizeLatencies(warmSamples);
+    const graphJsonBytes = Buffer.byteLength(JSON.stringify(coldGraph), "utf8");
     console.info(
-      `[BENCH-3 graph-1000] nodes=${coldGraph.nodes.length} edges=${coldGraph.edges.length} coldMs=${coldMs.toFixed(2)} warmP50Ms=${warmStats.p50Ms} warmP95Ms=${warmStats.p95Ms}`,
+      `[BENCH-3 graph-1000] nodes=${coldGraph.nodes.length} edges=${coldGraph.edges.length} jsonBytes=${graphJsonBytes} coldMs=${coldMs.toFixed(2)} warmP50Ms=${warmStats.p50Ms} warmP95Ms=${warmStats.p95Ms}`,
     );
+    expect(graphJsonBytes).toBeLessThan(2 * 1024 * 1024);
     expect(warmStats.p50Ms).toBeLessThan(coldMs);
     expect(warmStats.p50Ms).toBeLessThan(40);
     expect(warmStats.p95Ms).toBeLessThan(40);

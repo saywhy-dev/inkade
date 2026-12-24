@@ -263,4 +263,21 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       { seed: 7, numRuns: 15 },
     );
   });
+
+  test("F-P1-19 parses oversized frontmatter docs without top-level headings in bounded chunks", () => {
+    const body = Array.from(
+      { length: 2_600 },
+      (_, i) => `Line ${i}: note [ref-${i}] stays balanced across chunk splits.`,
+    ).join("\n\n");
+    const doc = `---\ntitle: Oversized Frontmatter\n---\n\n${body}\n\nFINAL_BRACKET_TAIL`;
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const parsed = parseDocumentOnce(doc);
+    expect(parsed.plainText).toContain("FINAL_BRACKET_TAIL");
+    expect(parsed.plainText).not.toContain("Oversized Frontmatter");
+    expect(parsed.excerpt.length).toBeGreaterThan(0);
+    expect(parsed.excerpt.length).toBeLessThanOrEqual(200);
+    expect(markdownToPlainText(doc)).toBe(parsed.plainText);
+    expect(extractExcerpt(doc)).toBe(parsed.excerpt);
+  });
 });

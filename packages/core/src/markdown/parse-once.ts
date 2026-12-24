@@ -164,8 +164,17 @@ export function markdownToPlainText(
 ): string {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
   if (!safeMarkdown.trim()) return "";
-  const tree = parseAst(safeMarkdown);
   const segments: string[] = [];
+  const ranges = resolveBoundedMarkdownRanges(safeMarkdown);
+  if (ranges) {
+    for (const range of ranges) {
+      const slice = safeMarkdown.slice(range.start, range.end);
+      const tree = parseAst(slice);
+      collectPlainSegments(tree, segments, options, slice);
+    }
+    return finalizePlainTextSegments(segments);
+  }
+  const tree = parseAst(safeMarkdown);
   collectPlainSegments(tree, segments, options, safeMarkdown);
 
   return finalizePlainTextSegments(segments);
@@ -177,8 +186,18 @@ export function markdownToPlainText(
 export function extractExcerpt(markdown: string, maxLength = 200): string {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
   if (!safeMarkdown.trim()) return "";
-  const tree = parseAst(safeMarkdown);
   const segments: string[] = [];
+  const ranges = resolveBoundedMarkdownRanges(safeMarkdown);
+  if (ranges) {
+    for (const range of ranges) {
+      const slice = safeMarkdown.slice(range.start, range.end);
+      const tree = parseAst(slice);
+      collectPlainSegments(tree, segments, { skipCodeBlocks: true }, slice);
+      if (segments.join(" ").length > Math.max(2_048, maxLength * 8)) break;
+    }
+    return finalizeExcerptSegments(segments, maxLength);
+  }
+  const tree = parseAst(safeMarkdown);
   collectPlainSegments(tree, segments, { skipCodeBlocks: true }, safeMarkdown);
   return finalizeExcerptSegments(segments, maxLength);
 }
@@ -331,6 +350,78 @@ const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
 export interface MarkdownChunkRange {
   readonly start: number;
   readonly end: number;
+}
+
+function findFrontmatterBodyStart(markdown: string): number {
+  if (!FRONTMATTER_START_RE.test(markdown)) return 0;
+  const firstNl = markdown.indexOf("\n");
+  if (firstNl < 0) return 0;
+  let pos = firstNl + 1;
+  while (pos < markdown.length) {
+    const nl = markdown.indexOf("\n", pos);
+    const lineEnd = nl >= 0 ? nl : markdown.length;
+    const rawLine = markdown.slice(pos, lineEnd);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (line === "---" || line === "...") {
+      return nl >= 0 ? nl + 1 : markdown.length;
+    }
+    if (nl < 0) break;
+    pos = nl + 1;
+  }
+  return 0;
+}
+
+function findSafeLineChunkEnd(markdown: string, start: number, targetChars: number): number {
+  const hardEnd = Math.min(markdown.length, start + targetChars);
+  if (hardEnd >= markdown.length) return markdown.length;
+  const searchFloor = Math.max(start + Math.floor(targetChars * 0.5), start + 1);
+  const blankIdx = markdown.lastIndexOf("\n\n", hardEnd);
+  if (blankIdx >= searchFloor) return blankIdx + 2;
+  const nlIdx = markdown.lastIndexOf("\n", hardEnd);
+  if (nlIdx >= searchFloor) return nlIdx + 1;
+  // Fall back to a whitespace boundary before hard-cutting so identifiers spanning ~64 KiB stay intact.
+  const spaceIdx = markdown.lastIndexOf(" ", hardEnd);
+  const tabIdx = markdown.lastIndexOf("\t", hardEnd);
+  const wsIdx = Math.max(spaceIdx, tabIdx);
+  if (wsIdx >= start) return wsIdx + 1;
+  let safeEnd = hardEnd;
+  const lastCode = markdown.charCodeAt(safeEnd - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    safeEnd -= 1;
+  }
+  return Math.max(start + 1, safeEnd);
+}
+
+/**
+ * Splits oversized Markdown (> 128 KiB) lacking top-level heading split points into ~64 KiB
+ * ranges after stripping any leading YAML frontmatter, keeping remark AST memory bounded.
+ */
+export function splitOversizedMarkdownForParse(markdown: string): MarkdownChunkRange[] | null {
+  if (markdown.length <= LARGE_STRUCTURED_MARKDOWN_MIN_CHARS) return null;
+  const bodyStart = findFrontmatterBodyStart(markdown);
+  const body = bodyStart > 0 ? markdown.slice(bodyStart) : markdown;
+  const headingSplits = bodyStart > 0 ? splitLargeMarkdownAtTopLevelHeadings(body) : null;
+  if (headingSplits) {
+    return headingSplits.map((r) => ({ start: bodyStart + r.start, end: bodyStart + r.end }));
+  }
+  const ranges: MarkdownChunkRange[] = [];
+  let cursor = bodyStart;
+  while (cursor < markdown.length) {
+    const end = findSafeLineChunkEnd(markdown, cursor, HEADING_SPLIT_TARGET_CHARS);
+    if (end > cursor) {
+      ranges.push({ start: cursor, end });
+    }
+    if (end <= cursor) break;
+    cursor = end;
+  }
+  return ranges.length > 0 ? ranges : null;
+}
+
+function resolveBoundedMarkdownRanges(markdown: string): MarkdownChunkRange[] | null {
+  return (
+    splitLargeMarkdownAtTopLevelHeadings(markdown) ??
+    splitOversizedMarkdownForParse(markdown)
+  );
 }
 
 /**
@@ -561,9 +652,9 @@ export function parseDocumentOnce(
     return parsePlainProseDocument(safeMarkdown, maxLength);
   }
 
-  const headingChunks = splitLargeMarkdownAtTopLevelHeadings(safeMarkdown);
-  if (headingChunks) {
-    return parseChunkedStructuredDocument(safeMarkdown, headingChunks, maxLength);
+  const chunkRanges = resolveBoundedMarkdownRanges(safeMarkdown);
+  if (chunkRanges) {
+    return parseChunkedStructuredDocument(safeMarkdown, chunkRanges, maxLength);
   }
 
   const tree = parseAst(safeMarkdown);

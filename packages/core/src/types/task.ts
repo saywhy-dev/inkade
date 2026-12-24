@@ -326,6 +326,7 @@ export const listTasksQuerySchema = z.object({
   dueDate: dailyDateSchema.optional(),
   includeCompleted: z.coerce.boolean().default(false),
   includeTrashed: z.coerce.boolean().default(false),
+  trashedOnly: z.coerce.boolean().default(false),
   q: z.string().trim().max(300).optional(),
   /** Encoded canonical rules (`encodeFilterRulesToParam`) applied before pagination/counting. */
   filterRules: z.string().trim().max(16_384).optional(),

@@ -10,6 +10,7 @@ import {
   asWorkspaceId,
   computeGuidanceContentHash,
   createId,
+  encodeFilterRulesToParam,
   ID_PREFIXES,
   InkadeError,
   type TaskId,
@@ -1825,6 +1826,70 @@ describe("TaskReminderRepo, FocusSessionRepo & TaskAssignmentRepo", () => {
       expect(cleared.durationMin).toBeNull();
       expect(cleared.dueDate).toBe("2026-12-31");
       expect(cleared.dueTimeMin).toBe(1080);
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  it("F-P1-07 removes 500-row truncations for tag filterRules and keyword OR search (title/description/project/tag)", async () => {
+    const env = setupWorkItemsEnv();
+    try {
+      const { spaceA } = await seedTwoSpaces(env);
+      const projApollo = await env.projectRepo.createProject(env.wsId, {
+        spaceId: spaceA.id,
+        slug: "apollo-proj",
+        keyPrefix: "APL",
+        name: "ApolloHorizonProject",
+      });
+      await env.workflowRepo.ensureWorkspaceDefaultStates(env.wsId);
+
+      // Seed 510 matching tasks across tag, description, and project (>500 old cap).
+      for (let i = 0; i < 510; i += 1) {
+        await env.taskRepo.createTask(env.wsId, {
+          spaceId: spaceA.id,
+          projectId: projApollo.id,
+          title: `Bulk item ${String(i).padStart(3, "0")}`,
+          descriptionMarkdown: "Contains shared_desc_needle_510 in markdown body",
+          tags: ["mass-tag"],
+          parseQuickSyntax: false,
+        });
+      }
+      const titleOnly = await env.taskRepo.createTask(env.wsId, {
+        spaceId: spaceA.id,
+        title: "Pure ApolloHorizonProject title only",
+        parseQuickSyntax: false,
+      });
+
+      const byTagRule = await env.taskRepo.listTasks(env.wsId, {
+        filterRules: encodeFilterRulesToParam([{ dimId: "tag", operator: "is", values: ["mass-tag"] }]),
+        limit: 50,
+      });
+      expect(byTagRule.total).toBe(510);
+
+      const byDesc = await env.taskRepo.listTasks(env.wsId, {
+        q: "shared_desc_needle_510",
+        limit: 50,
+      });
+      expect(byDesc.total).toBe(510);
+
+      // OR semantics: matches both 510 project-linked tasks AND the untagged title-only task.
+      const byProjectOrTitle = await env.taskRepo.listTasks(env.wsId, {
+        q: "ApolloHorizonProject",
+        limit: 50,
+      });
+      expect(byProjectOrTitle.total).toBe(511);
+
+      const byTagOrTitle = await env.taskRepo.listTasks(env.wsId, {
+        q: "mass-tag",
+        limit: 50,
+      });
+      expect(byTagOrTitle.total).toBe(510);
+
+      const titleMatch = await env.taskRepo.listTasks(env.wsId, {
+        q: "Pure ApolloHorizonProject title only",
+        limit: 20,
+      });
+      expect(titleMatch.tasks.map((t) => t.id)).toEqual([titleOnly.id]);
     } finally {
       env.sqlite.close();
     }

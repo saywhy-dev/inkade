@@ -71,7 +71,22 @@ function makeBulkClient(tasks: readonly TaskRecord[], space: ReturnType<typeof m
     } else if (url.includes("/api/v1/spaces")) payload = { spaces: [space] };
     else if (url.includes("/api/v1/projects")) payload = { projects: [] };
     else if (url.includes("/workflow-states")) payload = { states: [wf] };
-    else if (url.includes("/api/v1/tasks")) payload = { tasks, total: tasks.length, hasMore: false };
+    else if (url.includes("/api/v1/tasks/stats")) {
+      const open = tasks.filter((t) => !t.completedAt && !t.canceledAt && !t.trashedAt).length;
+      const completed = tasks.filter((t) => Boolean(t.completedAt || t.canceledAt) && !t.trashedAt).length;
+      payload = {
+        stats: {
+          open,
+          completed,
+          total: open + completed,
+          completionPercent: open + completed > 0 ? Math.round((completed / (open + completed)) * 100) : 0,
+          today: 0,
+          overdue: 0,
+          anytime: open,
+          ade: 0,
+        },
+      };
+    } else if (url.includes("/api/v1/tasks")) payload = { tasks, total: tasks.length, hasMore: false };
     else if (url.includes("/api/v1/documents")) payload = { documents: [], total: 0, hasMore: false };
     else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [] };
     else if (url.includes("/thread-bindings")) payload = { bindings: [] };

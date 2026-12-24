@@ -1,5 +1,10 @@
 import type { Database } from "bun:sqlite";
-import { seedDefaultWorkspace, type InkadeDbKernel, type SeedMode } from "@inkade/db";
+import {
+  ensureSearchFtsTokenizerVersionSync,
+  seedDefaultWorkspace,
+  type InkadeDbKernel,
+  type SeedMode,
+} from "@inkade/db";
 import type { DrainableCommandPipeline } from "./application/command-pipeline.ts";
 import { closeOwnedSqliteCleanly } from "./application/sqlite-close.ts";
 import {
@@ -196,6 +201,8 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     }
     if (closed) return;
     await seedDefaultWorkspace(kernel, { mode: seedMode });
+    if (closed) return;
+    ensureSearchFtsTokenizerVersionSync(sqlite);
     if (closed) return;
     await runStartupMaintenance();
     if (!closed) {

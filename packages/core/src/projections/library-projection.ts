@@ -1,15 +1,170 @@
-import { isSystemInternalDocument, resolveDocumentDisplayTitle } from "../document-text.ts";
+import { isSystemInternalDocument } from "../document-text.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 import { SORT_DIRECTIONS } from "../domain-constants-pure.ts";
 import type { SpaceId } from "../ids-pure.ts";
 import type {
   DocumentKind,
   DocumentSummary,
-  LibrarySortField,
   SortDirection,
   Space,
 } from "../types/index.ts";
 
-export type LibraryProjectionSortField = LibrarySortField | "space";
+export const LIBRARY_PROJECTION_SORT_FIELDS = /*#__PURE__*/ defineLiteralSet([
+  "updatedAt",
+  "createdAt",
+  "title",
+  "kind",
+  "space",
+]);
+
+export type LibraryProjectionSortField =
+  (typeof LIBRARY_PROJECTION_SORT_FIELDS.values)[number];
+
+export interface LibraryCursorSortEntry {
+  readonly field: string;
+  readonly dir: SortDirection;
+}
+
+/**
+ * ASCII-only lowercase fold matching SQLite `LOWER()` identically so SQL, replica, and Web
+ * sorting stay in lockstep for non-ASCII letters (`É`/`é`, `Ä`/`ä`) and Emoji.
+ */
+export function foldAsciiLower(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    out += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : (value[i] ?? "");
+  }
+  return out;
+}
+
+/**
+ * Compares two strings by Unicode code point order (isomorphic to SQLite UTF-8 BINARY collation,
+ * avoiding UTF-16 surrogate inversion on supplementary plane Emoji vs `U+E000..U+FFFF`).
+ */
+export function compareCodePointsAsc(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const cpA = a.codePointAt(i) ?? 0;
+    const cpB = b.codePointAt(j) ?? 0;
+    if (cpA !== cpB) return cpA < cpB ? -1 : 1;
+    i += cpA > 0xffff ? 2 : 1;
+    j += cpB > 0xffff ? 2 : 1;
+  }
+  return a.length - b.length;
+}
+
+/** Mirrors SQLite `LOWER(TRIM(COALESCE(col, '')))` deterministically without locale folding. */
+export function normalizeLibrarySortText(value: string | null | undefined): string {
+  return foldAsciiLower((value ?? "").replace(/^ +| +$/g, ""));
+}
+
+/** Single-source matrix: only recency sorts float pinned documents first. */
+export function isLibrarySortPinnedFirst(sortBy: LibraryProjectionSortField): boolean {
+  return (
+    sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt ||
+    sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt
+  );
+}
+
+export function resolveLibrarySortSpec(options?: {
+  readonly sortBy?: LibraryProjectionSortField | undefined;
+  readonly sortDir?: SortDirection | undefined;
+  readonly trashedOnly?: boolean | undefined;
+}): {
+  readonly isTrash: boolean;
+  readonly sortBy: LibraryProjectionSortField;
+  readonly sortDir: SortDirection;
+  readonly pinnedFirst: boolean;
+  readonly cursorSort: readonly LibraryCursorSortEntry[];
+} {
+  const isTrash = options?.trashedOnly === true;
+  const sortBy: LibraryProjectionSortField =
+    options?.sortBy ?? LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt;
+  const defaultDir: SortDirection =
+    sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title ||
+    sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Space
+      ? "asc"
+      : "desc";
+  const sortDir: SortDirection = options?.sortDir ?? defaultDir;
+  const pinnedFirst = !isTrash && isLibrarySortPinnedFirst(sortBy);
+
+  if (isTrash) {
+    return {
+      isTrash: true,
+      sortBy,
+      sortDir: SORT_DIRECTIONS.byKey.Desc,
+      pinnedFirst: false,
+      cursorSort: [
+        { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
+        { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
+      ],
+    };
+  }
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    return {
+      isTrash: false,
+      sortBy,
+      sortDir,
+      pinnedFirst,
+      cursorSort: [
+        { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+        { field: "updated_at", dir: sortDir },
+        { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
+      ],
+    };
+  }
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    return {
+      isTrash: false,
+      sortBy,
+      sortDir,
+      pinnedFirst,
+      cursorSort: [
+        { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+        { field: "created_at", dir: sortDir },
+        { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+        { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
+      ],
+    };
+  }
+  return {
+    isTrash: false,
+    sortBy,
+    sortDir,
+    pinnedFirst: false,
+    cursorSort: [
+      { field: sortBy, dir: sortDir },
+      { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+      { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
+    ],
+  };
+}
+
+/** Builds the canonical document cursor key tuple matching `resolveLibrarySortSpec`. */
+export function buildLibraryDocumentCursorKey(
+  doc: Pick<DocumentSummary, "id" | "pinned" | "updatedAt" | "createdAt" | "trashedAt" | "title" | "kind" | "spaceId">,
+  spec: ReturnType<typeof resolveLibrarySortSpec>,
+  spaceNameById?: ReadonlyMap<SpaceId, string>,
+): readonly (string | number)[] {
+  if (spec.isTrash) {
+    return [doc.trashedAt ?? "", doc.id];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    return [doc.pinned ? 1 : 0, doc.updatedAt, doc.id];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    return [doc.pinned ? 1 : 0, doc.createdAt, doc.updatedAt, doc.id];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
+    return [normalizeLibrarySortText(doc.title), doc.updatedAt, doc.id];
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
+    return [doc.kind, doc.updatedAt, doc.id];
+  }
+  return [normalizeLibrarySortText(spaceNameById?.get(doc.spaceId) ?? doc.spaceId), doc.updatedAt, doc.id];
+}
 
 export interface FilterAndSortLibraryDocumentsOptions {
   readonly spaces?: readonly Pick<Space, "id" | "parentId" | "name">[] | undefined;
@@ -142,7 +297,6 @@ function compareLibraryDocs<TDoc extends DocumentSummary>(
   sortBy: LibraryProjectionSortField,
   sortDir: SortDirection,
   pinnedFirst: boolean,
-  untitledFallback: string,
   spaceNameById: ReadonlyMap<SpaceId, string> | undefined,
 ): number {
   if (pinnedFirst && a.pinned !== b.pinned) {
@@ -151,26 +305,27 @@ function compareLibraryDocs<TDoc extends DocumentSummary>(
   const dir = sortDir === SORT_DIRECTIONS.byKey.Asc ? 1 : -1;
   let cmp = 0;
 
-  if (sortBy === "updatedAt") {
+  if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
     cmp = compareIsoTimestamps(a.updatedAt, b.updatedAt);
-  } else if (sortBy === "createdAt") {
+  } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
     cmp = compareIsoTimestamps(a.createdAt, b.createdAt);
-  } else if (sortBy === "title") {
-    const titleA = resolveDocumentDisplayTitle(a, untitledFallback);
-    const titleB = resolveDocumentDisplayTitle(b, untitledFallback);
-    cmp = titleA.localeCompare(titleB, undefined, { sensitivity: "base" });
-  } else if (sortBy === "kind") {
-    cmp = a.kind.localeCompare(b.kind);
+  } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Title) {
+    cmp = compareCodePointsAsc(
+      normalizeLibrarySortText(a.title),
+      normalizeLibrarySortText(b.title),
+    );
+  } else if (sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.Kind) {
+    cmp = compareCodePointsAsc(a.kind, b.kind);
   } else {
-    const sa = spaceNameById?.get(a.spaceId) ?? a.spaceId;
-    const sb = spaceNameById?.get(b.spaceId) ?? b.spaceId;
-    cmp = sa.localeCompare(sb, undefined, { sensitivity: "base" });
+    const sa = normalizeLibrarySortText(spaceNameById?.get(a.spaceId) ?? a.spaceId);
+    const sb = normalizeLibrarySortText(spaceNameById?.get(b.spaceId) ?? b.spaceId);
+    cmp = compareCodePointsAsc(sa, sb);
   }
 
   if (cmp !== 0) return cmp * dir;
   const updatedTie = compareIsoTimestamps(b.updatedAt, a.updatedAt);
   if (updatedTie !== 0) return updatedTie;
-  return compareLexicalAsc(a.id, b.id);
+  return compareCodePointsAsc(a.id, b.id);
 }
 
 interface CompiledLibraryFilter {
@@ -219,8 +374,6 @@ export function projectLibraryDocuments<TDoc extends DocumentSummary>(
     unreadOnly: options.unreadOnly === true,
     query: options.query?.trim().toLowerCase() ?? "",
   };
-  const untitledFallback = options.untitledFallback ?? "";
-
   const matched: TDoc[] = [];
   let hiddenEmptyDailyCount = 0;
   let hasEmptyDailyDocs = false;
@@ -251,15 +404,15 @@ export function projectLibraryDocuments<TDoc extends DocumentSummary>(
     return { documents: matched, hiddenEmptyDailyCount, hasEmptyDailyDocs };
   }
 
-  const sortBy = options.sortBy ?? "updatedAt";
-  const defaultDir: SortDirection = sortBy === "title" || sortBy === "space" ? "asc" : "desc";
-  const sortDir = options.sortDir ?? defaultDir;
-  const defaultPinnedFirst = sortBy === "updatedAt" || sortBy === "createdAt";
+  const { sortBy, sortDir, pinnedFirst: defaultPinnedFirst } = resolveLibrarySortSpec({
+    sortBy: options.sortBy,
+    sortDir: options.sortDir,
+  });
   const pinnedFirst = options.pinnedFirst ?? defaultPinnedFirst;
   const spaceNameById = resolveSpaceNameMap(options);
 
   matched.sort((a, b) =>
-    compareLibraryDocs(a, b, sortBy, sortDir, pinnedFirst, untitledFallback, spaceNameById),
+    compareLibraryDocs(a, b, sortBy, sortDir, pinnedFirst, spaceNameById),
   );
 
   return { documents: matched, hiddenEmptyDailyCount, hasEmptyDailyDocs };

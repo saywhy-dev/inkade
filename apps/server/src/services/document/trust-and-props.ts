@@ -1,5 +1,6 @@
 import {
   AUDIT_PRINCIPAL_KINDS,
+  buildLibraryDocumentCursorKey,
   computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
   computeGuidanceContentHash,
@@ -9,6 +10,7 @@ import {
   encodeBoundCursor,
   InkadeError,
   intersectEntityTypePatterns,
+  resolveLibrarySortSpec,
   validatePropertiesAgainstSchema,
   type ActorType,
   type BoundCursorSortEntry,
@@ -21,8 +23,8 @@ import {
   type SpaceId,
   BOUND_CURSOR_DOMAINS,
   CORE_ENTITY_TYPES,
+  LIBRARY_PROJECTION_SORT_FIELDS,
   PROPERTY_SCHEMA_SCOPE_TYPES,
-  SORT_DIRECTIONS,
 } from "@inkade/core";
 import type { ListDocumentsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -93,21 +95,7 @@ export type ListDocumentsServiceOptions = ListDocumentsOptions & {
   readonly trustTier?: ContentTrustTier | undefined;
 };
 
-const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
-const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
-  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
-];
-
-function buildDocumentCursorContext(workspaceId: string, resolved: ListDocumentsOptions): {
-  readonly isTrash: boolean;
-  readonly sort: readonly BoundCursorSortEntry[];
-  readonly fingerprint: string;
-} {
+function buildDocumentCursorContext(workspaceId: string, resolved: ListDocumentsOptions) {
   const scopeHash = computeBoundCursorScopeHash({
     workspaceId,
     spaceIds: resolved.spaceIds,
@@ -116,8 +104,12 @@ function buildDocumentCursorContext(workspaceId: string, resolved: ListDocuments
     allowedTrustTiers: resolved.allowedTrustTiers,
     includeSystem: resolved.includeSystem,
   });
-  const isTrash = resolved.trashedOnly === true;
-  const sort = isTrash ? DOCUMENT_TRASH_SORT : DOCUMENT_REGULAR_SORT;
+  const spec = resolveLibrarySortSpec({
+    sortBy: resolved.sortBy,
+    sortDir: resolved.sortDir,
+    trashedOnly: resolved.trashedOnly,
+  });
+  const sort: readonly BoundCursorSortEntry[] = spec.cursorSort;
   const fingerprint = computeDocumentListFingerprint({
     scopeHash,
     spaceId: resolved.spaceId,
@@ -133,7 +125,7 @@ function buildDocumentCursorContext(workspaceId: string, resolved: ListDocuments
     query: resolved.query,
     sort,
   });
-  return { isTrash, sort, fingerprint };
+  return { spec, sort, fingerprint };
 }
 
 function validateDocumentCursorOrThrow(
@@ -141,26 +133,41 @@ function validateDocumentCursorOrThrow(
   resolved: ListDocumentsOptions,
   cursor: string,
 ): void {
-  const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
+  const { spec, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
   const payload = decodeBoundCursor(cursor, {
     domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
-    keyLength: isTrash ? 2 : 3,
+    keyLength: sort.length,
   });
-  if (isTrash) {
+  if (spec.isTrash) {
     const [trashedAt, id] = payload.key;
     if (typeof trashedAt !== "string" || typeof id !== "string") {
       throw new InkadeError("VALIDATION_ERROR", "Invalid trash document cursor key");
     }
     return;
   }
-  const [pinnedVal, updatedAt, id] = payload.key;
-  if (
-    (pinnedVal !== 0 && pinnedVal !== 1) ||
-    typeof updatedAt !== "string" ||
-    typeof id !== "string"
-  ) {
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.UpdatedAt) {
+    const [pinnedVal, updatedAt, id] = payload.key;
+    if ((pinnedVal !== 0 && pinnedVal !== 1) || typeof updatedAt !== "string" || typeof id !== "string") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    return;
+  }
+  if (spec.sortBy === LIBRARY_PROJECTION_SORT_FIELDS.byKey.CreatedAt) {
+    const [pinnedVal, createdAt, updatedAt, id] = payload.key;
+    if (
+      (pinnedVal !== 0 && pinnedVal !== 1) ||
+      typeof createdAt !== "string" ||
+      typeof updatedAt !== "string" ||
+      typeof id !== "string"
+    ) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
+    }
+    return;
+  }
+  const [primaryVal, updatedAt, id] = payload.key;
+  if (typeof primaryVal !== "string" || typeof updatedAt !== "string" || typeof id !== "string") {
     throw new InkadeError("VALIDATION_ERROR", "Invalid document cursor key");
   }
 }
@@ -169,13 +176,14 @@ function encodeNextDocumentCursor(
   workspaceId: string,
   resolved: ListDocumentsOptions,
   doc: DocumentSummary,
+  spaceNameById: ReadonlyMap<SpaceId, string>,
 ): string {
-  const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
+  const { spec, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
   return encodeBoundCursor({
     domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
-    key: isTrash ? [doc.trashedAt, doc.id] : [doc.pinned ? 1 : 0, doc.updatedAt, doc.id],
+    key: buildLibraryDocumentCursorKey(doc, spec, spaceNameById),
   });
 }
 
@@ -183,7 +191,10 @@ async function prepareListDocumentOptions(
   deps: Pick<DocumentServiceDeps, "kernel">,
   principal: Principal,
   options?: ListDocumentsServiceOptions,
-): Promise<ListDocumentsOptions | null> {
+): Promise<{
+  readonly resolved: ListDocumentsOptions;
+  readonly spaceNameById: ReadonlyMap<SpaceId, string>;
+} | null> {
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   if (options?.spaceId) {
@@ -247,7 +258,9 @@ async function prepareListDocumentOptions(
   if (options?.cursor !== undefined && isEmpty) {
     validateDocumentCursorOrThrow(principal.workspaceId, resolved, options.cursor);
   }
-  return isEmpty ? null : resolved;
+  if (isEmpty) return null;
+  const spaceNameById = new Map<SpaceId, string>(allSpaces.map((s) => [s.id, s.name]));
+  return { resolved, spaceNameById };
 }
 
 export async function listDocumentsOp(
@@ -255,9 +268,9 @@ export async function listDocumentsOp(
   principal: Principal,
   options?: ListDocumentsServiceOptions,
 ): Promise<readonly DocumentSummary[]> {
-  const resolved = await prepareListDocumentOptions(deps, principal, options);
-  if (!resolved) return [];
-  return deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, resolved);
+  const prepared = await prepareListDocumentOptions(deps, principal, options);
+  if (!prepared) return [];
+  return deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, prepared.resolved);
 }
 
 export async function listDocumentsPageOp(
@@ -265,10 +278,11 @@ export async function listDocumentsPageOp(
   principal: Principal,
   options?: ListDocumentsServiceOptions,
 ): Promise<PaginatedDocumentListResponse> {
-  const resolved = await prepareListDocumentOptions(deps, principal, options);
-  if (!resolved) {
+  const prepared = await prepareListDocumentOptions(deps, principal, options);
+  if (!prepared) {
     return { documents: [], total: 0, hasMore: false, nextCursor: null };
   }
+  const { resolved, spaceNameById } = prepared;
   const pageLimit = resolved.limit ?? null;
   const fetchOptions: ListDocumentsOptions =
     pageLimit === null ? resolved : { ...resolved, limit: pageLimit + 1 };
@@ -280,7 +294,9 @@ export async function listDocumentsPageOp(
   const documents = hasMore && pageLimit !== null ? fetched.slice(0, pageLimit) : fetched;
   const lastDoc = documents[documents.length - 1];
   const nextCursor =
-    hasMore && lastDoc ? encodeNextDocumentCursor(principal.workspaceId, resolved, lastDoc) : null;
+    hasMore && lastDoc
+      ? encodeNextDocumentCursor(principal.workspaceId, resolved, lastDoc, spaceNameById)
+      : null;
   return { documents, total, hasMore, nextCursor };
 }
 

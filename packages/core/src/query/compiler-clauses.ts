@@ -3,12 +3,15 @@ import type {
   ObjectQueryFilterClause,
   ObjectQueryFilterLeaf,
   ObjectQueryScalarField,
+  ObjectQuerySearchSubqueryField,
   QueryScalarPrimitive,
 } from "./ast.ts";
 import {
   inferPropertyValueColumnKind,
   isQueryScalarArray,
   isScalarFilterField,
+  isSearchSubqueryField,
+  OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS,
   parsePropertyFilterField,
 } from "./ast.ts";
 import {
@@ -306,12 +309,65 @@ function compilePropertyLeaf(
   return leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq ? `NOT ${existsSql}` : existsSql;
 }
 
+function compileSearchSubqueryLeaf(
+  ctx: TableBindingContext,
+  leaf: ObjectQueryFilterLeaf,
+  field: ObjectQuerySearchSubqueryField,
+  workspaceId: string | undefined,
+  params: SqlBindParam[],
+): string {
+  if (leaf.op !== QUERY_FILTER_OPERATORS.byKey.Contains || typeof leaf.value !== "string") {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Search subquery field "${field}" requires operator "contains" with a string value`,
+    );
+  }
+  const likeParam = toContainsLikeParam(leaf.value);
+  if (field === OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS.byKey.TagKey) {
+    if (ctx.profile === "replica") {
+      params.push(likeParam);
+      return `EXISTS (SELECT 1 FROM local_replica_tags lrt WHERE lrt.entity_type = ${ctx.entityTypeExpr} AND lrt.entity_id = ${ctx.idCol} AND LOWER(lrt.tag_key) LIKE ? ESCAPE '\\')`;
+    }
+    if (!workspaceId) {
+      throw new InkadeError("VALIDATION_ERROR", "Server profile requires scopeFilter.workspaceId");
+    }
+    params.push(workspaceId, likeParam);
+    return `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ? AND et.entity_type = ${ctx.entityTypeExpr} AND et.entity_id = ${ctx.idCol} AND et.deleted_at IS NULL AND LOWER(et.tag_key) LIKE ? ESCAPE '\\')`;
+  }
+  if (field === OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS.byKey.ProjectName) {
+    const projectIdCol = resolveScalarColumnExpr(ctx, "project_id");
+    if (ctx.profile === "replica") {
+      params.push(likeParam);
+      return `EXISTS (SELECT 1 FROM local_replica_entities p_sub WHERE p_sub.entity_type = 'project' AND p_sub.entity_id = ${projectIdCol} AND LOWER(COALESCE(p_sub.title, '')) LIKE ? ESCAPE '\\')`;
+    }
+    if (!workspaceId) {
+      throw new InkadeError("VALIDATION_ERROR", "Server profile requires scopeFilter.workspaceId");
+    }
+    params.push(workspaceId, likeParam);
+    return `EXISTS (SELECT 1 FROM projects p_sub WHERE p_sub.workspace_id = ? AND p_sub.id = ${projectIdCol} AND LOWER(p_sub.name) LIKE ? ESCAPE '\\')`;
+  }
+  params.push(likeParam);
+  if (ctx.profile === "replica") {
+    return "LOWER(COALESCE(json_extract(e.data_json, '$.descriptionMarkdown'), e.description_text, '')) LIKE ? ESCAPE '\\'";
+  }
+  if (ctx.targetTable === "tasks") {
+    return "LOWER(e.description_markdown) LIKE ? ESCAPE '\\'";
+  }
+  if (ctx.targetTable === "objects") {
+    return "LOWER(t_sat.description_markdown) LIKE ? ESCAPE '\\'";
+  }
+  throw new InkadeError("VALIDATION_ERROR", 'Field "description_markdown" is not valid on document queries');
+}
+
 function compileLeafPredicate(
   ctx: TableBindingContext,
   leaf: ObjectQueryFilterLeaf,
   workspaceId: string | undefined,
   params: SqlBindParam[],
 ): string {
+  if (isSearchSubqueryField(leaf.field)) {
+    return compileSearchSubqueryLeaf(ctx, leaf, leaf.field, workspaceId, params);
+  }
   if (isScalarFilterField(leaf.field)) {
     return compileScalarLeaf(ctx, leaf, leaf.field, params);
   }

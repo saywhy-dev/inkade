@@ -254,6 +254,7 @@ function buildTaskReplicaAst(
     ...(tagRes.tagPrefixes && tagRes.tagPrefixes.length > 0
       ? { tagPrefixes: tagRes.tagPrefixes, tagMode: "any" as const }
       : {}),
+    ...(spec.trashedOnly ? { trashedOnly: true } : {}),
     includeTrashed: spec.includeTrashed,
     includeSystem: true,
     ...(boundedFilters.length > 0 ? { filters: boundedFilters } : {}),

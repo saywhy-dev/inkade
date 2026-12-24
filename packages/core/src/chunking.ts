@@ -12,6 +12,7 @@ import { classifyInkadeFenceLang } from "./markdown/fence.ts";
 import {
   isPlainProseWithoutMarkdownSyntax,
   splitLargeMarkdownAtTopLevelHeadings,
+  splitOversizedMarkdownForParse,
   trimReadableExcerpt,
 } from "./markdown/parse-once.ts";
 import type {
@@ -98,9 +99,14 @@ function estimateFallbackTokens(text: string): number {
 
 export type ChunkTokenCounterMode = "bpe" | "estimate";
 
+const MAX_BPE_COUNT_INPUT_CHARS = 16_384;
+
 function countTokensForMode(text: string, mode: ChunkTokenCounterMode): number {
   if (!text) return 0;
-  return mode === "estimate" ? estimateFallbackTokens(text) : countBpeTokens(text);
+  if (mode === "estimate" || text.length > MAX_BPE_COUNT_INPUT_CHARS) {
+    return estimateFallbackTokens(text);
+  }
+  return countBpeTokens(text);
 }
 
 function sliceUtf16Clean(text: string, maxChars: number): string {
@@ -223,7 +229,7 @@ export function cleanDisplaySnippet(
   return trimReadableExcerpt(text, maxLen);
 }
 
-const LARGE_SINGLE_BLOCK_SLICE_CHARS = 65_536;
+const LARGE_SINGLE_BLOCK_SLICE_CHARS = 12_288;
 const LARGE_SINGLE_BLOCK_MAX_CHARS_PER_TOKEN = 128;
 
 function findBoundedSliceEnd(text: string, start: number, maxSliceChars: number): number {
@@ -264,8 +270,11 @@ function splitTokenWindowSlices(
     if (windowTokens.length > 0) {
       tailCoveredByLastChunk = false;
     }
-    const combined =
-      carryTokens.length > 0 ? carryTokens.concat(windowTokens) : windowTokens;
+    const combined = carryTokens;
+    for (let i = 0; i < windowTokens.length; i += 1) {
+      const id = windowTokens[i];
+      if (id !== undefined) combined.push(id);
+    }
     let cursor = 0;
     while (cursor + safeMax <= combined.length) {
       const end = cursor + safeMax;
@@ -282,9 +291,7 @@ function splitTokenWindowSlices(
       }
       cursor += step;
     }
-    if (cursor < combined.length) {
-      carryTokens = combined.slice(cursor);
-    }
+    carryTokens = cursor < combined.length ? combined.slice(cursor) : [];
   }
 
   if (!tailCoveredByLastChunk && carryTokens.length > 0) {
@@ -409,7 +416,9 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
     return blocks.length > 0 ? [{ headingPath: null, nodeId: null, blocks }] : [];
   }
 
-  const headingChunks = splitLargeMarkdownAtTopLevelHeadings(trimmed);
+  const headingChunks =
+    splitLargeMarkdownAtTopLevelHeadings(trimmed) ??
+    splitOversizedMarkdownForParse(trimmed);
   const ranges = headingChunks ?? [{ start: 0, end: trimmed.length }];
 
   const sections: Array<{
@@ -711,6 +720,15 @@ export interface ChunkEntityInput {
   readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
 }
 
+function sectionApproxCharLength(sec: RawSemanticSection): number {
+  let len = 0;
+  for (let i = 0; i < sec.blocks.length; i += 1) {
+    len += (sec.blocks[i]?.length ?? 0) + 1;
+    if (len > LARGE_SINGLE_BLOCK_SLICE_CHARS) return len;
+  }
+  return len;
+}
+
 function coalesceTinySections(
   rawSections: readonly RawSemanticSection[],
   minTokens: number,
@@ -719,16 +737,23 @@ function coalesceTinySections(
 ): RawSemanticSection[] {
   const coalesced: RawSemanticSection[] = [];
   for (const sec of rawSections) {
-    const secText = sec.blocks.join("\n");
-    const secTokens = countTokensForMode(secText, tokenCounter);
     const prev = coalesced[coalesced.length - 1];
     if (
-      prev &&
+      !prev ||
+      sectionApproxCharLength(sec) > LARGE_SINGLE_BLOCK_SLICE_CHARS ||
+      sectionApproxCharLength(prev) > LARGE_SINGLE_BLOCK_SLICE_CHARS ||
+      prev.nodeId !== sec.nodeId ||
+      prev.headingPath?.startsWith("Page ") ||
+      sec.headingPath?.startsWith("Page ")
+    ) {
+      coalesced.push(sec);
+      continue;
+    }
+    const secText = sec.blocks.join("\n");
+    const secTokens = countTokensForMode(secText, tokenCounter);
+    if (
       secTokens < Math.floor(minTokens * 0.45) &&
-      countTokensForMode(prev.blocks.join("\n"), tokenCounter) + secTokens <= maxTokens - 60 &&
-      prev.nodeId === sec.nodeId &&
-      !prev.headingPath?.startsWith("Page ") &&
-      !sec.headingPath?.startsWith("Page ")
+      countTokensForMode(prev.blocks.join("\n"), tokenCounter) + secTokens <= maxTokens - 60
     ) {
       coalesced[coalesced.length - 1] = {
         headingPath: prev.headingPath ?? sec.headingPath,

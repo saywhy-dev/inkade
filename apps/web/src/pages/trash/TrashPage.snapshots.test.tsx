@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
   asWorkspaceId,
   type DocumentSummary,
   type PaginatedDocumentListResponse,
+  type PaginatedTaskListResponse,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -27,10 +29,12 @@ import {
   createTestInkadeClient,
   makeTestDoc,
   makeTestSpace,
+  makeTestTask,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { TrashPage } from "../TrashPage.tsx";
 import { collectEmptyTrashSnapshot, TRASH_QUERY_KEY } from "./trash-pagination.ts";
+import { collectEmptyTrashedTasksSnapshot } from "./useTrashedTasksData.ts";
 
 function makeTrashedDoc(id: string, title: string, trashGeneration: string): DocumentSummary {
   return {
@@ -505,6 +509,92 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
       expect(banner.textContent).toContain("51");
       expect(banner.textContent).toContain("1");
       expect(banner.textContent).toContain("Item 5");
+    } finally {
+      successSpy.mockRestore();
+      errorSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("F-P2-11 empty trashed tasks paginates snapshot, handles partial failure without success toast, and fails closed on drift", async () => {
+    const task1 = makeTestTask({ id: asTaskId("tsk_snap_1"), title: "Snap Task 1", trashedAt: "2026-12-04T00:00:00.000Z" });
+    const task2 = makeTestTask({ id: asTaskId("tsk_snap_2"), title: "Snap Task 2", trashedAt: "2026-12-04T00:01:00.000Z" });
+    const pages: PaginatedTaskListResponse[] = [
+      { tasks: [task1], total: 2, hasMore: true, nextCursor: "tcur_1" },
+      { tasks: [task2], total: 2, hasMore: false, nextCursor: null },
+    ];
+    let idx = 0;
+    const snap = await collectEmptyTrashedTasksSnapshot({
+      listPage: () => Promise.resolve(pages[idx++]!),
+    });
+    expect(snap).toEqual([
+      { id: task1.id, title: "Snap Task 1" },
+      { id: task2.id, title: "Snap Task 2" },
+    ]);
+
+    let driftIdx = 0;
+    const driftErr = await collectEmptyTrashedTasksSnapshot({
+      listPage: () =>
+        Promise.resolve(
+          driftIdx++ === 0
+            ? { tasks: [task1], total: 2, hasMore: true, nextCursor: "d_1" }
+            : { tasks: [task2], total: 3, hasMore: false, nextCursor: null },
+        ),
+    }).then(() => null, (err: unknown) => err);
+    expect(driftErr).toBeInstanceOf(Error);
+
+    harness = installWebDomHarness({ locale: "en-US" });
+    const successSpy = spyOn(inkadeNotifier, "success");
+    const errorSpy = spyOn(inkadeNotifier, "error");
+    const deleted: string[] = [];
+    const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
+    client.documents.listPage = () =>
+      Promise.resolve({ documents: [], total: 0, hasMore: false, nextCursor: null });
+    client.tasks.listPage = () =>
+      Promise.resolve({ tasks: [task1, task2], total: 2, hasMore: false, nextCursor: null });
+    client.tasks.delete = (id) => {
+      if (id === task2.id) return Promise.reject(new Error("delete blocked"));
+      deleted.push(id);
+      return Promise.resolve({ deleted: true, id });
+    };
+
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      const tasksTab = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="trash-tab-tasks"]'),
+        { label: "tasks tab" },
+      );
+      act(() => tasksTab.click());
+      await waitForCondition(
+        () => harness!.container.querySelector(`[data-testid="trash-task-row-${task1.id}"]`),
+        { label: "trashed task rows loaded" },
+      );
+      const emptyBtn = [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes(t("trash.emptyTrash")),
+      );
+      act(() => emptyBtn?.click());
+      const dialog = await waitForCondition(
+        () => harness!.document.querySelector('[data-testid="trash-empty-tasks-confirm"]'),
+        { label: "empty tasks confirm dialog" },
+      );
+      const confirmBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes(t("trash.emptyTrashAction")),
+      );
+      act(() => confirmBtn?.click());
+      const banner = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="trash-partial-failure-banner"]'),
+        { label: "tasks partial failure banner" },
+      );
+      expect(successSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalled();
+      expect(deleted).toEqual([task1.id]);
+      expect(banner.textContent).toContain("Snap Task 2");
     } finally {
       successSpy.mockRestore();
       errorSpy.mockRestore();

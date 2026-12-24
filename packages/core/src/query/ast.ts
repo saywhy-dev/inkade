@@ -79,11 +79,25 @@ export const OBJECT_QUERY_SCALAR_FIELDS = [
   "description_text",
 ] as const;
 
+export const OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS = /*#__PURE__*/ defineLiteralSet([
+  "tag_key",
+  "project_name",
+  "description_markdown",
+]);
+
+export type ObjectQuerySearchSubqueryField =
+  (typeof OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS.values)[number];
+
+export function isSearchSubqueryField(field: string): field is ObjectQuerySearchSubqueryField {
+  return OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS.is(field);
+}
+
 export type ObjectQueryScalarField = (typeof OBJECT_QUERY_SCALAR_FIELDS)[number];
 const SCALAR_FIELD_SET: ReadonlySet<string> = new Set(OBJECT_QUERY_SCALAR_FIELDS);
 
 export type PropertyFilterField = `property:${string}`;
 export type ObjectQueryFilterField = ObjectQueryScalarField | PropertyFilterField;
+export type ObjectQueryContainsField = ObjectQueryFilterField | ObjectQuerySearchSubqueryField;
 
 export type QueryScalarPrimitive = string | number | boolean;
 export type QueryCursorValue = string | number | boolean | null;
@@ -180,7 +194,10 @@ const inFilterSchema = z
 
 const containsFilterSchema = z
   .object({
-    field: objectQueryFilterFieldSchema,
+    field: z.union([
+      objectQueryFilterFieldSchema,
+      z.enum(OBJECT_QUERY_SEARCH_SUBQUERY_FIELDS.values),
+    ]),
     op: z.literal("contains"),
     value: z.string().min(1).max(300),
     propertyType: propertyFieldTypeSchema.optional(),
@@ -195,7 +212,7 @@ export const objectQueryFilterLeafSchema = z.discriminatedUnion("op", [
 ]);
 
 export type ObjectQueryFilterLeaf = {
-  readonly field: ObjectQueryFilterField;
+  readonly field: ObjectQueryContainsField;
   readonly op: QueryFilterOperator;
   readonly value: QueryScalarPrimitive | null | readonly QueryScalarPrimitive[];
   readonly propertyType?: PropertyFieldType | undefined;
@@ -285,6 +302,7 @@ export const objectQueryAstSchema = z
     spaceIds: z.array(z.string().trim().min(1).max(120)).max(500).optional(),
     parentId: z.string().trim().min(1).max(120).nullable().optional(),
     tags: tagFilterArraySchema.optional(),
+    tagGroups: z.array(tagFilterArraySchema).max(16).optional(),
     tagPrefixes: tagFilterArraySchema.optional(),
     excludeTags: tagFilterArraySchema.optional(),
     tagMode: objectQueryTagModeSchema.optional(),
@@ -307,6 +325,7 @@ export interface ObjectQueryAST {
   readonly spaceIds?: readonly string[] | undefined;
   readonly parentId?: string | null | undefined;
   readonly tags?: readonly string[] | undefined;
+  readonly tagGroups?: readonly (readonly string[])[] | undefined;
   readonly tagPrefixes?: readonly string[] | undefined;
   readonly excludeTags?: readonly string[] | undefined;
   readonly tagMode?: ObjectQueryTagMode | undefined;
@@ -446,6 +465,12 @@ export function inferPropertyValueColumnKind(
 }
 
 function validateLeafCompatibility(leaf: ObjectQueryFilterLeaf): void {
+  if (isSearchSubqueryField(leaf.field) && leaf.op !== QUERY_FILTER_OPERATORS.byKey.Contains) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Search subquery field "${leaf.field}" only supports operator "contains"`,
+    );
+  }
   if (leaf.op === QUERY_FILTER_OPERATORS.byKey.Eq || leaf.op === QUERY_FILTER_OPERATORS.byKey.Neq) {
     return;
   }

@@ -757,7 +757,7 @@ const SHARED_SCHEMA_PAIRS: readonly SharedSchemaKeysPair[] = [
     counterpartExclusions: excludeKeys(["action", "taskId", "spaceId", "projectId", "statusId", "parentTaskId", "title", "priority", "dueDate", "scheduledDate", "assigneeId", "descriptionMarkdown", "tags"], "MCP complete action selector/path param plus flat create/update union fields unused by complete"),
   }),
   mcpPair("task.list", listTasksRouteQuerySchema, "listTasksRouteQuerySchema", "query_entities", {
-    restExclusions: excludeKeys(["assigneeId", "dateBucket", "delegatedBindingId", "dueDate", "filterRules", "includeCompleted", "includeTrashed", "milestoneId", "parentTaskId", "priority", "scheduledDate", "scheduledState", "statusCategory", "today"], "Task-center filters stay REST-only on generic query_entities"),
+    restExclusions: excludeKeys(["assigneeId", "dateBucket", "delegatedBindingId", "dueDate", "filterRules", "includeCompleted", "includeTrashed", "milestoneId", "parentTaskId", "priority", "scheduledDate", "scheduledState", "statusCategory", "today", "trashedOnly"], "Task-center filters stay REST-only on generic query_entities"),
     counterpartExclusions: excludeKeys(["entityTypes", "propertyFilters", "sortBy", "sortDir", "responseFormat"], "Generic query_entities controls beyond the task list filter subset"),
     aliases: [{ restKey: "tag", counterpartKey: "tags", reason: "REST singular tag filter maps to MCP tags array filter" }],
   }),

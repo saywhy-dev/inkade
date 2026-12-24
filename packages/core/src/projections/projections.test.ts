@@ -567,6 +567,37 @@ describe("projections/library-projection", () => {
 
     const trashList = filterAndSortLibraryDocuments([recent, trashed], { trashed: true });
     expect(trashList.map((d) => d.id)).toEqual([asDocumentId("doc_trashed")]);
+
+    // F-P2-10: ASCII-only fold, Unicode codepoint order, empty title as "", unified pinnedFirst, space sort
+    const docEmpty = makeDoc({ id: asDocumentId("doc_empty"), title: "", spaceId: SPC_OTHER });
+    const docUpperE = makeDoc({ id: asDocumentId("doc_e_upper"), title: "Éclair", spaceId: SPC_CHILD });
+    const docLowerE = makeDoc({ id: asDocumentId("doc_e_lower"), title: "élan", spaceId: SPC_ROOT });
+    const docAsciiB = makeDoc({ id: asDocumentId("doc_ascii_b"), title: "Banana", spaceId: SPC_CHILD });
+    const docAsciiA = makeDoc({ id: asDocumentId("doc_ascii_a"), title: "apple", spaceId: SPC_ROOT });
+    const docPrivateUse = makeDoc({ id: asDocumentId("doc_pua"), title: "\uE000PUA", spaceId: SPC_ROOT });
+    const docEmoji = makeDoc({ id: asDocumentId("doc_emoji"), title: "🚀Rocket", spaceId: SPC_ROOT });
+    const sortedTitle = filterAndSortLibraryDocuments(
+      [docEmoji, docPrivateUse, docLowerE, docUpperE, docAsciiB, docAsciiA, docEmpty],
+      { sortBy: "title", sortDir: "asc", untitledFallback: "Untitled" },
+    );
+    // Codepoint order: "" < "apple" < "Banana" < "Éclair"(U+00C9) < "élan"(U+00E9) < U+E000 < U+1F680
+    expect(sortedTitle.map((d) => d.id)).toEqual([
+      asDocumentId("doc_empty"),
+      asDocumentId("doc_ascii_a"),
+      asDocumentId("doc_ascii_b"),
+      asDocumentId("doc_e_upper"),
+      asDocumentId("doc_e_lower"),
+      asDocumentId("doc_pua"),
+      asDocumentId("doc_emoji"),
+    ]);
+
+    const sortedSpace = filterAndSortLibraryDocuments([pinnedOld, recent, outside], {
+      spaces,
+      sortBy: "space",
+      sortDir: "asc",
+    });
+    // Engineering (recent, pinnedOld) precedes Personal (outside) when pinnedFirst=false for space sort
+    expect(sortedSpace.map((d) => d.spaceId)).toEqual([SPC_ROOT, SPC_OTHER, SPC_CHILD]);
   });
 });
 

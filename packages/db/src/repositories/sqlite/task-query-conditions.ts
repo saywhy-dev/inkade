@@ -40,6 +40,8 @@ function fetchTerminalWorkflowStatusIdsSync(
   return rows.map((r) => r.id);
 }
 
+export { fetchTerminalWorkflowStatusIdsSync };
+
 function completedBranchLeaves(terminalStatusIds: readonly string[]): ObjectQueryFilterLeaf[] {
   const branches: ObjectQueryFilterLeaf[] = [
     { field: "completed_at", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: null },
@@ -358,71 +360,22 @@ function resolveHierarchicalTagKeysSync(
   return rows.map((r) => r.tag_key);
 }
 
-function findTaskIdsWithTagKeysSync(
-  ctx: SqliteRepoContext,
-  workspaceId: string,
-  tagKeys: readonly string[],
-): string[] {
-  if (tagKeys.length === 0) return [];
-  const placeholders = tagKeys.map(() => "?").join(", ");
-  const rows = ctx.sqlite
-    .query<{ readonly entity_id: string }, string[]>(
-      `SELECT DISTINCT entity_id FROM entity_tags
-       WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND tag_key IN (${placeholders})`,
-    )
-    .all(workspaceId, ...tagKeys);
-  return rows.map((r) => r.entity_id);
-}
-
-function buildKeywordFilterClauseSync(
-  ctx: SqliteRepoContext,
-  workspaceId: string,
-  trimmedQ: string,
-): ObjectQueryFilterClause {
-  const pattern = `%${escapeSqlLike(trimmedQ.toLowerCase())}%`;
+function buildKeywordFilterClause(trimmedQ: string): ObjectQueryFilterClause {
   const branches: ObjectQueryFilterLeaf[] = [
     { field: "task_key", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
     { field: "title", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
     { field: "description_text", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+    { field: "description_markdown", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+    { field: "project_name", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+    { field: "tag_key", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
   ];
-
-  const matchedProjRows = ctx.sqlite
-    .query<{ readonly id: string }, [string, string]>(
-      "SELECT id FROM projects WHERE workspace_id = ? AND LOWER(name) LIKE ? ESCAPE '\\' LIMIT 500",
-    )
-    .all(workspaceId, pattern);
-  if (matchedProjRows.length > 0) {
-    branches.push({
-      field: "project_id",
-      op: QUERY_FILTER_OPERATORS.byKey.In,
-      value: matchedProjRows.map((r) => r.id),
-    });
-  }
-
-  const matchedExtraRows = ctx.sqlite
-    .query<{ readonly id: string }, [string, string, string, string]>(
-      `SELECT id FROM tasks WHERE workspace_id = ? AND LOWER(description_markdown) LIKE ? ESCAPE '\\'
-       UNION
-       SELECT DISTINCT entity_id AS id FROM entity_tags
-       WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND ${lowerTagKeyExpr()} LIKE ? ESCAPE '\\'
-       LIMIT 500`,
-    )
-    .all(workspaceId, pattern, workspaceId, pattern);
-  if (matchedExtraRows.length > 0) {
-    branches.push({
-      field: "id",
-      op: QUERY_FILTER_OPERATORS.byKey.In,
-      value: matchedExtraRows.map((r) => r.id),
-    });
-  }
-
   return { or: branches };
 }
 
 export interface TranslatedTaskAstParts {
   readonly failClosed: boolean;
   readonly filters: ObjectQueryFilterClause[];
-  readonly tags?: readonly string[];
+  readonly tagGroups?: readonly (readonly string[])[];
   readonly excludeTags?: readonly string[];
 }
 
@@ -458,7 +411,7 @@ export function translateTaskSpecToAstPartsSync(
     filters.push(...buildOpenFilters(terminalStatusIds));
   }
 
-  let primaryTags: string[] | undefined;
+  const tagGroups: string[][] = [];
   const excludeTags: string[] = [];
 
   for (const rule of spec.rules) {
@@ -480,6 +433,9 @@ export function translateTaskSpecToAstPartsSync(
         filters.push(buildNullableColumnInClause("assignee_id", rule.values, exclude));
         break;
       case "status": {
+        if (exclude && rule.values.includes("all")) {
+          return { failClosed: true, filters: [] };
+        }
         const res = appendBooleanFilters(
           filters,
           rule,
@@ -500,13 +456,7 @@ export function translateTaskSpecToAstPartsSync(
           excludeTags.push(...matchedKeys);
         } else {
           if (matchedKeys.length === 0) return { failClosed: true, filters: [] };
-          if (primaryTags === undefined) {
-            primaryTags = matchedKeys;
-          } else {
-            const ids = findTaskIdsWithTagKeysSync(ctx, workspaceId, matchedKeys);
-            if (ids.length === 0) return { failClosed: true, filters: [] };
-            filters.push({ field: "id", op: QUERY_FILTER_OPERATORS.byKey.In, value: ids.slice(0, 500) });
-          }
+          tagGroups.push(matchedKeys);
         }
         break;
       }
@@ -545,13 +495,13 @@ export function translateTaskSpecToAstPartsSync(
 
   const trimmedQ = options.q?.trim();
   if (trimmedQ) {
-    filters.push(buildKeywordFilterClauseSync(ctx, workspaceId, trimmedQ));
+    filters.push(buildKeywordFilterClause(trimmedQ));
   }
 
   return {
     failClosed: false,
     filters,
-    ...(primaryTags !== undefined ? { tags: primaryTags } : {}),
+    ...(tagGroups.length > 0 ? { tagGroups } : {}),
     ...(excludeTags.length > 0 ? { excludeTags } : {}),
   };
 }

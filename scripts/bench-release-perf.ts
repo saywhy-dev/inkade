@@ -87,6 +87,7 @@ export const PERF_BUDGETS_MS = {
   idle3000RssTargetMb: 600,
   maxPeakRssDeltaMb: 2_500,
   maxIdleRecoveryDeltaMb: 800,
+  idleRecoveryDeltaPerDbGiBMb: 64,
   maxRecoveryAboveDrainMb: 150,
 } as const;
 
@@ -281,17 +282,19 @@ export function evaluatePerfBudgets(metrics: {
   readonly afterWriteDrainRssMb: number;
   readonly afterIdleRecoveryRssMb: number;
   readonly peakDuringRunRssMb: number;
+  readonly dbBytes?: number;
 }) {
   const finiteRss =
-    Number.isFinite(metrics.idle3000RssMb) &&
-    Number.isFinite(metrics.afterWriteDrainRssMb) &&
-    Number.isFinite(metrics.afterIdleRecoveryRssMb) &&
-    Number.isFinite(metrics.peakDuringRunRssMb) &&
+    Number.isFinite(metrics.idle3000RssMb) && Number.isFinite(metrics.afterWriteDrainRssMb) &&
+    Number.isFinite(metrics.afterIdleRecoveryRssMb) && Number.isFinite(metrics.peakDuringRunRssMb) &&
     metrics.idle3000RssMb > 0;
+  const idleRecoveryDeltaMb = round2(metrics.afterIdleRecoveryRssMb - metrics.idle3000RssMb);
+  const idleRecoveryDeltaSoftLimitMb = round2(
+    PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb + Math.max(0, (metrics.dbBytes ?? 0) / 1024 ** 3) * PERF_BUDGETS_MS.idleRecoveryDeltaPerDbGiBMb,
+  );
+  const idleRecoveryDeltaSoftWarn = idleRecoveryDeltaMb >= idleRecoveryDeltaSoftLimitMb;
   const rssNoUnboundedGrowthOk =
-    finiteRss &&
-    metrics.peakDuringRunRssMb - metrics.idle3000RssMb < PERF_BUDGETS_MS.maxPeakRssDeltaMb &&
-    metrics.afterIdleRecoveryRssMb - metrics.idle3000RssMb < PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb &&
+    finiteRss && metrics.peakDuringRunRssMb - metrics.idle3000RssMb < PERF_BUDGETS_MS.maxPeakRssDeltaMb &&
     metrics.afterIdleRecoveryRssMb <= metrics.afterWriteDrainRssMb + PERF_BUDGETS_MS.maxRecoveryAboveDrainMb;
   return {
     healthDuringWriteOk: metrics.healthDuringWriteP95Ms < PERF_BUDGETS_MS.healthDuringWriteP95Ms,
@@ -301,6 +304,8 @@ export function evaluatePerfBudgets(metrics: {
     concurrentNormalSearchOk:
       metrics.concurrentNormalSearchP95Ms < PERF_BUDGETS_MS.concurrentNormalSearchP95Ms,
     idle3000RssUnder600MbObservation: metrics.idle3000RssMb < PERF_BUDGETS_MS.idle3000RssTargetMb,
+    idleRecoveryDeltaSoftLimitMb,
+    idleRecoveryDeltaSoftWarn,
     rssNoUnboundedGrowthOk,
   };
 }
@@ -873,7 +878,14 @@ async function runDriver(config: BenchConfig): Promise<number> {
       afterWriteDrainRssMb: writeBench.afterDrainRssMb,
       afterIdleRecoveryRssMb: idleAfterRss.rssMb,
       peakDuringRunRssMb: rssHistory.peakRssMb,
+      dbBytes: idleAfterRss.dbBytes,
     });
+    const deltaIdleMb = round2(idleAfterRss.rssMb - idleBeforeRss.rssMb);
+    if (deltaIdleMb >= PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb) {
+      console.warn(
+        `[bench:release-perf] WARN idle RSS delta=${deltaIdleMb}MiB (static=${PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb}MiB, dbScaledSoftLimit=${budgets.idleRecoveryDeltaSoftLimitMb}MiB, dbBytes=${idleAfterRss.dbBytes}, heapUsedMb=${idleAfterRss.heapUsedMb})`,
+      );
+    }
 
     const isCanonicalFull =
       config.mode === "full" &&

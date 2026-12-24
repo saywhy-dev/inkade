@@ -273,7 +273,9 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       } else if (url.includes("/api/v1/spaces")) payload = { spaces: [] };
       else if (url.includes("/api/v1/projects")) payload = { projects: [] };
       else if (url.includes("/workflow-states")) payload = { states: [makeTestWorkflowState()] };
-      else if (url.includes("/api/v1/tasks")) payload = { tasks: [readonlyTask], total: 1 };
+      else if (url.includes("/api/v1/tasks/stats")) {
+        payload = { stats: { open: 1, completed: 0, total: 1, completionPercent: 0, today: 0, overdue: 0, anytime: 1, ade: 0 } };
+      } else if (url.includes("/api/v1/tasks")) payload = { tasks: [readonlyTask], total: 1 };
       else if (url.includes("/api/v1/documents")) payload = { documents: [], total: 0, hasMore: false };
       else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [] };
       else if (url.includes("/thread-bindings")) payload = { bindings: [] };
@@ -340,7 +342,9 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       } else if (url.includes("/api/v1/spaces")) payload = { spaces: [space] };
       else if (url.includes("/api/v1/projects")) payload = { projects: [project] };
       else if (url.includes("/workflow-states")) payload = { states: [makeTestWorkflowState()] };
-      else if (url.includes("/api/v1/tasks")) payload = { tasks: [todayTask], total: 1 };
+      else if (url.includes("/api/v1/tasks/stats")) {
+        payload = { stats: { open: 1, completed: 0, total: 1, completionPercent: 0, today: 1, overdue: 0, anytime: 0, ade: 0 } };
+      } else if (url.includes("/api/v1/tasks")) payload = { tasks: [todayTask], total: 1 };
       else if (url.includes("/api/v1/documents")) payload = { documents: [], total: 0, hasMore: false };
       else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [] };
       else if (url.includes("/thread-bindings")) payload = { bindings: [] };

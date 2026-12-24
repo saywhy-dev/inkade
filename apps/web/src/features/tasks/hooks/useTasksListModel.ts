@@ -7,7 +7,6 @@ import {
   normalizeFilterRules,
   SAVED_VIEW_TASK_STATUS_FILTERS,
   TASKS_GROUP_FILTERS,
-  TASKS_VIEW_MODES,
   type AdeThreadBinding,
   type ProjectId,
   type ProjectRecord,
@@ -15,6 +14,7 @@ import {
   type SpaceId,
   type TaskId,
   type TaskPriority,
+  type TaskProjectionStats,
   type TaskRecord,
   type UserId,
   type WorkflowStateId,
@@ -39,7 +39,7 @@ import {
   useSyncEngineSelector,
 } from "@inkade/client-runtime";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useWorkspaceThreadBindings } from "../../../lib/useWorkspaceThreadBindings.ts";
 import { useMemo } from "react";
 import { toCanonicalFilterRules, type FilterRuleInput } from "../../shell/use-view-filter-controller.ts";
@@ -205,59 +205,44 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   return { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned };
 }
 
-function useDecoupledKpiTasks(
+function useTaskKpiStats(
   kpiTaskFilter: ListTasksParams,
-  enabled: boolean,
-): readonly TaskRecord[] | undefined {
+  todayStr: string,
+  workflowStateById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
+  bindingsByTaskId: ReadonlyMap<TaskId, readonly AdeThreadBinding[]>,
+): TaskProjectionStats | undefined {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
-  const queryClient = useQueryClient();
+  const statsParams = useMemo(
+    () => ({ ...kpiTaskFilter, today: todayStr }),
+    [kpiTaskFilter, todayStr],
+  );
 
   const query = useQuery({
-    queryKey: inkadeQueryKeys.tasks(kpiTaskFilter),
-    enabled,
+    queryKey: inkadeQueryKeys.taskStats(statsParams),
     staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
     placeholderData: keepPreviousData,
-    initialData: () => {
-      const cachedInfinite = queryClient.getQueryData<{
-        readonly pages?: readonly TaskListPage[];
-      }>([...inkadeQueryKeys.tasks(kpiTaskFilter), "infinite"]);
-      if (!cachedInfinite?.pages?.length) return undefined;
-      const deduped = new Map<string, TaskRecord>();
-      for (const page of cachedInfinite.pages) {
-        for (const task of page.tasks) {
-          const key = getTaskProjectionRowKey(task);
-          if (!deduped.has(key)) deduped.set(key, task);
-        }
-      }
-      return [...deduped.values()];
-    },
-    queryFn: async ({ signal }): Promise<readonly TaskRecord[]> => {
-      const tasks = await executeReplicaFirstQuery<readonly TaskRecord[]>({
+    queryFn: async ({ signal }): Promise<TaskProjectionStats> => {
+      const result = await executeReplicaFirstQuery<TaskProjectionStats>({
         syncCtx,
         entityType: "task",
-        fetchRemote: async () =>
-          (
-            await client.tasks.listPage(
-              { ...kpiTaskFilter, limit: TASKS_PAGE_SIZE },
-              { signal },
-            )
-          ).tasks,
+        fetchRemote: () => client.tasks.stats(statsParams, { signal }),
         readReplica: async (replicaStore) => {
           const local = await readReplicaTasks(replicaStore, kpiTaskFilter);
           if (local === null) return null;
           if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-          return local;
+          const topLevel = local.filter((item) => item.parentTaskId === null);
+          return computeTasksStats(topLevel, todayStr, workflowStateById, bindingsByTaskId);
         },
         emptyErrorMessage: t("inbox.offlineTasksUnavailable"),
       });
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      return tasks;
+      return result;
     },
   });
 
-  return enabled ? query.data : undefined;
+  return query.data;
 }
 
 function buildBindingsByTaskIdMap(
@@ -380,24 +365,20 @@ export function useTasksListModel(opts: UseTasksListModelOptions) {
     ],
   );
   const { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned } = useInfiniteTasksPages(taskFilter);
-  const decoupledKpiTasks = useDecoupledKpiTasks(
-    kpiTaskFilter,
-    groupFilter !== TASKS_GROUP_FILTERS.byKey.All && viewMode !== TASKS_VIEW_MODES.byKey.Agenda,
-  );
   const bindingsByTaskId = useMemo(() => buildBindingsByTaskIdMap(allTasks, entities.bindingsQuery.data), [allTasks, entities.bindingsQuery.data]);
   const subtasksByTaskId = useMemo(() => buildSubtasksByTaskIdMap(allTasks), [allTasks]);
   const topLevelTasks = useMemo(() => allTasks.filter((tItem) => tItem.parentTaskId === null), [allTasks]);
-  const kpiTopLevelTasks = useMemo(
-    () =>
-      decoupledKpiTasks
-        ? decoupledKpiTasks.filter((tItem) => tItem.parentTaskId === null)
-        : topLevelTasks,
-    [decoupledKpiTasks, topLevelTasks],
+  const serverKpiStats = useTaskKpiStats(
+    kpiTaskFilter,
+    todayStr,
+    entities.workflowStateById,
+    bindingsByTaskId,
   );
-  const stats = useMemo(
-    () => computeTasksStats(kpiTopLevelTasks, todayStr, entities.workflowStateById, bindingsByTaskId),
-    [bindingsByTaskId, entities.workflowStateById, kpiTopLevelTasks, todayStr],
+  const fallbackStats = useMemo(
+    () => computeTasksStats(topLevelTasks, todayStr, entities.workflowStateById, bindingsByTaskId),
+    [bindingsByTaskId, entities.workflowStateById, todayStr, topLevelTasks],
   );
+  const stats = serverKpiStats ?? fallbackStats;
   const kpiGroups = useMemo(() => buildTaskKpiGroups(stats, t), [stats, t]);
   const availableTags = useMemo(() => collectTaskAvailableTags(allTasks), [allTasks]);
   const filteredTasks = useMemo(

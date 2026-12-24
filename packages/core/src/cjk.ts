@@ -3,11 +3,15 @@ import { CJK_CHAR_REGEX } from "./text.ts";
 const CJK_RUN_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/g;
 const LATIN_WORD_REGEX = /[a-zA-Z0-9_]+/g;
 const CODE_IDENTIFIER_REGEX = /[\p{L}\p{N}]+(?:[._/-]+[\p{L}\p{N}]+)*/gu;
+const EMOJI_CLUSTER_REGEX =
+  /\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*/gu;
 
 /**
  * Search indexing only needs a bounded prefix for Latin TF extraction; CJK tail scanning uses
- * run-level deduplication so multi-MiB documents stay millisecond-fast without dropping tail recall.
+ * run-level signature deduplication and head/tail windowing so multi-MiB documents stay fast
+ * without dropping tail recall.
  */
+export const FTS_TOKENIZER_VERSION = 2;
 export const MAX_INDEXED_TEXT_CHARS = 200_000;
 export const MAX_FTS_QUERY_INPUT_CHARS = 4_096;
 export const MAX_FTS_TERM_CHARS = 128;
@@ -16,9 +20,35 @@ const MAX_FTS_QUERY_TERMS = 64;
 export const MAX_FTS_QUERY_EXPR_CHARS = 512;
 const MAX_SEGMENTER_RUN_CHARS = 2_048;
 const MAX_SEGMENTER_CALLS_PER_DOC = 512;
+const MAX_CJK_RUN_SCAN_CHARS = 8_192;
+const MAX_CJK_RUN_WINDOW_CHARS = MAX_CJK_RUN_SCAN_CHARS / 2;
 const MAX_FTS_INDEX_UNIQUE_TOKENS = 100_000;
 const MAX_SNIPPET_TERMS = 8;
 const MAX_SNIPPET_TERM_CHARS = 64;
+
+/** Encodes a Unicode emoji cluster into a unicode61-indexable ASCII token (strips U+FE0F). */
+export function encodeEmojiToken(cluster: string): string {
+  const parts: string[] = [];
+  for (const ch of cluster) {
+    if (ch === "\uFE0F") continue;
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined) parts.push(cp.toString(16));
+  }
+  return parts.length > 0 ? `emoji${parts.join("x")}` : "";
+}
+
+function computeRunSignature(run: string): string {
+  if (run.length <= 128) return run;
+  let h1 = 0x811c9dc5;
+  let h2 = 5381;
+  for (let i = 0; i < run.length; i += 1) {
+    const code = run.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = Math.imul(h2, 33) ^ code;
+  }
+  return `${run.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
 
 const zhWordSegmenter =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
@@ -84,6 +114,50 @@ function shouldPrefixPart(parts: readonly string[], idx: number): boolean {
   return idx === parts.length - 1 && part !== undefined && part.length >= 2;
 }
 
+function pushCjkWindowPairs(
+  text: string,
+  maxCount: number | undefined,
+  push: (token: string) => void,
+  currentCount: () => number,
+): void {
+  const len = text.length;
+  // CJK_RUN_REGEX only matches BMP code units (0x0000..0xFFFF), so `(a * 65536) + b` is
+  // collision-free and avoids allocating duplicate 1-/2-char strings per position on huge runs.
+  const seenUnigrams = new Set<number>();
+  const seenBigrams = new Set<number>();
+  for (let i = 0; i < len; i += 1) {
+    if (maxCount !== undefined && currentCount() >= maxCount) break;
+    const a = text.charCodeAt(i);
+    if (!seenUnigrams.has(a)) {
+      seenUnigrams.add(a);
+      push(text.slice(i, i + 1));
+    }
+    if (i + 1 < len && (maxCount === undefined || currentCount() < maxCount)) {
+      const b = text.charCodeAt(i + 1);
+      const biKey = a * 65536 + b;
+      if (!seenBigrams.has(biKey)) {
+        seenBigrams.add(biKey);
+        push(text.slice(i, i + 2));
+      }
+    }
+  }
+}
+
+function collectCjkWindowTokens(
+  windowText: string,
+  maxCandidates: number | undefined,
+): string[] {
+  const candidates: string[] = [];
+  const localSeen = new Set<string>();
+  pushCjkWindowPairs(
+    windowText,
+    maxCandidates,
+    (token) => pushUnique(candidates, localSeen, token),
+    () => candidates.length,
+  );
+  return candidates;
+}
+
 function appendSingleCjkRun(
   run: string,
   tokens: string[],
@@ -107,18 +181,40 @@ function appendSingleCjkRun(
     }
   }
 
-  const chars = Array.from(run);
-  if (includeShortRun && chars.length <= 6 && (maxTokens === undefined || tokens.length < maxTokens)) {
+  const len = run.length;
+  if (includeShortRun && len <= 6 && (maxTokens === undefined || tokens.length < maxTokens)) {
     pushUnique(tokens, seenTokens, run);
   }
-  for (let i = 0; i < chars.length; i += 1) {
+  if (len <= MAX_CJK_RUN_SCAN_CHARS) {
+    pushCjkWindowPairs(
+      run,
+      maxTokens,
+      (token) => pushUnique(tokens, seenTokens, token),
+      () => tokens.length,
+    );
+    return;
+  }
+
+  // Oversized single CJK run: collect head and tail candidates independently before interleaving
+  // so tail recall is never starved by a saturated `maxTokens` budget.
+  const remaining = maxTokens !== undefined ? Math.max(0, maxTokens - tokens.length) : undefined;
+  if (remaining === 0) return;
+  const headCandidates = collectCjkWindowTokens(
+    run.slice(0, MAX_CJK_RUN_WINDOW_CHARS),
+    remaining,
+  );
+  const tailCandidates = collectCjkWindowTokens(
+    run.slice(len - MAX_CJK_RUN_WINDOW_CHARS),
+    remaining,
+  );
+  const maxLen = Math.max(headCandidates.length, tailCandidates.length);
+  for (let i = 0; i < maxLen; i += 1) {
     if (maxTokens !== undefined && tokens.length >= maxTokens) break;
-    const ch = chars[i];
-    if (ch) pushUnique(tokens, seenTokens, ch);
-    if (i + 1 < chars.length) {
-      const nextCh = chars[i + 1];
-      if (ch && nextCh) pushUnique(tokens, seenTokens, `${ch}${nextCh}`);
-    }
+    const h = headCandidates[i];
+    if (h) pushUnique(tokens, seenTokens, h);
+    if (maxTokens !== undefined && tokens.length >= maxTokens) break;
+    const t = tailCandidates[i];
+    if (t) pushUnique(tokens, seenTokens, t);
   }
 }
 
@@ -135,8 +231,9 @@ function appendCjkTokens(
   while ((cjkMatch = CJK_RUN_REGEX.exec(text)) !== null) {
     if (maxTokens !== undefined && tokens.length >= maxTokens) break;
     const run = cjkMatch[0];
-    if (seenRuns.has(run)) continue;
-    seenRuns.add(run);
+    const sig = computeRunSignature(run);
+    if (seenRuns.has(sig)) continue;
+    seenRuns.add(sig);
     appendSingleCjkRun(run, tokens, seenTokens, state, { maxTokens });
   }
 }
@@ -179,6 +276,14 @@ export function tokenizeForSearch(text: string): string {
   while ((latinMatch = LATIN_WORD_REGEX.exec(latinWindow)) !== null) {
     const word = latinMatch[0].toLowerCase();
     if (word) tokens.push(word);
+  }
+
+  const emojiSeen = new Set<string>();
+  EMOJI_CLUSTER_REGEX.lastIndex = 0;
+  let emojiMatch: RegExpExecArray | null;
+  while ((emojiMatch = EMOJI_CLUSTER_REGEX.exec(latinWindow)) !== null) {
+    const cluster = emojiMatch[0];
+    if (cluster) pushUnique(tokens, emojiSeen, cluster);
   }
 
   appendCjkTokens(trimmed, tokens, new Set<string>());
@@ -243,13 +348,21 @@ export function tokenizeForFtsIndex(
         if (collapsed.length > 0) push(collapsed);
         push(full);
       }
+      EMOJI_CLUSTER_REGEX.lastIndex = 0;
+      let emojiMatch: RegExpExecArray | null;
+      while ((emojiMatch = EMOJI_CLUSTER_REGEX.exec(slice)) !== null) {
+        if (tokens.length >= MAX_FTS_INDEX_UNIQUE_TOKENS) break;
+        const encoded = encodeEmojiToken(emojiMatch[0]);
+        if (encoded) push(encoded);
+      }
     }
 
     if (!cjkMatch) break;
 
     const run = cjkMatch[0];
-    if (!seenCjkRuns.has(run)) {
-      seenCjkRuns.add(run);
+    const sig = computeRunSignature(run);
+    if (!seenCjkRuns.has(sig)) {
+      seenCjkRuns.add(sig);
       appendSingleCjkRun(run, tokens, seen, state, {
         maxTokens: MAX_FTS_INDEX_UNIQUE_TOKENS,
         includeShortRun,
@@ -264,7 +377,12 @@ export function tokenizeForFtsIndex(
 function boundQueryInput(rawQuery: string): string {
   const trimmed = rawQuery.trim();
   if (trimmed.length <= MAX_FTS_QUERY_INPUT_CHARS) return trimmed;
-  const sliced = trimmed.slice(0, MAX_FTS_QUERY_INPUT_CHARS);
+  let end = MAX_FTS_QUERY_INPUT_CHARS;
+  const lastCode = trimmed.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  const sliced = trimmed.slice(0, end);
   const lastBreak = sliced.search(/[^\p{L}\p{N}_](?=[\p{L}\p{N}_]*$)/u);
   return lastBreak > 0 ? sliced.slice(0, lastBreak).trimEnd() : sliced;
 }
@@ -282,6 +400,15 @@ export function extractFtsSearchTerms(
   if (!bounded) return [];
   const seen = new Set<string>();
   const terms: string[] = [];
+  EMOJI_CLUSTER_REGEX.lastIndex = 0;
+  let emojiMatch: RegExpExecArray | null;
+  while ((emojiMatch = EMOJI_CLUSTER_REGEX.exec(bounded)) !== null) {
+    const cluster = emojiMatch[0];
+    if (cluster && cluster.length <= maxTermChars && !seen.has(cluster)) {
+      seen.add(cluster);
+      terms.push(cluster);
+    }
+  }
   const rawChunks = bounded
     .split(/[^\p{L}\p{N}_]+/u)
     .map((chunk) => chunk.trim())
@@ -323,6 +450,60 @@ export interface BuildFtsQueryPlanOptions {
   readonly clauseJoiner?: " " | " AND " | undefined;
 }
 
+interface NonCjkSliceToken {
+  readonly index: number;
+  readonly kind: "id" | "emoji";
+  readonly value: string;
+}
+
+function collectNonCjkSliceTokens(slice: string): NonCjkSliceToken[] {
+  const nonCjkTokens: NonCjkSliceToken[] = [];
+  CODE_IDENTIFIER_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CODE_IDENTIFIER_REGEX.exec(slice)) !== null) {
+    const raw = match[0];
+    if (!raw || CJK_CHAR_REGEX.test(raw)) continue;
+    nonCjkTokens.push({ index: match.index, kind: "id", value: raw });
+  }
+  EMOJI_CLUSTER_REGEX.lastIndex = 0;
+  while ((match = EMOJI_CLUSTER_REGEX.exec(slice)) !== null) {
+    const raw = match[0];
+    if (!raw) continue;
+    nonCjkTokens.push({ index: match.index, kind: "emoji", value: raw });
+  }
+  if (nonCjkTokens.length > 1) {
+    nonCjkTokens.sort((a, b) => a.index - b.index);
+  }
+  return nonCjkTokens;
+}
+
+function appendCjkRunClauses(
+  rawRun: string,
+  pushClause: (clause: string) => boolean,
+  addTerm: (term: string) => void,
+): boolean {
+  const run = rawRun.slice(0, MAX_FTS_TERM_CHARS);
+  const chars = Array.from(run);
+  if (chars.length === 1) {
+    const ch = chars[0];
+    if (!ch) return true;
+    const q = quoteFtsToken(ch, false);
+    if (q && !pushClause(q)) return false;
+    addTerm(ch);
+    return true;
+  }
+  for (let i = 0; i < chars.length - 1; i += 1) {
+    const a = chars[i];
+    const b = chars[i + 1];
+    if (!a || !b) continue;
+    const bigram = `${a}${b}`;
+    const q = quoteFtsToken(bigram, false);
+    if (q && !pushClause(q)) return false;
+    addTerm(bigram);
+  }
+  return true;
+}
+
 /**
  * Canonical bounded, deduplicated, balanced FTS5 query planner shared by server `search_fts`
  * and local SQLite `local_replica_fts`.
@@ -361,6 +542,9 @@ export function buildFtsQueryPlan(
     totalExprLen = nextLen;
     return true;
   };
+
+  const finalize = (): FtsQueryPlan | null =>
+    clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
 
   const pushIdentifierClause = (raw: string): boolean => {
     const boundedRaw = raw.slice(0, MAX_FTS_TERM_CHARS);
@@ -419,56 +603,29 @@ export function buildFtsQueryPlan(
 
     if (nonCjkEnd > cursor) {
       const slice = trimmed.slice(cursor, nonCjkEnd);
-      CODE_IDENTIFIER_REGEX.lastIndex = 0;
-      let matchedAny = false;
-      let match: RegExpExecArray | null;
-      while ((match = CODE_IDENTIFIER_REGEX.exec(slice)) !== null) {
-        const raw = match[0];
-        if (!raw || CJK_CHAR_REGEX.test(raw)) continue;
-        matchedAny = true;
-        if (!pushIdentifierClause(raw)) {
-          return clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
+      const nonCjkTokens = collectNonCjkSliceTokens(slice);
+      for (const token of nonCjkTokens) {
+        if (token.kind === "emoji") {
+          const encoded = encodeEmojiToken(token.value);
+          const q = encoded ? quoteFtsToken(encoded, false) : "";
+          if (q && !pushClause(q)) return finalize();
+          addTerm(token.value);
+        } else if (!pushIdentifierClause(token.value)) {
+          return finalize();
         }
       }
-      if (!matchedAny && identifierMode === "parts" && slice.includes("_")) {
-        if (!pushClause('"_"*')) {
-          return clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
-        }
+      if (nonCjkTokens.length === 0 && identifierMode === "parts" && slice.includes("_")) {
+        if (!pushClause('"_"*')) return finalize();
         addTerm("_");
       }
     }
 
     if (!cjkMatch) break;
-
-    const run = cjkMatch[0].slice(0, MAX_FTS_TERM_CHARS);
-    const chars = Array.from(run);
-    if (chars.length === 1) {
-      const ch = chars[0];
-      if (ch) {
-        const q = quoteFtsToken(ch, false);
-        if (q && !pushClause(q)) {
-          return clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
-        }
-        addTerm(ch);
-      }
-    } else {
-      for (let i = 0; i < chars.length - 1; i += 1) {
-        const a = chars[i];
-        const b = chars[i + 1];
-        if (!a || !b) continue;
-        const bigram = `${a}${b}`;
-        const q = quoteFtsToken(bigram, false);
-        if (q && !pushClause(q)) {
-          return clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
-        }
-        addTerm(bigram);
-      }
-    }
-
+    if (!appendCjkRunClauses(cjkMatch[0], pushClause, addTerm)) return finalize();
     cursor = cjkMatch.index + cjkMatch[0].length;
   }
 
-  return clauses.length > 0 ? { matchExpr: clauses.join(clauseJoiner), terms } : null;
+  return finalize();
 }
 
 /**

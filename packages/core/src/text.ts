@@ -1,7 +1,5 @@
 export const CJK_CHAR_REGEX =
   /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/;
-const CJK_CHAR_GLOBAL_REGEX =
-  /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g;
 
 const WORDS_PER_MINUTE = 260;
 
@@ -41,6 +39,34 @@ export function containsCjk(text: string): boolean {
   return CJK_CHAR_REGEX.test(text);
 }
 
+function isCjkCodeUnit(code: number): boolean {
+  return (
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0xac00 && code <= 0xd7af)
+  );
+}
+
+function isJsWhitespaceCodeUnit(code: number): boolean {
+  if (code <= 0x20) {
+    return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+  }
+  if (code < 0x00a0) return false;
+  return (
+    code === 0x00a0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
+
 /**
  * Computes CJK-aware word counts and estimated reading minutes from Markdown source
  * using zero heavy AST dependencies.
@@ -63,9 +89,21 @@ export function computeReadingStats(markdown: string): ReadingStats {
     };
   }
 
-  const cjkChars = (plain.match(CJK_CHAR_GLOBAL_REGEX) ?? []).length;
-  const nonCjk = plain.replace(CJK_CHAR_GLOBAL_REGEX, " ").trim();
-  const latinWords = nonCjk ? nonCjk.split(/\s+/).filter(Boolean).length : 0;
+  let cjkChars = 0;
+  let latinWords = 0;
+  let inLatinWord = false;
+  for (let i = 0; i < plain.length; i += 1) {
+    const code = plain.charCodeAt(i);
+    if (isCjkCodeUnit(code)) {
+      cjkChars += 1;
+      inLatinWord = false;
+    } else if (isJsWhitespaceCodeUnit(code)) {
+      inLatinWord = false;
+    } else if (!inLatinWord) {
+      latinWords += 1;
+      inLatinWord = true;
+    }
+  }
   const words = cjkChars + latinWords;
 
   return {

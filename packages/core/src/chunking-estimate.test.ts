@@ -121,4 +121,33 @@ describe("chunking tokenCounter estimate mode", () => {
       expect(computeUtf8ByteLength(sample)).toBe(encodeUtf8(sample).byteLength);
     }
   });
+
+  test("F-P1-19 handles oversized single sections (>16 KiB) and frontmatter-only huge docs without stalling", () => {
+    const hugeNoHeading = `---\ntitle: Giant\n---\n\n${"Paragraph content with [brackets] and plain words.\n\n".repeat(2_600)}`;
+    expect(hugeNoHeading.length).toBeGreaterThan(128 * 1024);
+    const chunks = chunkEntityContent(
+      {
+        entityType: "document",
+        entityId: asDocumentId("doc_fp119_huge"),
+        title: "Giant",
+        kind: "article",
+        contentMarkdown: hugeNoHeading,
+      },
+      { tokenCounter: "estimate", maxTokens: 400, overlapRatio: 0.1 },
+    );
+    expect(chunks.length).toBeGreaterThan(20);
+    expect(chunks.every((c) => c.contentText.length > 0 && c.tokenCount > 0)).toBe(true);
+
+    const exactModeHuge = chunkDocumentContent(
+      {
+        docId: asDocumentId("doc_fp119_exact_huge"),
+        title: "Giant Exact",
+        kind: "article",
+        contentMarkdown: "tokenword ".repeat(3_500),
+      },
+      { maxTokens: 400, overlapRatio: 0.1 },
+    );
+    expect(exactModeHuge.length).toBeGreaterThan(5);
+    expect(exactModeHuge.every((c) => c.tokenCount > 0)).toBe(true);
+  });
 });

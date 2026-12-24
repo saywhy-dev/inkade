@@ -41,6 +41,7 @@ import type {
   UpdateEntityCommentInput,
 } from "../types/entity-comment.ts";
 import type { InboxFeedKind, InboxFeedResponse } from "../types/inbox.ts";
+import type { TaskProjectionStats } from "../projections/task-projection.ts";
 import type {
   BatchUpdateTasksInput,
   CompleteFocusSessionInput,
@@ -121,6 +122,7 @@ export interface ListTasksClientQuery {
   readonly dueDate?: string | undefined;
   readonly includeCompleted?: boolean | undefined;
   readonly includeTrashed?: boolean | undefined;
+  readonly trashedOnly?: boolean | undefined;
   readonly q?: string | undefined;
   readonly filterRules?: string | undefined;
   readonly dateBucket?: TaskFilterDateBucket | undefined;
@@ -128,6 +130,12 @@ export interface ListTasksClientQuery {
   readonly today?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
+}
+
+export type TaskStatsClientQuery = Omit<ListTasksClientQuery, "cursor" | "limit">;
+
+export interface TaskStatsResponse {
+  readonly stats: TaskProjectionStats;
 }
 
 export type CreateTaskBodyInput = CreateTaskInput;
@@ -489,6 +497,7 @@ function descriptor<
 // ---------------------------------------------------------------------------
 
 export const TASKS_LIST_ENDPOINT = descriptor<"GET", "/api/v1/tasks", ListTasksClientQuery, undefined, PaginatedTaskListResponse>("GET", "/api/v1/tasks", OK);
+export const TASKS_STATS_ENDPOINT = descriptor<"GET", "/api/v1/tasks/stats", TaskStatsClientQuery, undefined, TaskStatsResponse>("GET", "/api/v1/tasks/stats", OK);
 export const TASKS_CREATE_ENDPOINT = descriptor<"POST", "/api/v1/tasks", NoInput, CreateTaskBodyInput, TaskWireBody, readonly [200, 201]>("POST", "/api/v1/tasks", OK_CREATED);
 export const TASKS_BATCH_UPDATE_ENDPOINT = descriptor<"POST", "/api/v1/tasks/batch", NoInput, BatchUpdateTasksBodyInput, BatchUpdateTasksResponse>("POST", "/api/v1/tasks/batch", OK);
 export const TASKS_RESCHEDULE_ENDPOINT = descriptor<"POST", "/api/v1/tasks/reschedule", NoInput, RescheduleTaskBodyInput, TaskWireBody>("POST", "/api/v1/tasks/reschedule", OK);
@@ -594,6 +603,7 @@ export const INBOX_FEED_ENDPOINT = descriptor<"GET", "/api/v1/inbox/feed", Inbox
 
 export const WORK_COLLAB_ROUTE_CONTRACT_MANIFEST: readonly RouteContractManifestEntry[] = [
   manifestEntry(TASKS_LIST_ENDPOINT),
+  manifestEntry(TASKS_STATS_ENDPOINT),
   manifestEntry(TASKS_CREATE_ENDPOINT),
   manifestEntry(TASKS_BATCH_UPDATE_ENDPOINT),
   manifestEntry(TASKS_RESCHEDULE_ENDPOINT),

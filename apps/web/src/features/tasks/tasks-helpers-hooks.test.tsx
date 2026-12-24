@@ -1059,6 +1059,25 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
 
     const client = createTestInkadeClient((url) => {
       const parsedUrl = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url);
+      if (parsedUrl.pathname === "/api/v1/tasks/stats") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              stats: {
+                open: 2,
+                completed: 0,
+                total: 2,
+                completionPercent: 0,
+                today: 1,
+                overdue: 0,
+                anytime: 1,
+                ade: 0,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
       if (parsedUrl.pathname === "/api/v1/tasks") {
         const group = parsedUrl.searchParams.get("group");
         const tasks = group === "today" ? [todayAlpha, todayBeta] : [todayAlpha, anytimeAlpha];
@@ -1126,6 +1145,25 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
 
     const client = createTestInkadeClient((url) => {
       const parsedUrl = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url);
+      if (parsedUrl.pathname === "/api/v1/tasks/stats") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              stats: {
+                open: 2,
+                completed: 0,
+                total: 2,
+                completionPercent: 0,
+                today: 0,
+                overdue: 0,
+                anytime: 2,
+                ade: 0,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
       if (parsedUrl.pathname === "/api/v1/tasks") {
         taskRequests.push(parsedUrl);
         const reqCursor = parsedUrl.searchParams.get("cursor");

@@ -23,6 +23,7 @@ import {
   TASKS_REORDER_ENDPOINT,
   TASKS_RESCHEDULE_ENDPOINT,
   TASKS_RESTORE_ENDPOINT,
+  TASKS_STATS_ENDPOINT,
   TASKS_SUBTASKS_ENDPOINT,
   TASKS_UPDATE_ENDPOINT,
 } from "@inkade/core/contracts";
@@ -32,6 +33,7 @@ import {
   listTasksRouteQuerySchema,
   releaseDelegateBodySchema,
   reorderTaskBodySchema,
+  taskStatsRouteQuerySchema,
 } from "@inkade/core/validators";
 import { defineCommand } from "../../application/command-contract.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
@@ -298,8 +300,24 @@ function registerTaskListAndBatchRoutes(
       ...query,
       includeCompleted: query.includeCompleted ?? false,
       includeTrashed: query.includeTrashed ?? false,
+      trashedOnly: query.trashedOnly ?? false,
     });
     return contractJson(c, TASKS_LIST_ENDPOINT, result);
+  });
+
+  // Register before `GET /api/v1/tasks/:id` so "stats" is never captured as a task ID.
+  router.get(
+    v1Subpath(TASKS_STATS_ENDPOINT),
+    validateContractQuery(TASKS_STATS_ENDPOINT, taskStatsRouteQuerySchema),
+    async (c) => {
+    const query = c.req.valid("query");
+    const stats = await services.task.getTaskStats(c.get("principal"), {
+      ...query,
+      includeCompleted: query.includeCompleted ?? false,
+      includeTrashed: false,
+      trashedOnly: false,
+    });
+    return contractJson(c, TASKS_STATS_ENDPOINT, { stats });
   });
 
   router.post(

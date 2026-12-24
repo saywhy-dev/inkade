@@ -78,6 +78,7 @@ export function createWorkStore(ctx: SqliteRepoContext): WorkStore {
     updateWorkflowState: (workspaceId, stateId, input) => workflowState.updateWorkflowState(workspaceId, stateId, input),
     deleteWithFallback: (workspaceId, stateId, fallbackStateId) => workflowState.deleteWithFallback(workspaceId, stateId, fallbackStateId),
     listTasks: (workspaceId, options) => task.listTasks(workspaceId, options),
+    getTaskStats: (workspaceId, options) => task.getTaskStats(workspaceId, options),
     getTaskById: (workspaceId, taskId) => task.getTaskById(workspaceId, taskId),
     getTaskByKey: (workspaceId, taskKey) => task.getTaskByKey(workspaceId, taskKey),
     listSubtasks: (workspaceId, parentTaskId, scope) => task.listSubtasks(workspaceId, parentTaskId, scope),

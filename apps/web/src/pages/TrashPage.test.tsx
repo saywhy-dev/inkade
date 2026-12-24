@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
   asWorkspaceId,
   type DocumentRecord,
   type DocumentSummary,
@@ -29,6 +30,7 @@ import {
   createTestInkadeClient,
   makeTestDoc,
   makeTestSpace,
+  makeTestTask,
 } from "../test-utils/factories.ts";
 import {
   createTestQueryClient,
@@ -781,6 +783,100 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
       await queryClient.cancelQueries();
       await handle.unmount();
       await engine.stop();
+    }
+  });
+
+  it("F-P2-11 Tasks tab lists soft-deleted tasks with single restore and hard delete", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const trashedTaskA = makeTestTask({
+      id: asTaskId("tsk_trash_a"),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      title: "Trashed Task Alpha",
+      trashedAt: "2026-12-04T00:00:00.000Z",
+    });
+    const trashedTaskB = makeTestTask({
+      id: asTaskId("tsk_trash_b"),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      title: "Trashed Task Beta",
+      trashedAt: "2026-12-04T01:00:00.000Z",
+    });
+    const taskRequests: string[] = [];
+    const restored: string[] = [];
+    const hardDeleted: string[] = [];
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0, hasMore: false, nextCursor: null }), { status: 200 }));
+      }
+      if (url.includes("/api/v1/tasks")) {
+        taskRequests.push(url);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ tasks: [trashedTaskA, trashedTaskB], total: 2, hasMore: false, nextCursor: null }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    client.tasks.restore = (id) => {
+      restored.push(id);
+      return Promise.resolve({ ...trashedTaskA, id, trashedAt: null });
+    };
+    client.tasks.delete = (id, opts) => {
+      if (opts?.hard) hardDeleted.push(id);
+      return Promise.resolve({ deleted: true, id });
+    };
+
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      const tasksTab = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="trash-tab-tasks"]'),
+        { label: "tasks tab button" },
+      );
+      act(() => tasksTab.click());
+      await waitForCondition(
+        () => harness!.container.querySelector(`[data-testid="trash-task-row-${trashedTaskA.id}"]`),
+        { label: "trashed task alpha row rendered" },
+      );
+      expect(taskRequests.some((u) => u.includes("trashedOnly=true"))).toBe(true);
+
+      const restoreBtn = harness.container.querySelector<HTMLButtonElement>(
+        `[data-testid="trash-task-restore-${trashedTaskA.id}"]`,
+      )!;
+      act(() => restoreBtn.click());
+      await waitForCondition(() => restored.length === 1, { label: "task restore called" });
+      expect(restored).toEqual([trashedTaskA.id]);
+      await waitForCondition(
+        () => harness!.container.querySelector(`[data-testid="trash-task-row-${trashedTaskA.id}"]`) === null,
+        { label: "restored task row removed" },
+      );
+
+      const hardDelBtn = harness.container.querySelector<HTMLButtonElement>(
+        `[data-testid="trash-task-hard-delete-${trashedTaskB.id}"]`,
+      )!;
+      act(() => hardDelBtn.click());
+      const confirmDialog = await waitForCondition(
+        () => harness!.document.querySelector('[data-testid="trash-task-hard-delete-confirm"]'),
+        { label: "task hard delete confirmation dialog" },
+      );
+      const confirmBtn = [...confirmDialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes(t("trash.taskHardDelete")),
+      );
+      act(() => confirmBtn?.click());
+      await waitForCondition(() => hardDeleted.length === 1, { label: "task hard delete called" });
+      expect(hardDeleted).toEqual([trashedTaskB.id]);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
     }
   });
 });

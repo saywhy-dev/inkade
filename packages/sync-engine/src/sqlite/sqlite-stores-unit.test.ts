@@ -20,7 +20,7 @@ import {
 } from "./outbox-mappers.ts";
 import { createTxScopedOutboxStore, SqliteOutboxStore } from "./outbox-store.ts";
 import { SqliteReplicaStore } from "./replica-store.ts";
-import { initializeSqliteSyncSchema } from "./schema.ts";
+import { ensureReplicaFtsTokenizerVersion, initializeSqliteSyncSchema } from "./schema.ts";
 import type {
   ExternalBlobStorage,
   LocalPendingBlobRecord,
@@ -1055,6 +1055,47 @@ describe("SqliteReplicaStore boundary branches", () => {
       const overwritten = await replica.getEntity("document", "doc_fast_path");
       expect(overwritten?.syncSeq).toBe(7);
       expect((overwritten?.data as { title?: string } | undefined)?.title).toBe("Authoritative");
+
+      // F-P2-16: ensureReplicaFtsTokenizerVersion backfills emoji tokens when tokenizer version lags
+      await replica.applyEntriesMonotonic([
+        {
+          key: `document:${asDocumentId("doc_emoji_backfill")}`,
+          entityType: "document",
+          entityId: asDocumentId("doc_emoji_backfill"),
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_emoji_backfill",
+          syncSeq: 20,
+          version: 1,
+          updatedAt: "2026-12-06T04:00:00.000Z",
+          data: {
+            id: "doc_emoji_backfill",
+            spaceId: spcA,
+            title: "Rocket Doc",
+            contentText: "Ship 🚀 today",
+            tags: [],
+            trashedAt: null,
+          },
+        },
+      ]);
+      await executor.run(
+        "UPDATE local_replica_fts SET body = 'rocket doc ship today' WHERE doc_id = 'doc_emoji_backfill'",
+      );
+      await executor.run("DELETE FROM local_replica_meta WHERE key = 'fts_tokenizer_version'");
+      expect(
+        await executor.get(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH '\"emoji1f680\"'",
+        ),
+      ).toBeNull();
+
+      const backfilled = await ensureReplicaFtsTokenizerVersion(executor);
+      expect(backfilled).toBeGreaterThanOrEqual(1);
+      expect(
+        await executor.get<{ doc_id: string }>(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH '\"emoji1f680\"'",
+        ),
+      ).toEqual({ doc_id: "doc_emoji_backfill" });
+      expect(await ensureReplicaFtsTokenizerVersion(executor)).toBe(0);
     } finally {
       db.close();
     }

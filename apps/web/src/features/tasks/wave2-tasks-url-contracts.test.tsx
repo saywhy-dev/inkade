@@ -70,7 +70,9 @@ function makeTasksClient(options: {
     } else if (url.includes("/api/v1/spaces")) payload = { spaces: [options.space] };
     else if (url.includes("/api/v1/projects")) payload = { projects: [options.project] };
     else if (url.includes("/workflow-states")) payload = { states: [options.statusOpen] };
-    else if (url.includes("/api/v1/tasks")) payload = { tasks: [options.task], total: 1, hasMore: false };
+    else if (url.includes("/api/v1/tasks/stats")) {
+      payload = { stats: { open: 1, completed: 0, total: 1, completionPercent: 0, today: 0, overdue: 0, anytime: 1, ade: 0 } };
+    } else if (url.includes("/api/v1/tasks")) payload = { tasks: [options.task], total: 1, hasMore: false };
     else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [options.savedView] };
     else if (url.includes("/api/v1/documents")) payload = { documents: [], total: 0, hasMore: false };
     else if (url.includes("/thread-bindings")) payload = { bindings: [] };
