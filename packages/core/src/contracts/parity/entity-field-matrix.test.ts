@@ -259,8 +259,8 @@ describe("@inkade/core/parity Entity Field Parity Matrix", () => {
     ]);
   });
 
-  test("exports ./parity as the 9th subpath in packages/core/package.json", () => {
-    expect(Object.keys(corePackageJson.exports)).toHaveLength(9);
+  test("exports ./parity as the 10th subpath in packages/core/package.json", () => {
+    expect(Object.keys(corePackageJson.exports)).toHaveLength(10);
     expect(corePackageJson.exports["./parity"]).toBe("./src/contracts/parity/entity-field-matrix.ts");
   });
 });
