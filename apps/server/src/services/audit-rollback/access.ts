@@ -101,6 +101,88 @@ export function canReadEntrySpace(
   return canReadEntrySpaceWithScope(principal, principal.scope, entry, allSpaces);
 }
 
+async function checkTargetEntityReadScope(
+  kernel: Pick<InkadeDbKernel, "proseTree" | "work" | "object">,
+  principal: Principal,
+  documentId: DocumentId | null,
+  target: ReturnType<typeof resolveAuditEntryTarget>,
+  allSpaces: readonly Space[],
+): Promise<"allowed" | "denied" | "missing"> {
+  if (documentId !== null) {
+    const rawDoc = await kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
+    if (!rawDoc) return "missing";
+    const readable = hasScopeAccess(
+      principal.scope,
+      "read",
+      {
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
+        spaceId: rawDoc.spaceId,
+        tags: rawDoc.tags,
+        ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
+      },
+      allSpaces,
+    );
+    return readable ? "allowed" : "denied";
+  }
+  if (target?.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+    const rawTask = await kernel.work.getTaskById(principal.workspaceId, asTaskId(target.entityId));
+    if (!rawTask) return "missing";
+    const readable = hasScopeAccess(
+      principal.scope,
+      "read",
+      {
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
+        spaceId: rawTask.spaceId,
+        tags: rawTask.tags,
+        trustTier: rawTask.trustTier,
+      },
+      allSpaces,
+    );
+    return readable ? "allowed" : "denied";
+  }
+  if (target?.entityType === CORE_ENTITY_TYPES.byKey.Project) {
+    const rawProject = await kernel.work.getProjectById(
+      principal.workspaceId,
+      asProjectId(target.entityId),
+    );
+    if (!rawProject) return "missing";
+    const tags =
+      principal.scope.tagAllowlist !== undefined
+        ? await kernel.object.listTagsForEntity(principal.workspaceId, "project", rawProject.id)
+        : undefined;
+    const readable = hasScopeAccess(
+      principal.scope,
+      "read",
+      {
+        entityType: CORE_ENTITY_TYPES.byKey.Project,
+        spaceId: rawProject.spaceId,
+        ...(tags !== undefined ? { tags } : {}),
+      },
+      allSpaces,
+    );
+    return readable ? "allowed" : "denied";
+  }
+  if (target?.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) {
+    const rawComment = await kernel.object.getCommentById(
+      principal.workspaceId,
+      asEntityCommentId(target.entityId),
+    );
+    if (!rawComment) return "missing";
+    const readable = hasScopeAccess(
+      principal.scope,
+      "read",
+      {
+        entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
+        spaceId: rawComment.spaceId,
+        trustTier: rawComment.trustTier,
+      },
+      allSpaces,
+    );
+    return readable ? "allowed" : "denied";
+  }
+  return "missing";
+}
+
 /**
  * Blinds cross-space audit-log existence/metadata before any reversible/action check. Unreadable
  * entries fail with the exact same `Audit log "..." not found` error as a nonexistent id.
@@ -159,83 +241,15 @@ export async function assertAuditEntryReadableForRollback(
       }
     }
   }
-  if (documentId !== null) {
-    const rawDoc = await kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
-    if (rawDoc) {
-      const readable = hasScopeAccess(
-        principal.scope,
-        "read",
-        {
-          entityType: CORE_ENTITY_TYPES.byKey.Document,
-          spaceId: rawDoc.spaceId,
-          tags: rawDoc.tags,
-          ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
-        },
-        allSpaces,
-      );
-      if (!readable) blind();
-      return;
-    }
-  } else if (target?.entityType === CORE_ENTITY_TYPES.byKey.Task) {
-    const rawTask = await kernel.work.getTaskById(principal.workspaceId, asTaskId(target.entityId));
-    if (rawTask) {
-      const readable = hasScopeAccess(
-        principal.scope,
-        "read",
-        {
-          entityType: CORE_ENTITY_TYPES.byKey.Task,
-          spaceId: rawTask.spaceId,
-          tags: rawTask.tags,
-          trustTier: rawTask.trustTier,
-        },
-        allSpaces,
-      );
-      if (!readable) blind();
-      return;
-    }
-  } else if (target?.entityType === CORE_ENTITY_TYPES.byKey.Project) {
-    const rawProject = await kernel.work.getProjectById(
-      principal.workspaceId,
-      asProjectId(target.entityId),
-    );
-    if (rawProject) {
-      const tags =
-        principal.scope.tagAllowlist !== undefined
-          ? await kernel.object.listTagsForEntity(principal.workspaceId, "project", rawProject.id)
-          : undefined;
-      const readable = hasScopeAccess(
-        principal.scope,
-        "read",
-        {
-          entityType: CORE_ENTITY_TYPES.byKey.Project,
-          spaceId: rawProject.spaceId,
-          ...(tags !== undefined ? { tags } : {}),
-        },
-        allSpaces,
-      );
-      if (!readable) blind();
-      return;
-    }
-  } else if (target?.entityType === CORE_ENTITY_TYPES.byKey.EntityComment) {
-    const rawComment = await kernel.object.getCommentById(
-      principal.workspaceId,
-      asEntityCommentId(target.entityId),
-    );
-    if (rawComment) {
-      const readable = hasScopeAccess(
-        principal.scope,
-        "read",
-        {
-          entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
-          spaceId: rawComment.spaceId,
-          trustTier: rawComment.trustTier,
-        },
-        allSpaces,
-      );
-      if (!readable) blind();
-      return;
-    }
-  }
+  const entityCheck = await checkTargetEntityReadScope(
+    kernel,
+    principal,
+    documentId,
+    target,
+    allSpaces,
+  );
+  if (entityCheck === "denied") blind();
+  if (entityCheck === "allowed") return;
   // No entity record could be inspected for tags/trustTier: fail closed if constrained.
   if (hasTagOrTrustTierConstraint(principal)) {
     blind();
