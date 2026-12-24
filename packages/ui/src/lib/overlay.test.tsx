@@ -817,4 +817,42 @@ describe("useOverlayDismiss", () => {
       }
     }
   });
+
+  it("does not treat non-modal floating Popover dialogs as modal ancestors for nested Select popups", async () => {
+    const { MODAL_ANCESTOR_SELECTOR } = await import("./overlay-scope-core.tsx");
+    const floatingDialog = dom.window.document.createElement("div");
+    floatingDialog.setAttribute("role", "dialog");
+    floatingDialog.setAttribute("data-surface", "floating");
+    const floatingPopover = dom.window.document.createElement("div");
+    floatingPopover.setAttribute("role", "dialog");
+    floatingPopover.setAttribute("data-popup-kind", "popover");
+    const modalDialog = dom.window.document.createElement("div");
+    modalDialog.setAttribute("role", "dialog");
+    expect(floatingDialog.matches(MODAL_ANCESTOR_SELECTOR)).toBe(false);
+    expect(floatingPopover.matches(MODAL_ANCESTOR_SELECTOR)).toBe(false);
+    expect(modalDialog.matches(MODAL_ANCESTOR_SELECTOR)).toBe(true);
+
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+    act(() => {
+      activeRoot!.render(
+        <Popover open>
+          <PopoverPopup data-testid="outer-popover">
+            <Select defaultValue="a" open>
+              <SelectTrigger aria-label="Group">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup data-testid="nested-popover-select">
+                <SelectItem value="a">Alpha</SelectItem>
+              </SelectPopup>
+            </Select>
+          </PopoverPopup>
+        </Popover>,
+      );
+    });
+    const nestedSelectPos = dom.window.document
+      .querySelector('[data-testid="nested-popover-select"]')
+      ?.closest<HTMLElement>("[style*='--z-popup']");
+    expect(nestedSelectPos).toBeNull();
+  });
 });

@@ -47,6 +47,7 @@ export function EditorPopoverSurface(props: EditorPopoverSurfaceProps): React.Re
       ),
       "data-inkade-ui-overlay": "true",
       "data-popover-density": density,
+      "data-surface": "floating",
       ref: surfaceRef,
     },
     children,

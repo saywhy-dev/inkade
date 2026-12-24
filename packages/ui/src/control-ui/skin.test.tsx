@@ -129,8 +129,10 @@ describe("Control UI closed stylesheet", () => {
       "--z-toast: 90",
       "--z-tooltip: 95",
     ];
-    // All L1 --z-* tokens belong exclusively to theme/tokens.css so control-ui.css never shadows them.
+    // All L1 --z-* tokens belong exclusively to theme/tokens.css under `:root, [data-skin]`
+    // so neither control-ui.css nor @ctrl-ui/react's `:where(:root, [data-skin])` can invert them.
     const tokensCss = readFileSync(join(controlUiDir, "..", "theme", "tokens.css"), "utf8");
+    expect(tokensCss).toMatch(/:root,\s*\[data-skin\]\s*\{[\s\S]*--z-popup:\s*70;[\s\S]*--z-modal:\s*80;/);
     for (const z of [...zTokens, "--z-rail: 25", "--z-float-bar: 35", "--z-graph-legend: 38"]) {
       expect(tokensCss).toContain(z);
     }

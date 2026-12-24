@@ -225,7 +225,9 @@ function buildLibraryDisplayPopoverProps(
     ? [
         { value: BOARD_GROUP_SPACE_FIELD, label: t("library.boardGroupBySpace") },
         { value: "priority", label: t("library.groupByPriority") },
-        ...boardGrouping.selectFields.map((field) => ({ value: field.key, label: field.label })),
+        ...boardGrouping.selectFields
+          .filter((field) => field.key !== "priority")
+          .map((field) => ({ value: field.key, label: field.label })),
       ]
     : undefined;
 

@@ -141,10 +141,12 @@ export function LibraryTableToolbar({
             onValueChange={(val) => onGroupingChange(val ? [val] : [])}
             options={[
               { value: "priority", label: t("library.groupByPriority") },
-              ...groupableSelectFields.map((field) => ({
-                value: field.key,
-                label: field.label,
-              })),
+              ...groupableSelectFields
+                .filter((field) => field.key !== "priority")
+                .map((field) => ({
+                  value: field.key,
+                  label: field.label,
+                })),
             ]}
             size="xs"
             value={grouping[0] ?? null}

@@ -133,7 +133,8 @@ export interface InkadeResolvedPortalScope {
   readonly popupZStyle: React.CSSProperties | undefined;
 }
 
-export const MODAL_ANCESTOR_SELECTOR = '[data-surface="modal"], [role="dialog"], [role="alertdialog"]';
+export const MODAL_ANCESTOR_SELECTOR =
+  '[data-surface="modal"], [role="dialog"]:not([data-surface="floating"]):not([data-popup-kind="popover"]), [role="alertdialog"]:not([data-surface="floating"]):not([data-popup-kind="popover"])';
 const MODAL_Z_STRIDE = 10;
 
 export function getStackedModalZIndices(

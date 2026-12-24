@@ -124,6 +124,7 @@ export function AgendaAnchoredPopover({
         )}
         data-agenda-anchored-popover=""
         data-inkade-ui-overlay="true"
+        data-surface="floating"
         data-testid={testId}
         ref={surfaceRef}
         role="dialog"

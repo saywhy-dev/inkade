@@ -171,6 +171,65 @@ describe("W2-14 PowerTable refinements", () => {
     ).toContain("Sorting loaded rows only");
   });
 
+  it("deduplicates priority option when schema also defines a priority select field", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const priorityField: PropertyFieldDefinition = {
+      key: "priority",
+      label: "Priority",
+      type: "select",
+      options: [
+        { value: "P0", label: "P0" },
+        { value: "P1", label: "P1" },
+      ],
+      showInTable: true,
+      showInCard: true,
+      requiredByAgent: false,
+    };
+    const statusField: PropertyFieldDefinition = {
+      key: "status",
+      label: "Status",
+      type: "select",
+      options: [
+        { value: "Open", label: "Open" },
+        { value: "Done", label: "Done" },
+      ],
+      showInTable: true,
+      showInCard: true,
+      requiredByAgent: false,
+    };
+    rendered = await renderWithApp(
+      <LibraryTableToolbar
+        groupableSelectFields={[priorityField, statusField]}
+        grouping={[]}
+        hasNextPage={false}
+        isClientOnlySort={false}
+        onExportCsv={() => undefined}
+        onGroupingChange={() => undefined}
+        onToggleColVisibility={() => undefined}
+        toggleableColumns={[]}
+      />,
+      { container: dom.container },
+    );
+    const trigger = dom.container.querySelector<HTMLButtonElement>('button[aria-label="Group by"]');
+    expect(trigger).not.toBeNull();
+    act(() => {
+      trigger?.click();
+    });
+    const options = await waitForCondition(
+      () => {
+        const list = Array.from(
+          dom.document.querySelectorAll<HTMLElement>('[role="option"]'),
+        );
+        return list.length > 0 ? list : null;
+      },
+      { label: "group by options opened" },
+    );
+    const priorityOptions = options.filter((el) => el.textContent?.trim() === "Priority");
+    expect(priorityOptions.length).toBe(1);
+    expect(options.some((el) => el.textContent?.trim() === "Status")).toBe(true);
+  });
+
   it("matches footer count cell to title column id instead of hardcoded index", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;

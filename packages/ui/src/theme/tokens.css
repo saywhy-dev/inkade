@@ -43,6 +43,12 @@
   --inkade-touch-expand-inline-pad: 0px;
   --inkade-touch-expand-block-pad: 0px;
   --inkade-resize-offset: 0px;
+}
+
+/* Re-assert L1 stacking ladder at every [data-skin] boundary so @ctrl-ui/react's
+   `:where(:root, [data-skin])` in theme.css can never invert --z-modal / --z-popup. */
+:root,
+[data-skin] {
   --z-raised: 10;
   --z-sticky: 20;
   --z-rail: 25;
