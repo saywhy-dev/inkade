@@ -206,7 +206,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await expect(page.getByTestId("tasks-active-filter-chips")).toHaveCount(0);
 
     // Switch to the Today KPI group and apply a real status filter through the unified builder
-    await page.getByRole("button", { name: "今日", exact: true }).click();
+    await page.getByRole("button", { name: /^今日(?:\s+\d+)?$/ }).click();
     await page.getByTestId("tasks-filter-trigger").click();
     await page.locator('[data-filter-dimension="status"]').click();
     await page.locator('[data-filter-value="all"]').click();
@@ -220,7 +220,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     // Reload confirms the Task view state is URL-persisted and chips rehydrate from it
     await page.reload();
     await expect(page.getByTestId("tasks-active-filter-chips").locator('[data-filter-chip="status"]')).toBeVisible();
-    await expect(page.getByRole("button", { name: "今日", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("button", { name: /^今日(?:\s+\d+)?$/ })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -266,8 +266,8 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await expect(page.getByTestId("tasks-active-filter-chips")).toHaveCount(0);
 
     // Switch the workspace away, then re-apply the saved view from the header switcher
-    await page.getByRole("button", { name: "全部分组", exact: true }).click();
-    await expect(page.getByRole("button", { name: "全部分组", exact: true })).toHaveAttribute(
+    await page.getByRole("button", { name: /^全部分组(?:\s+\d+)?$/ }).click();
+    await expect(page.getByRole("button", { name: /^全部分组(?:\s+\d+)?$/ })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -278,7 +278,7 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await expect(page).toHaveURL(/group=today/);
     await expect(page).toHaveURL(/status=all/);
     await expect(activeChips.locator('[data-filter-chip="status"]')).toBeVisible();
-    await expect(page.getByRole("button", { name: "今日", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("button", { name: /^今日(?:\s+\d+)?$/ })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

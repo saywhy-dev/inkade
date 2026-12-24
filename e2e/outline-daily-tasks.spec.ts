@@ -20,6 +20,7 @@ async function setTaskStatusFilter(
   await page.getByTestId("tasks-filter-trigger").click();
   await page.locator('[data-filter-dimension="status"]').click();
   await page.locator(`[data-filter-value="${status}"]`).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("unified-filter-dimensions")).toBeHidden();
   // `open` is the default status filter, so it carries no chip; completed/all surface one
   if (status === "open") {
@@ -270,13 +271,17 @@ test.describe("Outline, Daily & Global Tasks", () => {
     await expect(taskCard).toBeVisible();
 
     // Filter by Today group
-    await page.getByRole("button", { name: "今日", exact: true }).click();
+    const todayChip = page.getByRole("button", { name: /^今日(?:\s+\d+)?$/ });
+    await todayChip.click();
+    await expect(todayChip).toHaveAttribute("aria-pressed", "true");
     await expect(taskCard).toBeVisible();
 
     // Complete task in /tasks. A completed task leaves the Today date bucket by design, so
     // switch back to all groups before narrowing the status to completed.
     await taskCard.getByRole("checkbox").click();
-    await page.getByRole("button", { name: "全部分组", exact: true }).click();
+    const allGroupsChip = page.getByRole("button", { name: /^全部分组(?:\s+\d+)?$/ });
+    await allGroupsChip.click();
+    await expect(allGroupsChip).toHaveAttribute("aria-pressed", "true");
     await setTaskStatusFilter(page, "completed");
     await expect(page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first()).toBeVisible();
   });

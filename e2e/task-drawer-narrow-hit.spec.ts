@@ -35,6 +35,11 @@ const DETAIL_ARIA: Readonly<Record<Locale, string>> = {
   "en-US": "Open task details",
 };
 
+const MORE_ACTIONS_ARIA: Readonly<Record<Locale, string>> = {
+  "zh-CN": "更多待办操作",
+  "en-US": "More task actions",
+};
+
 function overlapArea(a: Box, b: Box): number {
   const overlapWidth = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const overlapHeight = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
@@ -120,17 +125,29 @@ async function expectProjectTriggerContained(page: Page, width: number): Promise
   expect(truncation.whiteSpace, `[${width}px] project value stays on one line`).toBe("nowrap");
 }
 
-async function expectAssignedOwnerHitTargets(page: Page, width: number, ownerName: string): Promise<void> {
+async function expectAssignedOwnerHitTargets(
+  page: Page,
+  width: number,
+  ownerName: string,
+  locale: Locale,
+): Promise<void> {
   const assignee = await boxOf('[data-testid="task-human-assignee-select"]', page, "assignee trigger");
-  const delegate = await boxOf('[data-testid="task-delegate-start-btn"]', page, "delegate trigger");
-  expect(overlapArea(assignee, delegate), `[${width}px] assignee/delegate boxes must not overlap`)
+  const moreActionsSelector = `button[aria-label="${MORE_ACTIONS_ARIA[locale]}"]`;
+  const moreActions = await boxOf(moreActionsSelector, page, "more actions trigger");
+  expect(overlapArea(assignee, moreActions), `[${width}px] assignee/more-actions boxes must not overlap`)
     .toBe(0);
   if (width < 640) {
     expect(
-      assignee.y + assignee.height <= delegate.y || delegate.y + delegate.height <= assignee.y,
-      `[${width}px] narrow assignee/delegate must occupy separate rows`,
+      assignee.y + assignee.height <= moreActions.y || moreActions.y + moreActions.height <= assignee.y,
+      `[${width}px] narrow assignee/more-actions must occupy separate rows`,
     ).toBe(true);
   }
+  // Delegate entry moved into the More task actions portal menu; confirm it remains reachable.
+  await page.locator(moreActionsSelector).first().click();
+  const delegateItem = page.getByTestId("task-delegate-start-btn");
+  await expect(delegateItem).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(delegateItem).toBeHidden();
 
   const samples = [
     { label: "center", x: assignee.x + assignee.width / 2, y: assignee.y + assignee.height / 2 },
@@ -212,7 +229,7 @@ async function runDrawerAudit(
 ): Promise<void> {
   await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
   await openDrawer(page, taskTitle, locale, fontSizePx);
-  await expectAssignedOwnerHitTargets(page, width, ownerName);
+  await expectAssignedOwnerHitTargets(page, width, ownerName, locale);
   await expectAssigneeClickOpensOnlyPicker(page, width, ownerName);
   await expectNoteDoesNotOverlapSubtasks(page, width);
   await expectDrawerInsideViewport(page, width);

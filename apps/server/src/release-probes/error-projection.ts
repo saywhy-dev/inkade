@@ -676,9 +676,12 @@ async function checkAuditRollbackDenyAndHidden(
   const logTask = await mkLog({ action: "task.create", spaceId: secretSpaceId, entityType: "task", entityId: f.hidTask.id, undoPayload: { kind: "task_delete", taskId: f.hidTask.id } });
   const logProj = await mkLog({ action: "project.create", spaceId: secretSpaceId, entityType: "project", entityId: f.hidProj.id, undoPayload: { kind: "project_delete", projectId: f.hidProj.id } });
   const logSpace = await mkLog({ action: "space.create", spaceId: secretSpaceId, entityType: "space", entityId: secretSpaceId });
-  const codeOf = async (id: typeof logDoc.id): Promise<string> => {
+  const codeOf = async (
+    id: typeof logDoc.id,
+    options?: { readonly purgeCreated?: boolean },
+  ): Promise<string> => {
     try {
-      await instance.services.auditRollback.rollback(scopedDenyPrincipal, id);
+      await instance.services.auditRollback.rollback(scopedDenyPrincipal, id, options);
       return "OK";
     } catch (err) {
       if (isInkadeError(err)) {
@@ -688,7 +691,8 @@ async function checkAuditRollbackDenyAndHidden(
     }
   };
   return (
-    (await codeOf(logDoc.id)) === "HARD_DELETE_BLOCKED" &&
+    (await codeOf(logDoc.id)) === "FORBIDDEN" &&
+    (await codeOf(logDoc.id, { purgeCreated: true })) === "HARD_DELETE_BLOCKED" &&
     (await codeOf(logTask.id)) === "NOT_FOUND" &&
     (await codeOf(logProj.id)) === "NOT_FOUND" &&
     (await codeOf(logSpace.id)) === "NOT_FOUND"

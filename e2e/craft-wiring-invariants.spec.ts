@@ -185,7 +185,7 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
     await page.getByTestId("daily-header").getByRole("button", { name: "待办", exact: true }).click();
     const dailyForm = page.locator("form").filter({ has: page.getByTestId("daily-tasks-quick-add") }).first();
     await dailyForm.getByRole("button", { name: "修改待办日期" }).click();
-    await page.locator('[role="menu"][data-inkade-ui-overlay="true"]').first().getByRole("menuitem", { name: "明天", exact: true }).click();
+    await page.locator('[data-inkade-ui-overlay="true"] [data-schedule-preset="tomorrow"]').first().click();
     await expect(dailyForm).toBeVisible();
 
     await go(page, "/tasks");
@@ -214,6 +214,9 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
   test("4. Integrations & Briefing empty-space fail closed and append-only PATCH rejects status/approval", async ({ page, request, seeder }) => {
     const suffix = uniqueSuffix("fc");
     await go(page, "/settings/integrations");
+    await expect(page.getByTestId("connect-select-preset-required")).toBeVisible();
+    await expect(page.getByRole("button", { name: "一键签发专属 Token" })).toBeDisabled();
+    await page.getByTestId("connect-preset-grid").getByRole("button", { name: /研究整理助手/ }).click();
     const tokPromise = page.waitForResponse((r) => r.url().includes("/api/v1/tokens") && r.request().method() === "POST");
     await page.getByRole("button", { name: "一键签发专属 Token" }).click();
     const tokRes = await tokPromise;
@@ -224,7 +227,12 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
     expect(created.token.scope.spaceIds).not.toBe("*");
     expect((created.token.scope.spaceIds as string[]).length).toBeGreaterThanOrEqual(1);
 
-    await page.getByTestId("connect-preset-grid").getByRole("button", { name: /研究整理助手/ }).click();
+    const revealCloseBtn = page.getByTestId("token-reveal-close-btn");
+    await expect(revealCloseBtn).toBeDisabled();
+    await page.getByTestId("token-reveal-saved-confirm").click();
+    await expect(revealCloseBtn).toBeEnabled();
+    await revealCloseBtn.click();
+
     const tog = page.getByTestId("connect-customize-toggle");
     if ((await tog.getAttribute("aria-expanded")) !== "true") await tog.click();
     await page.locator('[data-testid="connect-customize-toggle"] ~ *').getByRole("button", { name: /研究|Research/i }).first().click();

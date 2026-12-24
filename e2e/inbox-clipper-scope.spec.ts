@@ -63,7 +63,6 @@ test.describe("Inbox Triage & URL Clipper Ingest", () => {
     await expect(page.getByTestId("quick-capture-dialog")).toBeVisible();
     await expect(page.getByTestId("quick-capture-destination")).toBeVisible();
 
-    await page.getByTestId("quick-capture-more-props-toggle").click();
     await page.getByRole("button", { name: "添加链接" }).click();
     await page.getByPlaceholder("https://...").fill(E2E_FIXTURE_URL);
     await expect(page.getByText("检测到网页链接")).toBeVisible();

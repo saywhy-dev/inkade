@@ -6,6 +6,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+import { ensureAppearanceCustomizeOpen } from "./helpers/ui.ts";
 
 test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () => {
   test("1. Calm Daily Studio and authoritative Inbox/Inspector approval, undo, steering & conflict review", async ({
@@ -55,10 +56,11 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     });
     const waitBindingId = waitBinding.id;
 
+    const runExternalThreadId = `ext-run-${suffix}`;
     const runBinding = await seeder.createBinding({
       target: { entityType: "document", entityId: dailyDocId },
       adeKind: "bb",
-      externalThreadId: `ext-run-${suffix}`,
+      externalThreadId: runExternalThreadId,
       title: `校对流式排版动效-${suffix}`,
       status: "running",
       progressSteps: [
@@ -78,6 +80,21 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
       ],
     });
     const runBindingId = runBinding.id;
+    const heartbeatPayload = {
+      harnessName: "bb",
+      adeKind: "bb",
+      externalThreadId: runExternalThreadId,
+      status: "online",
+    };
+    const hbRes = await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+      data: heartbeatPayload,
+    });
+    expect([200, 201]).toContain(hbRes.status);
+    seeder.onCleanup(async () => {
+      await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+        data: { ...heartbeatPayload, status: "offline" },
+      });
+    });
 
     await seeder.createBinding({
       target: { entityType: "document", entityId: refDoc.id },
@@ -426,6 +443,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(page.locator('[data-slot="settings-workspace-status"]')).toBeVisible();
 
     await page.goto("/settings/appearance");
+    await ensureAppearanceCustomizeOpen(page);
     await page.getByRole("combobox", { name: "正文节奏" }).click();
     await page.getByRole("option", { name: "宽松", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-typeset", "relaxed");
@@ -454,9 +472,11 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(bucketMeter).toBeVisible();
     await expect(bucketMeter.locator('[data-slot="bucket-meter-track"]')).toBeVisible();
 
-    // 3) AutonomyDial in the merged Tokens & Scope page
+    // 3) AutonomyDial lives on /settings/integrations; /settings/tokens-scope links straight to it.
     await settingsNav.getByRole("link", { name: "令牌与作用域" }).click();
     await expect(page).toHaveURL(/\/settings\/tokens-scope/);
+    await page.getByRole("button", { name: "前往自主权与护栏" }).click();
+    await expect(page).toHaveURL(/\/settings\/integrations/);
     const autonomyDial = page.locator('[data-slot="autonomy-dial"]').first();
     await expect(autonomyDial).toBeVisible();
     await expect(autonomyDial.locator('[data-slot="autonomy-dial-server-lock"]')).toBeVisible();
@@ -613,7 +633,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(page.getByText(taskTitle).first()).toBeVisible();
 
     await page.goto("/library");
-    await expect(page.getByRole("heading", { name: "知识库", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "资料库", exact: true })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("Tasks Inbox");
 
     await page.goto("/inbox?tab=clips");

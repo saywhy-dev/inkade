@@ -136,7 +136,9 @@ async function openQuickCaptureDraft(page: Page, title: string, body: string): P
   await bodyEditor.click();
   await page.keyboard.insertText(body);
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("inkade:quick-capture-draft:v1")))
+    .poll(() =>
+      page.evaluate(() => window.localStorage.getItem("inkade:quick-capture-draft:v1:ws_default")),
+    )
     .not.toBeNull();
 }
 
@@ -215,7 +217,7 @@ test.describe("Release Blocker Cross-Surface Integration Gates", () => {
         `Alice capture body ${suffix}`,
       );
       const quickDraftJson = await page.evaluate(
-        () => window.localStorage.getItem("inkade:quick-capture-draft:v1") ?? "",
+        () => window.localStorage.getItem("inkade:quick-capture-draft:v1:ws_default") ?? "",
       );
       const parsedQuickDraft = JSON.parse(quickDraftJson) as { readonly ownerKey?: unknown };
       expect(parsedQuickDraft.ownerKey).toBe(ownerKeyA);
@@ -288,9 +290,10 @@ test.describe("Release Blocker Cross-Surface Integration Gates", () => {
       forceUnauthorized = true;
       await page.reload({ waitUntil: "domcontentloaded" });
 
-      const tokenTab = page.getByRole("tab", { name: /^Token$/ });
-      await expect(tokenTab).toBeVisible({ timeout: 15_000 });
-      await tokenTab.click();
+      const otherMethodsToggle = page.getByTestId("auth-other-methods-toggle");
+      await expect(otherMethodsToggle).toBeVisible({ timeout: 15_000 });
+      await otherMethodsToggle.click();
+      await expect(page.getByTestId("auth-token-panel")).toBeVisible();
       await page.locator('input[name="token"]').fill(tokenB.rawToken);
       const whoamiBResponse = page.waitForResponse(
         (res) =>
@@ -367,7 +370,7 @@ test.describe("Release Blocker Cross-Surface Integration Gates", () => {
       const signOutButton = page.getByRole("button", { name: /退出登录|Sign out/i }).first();
       await expect(signOutButton).toBeVisible({ timeout: 15_000 });
       await signOutButton.click();
-      await expect(page.getByRole("tab", { name: /^Token$/ })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("auth-other-methods-toggle")).toBeVisible({ timeout: 15_000 });
       const snapshotAfterSignOut = await readLocalStorageSnapshot(page);
       expect(
         Object.keys(snapshotAfterSignOut).some((key) =>

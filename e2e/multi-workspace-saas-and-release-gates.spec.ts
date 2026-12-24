@@ -223,6 +223,13 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
 
       // User A navigates to Workspace governance settings and issues an editor invite link
       await pageA.goto("/settings/workspace", { waitUntil: "domcontentloaded" });
+      const teamDisclosure = pageA.locator('[data-setting-id="workspace-team-disclosure"]');
+      const teamToggle = teamDisclosure.locator("button[aria-expanded]").first();
+      await expect(teamToggle).toBeVisible({ timeout: 15_000 });
+      if ((await teamToggle.getAttribute("aria-expanded")) !== "true") {
+        await teamToggle.click();
+        await expect(teamToggle).toHaveAttribute("aria-expanded", "true");
+      }
       const createInviteBtn = pageA.getByRole("button", {
         name: /生成邀请链接|Create invite link/i,
       });
@@ -412,7 +419,7 @@ test.describe("Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Sec
 
     await page.goto("/library", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveTitle(/知识库|文档库|Library/);
+    await expect(page).toHaveTitle(/资料库\s*·\s*Inkade/);
 
     await page.goto("/tasks", { waitUntil: "domcontentloaded" });
     await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });

@@ -255,9 +255,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(page.locator('[data-slot="approval-card"]')).toHaveCount(0);
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
-    // /inbox -> Digest ("静默动态") attributes batch and supports one-click batch rollback
+    // /inbox -> Digest attributes batch and supports one-click batch rollback
     await page.goto("/inbox");
-    await page.getByRole("button", { name: /静默动态/ }).click();
+    await page.getByTestId("inbox-pill-tab-digest").click();
     const queueRow = page.getByText(`QuietDocA-${suffix}`).first();
     await expect(queueRow).toBeVisible();
     await queueRow.click();
@@ -749,6 +749,13 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(preBlock).toContainText("mcp_servers");
     await page.getByRole("button", { name: "Claude Code" }).click();
 
+    const contextPacksDisclosure = page.locator('[data-setting-id="integrations-context-packs"]');
+    const contextPacksToggle = contextPacksDisclosure.locator("button[aria-expanded]").first();
+    await expect(contextPacksToggle).toBeVisible();
+    if ((await contextPacksToggle.getAttribute("aria-expanded")) !== "true") {
+      await contextPacksToggle.click();
+      await expect(contextPacksToggle).toHaveAttribute("aria-expanded", "true");
+    }
     await page.getByRole("button", { name: "新建 Context Pack" }).click();
     await page.getByPlaceholder("例如：Core Architecture Context").fill(`Pack-${suffix}`);
     const packSlug = `pack-${suffix}`;
@@ -948,7 +955,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const mirrorModal = page.getByRole("dialog");
     await expect(mirrorModal).toBeVisible();
-    await mirrorModal.getByRole("button", { name: new RegExp(`MirrorHost-${suffix}`) }).click();
+    await mirrorModal.getByRole("option", { name: new RegExp(`MirrorHost-${suffix}`) }).click();
     await expect(mirrorModal).toHaveCount(0);
 
     await page.goto(`/docs/${mirrorHost.body.document.id}`);
@@ -1055,7 +1062,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(canvasBox!.height).toBeGreaterThan(100);
 
     // The bounded default scope is stated in the toolbar and isolated nodes stay off until asked.
-    await expect(page.getByTestId("graph-scope-banner")).toContainText("前 200 篇核心关联笔记");
+    await expect(page.getByTestId("graph-scope-banner")).toContainText("前 200 个核心关联节点");
     const isolatedSwitch = page.getByRole("switch", { name: "显示孤立节点" });
     await expect(isolatedSwitch).toBeVisible();
     await expect(isolatedSwitch).toHaveAttribute("aria-checked", "false");
@@ -1134,6 +1141,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await gardenModal.getByPlaceholder("例如：产品与工程笔记花园").fill(`Garden ${suffix}`);
     await gardenModal.getByPlaceholder("engineering-notes").fill(gardenSlug);
     await gardenModal.getByRole("checkbox", { name: /Public Badge/ }).click();
+    await gardenModal.getByTestId("garden-boundary-confirm-checkbox").click();
 
     const createSiteResp = page.waitForResponse(
       (res) => res.url().includes("/api/v1/public-sites") && res.status() === 201,
@@ -1238,7 +1246,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     // /inbox Digest attributes run -> Undo Batch (prominent action bar) reverts the Daily nodes
     await page.goto("/inbox");
-    await page.getByRole("button", { name: /静默动态/ }).click();
+    await page.getByTestId("inbox-pill-tab-digest").click();
     const briefingDigestRow = page.locator('button[data-inbox-kind="digest"]').first();
     await expect(briefingDigestRow).toBeVisible();
     await briefingDigestRow.click();

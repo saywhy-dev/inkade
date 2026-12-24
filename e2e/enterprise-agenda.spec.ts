@@ -127,8 +127,14 @@ test.describe("Enterprise Agenda calendar", () => {
     expect(hourLabel).not.toBeNull();
     expect(hourLabel!.visible).toBe(true);
 
-    // 3. Keyboard view switching persists into the toolbar pressed state.
+    // 3. Keyboard view switching persists into the toolbar pressed state (and more-views menu for secondary views).
     const viewOption = (view: string) => page.locator(`[data-agenda-view-option="${view}"]`);
+    const moreViewsTrigger = page.getByTestId("agenda-more-views-trigger");
+    const secondaryViewLabels: Readonly<Record<string, RegExp>> = {
+      timeGridThreeDay: /^三日$/,
+      timeGridWorkWeek: /^工作日$/,
+      listWeek: /^列表$/,
+    };
     await page.locator('[data-testid="agenda-toolbar"] h3').click();
     for (const [key, view] of [
       ["3", "timeGridThreeDay"],
@@ -138,7 +144,18 @@ test.describe("Enterprise Agenda calendar", () => {
       ["d", "timeGridDay"],
     ] as const) {
       await page.keyboard.press(key);
-      await expect(viewOption(view)).toHaveAttribute("aria-pressed", "true");
+      const secondaryLabel = secondaryViewLabels[view];
+      if (secondaryLabel) {
+        await expect(moreViewsTrigger).toContainText(secondaryLabel);
+        await moreViewsTrigger.click();
+        const option = viewOption(view);
+        await expect(option).toBeVisible();
+        await expect(option.locator("svg")).toHaveCount(1);
+        await page.keyboard.press("Escape");
+        await expect(option).toBeHidden();
+      } else {
+        await expect(viewOption(view)).toHaveAttribute("aria-pressed", "true");
+      }
     }
     await page.keyboard.press("t");
     await expect(viewOption("timeGridDay")).toHaveAttribute("aria-pressed", "true");

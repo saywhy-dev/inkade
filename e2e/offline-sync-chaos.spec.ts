@@ -67,6 +67,20 @@ async function readPopoverRoleText(page: Page): Promise<string> {
   return (await popover.innerText()).trim();
 }
 
+async function expectOfflinePendingSyncPill(page: Page): Promise<void> {
+  const pill = page.getByTestId("sync-status-pill");
+  await expect(pill).toHaveAttribute("data-sync-tone", "warning");
+  await expect(pill).toHaveAttribute("data-sync-quiet", "false");
+  await expect(pill).toContainText(/离线|Offline/i);
+  await expect(pill).toContainText(/待同步|pending/i);
+  await expect(page.getByTestId("document-autosave-status")).toHaveCount(0);
+  const popoverText = await readPopoverRoleText(page);
+  expect(popoverText).toMatch(/已断网|离线|Offline/i);
+  expect(popoverText).toMatch(/等待同步|waiting to sync/i);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sync-status-popover")).toBeHidden();
+}
+
 test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
   test("Scenario 1 · Real CDP setOffline(true) offline edit survives reload and converges on reconnect", async ({
     page,
@@ -949,10 +963,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           );
         })
         .toBe(true);
-      await expect(page.getByTestId("document-autosave-status")).toHaveAttribute(
-        "data-dirty",
-        "false",
-      );
+      await expectOfflinePendingSyncPill(page);
 
       const navDoc1 = page.getByRole("link", { name: doc1Title }).first();
       await expect(navDoc1).toBeVisible();
@@ -1441,10 +1452,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           );
         })
         .toBe(true);
-      await expect(page.getByTestId("document-autosave-status")).toHaveAttribute(
-        "data-dirty",
-        "false",
-      );
+      await expectOfflinePendingSyncPill(page);
 
       // Navigate in-app via SyncStatusPill -> Sync Settings while offline
       await page.getByTestId("sync-status-pill").click();
@@ -1478,11 +1486,21 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       expect(sqliteBefore.replicaEntityCount).toBeGreaterThan(0);
       expect(sqliteBefore.outboxMutationCount).toBeGreaterThan(0);
 
-      // Standard destructive action: open the rebuild confirmation, then wipe ONLY Replica Zone
+      // Standard destructive action: expand advanced maintenance, open rebuild confirmation, then wipe ONLY Replica Zone
+      const maintenanceToggle = page.locator('[data-testid="sync-advanced-maintenance"] button[aria-expanded]');
+      await expect(maintenanceToggle).toBeVisible();
+      if ((await maintenanceToggle.getAttribute("aria-expanded")) !== "true") {
+        await maintenanceToggle.click();
+        await expect(maintenanceToggle).toHaveAttribute("aria-expanded", "true");
+      }
       await page.getByRole("button", { name: "立即重建副本" }).click();
       const rebuildConfirm = page.getByTestId("sync-rebuild-confirm");
       await expect(rebuildConfirm).toBeVisible();
-      await rebuildConfirm.getByRole("button", { name: "重建副本", exact: true }).click();
+      const rebuildBtn = rebuildConfirm.getByRole("button", { name: "重建副本", exact: true });
+      await expect(rebuildBtn).toBeDisabled();
+      await rebuildConfirm.getByRole("checkbox", { name: /我已了解上述待处理项影响/ }).click();
+      await expect(rebuildBtn).toBeEnabled();
+      await rebuildBtn.click();
 
       await expect
         .poll(

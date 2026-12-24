@@ -340,6 +340,9 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     const detailDrawer = page.getByRole("dialog");
     await expect(detailDrawer).toBeVisible();
     await expect(detailDrawer.getByTestId("task-detail-property-strip")).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))))
+      .toBe(true);
     await page.keyboard.press("Escape");
     await expect(detailDrawer).toHaveCount(0);
 
@@ -506,7 +509,7 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
 
     const notFoundCard = page.getByTestId("document-not-found-card");
     await expect(notFoundCard).toContainText("未找到该文档");
-    const backBtn = notFoundCard.getByRole("button", { name: "返回知识库", exact: true });
+    const backBtn = notFoundCard.getByRole("button", { name: "返回资料库", exact: true });
     await expect(backBtn).toBeVisible();
     await backBtn.click();
     await expect(page).toHaveURL(/\/library/);

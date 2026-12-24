@@ -21,6 +21,7 @@ async function setTaskStatusFilter(
   await page.getByTestId("tasks-filter-trigger").click();
   await page.locator('[data-filter-dimension="status"]').click();
   await page.locator(`[data-filter-value="${status}"]`).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("unified-filter-dimensions")).toBeHidden();
   // `open` is the default status filter, so it carries no chip; completed/all surface one
   if (status === "open") {

@@ -212,7 +212,6 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await quickInput.fill(`${taskTitle} #craft`);
     await captureDialog.getByTestId("quick-capture-space-picker").click();
     await page.getByRole("option", { name: /^Daily$/ }).click();
-    await captureDialog.getByTestId("quick-capture-more-props-toggle").click();
     await captureDialog.getByTestId("quick-capture-project-picker").click();
     await page
       .getByRole("option", {
@@ -330,7 +329,9 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     expect(reloadedTask?.scheduledSlot).toBe("evening");
 
     // Switch to Today tab -> shows Tonight group heading with the project task still in that group.
-    await page.getByRole("button", { name: "今日", exact: true }).click();
+    const todayChip = page.getByRole("button", { name: /^今日(?:\s+\d+)?$/ });
+    await todayChip.click();
+    await expect(todayChip).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: /今晚/ })).toBeVisible();
     await expect(persistedCard).toBeVisible();
 

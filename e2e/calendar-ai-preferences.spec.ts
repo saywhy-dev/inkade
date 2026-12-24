@@ -18,7 +18,7 @@ import { expectZeroHorizontalOverflow, selectTextRange } from "./helpers/ui.ts";
 async function openAppearanceSection(modal: import("@playwright/test").Locator): Promise<void> {
   await modal
     .locator('aside[aria-label="设置导航"]')
-    .getByRole("button", { name: "外观与主题", exact: true })
+    .getByRole("button", { name: /^外观与主题/ })
     .click();
   await expect(modal.getByRole("combobox", { name: "四阶明暗外观" })).toBeVisible();
 }
@@ -670,13 +670,29 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // ThinkingIndicator live server timer using runningSince >= 75s ago (asserts server-backed initial elapsed + live tick)
     const runningSinceIso = new Date(Date.now() - 75_000).toISOString();
+    const timerExternalThreadId = `ext-timer-${suffix}`;
     await seeder.createBinding({
       target: { entityType: "document", entityId: articleId },
       adeKind: "bb",
-      externalThreadId: `ext-timer-${suffix}`,
+      externalThreadId: timerExternalThreadId,
       title: `Live Timer Agent ${suffix}`,
       status: "running",
       runningSince: runningSinceIso,
+    });
+    const timerHeartbeatPayload = {
+      harnessName: "bb",
+      adeKind: "bb",
+      externalThreadId: timerExternalThreadId,
+      status: "online",
+    };
+    const timerHbRes = await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+      data: timerHeartbeatPayload,
+    });
+    expect([200, 201]).toContain(timerHbRes.status);
+    seeder.onCleanup(async () => {
+      await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+        data: { ...timerHeartbeatPayload, status: "offline" },
+      });
     });
 
     await page.goto(`/docs/${articleId}`);
@@ -828,7 +844,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const mobileChecks = [
       ["/daily", page.locator(".inkade-pm-outliner")],
       ["/tasks", page.getByRole("heading", { name: "待办", exact: true })],
-      ["/library", page.getByRole("heading", { name: "知识库" })],
+      ["/library", page.getByRole("heading", { name: "资料库" })],
       ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
       ["/projects", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "项目" })],
     ] as const;

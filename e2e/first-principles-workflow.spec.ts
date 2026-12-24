@@ -204,7 +204,7 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
 
     const docsTab = hubView.getByTestId("space-hub-tab-docs");
     const tasksTab = hubView.getByTestId("space-hub-tab-tasks");
-    const collabTab = hubView.getByTestId("space-hub-tab-collab");
+    const collabTab = hubView.getByTestId("space-hub-collab-link");
     await expect(docsTab).toHaveAttribute("aria-selected", "true");
     await expect(docsTab).toContainText("2");
     await expect(tasksTab).toContainText("1");
@@ -384,9 +384,11 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect(annotationsTab).toHaveAttribute("aria-selected", "true");
     await expect(inspectorAside.getByTestId("inspector-annotations-panel")).toBeVisible();
 
-    await inspectorAside
-      .locator('[data-testid="inspector-doc-discussion-form"] textarea')
-      .fill(docDiscussionText);
+    const discussionEditor = inspectorAside
+      .locator('[data-testid="inspector-doc-discussion-editor"] .ProseMirror')
+      .first();
+    await discussionEditor.click();
+    await page.keyboard.insertText(docDiscussionText);
     await inspectorAside.getByTestId("inspector-post-discussion-btn").click();
 
     await expect(inspectorAside.getByTestId("inspector-doc-discussions-list")).toContainText(

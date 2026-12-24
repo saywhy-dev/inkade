@@ -21,7 +21,17 @@ async function setTaskStatusFilter(page: Page, status: "open" | "completed" | "a
   await page.getByTestId("tasks-filter-trigger").click();
   await page.locator('[data-filter-dimension="status"]').click();
   await page.locator(`[data-filter-value="${status}"]`).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("unified-filter-dimensions")).toBeHidden();
+}
+
+async function ensureProjectGuidanceExpanded(page: Page): Promise<void> {
+  const toggle = page.getByTestId("project-advanced-guidance-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
 }
 
 function makeAlnumPrefix(seed: string, prefixChar = "K"): string {
@@ -182,6 +192,7 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
 
     await page.reload();
     await page.getByTestId("project-settings-btn").click();
+    await ensureProjectGuidanceExpanded(page);
     await expect(page.getByTestId("project-guidance-section")).toBeVisible();
     await expect(page.getByTestId("project-guidance-attested-badge")).toBeVisible();
 
@@ -227,6 +238,7 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
 
     await page.reload();
     await page.getByTestId("project-settings-btn").click();
+    await ensureProjectGuidanceExpanded(page);
     await expect(page.getByTestId("project-guidance-section")).toBeVisible();
     await expect(page.getByTestId("project-guidance-attested-badge")).toHaveCount(0);
 
@@ -736,9 +748,27 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     await expect(drawer).toBeVisible();
 
     // 1. Delegate Task -> AI binding created + task_delegated wake emitted
-    await drawer.getByTestId("task-more-properties-toggle").click();
-    await drawer.getByTestId("task-delegate-start-btn").click();
+    // TaskDelegateDialog requires an online bridge session for the selected ADE host.
+    const delegateHbPayload = {
+      harnessName: "bb",
+      adeKind: "bb",
+      externalThreadId: `ext-delegate-${suffix}`,
+      status: "online",
+    };
+    const delegateHbRes = await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+      data: delegateHbPayload,
+    });
+    expect([200, 201]).toContain(delegateHbRes.status);
+    seeder.onCleanup(async () => {
+      await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+        data: { ...delegateHbPayload, status: "offline" },
+      });
+    });
+
+    await drawer.getByRole("button", { name: "更多待办操作" }).click();
+    await page.getByTestId("task-delegate-start-btn").click();
     await page.getByTestId("task-delegate-prompt-input").fill(`Analyze wake flow ${suffix}`);
+    await expect(page.getByTestId("task-delegate-confirm-btn")).toBeEnabled();
     const delegatePromise = page.waitForResponse(
       (res) =>
         res.url().includes(`/api/v1/tasks/${task1Id}/delegate`) &&
@@ -756,6 +786,23 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     };
     const binding = delegateJson.binding;
     seeder.trackBinding(binding.id);
+
+    // Heartbeat the newly created binding's exact externalThreadId so live @agent mention is enabled.
+    const bindingHbPayload = {
+      harnessName: binding.adeKind,
+      adeKind: binding.adeKind,
+      externalThreadId: binding.externalThreadId,
+      status: "online",
+    };
+    const bindingHbRes = await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+      data: bindingHbPayload,
+    });
+    expect([200, 201]).toContain(bindingHbRes.status);
+    seeder.onCleanup(async () => {
+      await apiJson(request, "POST", "/api/v1/wake/sessions/heartbeat", {
+        data: { ...bindingHbPayload, status: "offline" },
+      });
+    });
 
     await expect(drawer.getByTestId("task-delegate-stop-btn")).toBeVisible();
 
@@ -793,7 +840,11 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     }).toPass({ timeout: 10_000 });
     await mentionOption.click();
 
-    await commentsSection.getByTestId("task-comment-input").fill(`Check edge cases ${suffix}`);
+    const commentEditor = commentsSection
+      .locator('[data-testid="task-comment-input"] .ProseMirror')
+      .first();
+    await commentEditor.click();
+    await page.keyboard.insertText(`Check edge cases ${suffix}`);
     const dispatchCommentPromise = page.waitForResponse(
       (res) =>
         res.url().includes("/api/v1/comments/") &&
@@ -823,6 +874,11 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     ).toBe(true);
 
     // 3. Graceful Stop via UI -> emits cancel_requested wake and sets cancelRequestedAt
+    const morePropsToggle = drawer.getByTestId("task-more-properties-toggle");
+    if ((await morePropsToggle.getAttribute("aria-expanded")) !== "true") {
+      await morePropsToggle.click();
+      await expect(morePropsToggle).toHaveAttribute("aria-expanded", "true");
+    }
     const stopPromise = page.waitForResponse(
       (res) =>
         res.url().includes(`/api/v1/tasks/${task1Id}/cancel-delegate`) &&

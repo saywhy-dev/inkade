@@ -479,4 +479,30 @@ describe("release behavior evidence", () => {
     };
     expect(assessEvidence(b6OnlyR10Evidence, probeR10!.required, true)).toBe("BLOCKED");
   });
+
+  test("F-P1-23 verifyErrorProjection passes auditRollbackDenyAndHidden with default FORBIDDEN and explicit purgeCreated HARD_DELETE_BLOCKED", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { verifyErrorProjection } = await import(
+      "../apps/server/src/release-probes/error-projection.ts"
+    );
+    const dir = mkdtempSync(join(tmpdir(), "inkade-error-projection-"));
+    try {
+      const result = await verifyErrorProjection(dir);
+      expect(result.serverMcpCli3).toMatchObject({
+        control: true,
+        checks: {
+          docRestDenyAndHidden: true,
+          taskRestDenyAndHidden: true,
+          objectRestAndMcpDenyAndHidden: true,
+          mcpNoDocTaskHardDeleteBypass: true,
+          syncHardDeleteConsistent: true,
+          auditRollbackDenyAndHidden: true,
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

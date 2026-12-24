@@ -93,4 +93,34 @@ describe("P2-20 document header sync status", () => {
     expect(html).toContain('data-sync-status="pending_sync"');
     expect(html).not.toContain('data-sync-status="synced"');
   });
+
+  it("hides header autosave status when local_only without pending edits", () => {
+    const html = renderHeader(
+      makeHeaderSave({
+        autosaveStatus: "saved",
+        hasConflict: false,
+        isDirty: false,
+        pending: false,
+        syncStatus: "local_only",
+      }),
+    );
+
+    expect(html).not.toContain('data-testid="document-autosave-status"');
+    expect(html).not.toContain("data-sync-status=");
+  });
+
+  it("hides header autosave status when local_only with pending edits so SyncStatusPill stays the single offline surface", () => {
+    const html = renderHeader(
+      makeHeaderSave({
+        autosaveStatus: "saving",
+        hasConflict: false,
+        isDirty: true,
+        pending: true,
+        syncStatus: "local_only",
+      }),
+    );
+
+    expect(html).not.toContain('data-testid="document-autosave-status"');
+    expect(html).not.toContain("data-sync-status=");
+  });
 });

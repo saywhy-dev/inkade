@@ -247,6 +247,16 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     // 1. G5A Transparent Context Pack budget meter & per-doc breakdown updates with pinned docs
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/settings/integrations");
+    const expandContextPacks = async () => {
+      const disclosure = page.locator('[data-setting-id="integrations-context-packs"]');
+      const toggle = disclosure.locator("button[aria-expanded]").first();
+      await expect(toggle).toBeVisible();
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      }
+    };
+    await expandContextPacks();
     const packBtn = page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) });
     await expect(packBtn).toBeVisible();
     await packBtn.click();
@@ -273,6 +283,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     });
     expect(patchPackRes.status).toBe(200);
     await page.reload();
+    await expandContextPacks();
     await page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) }).click();
     await expect(breakdownList).toContainText(`重复剪藏主本-${suffix}`);
     await expect(breakdownList).toContainText(`重复剪藏副本-${suffix}`);
@@ -292,6 +303,10 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
       .first();
     await expect(dupCard).toBeVisible({ timeout: 10_000 });
     await dupCard.locator('[data-testid="health-apply-duplicate_docs"]').click();
+    const healthConfirmDialog = page.getByRole("alertdialog");
+    await expect(healthConfirmDialog).toBeVisible();
+    await healthConfirmDialog.getByRole("button", { name: "合并去重" }).click();
+    await expect(healthConfirmDialog).toHaveCount(0);
 
     const undoBtn = auditDrawer.locator('[data-testid="health-audit-undo-btn"]');
     await expect(undoBtn).toBeVisible({ timeout: 10_000 });
