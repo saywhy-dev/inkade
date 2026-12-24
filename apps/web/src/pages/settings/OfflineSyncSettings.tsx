@@ -245,6 +245,7 @@ export function OfflineSyncSections({
   const [rebuildAcknowledged, setRebuildAcknowledged] = useState(false);
   const [confirmProtocolDiscardOpen, setConfirmProtocolDiscardOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(highlightedSettingId === "sync-diagnostics");
+  const [desktopOnboardingOpen, setDesktopOnboardingOpen] = useState(false);
   const expandTechDiagnostics = useCallback(() => setTechOpen(true), []);
 
   useSettingsDisclosureAutoExpand(SYNC_DIAGNOSTICS_SETTING_IDS, expandTechDiagnostics);
@@ -325,20 +326,29 @@ export function OfflineSyncSections({
         syncDiagnosticsJson={syncDiagnosticsJson}
       />
       {isTauriRuntime ? (
-        <DesktopModeOnboarding
-          initialDataDir={readDesktopDataDirPreference() ?? ""}
-          initialMode={readDesktopModePreference() ?? "local"}
-          initialRemoteUrl={
-            /^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""
-          }
-          onConnectedRemote={async (remoteUrl) => {
-            applyRemoteDesktopConnection(remoteUrl);
-            await invalidateAllWorkspaceCaches(queryClient);
-          }}
-          onLocalStarted={async () => {
-            await invalidateAllWorkspaceCaches(queryClient);
-          }}
-        />
+        <SettingsDisclosure
+          description={t("settings.desktopOnboardingDisclosureDesc")}
+          onOpenChange={setDesktopOnboardingOpen}
+          open={desktopOnboardingOpen}
+          settingId="desktop-mode-onboarding"
+          title={t("settings.desktopOnboardingDisclosureTitle")}
+        >
+          <DesktopModeOnboarding
+            bare
+            initialDataDir={readDesktopDataDirPreference() ?? ""}
+            initialMode={readDesktopModePreference() ?? "local"}
+            initialRemoteUrl={
+              /^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""
+            }
+            onConnectedRemote={async (remoteUrl) => {
+              applyRemoteDesktopConnection(remoteUrl);
+              await invalidateAllWorkspaceCaches(queryClient);
+            }}
+            onLocalStarted={async () => {
+              await invalidateAllWorkspaceCaches(queryClient);
+            }}
+          />
+        </SettingsDisclosure>
       ) : null}
       <AlertDialog
         onOpenChange={(nextOpen) => {

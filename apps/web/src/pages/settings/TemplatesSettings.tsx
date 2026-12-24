@@ -16,7 +16,6 @@ import {
   Menu,
   MenuItem,
   MenuPopup,
-  MenuSeparator,
   MenuTrigger,
   SettingRow,
   SettingsGroup,
@@ -186,18 +185,6 @@ function TemplatesListGroup({
                         <MoreHorizontalIcon />
                       </MenuTrigger>
                       <MenuPopup align="end">
-                        {tpl.kind === DOCUMENT_KINDS.byKey.Outline ? (
-                          <>
-                            <MenuItem
-                              disabled={settingDefaultPending}
-                              onClick={() => onSetDefaultDaily(tpl)}
-                            >
-                              <SparklesIcon />
-                              <span>{t("settings.setDefaultDaily")}</span>
-                            </MenuItem>
-                            <MenuSeparator />
-                          </>
-                        ) : null}
                         <MenuItem onClick={() => onRequestDelete(tpl)} variant="destructive">
                           <TrashIcon />
                           <span>{t("common.delete")}</span>

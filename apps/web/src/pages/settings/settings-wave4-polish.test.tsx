@@ -359,17 +359,11 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     await flushUi();
 
     await waitForDom(() =>
-      Boolean(tokenContainer.querySelector('button[role="combobox"][aria-label="Target Token:"]')),
+      Boolean(tokenContainer.querySelector('[data-testid="tokens-scope-open-autonomy"]')),
     );
-
-    const autonomyTrigger = tokenContainer.querySelector<HTMLElement>(
-      'button[role="combobox"][aria-label="Target Token:"]',
-    );
-    expect(autonomyTrigger).not.toBeNull();
-    expect(autonomyTrigger!.className).toContain("w-full");
-    expect(autonomyTrigger!.className).toContain("sm:w-56");
-    expect(autonomyTrigger!.className).toContain("sm:min-w-48");
-    expect(autonomyTrigger!.className.split(/\s+/)).not.toContain("w-48");
+    expect(
+      tokenContainer.querySelector('button[role="combobox"][aria-label="Target Token:"]'),
+    ).toBeNull();
 
     const appearanceContainer = document.createElement("div");
     document.body.appendChild(appearanceContainer);

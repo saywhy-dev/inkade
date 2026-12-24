@@ -21,6 +21,7 @@ import { useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useSessionConnectivity } from "../../lib/session-connectivity-store.ts";
+import { useSettingsSearchRegistry } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 const CJK_CHAR_RE = /[\u3040-\u30FF\u3400-\u9FFF]/;
@@ -181,6 +182,7 @@ export function AccountSessionsCard({
   highlighted = false,
 }: AccountSessionsCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
   const connectivity = useSessionConnectivity();
   const [pendingRevokeSessionId, setPendingRevokeSessionId] = useState<string | null>(null);
   const sessionsQuery = useInkadeAccountSessions();
@@ -203,7 +205,16 @@ export function AccountSessionsCard({
   const isSessionsError = sessionsQuery.isError && !requireRelogin;
 
   if (sessionsQuery.isPending && !requireRelogin) {
-    return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
+    return (
+      <div
+        className="rounded-[var(--radius-panel)]"
+        data-highlighted={highlighted ? "true" : undefined}
+        data-setting-id="account-sessions"
+        ref={(el) => registry?.registerSettingAnchor("account-sessions", el)}
+      >
+        <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />
+      </div>
+    );
   }
 
   const sessions = sessionsQuery.data?.sessions ?? [];
@@ -251,7 +262,7 @@ export function AccountSessionsCard({
       </div>
     );
   } else {
-    sessionsContent = sessions.map((session, index) => (
+    sessionsContent = sessions.map((session) => (
       <SettingRow
         badge={
           session.isCurrent ? (
@@ -265,9 +276,7 @@ export function AccountSessionsCard({
           created: formatTimestamp(session.createdAt, { variant: "short" }),
           expires: formatTimestamp(session.expiresAt, { variant: "short" }),
         })}
-        highlighted={highlighted && index === 0}
         key={session.id}
-        settingId={index === 0 ? "account-sessions" : undefined}
         title={
           <span className="inline-flex items-center gap-2">
             <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -295,12 +304,19 @@ export function AccountSessionsCard({
 
   return (
     <>
-    <SettingsGroup
-      description={t("settings.accountSessionsDesc")}
-      title={t("settings.accountSessionsTitle")}
+    <div
+      className="rounded-[var(--radius-panel)]"
+      data-highlighted={highlighted ? "true" : undefined}
+      data-setting-id="account-sessions"
+      ref={(el) => registry?.registerSettingAnchor("account-sessions", el)}
     >
-      {sessionsContent}
-    </SettingsGroup>
+      <SettingsGroup
+        description={t("settings.accountSessionsDesc")}
+        title={t("settings.accountSessionsTitle")}
+      >
+        {sessionsContent}
+      </SettingsGroup>
+    </div>
     <ConfirmActionDialog
       confirmLabel={t("settings.accountSessionRevokeAction")}
       description={pendingRevokeDescription}

@@ -217,12 +217,14 @@ describe("Wave 2B settings pages grammar convergence", () => {
     await captureApp.unmount();
   });
 
-  test("TokensAndScopeSettings renders uniform SettingsGroup headers and collapsed MatchTester disclosure", async () => {
+  test("TokensAndScopeSettings renders uniform SettingsGroup headers, single autonomy link summary, and collapsed MatchTester disclosure", async () => {
     const dom = setupDom("zh-CN");
     const app = await renderWithRouter(<TokensAndScopeSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-setting-id="scope-autonomy"]')));
     const headings = Array.from(dom.container.querySelectorAll("h2")).map((el) => el.textContent?.trim());
     expect(headings).toEqual(["受控 API 令牌与 MCP 接入", "快捷自主权治理档位", "目录作用域规则"]);
+    expect(dom.container.querySelector('[data-autonomy-stop="read_only"]')).toBeNull();
+    expect(dom.container.querySelector('[data-testid="tokens-scope-open-autonomy"]')).not.toBeNull();
     expect(dom.container.querySelector('[class*="border-dashed"]')).toBeNull();
     expect(dom.container.querySelector('[data-setting-id="scope-matcher"] input')).toBeNull();
     const matcherBtn = dom.container.querySelector('[data-setting-id="scope-matcher"] button[aria-expanded]');

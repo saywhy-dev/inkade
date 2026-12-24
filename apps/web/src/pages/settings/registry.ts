@@ -59,6 +59,14 @@ export const GROUP_LABEL_KEYS: Readonly<Record<SettingsGroupId, SettingsTranslat
   dataSecurity: "settings.groupDataSecurity",
 };
 
+/** High-frequency sections pinned above the 15-section directory for 1-click access. */
+export const FREQUENT_SETTINGS_SECTIONS: readonly SettingsSectionId[] = [
+  "appearance",
+  "sync",
+  "integrations",
+  "account",
+];
+
 /**
  * Dual-track Single Section Registry:
  * - Track A (`personal`, 4 tabs): lightweight Preferences modal (General / Appearance / Behavior / Account)

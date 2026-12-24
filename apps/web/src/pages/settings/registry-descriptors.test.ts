@@ -102,11 +102,15 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
       "integrations-mcp": "integrations",
       "integrations-connected-agents": "integrations",
       "integrations-bridge-diagnostics": "integrations",
+      "integrations-context-packs": "integrations",
       "integrations-clipper": "capture",
       "integrations-briefings": "capture",
       "integrations-rss": "capture",
       "integrations-webhook": "capture",
       "integrations-audio": "capture",
+      "scope-matcher": "tokens-scope",
+      "rag-engine": "ai",
+      "rag-doc-count": "ai",
       "sync-markdown-mirror": "sync",
       "publishing-share-links": "publishing",
       "security-audit-logs": "security-audit",
@@ -122,6 +126,10 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
     expect(filterSettingsItems("webhook")[0]?.id).toBe("integrations-webhook");
     expect(filterSettingsItems("clipper").map((item) => item.id)).toContain("integrations-clipper");
     expect(filterSettingsItems("mirror").map((item) => item.id)).toContain("sync-markdown-mirror");
+    expect(filterSettingsItems("context pack").map((item) => item.id)).toContain("integrations-context-packs");
+    expect(filterSettingsItems("match tester").map((item) => item.id)).toContain("scope-matcher");
+    expect(filterSettingsItems("Orama").map((item) => item.id)).toContain("rag-engine");
+    expect(filterSettingsItems("文档规模").map((item) => item.id)).toContain("rag-doc-count");
     expect(filterSettingsItems("标签治理").map((item) => item.id)).toContain("tags-management");
 
     for (const item of SETTINGS_ITEM_CATALOG) {

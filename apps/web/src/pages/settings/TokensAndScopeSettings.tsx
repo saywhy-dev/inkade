@@ -1,26 +1,18 @@
-import {
-  type ExecutionMode,
-  quietModeToScopePatch,
-} from "@inkade/core";
+import { EXECUTION_MODES, type ExecutionMode } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Button,
   ConfirmActionDialog,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
   SettingRow,
   SettingsDisclosure,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { PlusIcon } from "@inkade/ui/icons";
+import { ArrowRightIcon, PlusIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
-import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
 import { MatchTester } from "./scope-rules/MatchTester.tsx";
 import { ScopeRuleFormDialog } from "./scope-rules/ScopeRuleFormDialog.tsx";
 import { ScopeRuleRowList } from "./scope-rules/ScopeRuleRowList.tsx";
@@ -108,65 +100,67 @@ function TokensAndScopeDialogs({
 
 const SCOPE_MATCHER_SETTING_IDS = ["scope-matcher"] as const;
 
-function QuickAutonomyGroup({
+function resolveAutonomyModeLabel(
+  mode: ExecutionMode,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  switch (mode) {
+    case EXECUTION_MODES.byKey.Autonomous:
+      return t("settings.autonomyStopAuto");
+    case EXECUTION_MODES.byKey.SandboxOnly:
+      return t("settings.autonomyStopDraft");
+    case EXECUTION_MODES.byKey.ReadOnly:
+      return t("settings.autonomyStopAsk");
+  }
+}
+
+function QuickAutonomySummaryGroup({
   s,
   highlightedSettingId,
   registry,
+  onOpenIntegrations,
 }: {
   readonly s: ReturnType<typeof useTokensAndScopeState>;
   readonly highlightedSettingId: string | null;
   readonly registry: ReturnType<typeof useSettingsSearchRegistry>;
+  readonly onOpenIntegrations: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const token = s.quickTargetToken;
   const summary = s.quickTargetSummary;
   if (!token || !summary) return null;
+  const modeLabel = resolveAutonomyModeLabel(summary.mode, t);
 
   return (
-    <div className="[&>section>div:first-child]:flex-col [&>section>div:first-child]:items-stretch [&>section>div:first-child]:gap-2.5 sm:[&>section>div:first-child]:flex-row sm:[&>section>div:first-child]:items-end sm:[&>section>div:first-child]:justify-between sm:[&>section>div:first-child]:gap-3">
-      <SettingsGroup
-        action={
-          <Select
-            onValueChange={(val) => s.patchUi({ quickTokenId: val ?? "" })}
-            value={token.id}
+    <SettingsGroup
+      description={t("settings.tokensAutonomySectionDesc")}
+      title={t("settings.tokensAutonomySectionTitle")}
+    >
+      <div ref={(el) => registry?.registerSettingAnchor("scope-autonomy", el)}>
+        <SettingRow
+          badge={
+            <Badge data-testid="tokens-scope-autonomy-mode-badge" size="sm" variant="secondary">
+              {t("settings.tokensAutonomySummaryStatus", { mode: modeLabel })}
+            </Badge>
+          }
+          description={t("settings.integrationsBackLinkHint")}
+          highlighted={highlightedSettingId === "scope-autonomy"}
+          settingId="scope-autonomy"
+          title={token.name}
+        >
+          <Button
+            data-testid="tokens-scope-open-autonomy"
+            onClick={onOpenIntegrations}
+            size="sm"
+            type="button"
+            variant="outline"
           >
-            <SelectTrigger aria-label={t("settings.tokensAutonomyTargetLabel")} className="w-full sm:w-56 sm:min-w-48" size="sm">
-              <SelectValue>{token.name}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {s.activeTokens.map((tok) => (
-                <SelectItem key={tok.id} value={tok.id}>{tok.name}</SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-        description={t("settings.tokensAutonomySectionDesc")}
-        title={t("settings.tokensAutonomySectionTitle")}
-      >
-        <div ref={(el) => registry?.registerSettingAnchor("scope-autonomy", el)}>
-          <SettingRow
-            highlighted={highlightedSettingId === "scope-autonomy"}
-            layout="vertical"
-            settingId="scope-autonomy"
-            title={token.name}
-          >
-            <AutonomyDial
-              disabled={!s.canAdminTokens || s.updateTokenMutation.isPending}
-              onChange={(mode: ExecutionMode) =>
-                s.updateTokenMutation.mutate({
-                  id: token.id,
-                  scope: { ...token.scope, ...quietModeToScopePatch(mode) },
-                })
-              }
-              readOnly={!s.canAdminTokens}
-              summary={summary}
-              value={summary.mode}
-              variant="embedded"
-            />
-          </SettingRow>
-        </div>
-      </SettingsGroup>
-    </div>
+            <span>{t("settings.tokensAutonomyOpenIntegrationsAction")}</span>
+            <ArrowRightIcon className="size-3.5" />
+          </Button>
+        </SettingRow>
+      </div>
+    </SettingsGroup>
   );
 }
 
@@ -236,7 +230,12 @@ export function TokensAndScopeSettings({
         tokens={s.tokens}
       />
 
-      <QuickAutonomyGroup highlightedSettingId={highlightedSettingId} registry={registry} s={s} />
+      <QuickAutonomySummaryGroup
+        highlightedSettingId={highlightedSettingId}
+        onOpenIntegrations={openIntegrations}
+        registry={registry}
+        s={s}
+      />
 
       <ScopeRuleRowList
         action={

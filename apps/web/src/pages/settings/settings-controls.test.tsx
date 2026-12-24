@@ -372,7 +372,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(revokeCall).toBeDefined();
   });
 
-  it("TokensAndScopeSettings drives AutonomyDial, collapsed rule matcher, and rule create/delete CRUD", async () => {
+  it("TokensAndScopeSettings links to single authoritative AutonomyDial in IntegrationsSettings, and drives collapsed rule matcher + CRUD", async () => {
     const requests: RecordedFetch[] = [];
     const space = makeTestSpace({ id: asSpaceId("spc_eng"), name: "Engineering", slug: "eng" });
     const existingToken = makeTestToken({ id: asApiTokenId("tok_auto_1") });
@@ -439,26 +439,30 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     resetInkadeClient();
     const client = createTestInkadeClient(fetchImpl);
 
+    const navigatedSections: string[] = [];
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(wrapInMemoryRouter(<TokensAndScopeSettings />), { container, client });
+    mounted = await renderWithApp(
+      wrapInMemoryRouter(
+        <TokensAndScopeSettings
+          onNavigateSection={(section) => navigatedSections.push(section)}
+        />,
+      ),
+      { container, client },
+    );
     await flushUi(8);
 
-    // 1. AutonomyDial switch to read_only patches the primary active token with permission="read"
-    const readOnlyStop = container.querySelector<HTMLButtonElement>('[data-autonomy-stop="read_only"]');
-    expect(readOnlyStop).not.toBeNull();
+    // 1. TokensAndScopeSettings no longer duplicates AutonomyDial; instead it links cleanly to Integrations
+    expect(container.querySelector('[data-autonomy-stop="read_only"]')).toBeNull();
+    const autonomyLinkBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="tokens-scope-open-autonomy"]',
+    );
+    expect(autonomyLinkBtn).not.toBeNull();
     await act(async () => {
-      readOnlyStop!.click();
+      autonomyLinkBtn!.click();
       await Promise.resolve();
     });
-    await flushUi(8);
-
-    const autonomyPatch = requests.find(
-      (r) => r.method === "PATCH" && r.url.includes("/api/v1/tokens/tok_auto_1"),
-    );
-    expect(autonomyPatch).toBeDefined();
-    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.permission).toBe("read");
-    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.denyHardDelete).toBe(true);
+    expect(navigatedSections).toEqual(["integrations"]);
 
     // 2. Match tester is collapsed by default; opening it reveals the live matcher input
     expect(container.querySelector('input[aria-label="Live Match Tester"]')).toBeNull();
@@ -531,6 +535,32 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(deleteRuleCall).toBeDefined();
     // The delete-confirm dialog interpolates the matched rule pattern.
     expect(document.body.textContent ?? "").not.toContain("{{pattern}}");
+
+    // 5. Single authoritative AutonomyDial lives in IntegrationsSettings and patches token scope
+    await mounted.unmount();
+    mounted = null;
+    const integrationsContainer = document.createElement("div");
+    document.body.appendChild(integrationsContainer);
+    mounted = await renderWithApp(wrapInMemoryRouter(<IntegrationsSettings />), {
+      container: integrationsContainer,
+      client,
+    });
+    await flushUi(8);
+    const readOnlyStop = integrationsContainer.querySelector<HTMLButtonElement>(
+      '[data-autonomy-stop="read_only"]',
+    );
+    expect(readOnlyStop).not.toBeNull();
+    await act(async () => {
+      readOnlyStop!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+    const autonomyPatch = requests.find(
+      (r) => r.method === "PATCH" && r.url.includes("/api/v1/tokens/tok_auto_1"),
+    );
+    expect(autonomyPatch).toBeDefined();
+    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.permission).toBe("read");
+    expect((autonomyPatch!.body as { scope: ApiTokenRecord["scope"] }).scope.denyHardDelete).toBe(true);
   });
 
   it("OfflineSyncSettings resets ONLY local SQLite replica tables after an explicit confirm dialog while keeping outbox", async () => {
@@ -1329,18 +1359,11 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(disclosure!.getAttribute("data-open")).toBe("true");
     expect(container.querySelector('[data-archived-space="spc_archived"]')).not.toBeNull();
 
-    // Archived row menu offers a real "Unarchive Space" action.
+    // Archived row exposes a single inline restore button without a duplicate ⋯ menu.
     const archivedRow = container.querySelector<HTMLElement>('[data-archived-space="spc_archived"]');
-    const archivedMenu = archivedRow!.querySelector<HTMLButtonElement>("button");
-    await act(async () => {
-      archivedMenu!.click();
-      await Promise.resolve();
-    });
-    await flushUi(6);
-    const unarchiveItem = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
-      (node) => node.textContent?.includes("Unarchive Space"),
-    );
-    expect(unarchiveItem).toBeDefined();
+    expect(archivedRow?.querySelector('button[aria-label="Space actions"], button[aria-label="空间操作"]')).toBeNull();
+    const restoreBtn = archivedRow?.querySelector<HTMLButtonElement>('[data-testid="space-restore-spc_archived"]');
+    expect(restoreBtn).not.toBeNull();
 
     // Active row menu exposes the Space field-schema editor and archive action.
     const activeMenu = container.querySelector<HTMLButtonElement>(
@@ -1359,7 +1382,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(menuLabels.some((label) => label.includes("Archive"))).toBe(true);
   });
 
-  it("renders DesktopModeOnboarding only when a Tauri runtime is detected", async () => {
+  it("renders DesktopModeOnboarding behind a collapsed disclosure only when a Tauri runtime is detected", async () => {
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/api/v1/workspace/storage-buckets")) {
@@ -1371,6 +1394,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     document.body.appendChild(container);
     mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
     await flushUi(8);
+    expect(container.querySelector('[data-setting-id="desktop-mode-onboarding"]')).toBeNull();
     expect(container.querySelector('[data-testid="desktop-mode-onboarding"]')).toBeNull();
 
     await mounted.unmount();
@@ -1384,6 +1408,19 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       document.body.appendChild(tauriContainer);
       mounted = await renderWithApp(<OfflineSyncSettings />, { container: tauriContainer, client });
       await flushUi(8);
+      const disclosure = tauriContainer.querySelector<HTMLElement>(
+        '[data-setting-id="desktop-mode-onboarding"][data-slot="settings-disclosure"]',
+      );
+      expect(disclosure).not.toBeNull();
+      expect(disclosure!.getAttribute("data-open")).toBe("false");
+      const toggleBtn = disclosure!.querySelector<HTMLButtonElement>("button");
+      expect(toggleBtn).not.toBeNull();
+      await act(async () => {
+        toggleBtn!.click();
+        await Promise.resolve();
+      });
+      await flushUi(6);
+      expect(disclosure!.getAttribute("data-open")).toBe("true");
       expect(
         tauriContainer.querySelector('[data-testid="desktop-mode-onboarding"]'),
       ).not.toBeNull();

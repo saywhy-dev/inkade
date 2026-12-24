@@ -17,7 +17,11 @@ import {
   isTextEditableEventTarget,
   useAppShortcut,
 } from "../../lib/shortcuts.ts";
-import { getSettingsSectionEntry, GROUP_LABEL_KEYS } from "./registry.ts";
+import {
+  FREQUENT_SETTINGS_SECTIONS,
+  getSettingsSectionEntry,
+  GROUP_LABEL_KEYS,
+} from "./registry.ts";
 import { computeSettingsSearchViewModel, type SettingsSearchViewModel } from "./search-view-model.ts";
 import {
   type SettingsHighlightRequest,
@@ -50,21 +54,85 @@ export interface SettingsLayoutProps {
   readonly onOpenFullPage?: (() => void) | undefined;
 }
 
+const INITIAL_MATCH_LIMIT = 8;
+
+function SettingsQuickAccessStrip({
+  activeSection,
+  onSelectSection,
+}: {
+  readonly activeSection: SettingsSectionId;
+  readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
+  const entries = useMemo(
+    () => FREQUENT_SETTINGS_SECTIONS.map((id) => getSettingsSectionEntry(id)),
+    [],
+  );
+
+  return (
+    <div
+      className="flex flex-col gap-1 border-b border-border/60 pb-2.5"
+      data-testid="settings-quick-access"
+    >
+      <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {t("settings.quickAccessTitle")}
+      </div>
+      <div className="grid grid-cols-2 gap-1 px-1">
+        {entries.map((entry) => {
+          const isActive = entry.id === activeSection;
+          const Icon = entry.Icon;
+          return (
+            <button
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs transition-colors",
+                isActive
+                  ? "border-border bg-background font-medium text-foreground"
+                  : "border-transparent bg-muted/40 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+              )}
+              data-testid={`settings-quick-access-${entry.id}`}
+              key={entry.id}
+              onClick={() => {
+                if (onSelectSection) {
+                  onSelectSection(entry.id);
+                  return;
+                }
+                void navigate({ to: "/settings/$section", params: { section: entry.id } });
+              }}
+              type="button"
+            >
+              <Icon className="size-3.5 shrink-0" />
+              <span className="truncate">{t(entry.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SettingsSearchMatchesList({
   matchingItems,
   highlightedSettingId,
+  filterQuery,
   onSelectMatchedItem,
 }: {
   readonly matchingItems: readonly SettingsItemMeta[];
   readonly highlightedSettingId: string | null;
+  readonly filterQuery: string;
   readonly onSelectMatchedItem: (item: SettingsItemMeta) => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const [expandedQuery, setExpandedQuery] = useState<string | null>(null);
   if (matchingItems.length === 0) return null;
+  const isExpanded = expandedQuery === filterQuery;
+  const visibleItems = isExpanded ? matchingItems : matchingItems.slice(0, INITIAL_MATCH_LIMIT);
+  const hasMore = matchingItems.length > INITIAL_MATCH_LIMIT;
   return (
     <div className="flex flex-col gap-0.5 border-b border-border/60 pb-2" data-testid="settings-matched-items">
       <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.matchedSettingsTitle")}</div>
-      {matchingItems.slice(0, 8).map((item) => {
+      {visibleItems.map((item) => {
         const itemLabel = t(item.labelKey);
         const sectionLabel = t(getSettingsSectionEntry(item.sectionId).labelKey);
         return (
@@ -79,6 +147,18 @@ function SettingsSearchMatchesList({
           </button>
         );
       })}
+      {hasMore ? (
+        <button
+          className="mt-0.5 w-full cursor-pointer rounded-md px-2.5 py-1 text-left text-[11px] font-medium text-primary transition-colors hover:bg-sidebar-accent"
+          data-testid="settings-matched-items-toggle"
+          onClick={() => setExpandedQuery(isExpanded ? null : filterQuery)}
+          type="button"
+        >
+          {isExpanded
+            ? t("settings.searchCollapseMatches")
+            : t("settings.searchShowAllMatches", { count: matchingItems.length })}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -159,7 +239,14 @@ function SettingsDesktopSidebarRail({
         scrollFade
       >
         <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">
+          {!isModal && !filterQuery.trim() ? (
+            <SettingsQuickAccessStrip
+              activeSection={activeSection}
+              onSelectSection={onSelectSection}
+            />
+          ) : null}
           <SettingsSearchMatchesList
+            filterQuery={filterQuery}
             highlightedSettingId={highlightedSettingId}
             matchingItems={searchVm.matchingItems}
             onSelectMatchedItem={onSelectMatchedItem}

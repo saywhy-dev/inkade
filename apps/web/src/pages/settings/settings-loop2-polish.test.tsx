@@ -288,14 +288,19 @@ describe("Loop 2A D4 settings polish regressions", () => {
     );
     expect(rowMenus).toHaveLength(2);
 
-    // Outline template menu includes Set Default Daily
+    // Outline template exposes single inline Set default action and omits duplicate item in ⋯ menu
+    expect(container.textContent).toContain("Set default");
     await act(async () => {
       rowMenus[0]!.click();
       await Promise.resolve();
     });
     await flushUi(4);
-    expect(document.body.textContent).toContain("Set Default Daily");
-    expect(document.body.textContent).toContain("Delete");
+    const firstMenus = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menu"]'));
+    const firstMenuItems = Array.from((firstMenus.at(-1))!.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
+      (node) => node.textContent ?? "",
+    );
+    expect(firstMenuItems.some((txt) => txt.includes("Set Default Daily"))).toBe(false);
+    expect(firstMenuItems.some((txt) => txt.includes("Delete"))).toBe(true);
 
     // Close first menu before opening second menu
     await act(async () => {
@@ -507,11 +512,12 @@ describe("Loop 2A D4 settings polish regressions", () => {
     expect(container.querySelector('[data-slot="identity-avatar"]')).not.toBeNull();
     expect(container.textContent).toContain("Workspace owner");
 
-    // auth_expired shows calm relogin hint instead of empty sessions message
+    // auth_expired shows calm relogin hint instead of empty sessions message while preserving search anchor
     const reloginHint = container.querySelector('[data-testid="account-sessions-relogin-hint"]');
     expect(reloginHint).not.toBeNull();
     expect(reloginHint!.textContent).toContain("Sign in again to view active sessions");
     expect(container.textContent).not.toContain("No active sessions found.");
+    expect(container.querySelector('[data-setting-id="account-sessions"]')).not.toBeNull();
   });
 
   it("SettingsModal widens to 780px without duplicate top-bar label, and /settings/account full-page exposes all Workspace groups", async () => {
@@ -582,12 +588,40 @@ describe("Loop 2A D4 settings polish regressions", () => {
 
     const nav = pageContainer.querySelector('aside[aria-label="Settings navigation"]');
     expect(nav).not.toBeNull();
+    expect(nav!.querySelector('[data-testid="settings-quick-access"]')).not.toBeNull();
+    expect(nav!.querySelector('[data-testid="settings-quick-access-appearance"]')).not.toBeNull();
+    expect(nav!.querySelector('[data-testid="settings-quick-access-sync"]')).not.toBeNull();
+    expect(nav!.querySelector('[data-testid="settings-quick-access-integrations"]')).not.toBeNull();
+    expect(nav!.querySelector('[data-testid="settings-quick-access-account"]')).not.toBeNull();
     expect(nav!.textContent).toContain("Personal");
     expect(nav!.textContent).toContain("Workspace");
     expect(nav!.textContent).toContain("Content");
     expect(nav!.textContent).toContain("AI & Integrations");
     expect(nav!.textContent).toContain("Data & Security");
     expect(pageContainer.querySelector(".max-w-\\[700px\\]")).not.toBeNull();
+
+    // Search results > 8 expose an explicit expand toggle instead of silently truncating matches
+    const filterInput = pageContainer.querySelector<HTMLInputElement>('input[name="settings-filter"]');
+    expect(filterInput).not.toBeNull();
+    const valDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    await act(async () => {
+      valDesc?.set?.call(filterInput, "a");
+      filterInput!.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const collapsedHits = pageContainer.querySelectorAll('[data-testid^="settings-search-hit-"]');
+    expect(collapsedHits.length).toBe(8);
+    const expandToggle = pageContainer.querySelector<HTMLButtonElement>(
+      '[data-testid="settings-matched-items-toggle"]',
+    );
+    expect(expandToggle).not.toBeNull();
+    await act(async () => {
+      expandToggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(2);
+    expect(pageContainer.querySelectorAll('[data-testid^="settings-search-hit-"]').length).toBeGreaterThan(8);
 
     // AppearanceSettings SelectTrigger widths also use min-w-52 max-w-56
     await mounted.unmount();

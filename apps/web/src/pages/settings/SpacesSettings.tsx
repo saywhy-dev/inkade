@@ -255,33 +255,7 @@ function ArchivedSpacesGroup({
             </div>
           </div>
           {canManage ? (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      aria-label={t("nav.spaceActions")}
-                      size="icon-xs"
-                      title={t("nav.spaceActions")}
-                      variant="ghost"
-                    />
-                  }
-                >
-                  <MoreHorizontalIcon />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuItem
-                    data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
-                    onClick={() => {
-                      if (unarchivePendingSpaceId === space.id) return;
-                      onUnarchive(space);
-                    }}
-                  >
-                    <ArchiveRestoreIcon />
-                    <span>{t("settings.unarchiveSpace")}</span>
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
+            <div className="flex shrink-0 items-center">
               <Button
                 data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
                 data-testid={`space-restore-${space.id}`}
