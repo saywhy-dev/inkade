@@ -114,11 +114,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/daily/useDailyPreferencesAndUi.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/desktop/MarkdownMirrorNotices.tsx": {
     "no-nested-ternary": {
       "count": 1
