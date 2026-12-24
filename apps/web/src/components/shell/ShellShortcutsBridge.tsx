@@ -1,7 +1,14 @@
-import { detectTauriRuntime } from "@inkade/desktop/bridge";
+import {
+  DESKTOP_MENU_ACTION_EVENT,
+  detectTauriRuntime,
+  hideMainWindow,
+  type DesktopMenuAction,
+} from "@inkade/desktop/bridge";
+import { t } from "@inkade/i18n";
 import { HotkeysProvider, useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   type AppHistoryRouter,
   getAppHistoryService,
@@ -71,11 +78,44 @@ export function registerShellDirtyTabCloseGuard(): () => void {
   });
 }
 
+function closeActiveTabOrHideWindow(params: {
+  readonly tabsEnabled: boolean;
+  readonly isTauriDesktop: boolean;
+  readonly tauriRuntime: ReturnType<typeof detectTauriRuntime>;
+  readonly pathname: string;
+  readonly searchStr: string;
+  readonly onNavigateRawPath: ShellShortcutsBridgeProps["onNavigateRawPath"];
+}): boolean {
+  const store = useWorkspaceTabsStore.getState();
+  // reduceCloseTab always keeps a fallback /daily tab when closing the last tab,
+  // so only tabCount > 1 closes a tab; <= 1 hides the desktop window to the tray.
+  if (params.tabsEnabled && store.tabs.length > 1) {
+    const currentFull = params.searchStr ? `${params.pathname}${params.searchStr}` : params.pathname;
+    store.requestCloseTab(undefined, {
+      currentPath: currentFull,
+      onNavigatePath: (nextPath) => params.onNavigateRawPath(nextPath, { replace: true }),
+    });
+    return true;
+  }
+  if (params.isTauriDesktop) {
+    void hideMainWindow(params.tauriRuntime).then(
+      () => undefined,
+      (error: unknown) => {
+        inkadeNotifier.error(
+          t("desktop.statusErrorPrefix", {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      },
+    );
+    return true;
+  }
+  return false;
+}
+
 function DesktopTabHotkeys({
-  pathname,
-  searchStr,
   onNavigateRawPath,
-}: Pick<ShellShortcutsBridgeProps, "pathname" | "searchStr" | "onNavigateRawPath">): null {
+}: Pick<ShellShortcutsBridgeProps, "onNavigateRawPath">): null {
   const appHotkeys = useAppHotkeys();
 
   const handleSwitchTab = (event: KeyboardEvent, index: number): void => {
@@ -85,21 +125,6 @@ function DesktopTabHotkeys({
     const target = store.switchToTabIndex(index);
     if (target) onNavigateRawPath(target.path, { replace: true });
   };
-
-  useInkadeHotkey(
-    appHotkeys["tab-close"],
-    (event) => {
-      const store = useWorkspaceTabsStore.getState();
-      if (store.tabs.length === 0) return;
-      event.preventDefault();
-      const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
-      store.requestCloseTab(undefined, {
-        currentPath: currentFull,
-        onNavigatePath: (nextPath) => onNavigateRawPath(nextPath, { replace: true }),
-      });
-    },
-    { guardMode: "editable", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
-  );
 
   useInkadeHotkey(
     appHotkeys["tab-reopen"],
@@ -127,10 +152,87 @@ function DesktopTabHotkeys({
 export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNode {
   const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
   const appHotkeys = useAppHotkeys();
-  const isTauriDesktop = props.isTauriDesktop ?? detectTauriRuntime() !== null;
+  const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
+  const isTauriDesktop = props.isTauriDesktop ?? tauriRuntime !== null;
   const tabsEnabled = isTauriDesktop && props.isDesktop && props.enableWorkspaceTabs;
+  const latestPropsRef = useRef(props);
+  useLayoutEffect(() => {
+    latestPropsRef.current = props;
+  });
 
   useEffect(() => registerShellDirtyTabCloseGuard(), []);
+
+  useEffect(() => {
+    if (!isTauriDesktop || !tauriRuntime?.listen) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    const handleMenuAction = (payload: unknown): void => {
+      if (disposed || typeof payload !== "string") return;
+      const action = payload as DesktopMenuAction;
+      const current = latestPropsRef.current;
+      switch (action) {
+        case "open-settings":
+          if (!current.isSettingsRoute) current.onToggleSettingsModal();
+          return;
+        case "command-palette":
+          current.onToggleCommandPalette();
+          return;
+        case "toggle-sidebar":
+          current.onSetSidebarCollapsed(!current.sidebarCollapsed);
+          return;
+        case "close-tab-or-window":
+          closeActiveTabOrHideWindow({
+            tabsEnabled: isTauriDesktop && current.isDesktop && current.enableWorkspaceTabs,
+            isTauriDesktop,
+            tauriRuntime,
+            pathname: current.pathname,
+            searchStr: current.searchStr,
+            onNavigateRawPath: current.onNavigateRawPath,
+          });
+          return;
+      }
+    };
+
+    void Promise.resolve(tauriRuntime.listen(DESKTOP_MENU_ACTION_EVENT, handleMenuAction)).then(
+      (fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      },
+      (error: unknown) => {
+        if (!disposed) {
+          inkadeNotifier.error(
+            t("desktop.statusErrorPrefix", {
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        }
+      },
+    );
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [isTauriDesktop, tauriRuntime]);
+
+  // Single Mod+W registration for Tauri desktop: closes active tab when >1 tabs exist,
+  // otherwise hides the main window to the tray (never hijacks browser Cmd/Ctrl+W on Web).
+  useInkadeHotkey(
+    appHotkeys["tab-close"],
+    (event) => {
+      const handled = closeActiveTabOrHideWindow({
+        tabsEnabled,
+        isTauriDesktop,
+        tauriRuntime,
+        pathname: props.pathname,
+        searchStr: props.searchStr,
+        onNavigateRawPath: props.onNavigateRawPath,
+      });
+      if (handled) event.preventDefault();
+    },
+    { enabled: isTauriDesktop, guardMode: "editable", ignoreWhenOverlayOpen: false, ignoreDefaultPrevented: false },
+  );
 
   // Always-on shell shortcuts (`scope: "shell"`)
   useInkadeHotkey(
@@ -223,11 +325,7 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
 
   return (
     <HotkeysProvider enabled={tabsEnabled} scope="shell-tabs">
-      <DesktopTabHotkeys
-        onNavigateRawPath={props.onNavigateRawPath}
-        pathname={props.pathname}
-        searchStr={props.searchStr}
-      />
+      <DesktopTabHotkeys onNavigateRawPath={props.onNavigateRawPath} />
     </HotkeysProvider>
   );
 }

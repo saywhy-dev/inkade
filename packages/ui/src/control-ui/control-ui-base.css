@@ -5,10 +5,12 @@
 
 /* 1) Reclaim the Inkade font stack and fill CU's missing base variables. */
 :root {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   --font-body: var(--font-sans);
   --font-display: var(--font-sans);
+  font-optical-sizing: auto;
+  font-synthesis-weight: none;
   --canvas: var(--background);
   --scale-neutral-seed: var(--muted-foreground);
   --scale-primary-seed: var(--primary);

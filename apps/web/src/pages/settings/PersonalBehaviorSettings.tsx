@@ -5,6 +5,7 @@ import { RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { SidebarCustomizePanel } from "../../components/workspace-sidebar/SidebarCustomizePopover.tsx";
+import { QuickCaptureShortcutRow } from "../../features/desktop/DesktopModePanels.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useUserPreferences } from "../../features/shell/preferences-store.ts";
 import { DescriptorSettingRows } from "./DescriptorSettingRows.tsx";
@@ -63,6 +64,7 @@ export function PersonalBehaviorSettings(): React.ReactElement {
 
       <SettingsGroup title={t("settings.motionGroupTitle")}>
         <DescriptorSettingRows group="shortcuts-behavior" />
+        <QuickCaptureShortcutRow />
         <div className="flex flex-col gap-1 px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
           <span data-testid="behavior-os-motion-note">
             {osPrefersReducedMotion

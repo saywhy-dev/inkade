@@ -1,8 +1,22 @@
-import type { CloudSyncCheckResult, LocalSidecarStatus } from "@inkade/desktop/bridge";
+import {
+  DEFAULT_QUICK_CAPTURE_SHORTCUT,
+  detectTauriRuntime,
+  type CloudSyncCheckResult,
+  type LocalSidecarStatus,
+  type TauriRuntimeBridge,
+} from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, InlineCallout, Input } from "@inkade/ui";
+import { Badge, Button, InlineCallout, Input, Kbd, SettingRow } from "@inkade/ui";
 import { ChevronRightIcon, FolderIcon, ShieldWarningIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useEffect, useRef, useState } from "react";
+import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  applyAndPersistQuickCaptureShortcut,
+  QUICK_CAPTURE_SHORTCUT_PRESETS,
+  refreshQuickCaptureShortcutStatus,
+  useDesktopShortcutState,
+} from "./desktop-shortcut-runtime.ts";
 
 interface LocalAdvancedStoragePanelProps {
   readonly dataDir: string;
@@ -163,5 +177,156 @@ export function RemoteModePanel({
         </Button>
       </div>
     </div>
+  );
+}
+
+export interface QuickCaptureShortcutRowProps {
+  readonly runtime?: TauriRuntimeBridge | null | undefined;
+}
+
+/**
+ * Desktop-only global quick-capture shortcut setting row with preset switcher, custom input,
+ * reset-to-default, and explicit conflict recovery guidance.
+ */
+export function QuickCaptureShortcutRow({
+  runtime: runtimeProp,
+}: QuickCaptureShortcutRowProps = {}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const runtime = runtimeProp === undefined ? detectTauriRuntime() : runtimeProp;
+  const shortcutState = useDesktopShortcutState();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [draft, setDraft] = useState(shortcutState.configuredShortcut);
+
+  useEffect(() => {
+    setDraft(shortcutState.configuredShortcut);
+  }, [shortcutState.configuredShortcut]);
+
+  useEffect(() => {
+    if (!runtime) return;
+    void refreshQuickCaptureShortcutStatus(runtime);
+  }, [runtime]);
+
+  if (!runtime) return null;
+
+  const activeShortcut = shortcutState.status?.activeShortcut ?? "";
+  const conflictError = shortcutState.status?.conflictError ?? shortcutState.lastError;
+  const configuredShortcut = shortcutState.configuredShortcut || DEFAULT_QUICK_CAPTURE_SHORTCUT;
+
+  const handleApply = (accelerator: string): void => {
+    void applyAndPersistQuickCaptureShortcut(accelerator, runtime).then(
+      (result) => {
+        if (result.ok) {
+          setDraft(result.accelerator);
+          inkadeNotifier.success(t("desktop.shortcutSavedToast", { shortcut: result.accelerator }));
+          return;
+        }
+        inkadeNotifier.error(t("desktop.shortcutApplyFailed"), result.error);
+      },
+      (error: unknown) => {
+        inkadeNotifier.error(t("desktop.shortcutApplyFailed"), error);
+      },
+    );
+  };
+
+  return (
+    <SettingRow
+      badge={
+        <Badge
+          data-testid="desktop-shortcut-active-badge"
+          size="sm"
+          variant={activeShortcut ? "success" : "warning"}
+        >
+          {activeShortcut
+            ? t("desktop.shortcutActiveLabel", { shortcut: activeShortcut })
+            : t("desktop.shortcutInactiveLabel")}
+        </Badge>
+      }
+      description={t("desktop.shortcutSettingsDesc")}
+      layout="vertical"
+      settingId="desktop-quick-capture-shortcut"
+      title={t("desktop.shortcutSettingsTitle")}
+    >
+      <div className="flex flex-col gap-2.5" data-testid="desktop-shortcut-settings-row">
+        {conflictError ? (
+          <InlineCallout
+            actions={
+              <Button
+                data-testid="desktop-shortcut-replace-btn"
+                onClick={() => inputRef.current?.focus()}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {t("desktop.shortcutConflictReplaceAction")}
+              </Button>
+            }
+            testId="desktop-shortcut-conflict-callout"
+            title={t("desktop.shortcutConflictTitle")}
+            tone="warning"
+          >
+            {t("desktop.shortcutConflictDesc", {
+              shortcut: configuredShortcut,
+              error: conflictError,
+            })}
+          </InlineCallout>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("desktop.shortcutPresetLabel")}>
+          {QUICK_CAPTURE_SHORTCUT_PRESETS.map((preset) => (
+            <Button
+              data-testid={`desktop-shortcut-preset-${preset}`}
+              disabled={shortcutState.applying}
+              key={preset}
+              onClick={() => {
+                setDraft(preset);
+                handleApply(preset);
+              }}
+              size="xs"
+              type="button"
+              variant={configuredShortcut === preset && !conflictError ? "secondary" : "outline"}
+            >
+              <Kbd className="text-[11px]">{preset}</Kbd>
+            </Button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-56 flex-1">
+            <Input
+              aria-label={t("desktop.shortcutCustomAria")}
+              data-testid="desktop-shortcut-custom-input"
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={t("desktop.shortcutCustomPlaceholder")}
+              ref={inputRef}
+              size="sm"
+              value={draft}
+            />
+          </div>
+          <Button
+            data-testid="desktop-shortcut-apply-btn"
+            disabled={shortcutState.applying || !draft.trim()}
+            loading={shortcutState.applying}
+            onClick={() => handleApply(draft)}
+            size="sm"
+            type="button"
+          >
+            {t("desktop.shortcutApplyAction")}
+          </Button>
+          <Button
+            data-testid="desktop-shortcut-reset-btn"
+            disabled={shortcutState.applying}
+            onClick={() => {
+              setDraft(DEFAULT_QUICK_CAPTURE_SHORTCUT);
+              handleApply(DEFAULT_QUICK_CAPTURE_SHORTCUT);
+            }}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("desktop.shortcutResetAction")}
+          </Button>
+        </div>
+      </div>
+    </SettingRow>
   );
 }

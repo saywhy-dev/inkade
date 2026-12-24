@@ -2,6 +2,7 @@ import type { MarkdownMirrorRunResult } from "@inkade/desktop/bridge";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useInkadeSpaces } from "@inkade/client-runtime";
+import { useRouter } from "@tanstack/react-router";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useWebSyncActions } from "../sync/index.ts";
@@ -9,6 +10,7 @@ import { getUnsavedNavigationBlocker } from "../shell/workspace-shell-store.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
 import { useDesktopQuitFlushHandler } from "./desktop-quit-flush.ts";
+import { useDesktopShortcutRuntime } from "./desktop-shortcut-runtime.ts";
 import {
   DEFAULT_MIRROR_STATE,
   MIRROR_CONFIG_STORAGE_KEY,
@@ -359,12 +361,22 @@ export function useAppMirrorSchedulerRuntime(): MirrorSchedulerRuntime {
   const spaces = useMemo(() => toMirrorSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
   const replicaStore: LocalReplicaStore | null = webSync?.runtime.replicaStore ?? null;
   const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
+  const router = useRouter({ warn: false });
   const support: MirrorSchedulerSupport = tauriRuntime !== null ? "desktop" : "web";
 
   useDesktopQuitFlushHandler({
     runtime: tauriRuntime,
     syncEngine: webSync?.runtime.engine ?? null,
     hasUnsavedChanges: () => getUnsavedNavigationBlocker().shouldBlock,
+  });
+
+  useDesktopShortcutRuntime({
+    runtime: tauriRuntime,
+    onOpenSettings: () => {
+      if (router) {
+        void router.navigate({ to: "/settings/$section", params: { section: "behavior" } });
+      }
+    },
   });
 
   const options = useMemo<MirrorSchedulerRuntimeOptions>(

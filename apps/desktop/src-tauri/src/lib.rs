@@ -27,7 +27,21 @@ const TRAY_MENU_WAITING: &str = "tray_waiting_status";
 const TRAY_MENU_QUIT: &str = "tray_quit";
 const TRAY_WAITING_DEEP_LINK: &str = "/inbox?tab=exceptions";
 const PREPARE_QUIT_EVENT: &str = "inkade://prepare-quit";
+const SHORTCUT_CONFLICT_EVENT: &str = "inkade://shortcut-conflict";
+const MENU_ACTION_EVENT: &str = "inkade://menu-action";
 const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_millis(2500);
+#[cfg(any(target_os = "macos", test))]
+const MENU_PREFERENCES: &str = "menu_preferences";
+#[cfg(any(target_os = "macos", test))]
+const MENU_QUICK_CAPTURE: &str = "menu_quick_capture";
+#[cfg(any(target_os = "macos", test))]
+const MENU_CLOSE_TAB_OR_WINDOW: &str = "menu_close_tab_or_window";
+#[cfg(any(target_os = "macos", test))]
+const MENU_COMMAND_PALETTE: &str = "menu_command_palette";
+#[cfg(any(target_os = "macos", test))]
+const MENU_TOGGLE_SIDEBAR: &str = "menu_toggle_sidebar";
+#[cfg(any(target_os = "macos", test))]
+const MENU_QUIT: &str = "menu_quit";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DesktopLocale {
@@ -93,6 +107,62 @@ fn tray_quit_label(zh: bool) -> &'static str {
     if zh { "退出 Inkade" } else { "Quit Inkade" }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_preferences_label(zh: bool) -> &'static str {
+    if zh { "偏好设置…" } else { "Settings…" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_file_label(zh: bool) -> &'static str {
+    if zh { "文件" } else { "File" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_edit_label(zh: bool) -> &'static str {
+    if zh { "编辑" } else { "Edit" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_view_label(zh: bool) -> &'static str {
+    if zh { "视图" } else { "View" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_window_label(zh: bool) -> &'static str {
+    if zh { "窗口" } else { "Window" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_new_capture_label(zh: bool) -> &'static str {
+    if zh { "新建悬浮快记" } else { "New Quick Capture" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_close_tab_label(zh: bool) -> &'static str {
+    if zh { "关闭标签页/窗口" } else { "Close Tab or Window" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_command_palette_label(zh: bool) -> &'static str {
+    if zh { "命令面板" } else { "Command Palette" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn app_menu_toggle_sidebar_label(zh: bool) -> &'static str {
+    if zh { "切换侧栏" } else { "Toggle Sidebar" }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_menu_action_for_id(id: &str) -> Option<&'static str> {
+    match id {
+        MENU_PREFERENCES => Some("open-settings"),
+        MENU_CLOSE_TAB_OR_WINDOW => Some("close-tab-or-window"),
+        MENU_COMMAND_PALETTE => Some("command-palette"),
+        MENU_TOGGLE_SIDEBAR => Some("toggle-sidebar"),
+        _ => None,
+    }
+}
+
 fn is_deprecated_threads_path(raw: &str) -> bool {
     let trimmed = raw.trim();
     for prefix in ["/threads", "inkade://threads"] {
@@ -136,10 +206,31 @@ struct QuitFlushRequestPayload {
     timeout_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct QuickCaptureShortcutStatus {
+    active_shortcut: String,
+    configured_shortcut: String,
+    conflict_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ShortcutConflictPayload {
+    accelerator: String,
+    error: String,
+}
+
 pub struct DesktopShellState {
     /// Accelerator string of the hotkey that is actually registered with the OS.
     /// Empty means no global shortcut is live, so state never lies about the hotkey.
     pub active_shortcut: Mutex<String>,
+    /// Accelerator string the user or default configuration requested.
+    pub configured_shortcut: Mutex<String>,
+    /// Human-readable registration error when the configured shortcut could not be activated.
+    pub shortcut_conflict: Mutex<Option<String>>,
+    /// Tray quick-capture menu item kept in sync with the active OS hotkey accelerator.
+    pub capture_menu_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pub waiting_count: Mutex<u32>,
     pub waiting_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     /// Deep links that arrived before the WebView had a chance to subscribe to
@@ -159,12 +250,64 @@ impl Default for DesktopShellState {
     fn default() -> Self {
         Self {
             active_shortcut: Mutex::new(String::new()),
+            configured_shortcut: Mutex::new(DEFAULT_SHORTCUT.to_string()),
+            shortcut_conflict: Mutex::new(None),
+            capture_menu_item: Mutex::new(None),
             waiting_count: Mutex::new(0),
             waiting_item: Mutex::new(None),
             pending_deep_links: Mutex::new(Some(Vec::new())),
             is_quitting: AtomicBool::new(false),
             quit_in_progress: AtomicBool::new(false),
             quit_generation: AtomicU64::new(0),
+        }
+    }
+}
+
+fn record_shortcut_success(state: &DesktopShellState, accelerator: &str) {
+    if let Ok(mut configured) = state.configured_shortcut.lock() {
+        *configured = accelerator.to_string();
+    }
+    if let Ok(mut conflict) = state.shortcut_conflict.lock() {
+        *conflict = None;
+    }
+}
+
+fn record_shortcut_conflict(state: &DesktopShellState, accelerator: &str, error: &str) {
+    if let Ok(mut configured) = state.configured_shortcut.lock() {
+        *configured = accelerator.to_string();
+    }
+    if let Ok(mut conflict) = state.shortcut_conflict.lock() {
+        *conflict = Some(error.to_string());
+    }
+}
+
+fn snapshot_shortcut_status(state: &DesktopShellState) -> QuickCaptureShortcutStatus {
+    let active_shortcut = state
+        .active_shortcut
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+    let configured_shortcut = state
+        .configured_shortcut
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_else(|_| DEFAULT_SHORTCUT.to_string());
+    let conflict_error = state
+        .shortcut_conflict
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    QuickCaptureShortcutStatus {
+        active_shortcut,
+        configured_shortcut,
+        conflict_error,
+    }
+}
+
+fn sync_capture_menu_accelerator(state: &DesktopShellState, accelerator: &str) {
+    if let Ok(guard) = state.capture_menu_item.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_accelerator(Some(accelerator));
         }
     }
 }
@@ -354,6 +497,21 @@ fn toggle_quick_capture(app: AppHandle, visible: Option<bool>) -> bool {
 }
 
 #[tauri::command]
+fn hide_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        window.hide().map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_quick_capture_shortcut_status(
+    state: State<'_, DesktopShellState>,
+) -> QuickCaptureShortcutStatus {
+    snapshot_shortcut_status(state.inner())
+}
+
+#[tauri::command]
 fn navigate_main_window(app: AppHandle, path: String) -> Result<(), String> {
     let path = ipc_allowlist::validate_internal_route_path(&path)?;
     focus_main_window(&app);
@@ -433,11 +591,13 @@ fn apply_quick_capture_shortcut<R: Runtime>(
     let next_shortcut: Shortcut = accelerator
         .parse()
         .map_err(|err| {
-            if zh {
+            let msg = if zh {
                 format!("快捷键“{accelerator}”无效：{err}")
             } else {
                 format!("Invalid shortcut '{accelerator}': {err}")
-            }
+            };
+            record_shortcut_conflict(state, accelerator, &msg);
+            msg
         })?;
 
     let mut guard = state
@@ -455,35 +615,45 @@ fn apply_quick_capture_shortcut<R: Runtime>(
     if previous_shortcut == Some(next_shortcut) {
         // Already the live hotkey: keep alias normalization updated without re-registering.
         *guard = accelerator.to_string();
+        drop(guard);
+        record_shortcut_success(state, accelerator);
+        sync_capture_menu_accelerator(state, accelerator);
         return Ok(());
     }
 
-    app.global_shortcut()
-        .register(next_shortcut)
-        .map_err(|err| {
-            if zh {
-                format!("注册快捷键“{accelerator}”失败：{err}")
-            } else {
-                format!("Failed to register shortcut '{accelerator}': {err}")
-            }
-        })?;
+    if let Err(err) = app.global_shortcut().register(next_shortcut) {
+        let msg = if zh {
+            format!("注册快捷键“{accelerator}”失败：{err}")
+        } else {
+            format!("Failed to register shortcut '{accelerator}': {err}")
+        };
+        drop(guard);
+        record_shortcut_conflict(state, accelerator, &msg);
+        return Err(msg);
+    }
 
     if let Some(previous_shortcut) = previous_shortcut {
         let previous_accelerator = guard.clone();
         if let Err(err) = app.global_shortcut().unregister(previous_shortcut) {
             // Roll back the new hotkey so OS registration and state stay in sync.
             let _ = app.global_shortcut().unregister(next_shortcut);
-            return Err(if zh {
+            let msg = if zh {
                 format!("释放旧快捷键“{previous_accelerator}”失败：{err}")
             } else {
                 format!(
                     "Failed to release previous shortcut '{previous_accelerator}': {err}"
                 )
-            });
+            };
+            drop(guard);
+            record_shortcut_conflict(state, accelerator, &msg);
+            return Err(msg);
         }
     }
 
     *guard = accelerator.to_string();
+    drop(guard);
+    record_shortcut_success(state, accelerator);
+    sync_capture_menu_accelerator(state, accelerator);
     Ok(())
 }
 
@@ -517,6 +687,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, TRAY_MENU_QUIT, tray_quit_label(zh), true, None::<&str>)?;
 
     if let Some(state) = app.try_state::<DesktopShellState>() {
+        if let Ok(mut guard) = state.capture_menu_item.lock() {
+            *guard = Some(capture_item.clone());
+        }
         if let Ok(mut guard) = state.waiting_item.lock() {
             *guard = Some(waiting_item.clone());
         }
@@ -563,6 +736,140 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::Submenu;
+
+    let zh = is_zh_locale();
+    let app_submenu = Submenu::with_items(
+        app,
+        "Inkade",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                MENU_PREFERENCES,
+                app_menu_preferences_label(zh),
+                true,
+                Some("CmdOrCtrl+,"),
+            )?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                MENU_QUIT,
+                tray_quit_label(zh),
+                true,
+                Some("CmdOrCtrl+Q"),
+            )?,
+        ],
+    )?;
+
+    let file_submenu = Submenu::with_items(
+        app,
+        app_menu_file_label(zh),
+        true,
+        &[
+            &MenuItem::with_id(
+                app,
+                MENU_QUICK_CAPTURE,
+                app_menu_new_capture_label(zh),
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                MENU_CLOSE_TAB_OR_WINDOW,
+                app_menu_close_tab_label(zh),
+                true,
+                Some("CmdOrCtrl+W"),
+            )?,
+        ],
+    )?;
+
+    let edit_submenu = Submenu::with_items(
+        app,
+        app_menu_edit_label(zh),
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+
+    let view_submenu = Submenu::with_items(
+        app,
+        app_menu_view_label(zh),
+        true,
+        &[
+            &MenuItem::with_id(
+                app,
+                MENU_COMMAND_PALETTE,
+                app_menu_command_palette_label(zh),
+                true,
+                Some("CmdOrCtrl+K"),
+            )?,
+            &MenuItem::with_id(
+                app,
+                MENU_TOGGLE_SIDEBAR,
+                app_menu_toggle_sidebar_label(zh),
+                true,
+                Some("CmdOrCtrl+\\"),
+            )?,
+        ],
+    )?;
+
+    let window_submenu = Submenu::with_items(
+        app,
+        app_menu_window_label(zh),
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+        ],
+    )?;
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &app_submenu,
+            &file_submenu,
+            &edit_submenu,
+            &view_submenu,
+            &window_submenu,
+        ],
+    )?;
+
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        let id = event.id.as_ref();
+        match id {
+            MENU_QUIT => request_graceful_quit(app),
+            MENU_QUICK_CAPTURE => {
+                toggle_quick_capture_inner(app, Some(true));
+            }
+            _ => {
+                if let Some(action) = macos_menu_action_for_id(id) {
+                    focus_main_window(app);
+                    let _ = app.emit(MENU_ACTION_EVENT, action);
+                }
+            }
+        }
+    });
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -604,6 +911,8 @@ pub fn run() {
         )
         .setup(|app| {
             setup_tray(app)?;
+            #[cfg(target_os = "macos")]
+            setup_app_menu(app)?;
 
             // A taken accelerator must not abort launch; on failure the stored
             // state stays empty instead of claiming a hotkey that is not live.
@@ -613,6 +922,13 @@ pub fn run() {
                         apply_quick_capture_shortcut(app.handle(), state.inner(), DEFAULT_SHORTCUT)
                     {
                         eprintln!("Inkade desktop: {err}");
+                        let _ = app.emit(
+                            SHORTCUT_CONFLICT_EVENT,
+                            ShortcutConflictPayload {
+                                accelerator: DEFAULT_SHORTCUT.to_string(),
+                                error: err,
+                            },
+                        );
                     }
                 }
                 None => eprintln!("Inkade desktop: desktop shell state is unavailable"),
@@ -635,11 +951,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             toggle_quick_capture,
+            hide_main_window,
             navigate_main_window,
             take_pending_deep_links,
             update_tray_attention,
             send_desktop_notification,
             register_quick_capture_shortcut,
+            get_quick_capture_shortcut_status,
             confirm_quit,
             mirror_fs::mirror_authorize_root,
             mirror_fs::mirror_clear_authorized_state,
@@ -836,5 +1154,70 @@ mod quit_and_tray_tests {
         );
         assert_eq!(resolve_notification_deep_link(None).unwrap(), None);
         assert!(resolve_notification_deep_link(Some("https://evil.example")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod shortcut_status_and_menu_tests {
+    use super::{
+        app_menu_close_tab_label, app_menu_command_palette_label, app_menu_edit_label,
+        app_menu_file_label, app_menu_new_capture_label, app_menu_preferences_label,
+        app_menu_toggle_sidebar_label, app_menu_view_label, app_menu_window_label,
+        macos_menu_action_for_id, record_shortcut_conflict, record_shortcut_success,
+        snapshot_shortcut_status, DesktopShellState, DEFAULT_SHORTCUT, MENU_CLOSE_TAB_OR_WINDOW,
+        MENU_COMMAND_PALETTE, MENU_PREFERENCES, MENU_TOGGLE_SIDEBAR,
+    };
+
+    #[test]
+    fn shortcut_status_tracks_conflicts_and_recovers_on_success() {
+        let state = DesktopShellState::default();
+        let initial = snapshot_shortcut_status(&state);
+        assert_eq!(initial.active_shortcut, "");
+        assert_eq!(initial.configured_shortcut, DEFAULT_SHORTCUT);
+        assert_eq!(initial.conflict_error, None);
+
+        record_shortcut_conflict(&state, "CommandOrControl+Shift+I", "already in use");
+        let conflicted = snapshot_shortcut_status(&state);
+        assert_eq!(conflicted.active_shortcut, "");
+        assert_eq!(conflicted.configured_shortcut, "CommandOrControl+Shift+I");
+        assert_eq!(conflicted.conflict_error.as_deref(), Some("already in use"));
+
+        if let Ok(mut active) = state.active_shortcut.lock() {
+            *active = "CommandOrControl+Alt+Space".to_string();
+        }
+        record_shortcut_success(&state, "CommandOrControl+Alt+Space");
+        let recovered = snapshot_shortcut_status(&state);
+        assert_eq!(recovered.active_shortcut, "CommandOrControl+Alt+Space");
+        assert_eq!(recovered.configured_shortcut, "CommandOrControl+Alt+Space");
+        assert_eq!(recovered.conflict_error, None);
+    }
+
+    #[test]
+    fn macos_menu_labels_localize_and_map_actions_deterministically() {
+        assert_eq!(app_menu_preferences_label(true), "偏好设置…");
+        assert_eq!(app_menu_preferences_label(false), "Settings…");
+        assert_eq!(app_menu_file_label(true), "文件");
+        assert_eq!(app_menu_edit_label(false), "Edit");
+        assert_eq!(app_menu_view_label(true), "视图");
+        assert_eq!(app_menu_window_label(false), "Window");
+        assert_eq!(app_menu_new_capture_label(true), "新建悬浮快记");
+        assert_eq!(app_menu_close_tab_label(false), "Close Tab or Window");
+        assert_eq!(app_menu_command_palette_label(true), "命令面板");
+        assert_eq!(app_menu_toggle_sidebar_label(false), "Toggle Sidebar");
+
+        assert_eq!(macos_menu_action_for_id(MENU_PREFERENCES), Some("open-settings"));
+        assert_eq!(
+            macos_menu_action_for_id(MENU_CLOSE_TAB_OR_WINDOW),
+            Some("close-tab-or-window")
+        );
+        assert_eq!(
+            macos_menu_action_for_id(MENU_COMMAND_PALETTE),
+            Some("command-palette")
+        );
+        assert_eq!(
+            macos_menu_action_for_id(MENU_TOGGLE_SIDEBAR),
+            Some("toggle-sidebar")
+        );
+        assert_eq!(macos_menu_action_for_id("unknown"), None);
     }
 }

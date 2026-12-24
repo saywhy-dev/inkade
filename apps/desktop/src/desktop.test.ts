@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
   createGlobalQuickCaptureShortcut,
   DEFAULT_QUICK_CAPTURE_SHORTCUT,
+  DESKTOP_MENU_ACTION_EVENT,
+  DESKTOP_SHORTCUT_CONFLICT_EVENT,
   detectTauriRuntime,
   dispatchDesktopNotification,
   formatInkadeDeepLink,
+  getQuickCaptureShortcutStatus,
+  hideMainWindow,
   openDeepLinkInMainWindow,
   parseInkadeDeepLink,
   pickDesktopDirectory,
@@ -593,5 +597,40 @@ describe("@inkade/desktop bridge", () => {
         entityId: "wst_1",
       }),
     ).toBe("inkade://entity/workflow_state/wst_1");
+  });
+
+  test("reads quick-capture shortcut status, validates malformed IPC payloads, and exposes hideMainWindow/event constants", async () => {
+    expect(DESKTOP_SHORTCUT_CONFLICT_EVENT).toBe("inkade://shortcut-conflict");
+    expect(DESKTOP_MENU_ACTION_EVENT).toBe("inkade://menu-action");
+
+    expect(await getQuickCaptureShortcutStatus(null)).toBeNull();
+    expect(await hideMainWindow(null)).toBe(false);
+
+    const { invoked, runtime } = createRecordingRuntime({
+      get_quick_capture_shortcut_status: {
+        activeShortcut: "",
+        configuredShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+        conflictError: "shortcut already registered",
+      },
+    });
+    expect(await getQuickCaptureShortcutStatus(runtime)).toEqual({
+      activeShortcut: "",
+      configuredShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+      conflictError: "shortcut already registered",
+    });
+    expect(await hideMainWindow(runtime)).toBe(true);
+    expect(invoked).toEqual([
+      { command: "get_quick_capture_shortcut_status", args: undefined },
+      { command: "hide_main_window", args: undefined },
+    ]);
+
+    const { runtime: badRuntime } = createRecordingRuntime({
+      get_quick_capture_shortcut_status: { activeShortcut: 123 },
+    });
+    const rejection = await getQuickCaptureShortcutStatus(badRuntime).catch(
+      (error: unknown) => error,
+    );
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toMatch(/shortcutStatus/);
   });
 });

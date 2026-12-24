@@ -6,8 +6,8 @@
 
 [data-skin="inkade"][data-skin] {
   --control-fill: var(--card);
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   --text-caption: 0.75rem;
   --text-body-lg: 0.875rem;
   --text-heading-4: 0.875rem;
@@ -219,6 +219,8 @@
   :root[data-skin="inkade"] body {
     letter-spacing: normal;
     -webkit-font-smoothing: antialiased;
+    font-optical-sizing: auto;
+    font-synthesis-weight: none;
   }
 }
 

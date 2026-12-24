@@ -145,6 +145,20 @@ export {
 };
 
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
+export const DESKTOP_SHORTCUT_CONFLICT_EVENT = "inkade://shortcut-conflict";
+export const DESKTOP_MENU_ACTION_EVENT = "inkade://menu-action";
+
+export type DesktopMenuAction =
+  | "open-settings"
+  | "close-tab-or-window"
+  | "command-palette"
+  | "toggle-sidebar";
+
+export interface QuickCaptureShortcutStatus {
+  readonly activeShortcut: string;
+  readonly configuredShortcut: string;
+  readonly conflictError: string | null;
+}
 
 const SHORTCUT_MODIFIERS = new Set([
   "command", "cmd", "commandorcontrol", "cmdorctrl",
@@ -263,6 +277,55 @@ export async function registerGlobalQuickCaptureShortcut(
     });
   }
   return registration;
+}
+
+/**
+ * Reads the OS-registered quick-capture hotkey state and any active conflict error.
+ * Resolves `null` outside the desktop shell.
+ */
+export async function getQuickCaptureShortcutStatus(
+  runtime: TauriRuntimeBridge | null = detectTauriRuntime(),
+): Promise<QuickCaptureShortcutStatus | null> {
+  if (!runtime) return null;
+  const raw = await runtime.invoke<unknown>("get_quick_capture_shortcut_status");
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== "object") {
+    throw new Error('Invalid desktop IPC field "shortcutStatus": expected object.');
+  }
+  const record = raw as Record<string, unknown>;
+  const activeShortcut = record["activeShortcut"];
+  const configuredShortcut = record["configuredShortcut"];
+  const conflictError = record["conflictError"];
+  if (typeof activeShortcut !== "string" || typeof configuredShortcut !== "string") {
+    throw new Error(
+      'Invalid desktop IPC field "shortcutStatus": expected string activeShortcut and configuredShortcut.',
+    );
+  }
+  let normalizedConflictError: string | null = null;
+  if (typeof conflictError === "string") {
+    normalizedConflictError = conflictError;
+  } else if (conflictError !== null && conflictError !== undefined) {
+    throw new Error(
+      'Invalid desktop IPC field "shortcutStatus": expected string or null conflictError.',
+    );
+  }
+  return {
+    activeShortcut,
+    configuredShortcut,
+    conflictError: normalizedConflictError,
+  };
+}
+
+/**
+ * Hides the desktop main window to the tray instead of destroying it.
+ * Resolves `false` outside the desktop shell.
+ */
+export async function hideMainWindow(
+  runtime: TauriRuntimeBridge | null = detectTauriRuntime(),
+): Promise<boolean> {
+  if (!runtime) return false;
+  await runtime.invoke("hide_main_window");
+  return true;
 }
 
 export async function toggleQuickCaptureWindow(

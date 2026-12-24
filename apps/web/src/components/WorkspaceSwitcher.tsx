@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { useInkadeWorkspaces, useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   Badge,
   Menu,
@@ -36,6 +37,7 @@ export interface WorkspaceSwitcherProps {
   readonly onSwitchWorkspace?: ((workspace: WorkspaceMembershipSummary) => void) | undefined;
   readonly onRequestCreateWorkspace?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings?: (() => void) | undefined;
+  readonly onOpenSyncDiagnostics?: (() => void) | undefined;
   readonly onCloseDrawers?: (() => void) | undefined;
 }
 
@@ -163,10 +165,12 @@ export function WorkspaceSwitcher({
   onSwitchWorkspace,
   onRequestCreateWorkspace,
   onOpenWorkspaceSettings,
+  onOpenSyncDiagnostics,
   onCloseDrawers,
 }: WorkspaceSwitcherProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+  const router = useRouter({ warn: false });
   const syncCtx = useOptionalSyncEngine();
   const [localCreateOpen, setLocalCreateOpen] = useState(false);
 
@@ -201,10 +205,28 @@ export function WorkspaceSwitcher({
         syncSnapshot.conflictCount > 0 ||
         syncSnapshot.deadLetterCount > 0)
     ) {
-      inkadeNotifier.warning(
-        t("nav.workspaceSwitchBlockedTitle"),
-        t("nav.workspaceSwitchBlockedDesc"),
-      );
+      const hasConflicts = syncSnapshot.conflictCount > 0;
+      inkadeNotifier.withAction({
+        type: "warning",
+        title: t("nav.workspaceSwitchBlockedTitle"),
+        description: t("nav.workspaceSwitchBlockedDesc"),
+        actionLabel: hasConflicts
+          ? t("desktop.workspaceSwitchOpenSyncConflictsAction")
+          : t("desktop.workspaceSwitchOpenSyncDiagnosticsAction"),
+        onAction: () => {
+          if (onOpenSyncDiagnostics) {
+            onOpenSyncDiagnostics();
+            return;
+          }
+          if (router) {
+            void router.navigate({ to: "/settings/$section", params: { section: "sync" } });
+            return;
+          }
+          if (typeof window !== "undefined") {
+            window.location.assign("/settings/sync");
+          }
+        },
+      });
       return;
     }
     try {

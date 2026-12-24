@@ -1,6 +1,14 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asUserId, asWorkspaceId, type WorkspaceMembershipSummary } from "@inkade/core";
+import { SyncEngineProvider } from "@inkade/client-runtime";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SingleTabLeaderElector,
+  SyncEngine,
+  type SyncTransport,
+} from "@inkade/sync-engine";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { act } from "react";
 import { useWorkspaceTabsStore } from "../features/shell/workspace-tabs-store.ts";
@@ -225,6 +233,103 @@ describe("WorkspaceSwitcher multi-workspace selection", () => {
       });
       expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(0);
       expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("shows actionable sync diagnostics CTA when switching is blocked by pending or conflicting mutations", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let openedDiagnosticsCount = 0;
+    const mockEngineState = {
+      phase: "idle" as const,
+      online: true,
+      isLeader: true,
+      namespace: "ws_personal:usr_alice",
+      clientId: "cli_1",
+      serverInstanceId: "srv_1",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      pendingCount: 2,
+      inFlightCount: 0,
+      conflictCount: 0,
+      deadLetterCount: 0,
+      pendingBlobCount: 0,
+      mergeReviewCount: 0,
+      droppedLegacyMutationsCount: 0,
+      protocolMismatchBlocked: false,
+      blockedReason: null,
+      protocolMismatch: null,
+      lastSyncAt: null,
+      lastError: null,
+      quotaDegradedLevel: 0 as const,
+    };
+
+    const buildEngine = (conflictCount: number): SyncEngine => {
+      const transport: SyncTransport = {
+        whoami: () => Promise.reject(new TypeError("offline")),
+        pull: () => Promise.reject(new TypeError("offline")),
+        push: () => Promise.reject(new TypeError("offline")),
+        checksums: () => Promise.reject(new TypeError("offline")),
+        uploadBlobChunk: () => Promise.reject(new TypeError("offline")),
+        getOversizeEntity: () => Promise.reject(new TypeError("offline")),
+        uploadAttachment: () => Promise.reject(new TypeError("offline")),
+      };
+      const engine = new SyncEngine({
+        namespace: "ws_switcher_test",
+        clientId: "cli_switcher_test",
+        replicaStore: new MemoryReplicaStore("ws_switcher_test"),
+        outboxStore: new MemoryOutboxStore("ws_switcher_test"),
+        leaderElector: new SingleTabLeaderElector(),
+        transport,
+      });
+      engine.getState = () => ({ ...mockEngineState, conflictCount });
+      return engine;
+    };
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={buildEngine(1)}>
+        <WorkspaceSwitcher
+          onOpenSyncDiagnostics={() => {
+            openedDiagnosticsCount += 1;
+          }}
+          whoami={makeWhoami()}
+          workspaces={[WS_PERSONAL, WS_TEAM]}
+        />
+      </SyncEngineProvider>,
+      { container: harness.container, client: createTestInkadeClient() },
+    );
+
+    try {
+      act(() => {
+        harness!.container
+          .querySelector<HTMLButtonElement>('[data-testid="workspace-switcher-trigger"]')
+          ?.click();
+      });
+      const teamItem = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLElement>(
+            `[data-testid="workspace-switcher-item-${WS_TEAM.workspaceId}"]`,
+          ),
+        { label: "blocked team item" },
+      );
+      act(() => {
+        teamItem.click();
+      });
+
+      const actionBtn = await waitForCondition(
+        () =>
+          Array.from(harness!.document.body.querySelectorAll<HTMLButtonElement>("button")).find(
+            (btn) => btn.textContent?.includes("Review sync conflicts"),
+          ) ?? null,
+        { label: "sync conflicts toast action button" },
+      );
+      expect(getActiveWorkspaceId()).toBeNull();
+      act(() => {
+        actionBtn.click();
+      });
+      expect(openedDiagnosticsCount).toBe(1);
     } finally {
       await handle.unmount();
     }
