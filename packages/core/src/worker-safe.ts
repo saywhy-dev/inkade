@@ -22,3 +22,8 @@ export {
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
 } from "./protocol-lite.ts";
+export {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+} from "./domain-constants-pure.ts";

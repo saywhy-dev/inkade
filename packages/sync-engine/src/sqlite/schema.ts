@@ -1,10 +1,9 @@
-import { FTS_TOKENIZER_VERSION } from "@inkade/core/worker-safe";
-import { DOCUMENT_KINDS } from "@inkade/core/pure";
 import {
-  aggregateOutlineNodesPlainText,
-  isDocumentHiddenFromSearch,
-  resolveOutlineNodeDocumentId,
-} from "../core/rebase-replica.ts";
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+  FTS_TOKENIZER_VERSION,
+} from "@inkade/core/worker-safe";
 import type {
   SqliteBatchStatement,
   SqliteExecutor,
@@ -379,6 +378,103 @@ function readStoredTokenizerVersion(metaJson: string | undefined): number {
   return raw ? Number(raw) : 0;
 }
 
+const MAX_REPLICA_OUTLINE_FTS_BYTES = 64 * 1024;
+
+function truncateUtf8ToMaxBytes(input: string, maxBytes: number): string {
+  if (maxBytes <= 0 || input.length === 0) return "";
+  if (input.length * 3 <= maxBytes) return input;
+  let bytes = 0;
+  let i = 0;
+  while (i < input.length) {
+    const code = input.charCodeAt(i);
+    let unitLen = 1;
+    let charBytes: number;
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
+      const next = input.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        unitLen = 2;
+        charBytes = 4;
+      } else {
+        charBytes = 3;
+      }
+    } else if (code <= 0x7f) {
+      charBytes = 1;
+    } else if (code <= 0x7ff) {
+      charBytes = 2;
+    } else {
+      charBytes = 3;
+    }
+    if (bytes + charBytes > maxBytes) {
+      return input.slice(0, i);
+    }
+    bytes += charBytes;
+    i += unitLen;
+  }
+  return input;
+}
+
+function isReplicaDocHiddenFromSearch(data: Record<string, unknown>): boolean {
+  const visibility = data.visibility;
+  return (
+    (DOCUMENT_VISIBILITIES.is(visibility) &&
+      visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) ||
+    (typeof data.trashedAt === "string" && data.trashedAt.length > 0)
+  );
+}
+
+function resolveReplicaOutlineNodeDocumentId(
+  scopeRootType: string | null | undefined,
+  scopeRootId: string | null | undefined,
+  dataRec: Record<string, unknown> | null,
+): string | null {
+  if (
+    scopeRootType === CORE_ENTITY_TYPES.byKey.Document &&
+    typeof scopeRootId === "string" &&
+    scopeRootId.length > 0
+  ) {
+    return scopeRootId;
+  }
+  if (dataRec && typeof dataRec.documentId === "string" && dataRec.documentId.length > 0) {
+    return dataRec.documentId;
+  }
+  return null;
+}
+
+function aggregateReplicaOutlineNodesText(
+  nodesById: ReadonlyMap<string, Record<string, unknown>>,
+): string {
+  const aliveNodes = [...nodesById.entries()]
+    .filter(([, data]) => !(typeof data.deletedAt === "string" && data.deletedAt.length > 0))
+    .sort(([idA, a], [idB, b]) => {
+      const keyA = typeof a.orderKey === "string" ? a.orderKey : "";
+      const keyB = typeof b.orderKey === "string" ? b.orderKey : "";
+      return keyA.localeCompare(keyB) || idA.localeCompare(idB);
+    });
+
+  const parts: string[] = [];
+  let approxBytes = 0;
+  for (const [, data] of aliveNodes) {
+    const content =
+      typeof data.contentText === "string" && data.contentText.length > 0
+        ? data.contentText
+        : typeof data.contentMarkdown === "string"
+          ? data.contentMarkdown
+          : "";
+    const note =
+      typeof data.noteText === "string" && data.noteText.length > 0
+        ? data.noteText
+        : typeof data.noteMarkdown === "string"
+          ? data.noteMarkdown
+          : "";
+    const text = (note ? `${content}\n${note}` : content).trim();
+    if (!text) continue;
+    if (approxBytes >= MAX_REPLICA_OUTLINE_FTS_BYTES) break;
+    parts.push(text);
+    approxBytes += text.length + 1;
+  }
+  return truncateUtf8ToMaxBytes(parts.join("\n"), MAX_REPLICA_OUTLINE_FTS_BYTES);
+}
+
 async function loadActiveOutlineNodesForBatch(
   tx: SqliteExecutor,
   outlineDocIds: readonly string[],
@@ -405,7 +501,7 @@ async function loadActiveOutlineNodesForBatch(
   for (const nodeRow of nodeRows) {
     const nodeData = parseReplicaJsonRecord(nodeRow.data_json);
     if (!nodeData) continue;
-    const docId = resolveOutlineNodeDocumentId(
+    const docId = resolveReplicaOutlineNodeDocumentId(
       nodeRow.scope_root_type,
       nodeRow.scope_root_id,
       nodeData,
@@ -505,7 +601,7 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
               ...(row.visibility !== null ? { visibility: row.visibility } : {}),
               ...(row.kind !== null ? { kind: row.kind } : {}),
             };
-        if (isDocumentHiddenFromSearch(docData)) continue;
+        if (isReplicaDocHiddenFromSearch(docData)) continue;
         const kind = readOptionalString(docData, "kind") ?? row.kind;
         visibleDocs.push({ row, data: docData, kind });
         if (kind === DOCUMENT_KINDS.byKey.Outline) {
@@ -523,7 +619,7 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
         const fallbackBody = readReplicaDocBodyFallback(data);
         const body =
           kind === DOCUMENT_KINDS.byKey.Outline
-            ? aggregateOutlineNodesPlainText(nodesByDocId.get(row.entity_id) ?? new Map()) ||
+            ? aggregateReplicaOutlineNodesText(nodesByDocId.get(row.entity_id) ?? new Map()) ||
               fallbackBody
             : fallbackBody;
         stmts.push(
