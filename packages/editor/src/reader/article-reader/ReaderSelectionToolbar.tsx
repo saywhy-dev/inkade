@@ -12,7 +12,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button, cn } from "@inkade/ui";
+import { Button, ColorSwatchPicker } from "@inkade/ui";
 import { BubbleHighlightPanel } from "../../core/BubbleHighlightPanel.tsx";
 import { EditorPortal } from "../../core/EditorPortal.tsx";
 import { computeFloatingPortalPosition } from "../../core/FloatingTriggerMenu.tsx";
@@ -171,26 +171,29 @@ export function ReaderSelectionToolbar({
       >
         {onCreateComment && (
           <>
-            {COMMENT_COLOR_SPECS.map((spec) => (
-              <button
-                aria-label={t(spec.i18nKey)}
-                className={cn(
-                  "mx-0.5 size-4 cursor-pointer rounded-full border transition-transform hover:scale-110 active:scale-95",
-                  spec.dotClass,
-                )}
-                key={spec.color}
-                onClick={() => {
-                  onCreateComment({
-                    quote: overlayState.anchor.quote,
-                    prefixContext: overlayState.prefixContext,
-                    suffixContext: overlayState.suffixContext,
-                    color: spec.color,
-                  });
-                  onClose();
-                }}
-                type="button"
-              />
-            ))}
+            <ColorSwatchPicker
+              ariaLabel={t("reader.commentColorLabel")}
+              className="mx-0.5"
+              onChange={(chosenColor) => {
+                onCreateComment({
+                  quote: overlayState.anchor.quote,
+                  prefixContext: overlayState.prefixContext,
+                  suffixContext: overlayState.suffixContext,
+                  color: chosenColor,
+                });
+                onClose();
+              }}
+              options={COMMENT_COLOR_SPECS.map((spec) => ({
+                value: spec.color,
+                label: t(spec.i18nKey),
+                swatchClassName: spec.dotClass,
+                dataColor: spec.color,
+              }))}
+              preventFocusOnPointerDown
+              selectOnKeyboardNav={false}
+              size="sm"
+              value={null}
+            />
             <Button
               className="rounded-full"
               onClick={onToggleComposer}

@@ -1,6 +1,15 @@
 import type { ConnectHostKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Checkbox, FilterChip, GridDisclosure, HostBrandIcon, Input, cn } from "@inkade/ui";
+import {
+  Badge,
+  Checkbox,
+  FilterChip,
+  GridDisclosure,
+  HostBrandIcon,
+  HostKindPicker,
+  Input,
+  cn,
+} from "@inkade/ui";
 import { ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 
@@ -18,32 +27,18 @@ export function ConnectHostSelector({
   onSelectHost,
 }: ConnectHostSelectorProps): React.ReactElement {
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {hostKinds.map((host) => {
-        const active = selectedHost === host;
-        return (
-          <button
-            aria-pressed={active}
-            className={cn(
-              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
-              active
-                ? "border-foreground bg-foreground text-background shadow-2xs"
-                : "border-border/80 bg-background/70 text-muted-foreground hover:border-foreground/25 hover:text-foreground",
-            )}
-            key={host}
-            onClick={() => onSelectHost(host)}
-            type="button"
-          >
-            <HostBrandIcon
-              className="size-3.5 shrink-0"
-              kind={host}
-              variant={active ? "mono" : "color"}
-            />
-            <span>{hostLabelMap[host]}</span>
-          </button>
-        );
-      })}
-    </div>
+    <HostKindPicker
+      className="gap-1.5"
+      onChange={(next) => onSelectHost(next as ConnectHostKind)}
+      options={hostKinds.map((host) => ({
+        value: host,
+        label: hostLabelMap[host],
+        icon: <HostBrandIcon className="size-3.5 shrink-0" kind={host} variant="color" />,
+      }))}
+      size="sm"
+      value={selectedHost}
+      variant="chips"
+    />
   );
 }
 

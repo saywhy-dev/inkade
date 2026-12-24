@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { InkButton } from "./InkButton.tsx";
 import { InkTag } from "./InkTag.tsx";
+import { InkTextarea } from "./InkTextarea.tsx";
 import { InkToast } from "./InkToast.tsx";
 
 describe("@inkade/clipper Shadow DOM UI primitives", () => {
@@ -88,6 +89,68 @@ describe("@inkade/clipper Shadow DOM UI primitives", () => {
       });
       expect(actionTriggered).toBe(true);
       expect(dismissedIds).toEqual([7]);
+    } finally {
+      if (root) {
+        act(() => {
+          root?.unmount();
+        });
+        root = null;
+      }
+      (globalThis as unknown as { window: unknown }).window = savedWindow;
+      (globalThis as unknown as { document: unknown }).document = savedDocument;
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }).IS_REACT_ACT_ENVIRONMENT =
+        savedAct;
+    }
+  });
+
+  test("InkTextarea keeps the shadow textarea class and IME-safe Escape / Mod+Enter handling", () => {
+    dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+    const savedWindow = globalThis.window;
+    const savedDocument = globalThis.document;
+    const savedAct = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
+      .IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as unknown as { window: unknown }).window = dom.window;
+    (globalThis as unknown as { document: unknown }).document = dom.window.document;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }).IS_REACT_ACT_ENVIRONMENT =
+      true;
+
+    const container = dom.window.document.getElementById("root")!;
+    root = createRoot(container);
+    let submitted = 0;
+    let cancelled = 0;
+    try {
+      act(() => {
+        root?.render(
+          <InkTextarea
+            onCancel={() => {
+              cancelled += 1;
+            }}
+            onSubmit={() => {
+              submitted += 1;
+            }}
+            placeholder="Note"
+            value="draft"
+          />,
+        );
+      });
+      const textarea = container.querySelector<HTMLTextAreaElement>("textarea.ink-popover-textarea");
+      expect(textarea).toBeTruthy();
+      act(() => {
+        textarea?.dispatchEvent(
+          new dom!.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+      expect(cancelled).toBe(1);
+      act(() => {
+        textarea?.dispatchEvent(
+          new dom!.window.KeyboardEvent("keydown", {
+            key: "Enter",
+            metaKey: true,
+            bubbles: true,
+          }),
+        );
+      });
+      expect(submitted).toBe(1);
     } finally {
       if (root) {
         act(() => {

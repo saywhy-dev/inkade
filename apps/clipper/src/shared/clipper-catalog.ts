@@ -1,4 +1,8 @@
-import { ACCENT_PRESETS as CORE_ACCENT_PRESETS, type CommentColor } from "@inkade/core/clipper-lite";
+import {
+  ACCENT_PRESETS as CORE_ACCENT_PRESETS,
+  COMMENT_COLOR_SPECS,
+  type CommentColor,
+} from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 import type {
   ClipExtractionMode,
@@ -7,7 +11,7 @@ import type {
   ClipperReaderTheme,
   ClipperSurfaceTheme,
 } from "./storage/types.ts";
-import { COMMENT_COLORS, SUPPORTED_LOCALES } from "@inkade/core/pure";
+import { SUPPORTED_LOCALES } from "@inkade/core/pure";
 
 export type ClipperCatalogLabelKey =
   | "clipper.clipModeClientDom"
@@ -77,32 +81,23 @@ export const CLIPPER_LOCALES = [
   { id: SUPPORTED_LOCALES.byKey.EnUs, labelKey: "clipper.languageEn" },
 ] as const satisfies readonly CatalogOption<InkadeLocale>[];
 
-export const HIGHLIGHT_COLORS = [
-  { id: COMMENT_COLORS.byKey.Amber, labelKey: "clipper.colorAmber", swatchCss: "var(--color-amber-500, #f59e0b)" },
-  { id: COMMENT_COLORS.byKey.Rose, labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
-  { id: COMMENT_COLORS.byKey.Emerald, labelKey: "clipper.colorEmerald", swatchCss: "var(--color-emerald-500, #10b981)" },
-  { id: COMMENT_COLORS.byKey.Sky, labelKey: "clipper.colorSky", swatchCss: "var(--color-sky-500, #0ea5e9)" },
-  { id: COMMENT_COLORS.byKey.Violet, labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
-  { id: COMMENT_COLORS.byKey.Slate, labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
-] as const satisfies readonly (CatalogOption<CommentColor> & { readonly swatchCss: string })[];
-
-export const HIGHLIGHT_COLOR_ORDER = [
-  HIGHLIGHT_COLORS[0].id,
-  HIGHLIGHT_COLORS[1].id,
-  HIGHLIGHT_COLORS[2].id,
-  HIGHLIGHT_COLORS[3].id,
-  HIGHLIGHT_COLORS[4].id,
-  HIGHLIGHT_COLORS[5].id,
-] as const;
-
-export const HIGHLIGHT_SWATCH_CSS: Readonly<Record<CommentColor, string>> = {
-  amber: HIGHLIGHT_COLORS[0].swatchCss,
-  rose: HIGHLIGHT_COLORS[1].swatchCss,
-  emerald: HIGHLIGHT_COLORS[2].swatchCss,
-  sky: HIGHLIGHT_COLORS[3].swatchCss,
-  violet: HIGHLIGHT_COLORS[4].swatchCss,
-  slate: HIGHLIGHT_COLORS[5].swatchCss,
+export const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<Record<CommentColor, ClipperCatalogLabelKey>> = {
+  amber: "clipper.colorAmber",
+  rose: "clipper.colorRose",
+  emerald: "clipper.colorEmerald",
+  sky: "clipper.colorSky",
+  violet: "clipper.colorViolet",
+  slate: "clipper.colorSlate",
 };
+
+export const HIGHLIGHT_COLORS = COMMENT_COLOR_SPECS.map((spec) => ({
+  id: spec.color,
+  labelKey: HIGHLIGHT_COLOR_LABEL_KEYS[spec.color],
+})) as readonly CatalogOption<CommentColor>[];
+
+export const HIGHLIGHT_COLOR_ORDER: readonly CommentColor[] = COMMENT_COLOR_SPECS.map(
+  (spec) => spec.color,
+);
 
 export const CLIPPER_READER_FONT_SIZE = {
   min: 13,

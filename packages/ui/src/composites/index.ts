@@ -22,9 +22,22 @@ export {
   type SettingsEmptyCardProps,
 } from "./EmptyState.tsx";
 export {
+  EntityPickerPopover,
+  type EntityPickerMultiProps,
+  type EntityPickerOption,
+  type EntityPickerPopoverBaseProps,
+  type EntityPickerPopoverProps,
+  type EntityPickerSingleProps,
+} from "./EntityPickerPopover.tsx";
+export {
   FloatingBulkActionBar,
   type FloatingBulkActionBarProps,
 } from "./FloatingBulkActionBar.tsx";
+export {
+  HostKindPicker,
+  type HostKindOption,
+  type HostKindPickerProps,
+} from "./HostKindPicker.tsx";
 export {
   InlineCallout,
   type InlineCalloutProps,
@@ -68,6 +81,10 @@ export {
   PaneHeader,
   type PaneHeaderProps,
 } from "./PaneHeader.tsx";
+export {
+  SecretInput,
+  type SecretInputProps,
+} from "./SecretInput.tsx";
 export {
   SelectPopoverList,
   type SelectPopoverCreateOption,

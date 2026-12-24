@@ -11,8 +11,8 @@ export const PAGE_UI_TOKENS_CSS = `
   font-family: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   color-scheme: light dark;
   -webkit-font-smoothing: antialiased;
-  --duration-quick: 140ms;
-  --duration-fast: 160ms;
+  --duration-quick: 150ms;
+  --duration-fast: 150ms;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
   --corner-shape: superellipse(1.5);
   --focus-ring-dark: rgba(255, 255, 255, 0.72);

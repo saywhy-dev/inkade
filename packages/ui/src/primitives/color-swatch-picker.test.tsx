@@ -90,6 +90,70 @@ describe("ColorSwatchPicker", () => {
     expect(fallbackHtml).toContain('tabindex="0"');
   });
 
+  it("supports labeled layout, item test ids, deselect, and pointer-down guards", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        allowDeselect: true,
+        ariaLabel: "Highlight color",
+        itemTestIdPrefix: "swatch-",
+        layout: "labeled",
+        onChange: () => {},
+        onDeselect: () => {},
+        options: OPTIONS,
+        value: "emerald",
+      }),
+    );
+    expect(html).toContain('data-layout="labeled"');
+    expect(html).toContain('data-testid="swatch-emerald"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain("Emerald");
+    expect(html).toContain("grid-cols-3");
+
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+    activeDom = dom;
+    const entries: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.window.document,
+      HTMLElement: dom.window.HTMLElement,
+      MouseEvent: dom.window.MouseEvent,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    for (const [k, v] of Object.entries(entries)) {
+      prevGlobals.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+    const root = createRoot(dom.window.document.getElementById("root")!);
+    activeRoot = root;
+    let deselected = 0;
+    let mouseDownPrevented = false;
+    act(() => {
+      root.render(
+        React.createElement(ColorSwatchPicker, {
+          allowDeselect: true,
+          onChange: () => {},
+          onDeselect: () => {
+            deselected += 1;
+          },
+          onItemMouseDown: (event) => {
+            mouseDownPrevented = event.defaultPrevented;
+          },
+          options: OPTIONS,
+          preventFocusOnPointerDown: true,
+          value: "emerald",
+        }),
+      );
+    });
+    const selected = dom.window.document.querySelector<HTMLButtonElement>(
+      '[role="radio"][aria-checked="true"]',
+    )!;
+    act(() => {
+      selected.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      selected.click();
+    });
+    expect(mouseDownPrevented).toBe(true);
+    expect(deselected).toBe(1);
+  });
+
   it("navigates and selects options via Arrow keys, Home, and End", () => {
     const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
     activeDom = dom;

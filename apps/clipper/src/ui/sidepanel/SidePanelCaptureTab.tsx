@@ -1,5 +1,5 @@
 import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
-import type { CommentColor, DocumentId, EntityCommentId, EntityCommentRecord, SpaceId } from "@inkade/core";
+import { getCommentColorSpec, type CommentColor, type DocumentId, type EntityCommentId, type EntityCommentRecord, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TagChipsInput, type TagChipsInputHandle } from "@inkade/ui/composites";
 import {
@@ -11,6 +11,7 @@ import {
   FieldLabel,
   Input,
   Separator,
+  StatusDot,
 } from "@inkade/ui/primitives";
 import {
   BookmarkCheckIcon,
@@ -21,7 +22,6 @@ import {
   UndoIcon,
 } from "@inkade/ui/icons";
 import { useRef } from "react";
-import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
@@ -111,7 +111,8 @@ function SidePanelMetaEditor({
           />
         </Field>
         <Button
-          disabled={!isConfigured || savingMeta || switching}
+          disabled={!isConfigured || switching}
+          loading={savingMeta}
           onClick={() => onSaveClipMeta(metaTagsInputRef.current?.flushPending())}
           size="xs"
           variant="outline"
@@ -194,12 +195,7 @@ function SidePanelActiveSourceCard({
           size="sm"
           variant={lookup?.found ? "success" : "outline"}
         >
-          <span
-            aria-hidden="true"
-            className={`size-1.5 shrink-0 rounded-full ${
-              lookup?.found ? "bg-success" : "bg-muted-foreground/50"
-            }`}
-          />
+          <StatusDot size="xs" tone={lookup?.found ? "success" : "neutral"} />
           <span>
             {lookup?.found
               ? t("clipper.sidePanelStatusClipped", { count: lookup.comments.length })
@@ -257,7 +253,8 @@ function SidePanelActiveSourceCard({
           <div className="flex items-center gap-1.5">
             <Button
               className="flex-1"
-              disabled={!isConfigured || !extracted || clipping || switching}
+              disabled={!isConfigured || !extracted || switching}
+              loading={clipping}
               onClick={onQuickClip}
               size="sm"
             >
@@ -346,7 +343,8 @@ function SidePanelQuickHighlightCard({
             </Button>
           ) : null}
           <Button
-            disabled={!isConfigured || creatingHighlight || switching}
+            disabled={!isConfigured || switching}
+            loading={creatingHighlight}
             onClick={onQuickCreateHighlight}
             size="xs"
           >
@@ -360,7 +358,7 @@ function SidePanelQuickHighlightCard({
         <span
           aria-hidden="true"
           className="mt-1.5 size-1.5 shrink-0 rounded-full"
-          style={{ background: HIGHLIGHT_SWATCH_CSS[selectionHighlightColor] }}
+          style={{ background: getCommentColorSpec(selectionHighlightColor).swatchHex }}
         />
         <span className="min-w-0 flex-1">{selection.quote}</span>
       </div>
@@ -447,7 +445,7 @@ export function SidePanelCaptureTab({
           className="flex items-center gap-2 rounded-md border border-border/80 bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground"
           role="status"
         >
-          <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-foreground/60" />
+          <StatusDot className="bg-foreground/60" pulse size="xs" tone="neutral" />
           <span>{t("clipper.sidePanelSwitchingTab")}</span>
         </div>
       ) : null}

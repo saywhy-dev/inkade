@@ -1,6 +1,6 @@
-import type { CommentColor } from "@inkade/core/clipper-lite";
+import { COMMENT_COLOR_SPECS, type CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
-import { HIGHLIGHT_COLORS } from "../shared/clipper-catalog.ts";
+import { HIGHLIGHT_COLOR_LABEL_KEYS } from "../shared/clipper-catalog.ts";
 
 export interface HighlightColorDotsProps {
   readonly activeColor?: CommentColor | undefined;
@@ -19,17 +19,19 @@ export function HighlightColorDots({
 
   return (
     <>
-      {HIGHLIGHT_COLORS.map((color) => {
-        const isActive = markPressed && activeColor === color.id;
+      {COMMENT_COLOR_SPECS.map((spec) => {
+        const color = spec.color;
+        const labelKey = HIGHLIGHT_COLOR_LABEL_KEYS[color];
+        const isActive = markPressed && activeColor === color;
         return (
           <button
-            aria-label={t(color.labelKey)}
+            aria-label={t(labelKey)}
             {...(markPressed ? { "aria-pressed": isActive } : {})}
-            className={`ink-dot-btn ${color.id}${isActive ? " active" : ""}`}
+            className={`ink-dot-btn ${color}${isActive ? " active" : ""}`}
             disabled={disabled}
-            key={color.id}
-            onClick={() => onSelect(color.id)}
-            title={t(color.labelKey)}
+            key={color}
+            onClick={() => onSelect(color)}
+            title={t(labelKey)}
             type="button"
           />
         );

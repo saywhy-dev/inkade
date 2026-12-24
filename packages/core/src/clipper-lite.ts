@@ -41,6 +41,7 @@ export {
   ACCENT_PRESETS,
   ICON_PACK_PREFERENCES,
   READER_FONT_FAMILIES,
+  READER_MEASURES,
   SHELL_STYLES,
   THEME_PREFERENCES,
   TYPESET_PRESETS,
@@ -49,11 +50,19 @@ export {
   type AccentPreset,
   type IconPackPreferencePref,
   type ReaderFontFamilyPref,
+  type ReaderMeasurePref,
   type ShellStyle,
   type ThemePreference,
   type TypesetPreset,
   type UiSkinIdPref,
 } from "./preferences-pure.ts";
+export {
+  COMMENT_COLOR_SPEC_MAP,
+  COMMENT_COLOR_SPECS,
+  getCommentColorSpec,
+  normalizeCommentColor,
+  type CommentColorSpec,
+} from "./comment-colors-pure.ts";
 export {
   buildHighlightContextFromText,
   DEFAULT_HIGHLIGHT_CONTEXT_CHARS,

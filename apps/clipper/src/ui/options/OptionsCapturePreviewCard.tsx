@@ -1,6 +1,6 @@
 import type { Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InlineCallout } from "@inkade/ui/composites";
+import { InlineCallout, KeyValueGrid } from "@inkade/ui/composites";
 import { Badge, Button, Card } from "@inkade/ui/primitives";
 import { CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { OptionsCaptureSettings } from "./useOptionsController.ts";
@@ -58,54 +58,62 @@ export function OptionsCapturePreviewCard({
         <span className="text-xs font-semibold text-foreground">
           {t("clipper.optionsCapturePreviewTitle")}
         </span>
-        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewSpace")}
-            </span>
-            <Badge
-              className="w-fit max-w-full truncate"
-              size="sm"
-              variant={isDefaultSpaceInvalid ? "warning" : "secondary"}
-            >
-              {previewSpaceLabel}
-            </Badge>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewMode")}
-            </span>
-            <span className="truncate font-medium text-foreground">{clipModeLabel}</span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewAssets")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {assetSummaryParts.join(" · ")}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewTags")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {capture.defaultTags.length > 0
-                ? capture.defaultTags.map((tag) => `#${tag}`).join(" ")
-                : t("clipper.optionsCapturePreviewNone")}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewDaily")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {capture.defaultAppendToDaily
-                ? t("clipper.optionsCapturePreviewDailyOn")
-                : t("clipper.optionsCapturePreviewDailyOff")}
-            </span>
-          </div>
-        </div>
+        <KeyValueGrid
+          className="border-border/60 bg-background/40 p-2.5"
+          columns={5}
+          rows={[
+            {
+              id: "space",
+              label: t("clipper.optionsCapturePreviewSpace"),
+              value: (
+                <Badge
+                  className="w-fit max-w-full truncate"
+                  size="sm"
+                  variant={isDefaultSpaceInvalid ? "warning" : "secondary"}
+                >
+                  {previewSpaceLabel}
+                </Badge>
+              ),
+            },
+            {
+              id: "mode",
+              label: t("clipper.optionsCapturePreviewMode"),
+              value: <span className="truncate font-medium text-foreground">{clipModeLabel}</span>,
+            },
+            {
+              id: "assets",
+              label: t("clipper.optionsCapturePreviewAssets"),
+              value: (
+                <span className="truncate font-medium text-foreground">
+                  {assetSummaryParts.join(" · ")}
+                </span>
+              ),
+            },
+            {
+              id: "tags",
+              label: t("clipper.optionsCapturePreviewTags"),
+              value: (
+                <span className="truncate font-medium text-foreground">
+                  {capture.defaultTags.length > 0
+                    ? capture.defaultTags.map((tag) => `#${tag}`).join(" ")
+                    : t("clipper.optionsCapturePreviewNone")}
+                </span>
+              ),
+            },
+            {
+              id: "daily",
+              label: t("clipper.optionsCapturePreviewDaily"),
+              value: (
+                <span className="truncate font-medium text-foreground">
+                  {capture.defaultAppendToDaily
+                    ? t("clipper.optionsCapturePreviewDailyOn")
+                    : t("clipper.optionsCapturePreviewDailyOff")}
+                </span>
+              ),
+            },
+          ]}
+          variant="card"
+        />
       </Card>
 
       {isDefaultSpaceInvalid ? (

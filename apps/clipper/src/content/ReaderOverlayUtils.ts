@@ -1,10 +1,11 @@
+import { READER_MEASURES } from "@inkade/core/clipper-lite";
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
 import type { ClipperReaderLineHeight, ClipperReaderWidth } from "../shared/storage/types.ts";
 
 export const WIDTH_MEASURE_CSS: Readonly<Record<ClipperReaderWidth, string>> = {
-  narrow: "65ch",
-  default: "72ch",
-  wide: "88ch",
+  narrow: READER_MEASURES.byKey.V65ch,
+  default: READER_MEASURES.byKey.V72ch,
+  wide: READER_MEASURES.byKey.V88ch,
 };
 
 export const LINE_HEIGHT_CSS: Readonly<Record<ClipperReaderLineHeight, number>> = {
@@ -57,18 +58,6 @@ export function formatPublishedDate(raw?: string): string {
   const m = String(parsed.getMonth() + 1).padStart(2, "0");
   const d = String(parsed.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-export function estimateWordCountAndMinutes(article: ExtractedArticle): {
-  readonly words: number;
-  readonly minutes: number;
-} {
-  const words =
-    article.meta.wordCount && article.meta.wordCount > 0
-      ? article.meta.wordCount
-      : Math.max(1, article.markdown.trim().split(/\s+/).length);
-  const minutes = Math.max(1, Math.round(words / 240));
-  return { words, minutes };
 }
 
 export function shouldShowAuthor(authorLabel: string, siteLabel: string): boolean {

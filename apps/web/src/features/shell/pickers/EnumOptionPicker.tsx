@@ -1,9 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn } from "@inkade/ui";
+import { Button, cn, EntityPickerPopover, type EntityPickerOption } from "@inkade/ui";
 import { CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { EntityPickerPopover, type EntityPickerOption } from "../EntityPickerPopover.tsx";
 import { PickerSelectTrigger } from "./picker-shared.tsx";
 
 const DEFAULT_ENUM_SEARCH_THRESHOLD = 7;

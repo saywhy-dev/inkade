@@ -4,6 +4,7 @@ import { CloseIcon, EyeOffIcon, SendIcon } from "./page-ui-icons.tsx";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import { InkButton } from "./ui/InkButton.tsx";
 import { InkTag } from "./ui/InkTag.tsx";
+import { InkTextarea } from "./ui/InkTextarea.tsx";
 import type { ToolbarPopoverKind } from "./use-selection-toolbar.ts";
 
 export interface SelectionToolbarPopoversProps {
@@ -66,24 +67,11 @@ export function SelectionToolbarPopovers({
             <CloseIcon size={12} />
           </InkButton>
         </div>
-        <textarea
+        <InkTextarea
           autoFocus
-          className="ink-popover-textarea"
           onChange={(e) => onChangeNoteText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-              return;
-            }
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              onSaveNote();
-            }
-          }}
+          onCancel={onClose}
+          onSubmit={onSaveNote}
           placeholder={t("clipper.toolbarNotePlaceholder")}
           value={noteText}
         />
@@ -125,24 +113,11 @@ export function SelectionToolbarPopovers({
             <CloseIcon size={12} />
           </InkButton>
         </div>
-        <textarea
+        <InkTextarea
           autoFocus
-          className="ink-popover-textarea"
           onChange={(e) => onChangeAdePrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-              return;
-            }
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              onSubmitAde();
-            }
-          }}
+          onCancel={onClose}
+          onSubmit={onSubmitAde}
           placeholder={t("clipper.toolbarAdePromptPlaceholder", { modKey })}
           value={adePrompt}
         />

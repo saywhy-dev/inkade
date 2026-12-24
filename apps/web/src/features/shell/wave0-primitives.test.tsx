@@ -2,7 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
-import { Button } from "@inkade/ui";
+import { Button, EntityPickerPopover } from "@inkade/ui";
 import { act } from "react";
 import { GlobalShortcutsDrawer } from "../../components/GlobalShortcutsDrawer.tsx";
 import {
@@ -20,7 +20,6 @@ import {
   type SpaceContextMenuHandlers,
 } from "./EntityContextMenus.tsx";
 import { EntityContextMenu } from "./EntityContextMenu.tsx";
-import { EntityPickerPopover } from "./EntityPickerPopover.tsx";
 import {
   type ActiveFilterRule,
   type FilterDimensionDefinition,

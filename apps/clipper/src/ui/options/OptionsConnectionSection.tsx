@@ -1,6 +1,11 @@
 import { TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { KbdChordGroup, SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
+import {
+  KbdChordGroup,
+  SecretInput,
+  SettingsGroup,
+  SettingsSectionHeader,
+} from "@inkade/ui/composites";
 import {
   Badge,
   Button,
@@ -12,8 +17,8 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui/primitives";
-import { EyeIcon, EyeOffIcon, PlugIcon, SaveIcon, WifiIcon } from "@inkade/ui/icons";
-import { useState, type FormEvent } from "react";
+import { PlugIcon, SaveIcon, WifiIcon } from "@inkade/ui/icons";
+import type { FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ClipperConnectionInfo } from "../../core/connection.ts";
 import { launchClipperPairingFlow } from "../shared/clipper-ui-helpers.ts";
@@ -46,7 +51,6 @@ export function OptionsConnectionSection({
   onSubmit,
 }: OptionsConnectionSectionProps) {
   const { t } = useInkadeTranslation();
-  const [showToken, setShowToken] = useState(false);
   const watchedServerUrl = useWatch({ control: form.control, name: "serverUrl" });
   const watchedWebAppUrl = useWatch({ control: form.control, name: "webAppUrl" });
   const watchedToken = useWatch({ control: form.control, name: "token" });
@@ -176,29 +180,12 @@ export function OptionsConnectionSection({
                     {t("clipper.tokenLabel")}
                   </FormLabel>
                   <FormControl>
-                    <Input
+                    <SecretInput
                       {...field}
                       className="w-full"
-                      endAddon={
-                        <Button
-                          aria-label={t("clipper.toggleSecretVisibility")}
-                          className="size-5 rounded-full p-0 text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground sm:size-5"
-                          onClick={() => setShowToken((v) => !v)}
-                          size="icon-xs"
-                          type="button"
-                          variant="ghost"
-                        >
-                          {showToken ? (
-                            <EyeOffIcon className="size-3.5" />
-                          ) : (
-                            <EyeIcon className="size-3.5" />
-                          )}
-                        </Button>
-                      }
                       id="opt-token"
                       placeholder={t("clipper.tokenPlaceholder")}
                       size="sm"
-                      type={showToken ? "text" : "password"}
                     />
                   </FormControl>
                   <FormMessage />

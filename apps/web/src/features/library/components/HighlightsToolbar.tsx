@@ -1,14 +1,19 @@
 import {
-  COMMENT_COLORS,
+  COMMENT_COLOR_SPECS,
   COMMENT_STATUS_FILTERS,
   type CommentColor,
   type CommentStatusFilter,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, PaneHeader, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import {
+  ColorSwatchPicker,
+  PaneHeader,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
 import type React from "react";
 import { WorkspaceSearchInput } from "../../shell/WorkspaceSearchInput.tsx";
-import { getCommentColorLabelKey, getCommentDotClass } from "./HighlightFeedCard.tsx";
+import { getCommentColorLabelKey } from "./HighlightFeedCard.tsx";
 
 export interface HighlightsToolbarProps {
   readonly searchText: string;
@@ -74,31 +79,22 @@ export function HighlightsToolbar({
         ))}
       </SegmentedControl>
 
-      <div className="flex items-center gap-1.5">
-        {COMMENT_COLORS.values.map((color) => {
-          const active = colorFilter === color;
-          const count = colorCounts?.[color] ?? 0;
-          const colorLabel = `${t(getCommentColorLabelKey(color))} (${count})`;
-          return (
-            <button
-              aria-label={colorLabel}
-              aria-pressed={active}
-              className={cn(
-                "size-4 cursor-pointer rounded-full border transition-transform",
-                getCommentDotClass(color),
-                active
-                  ? "scale-110 ring-2 ring-foreground/60 ring-offset-1"
-                  : "opacity-65 hover:opacity-100",
-              )}
-              data-testid={`highlights-color-${color}`}
-              key={color}
-              onClick={() => onColorFilterChange(active ? null : color)}
-              title={colorLabel}
-              type="button"
-            />
-          );
-        })}
-      </div>
+      <ColorSwatchPicker
+        allowDeselect
+        ariaLabel={t("library.highlightsColorFilterLabel")}
+        className="gap-1.5"
+        itemTestIdPrefix="highlights-color-"
+        onChange={onColorFilterChange}
+        onDeselect={() => onColorFilterChange(null)}
+        options={COMMENT_COLOR_SPECS.map((spec) => ({
+          value: spec.color,
+          label: `${t(getCommentColorLabelKey(spec.color))} (${colorCounts?.[spec.color] ?? 0})`,
+          swatchClassName: spec.swatchClass,
+          dataColor: spec.color,
+        }))}
+        size="sm"
+        value={colorFilter}
+      />
 
     </PaneHeader>
   );

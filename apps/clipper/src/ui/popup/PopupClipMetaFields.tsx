@@ -10,6 +10,7 @@ import {
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  StatusDot,
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
 import React, { type RefObject } from "react";
@@ -67,9 +68,7 @@ export function PopupClipMetaFields({
           <SelectTrigger className="w-full min-w-0" id="clip-template" size="sm">
             <SelectValue className="min-w-0 truncate">
               <span className="flex min-w-0 items-center gap-1.5">
-                {isAutoMatchedTemplate ? (
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
-                ) : null}
+                {isAutoMatchedTemplate ? <StatusDot size="xs" tone="success" /> : null}
                 <span className="truncate">{selectedTemplateLabel}</span>
               </span>
             </SelectValue>

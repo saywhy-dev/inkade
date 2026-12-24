@@ -1,5 +1,6 @@
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { EmptyState } from "@inkade/ui/composites";
 import { ChevronRightIcon, SearchIcon, SiteBrandTile, SparklesIcon } from "@inkade/ui/icons";
 import {
   Badge,
@@ -115,9 +116,11 @@ export function SitesExtractorGalleryCard({
       </div>
 
       {filteredSites.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
-          {t("clipper.sitesEmptySearch")}
-        </div>
+        <EmptyState
+          density="compact"
+          description={t("clipper.sitesEmptySearch")}
+          surface="dashed"
+        />
       ) : (
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
           {filteredSites.map((entry) => {

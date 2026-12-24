@@ -1,13 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { TagChipsInput } from "@inkade/ui/composites";
+import { SettingsDisclosure, TagChipsInput } from "@inkade/ui/composites";
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
   PlusIcon,
   ShieldCheckIcon,
   SiteBrandTile,
 } from "@inkade/ui/icons";
-import { Badge, Button, Card, cn, GridDisclosure, Switch, Textarea } from "@inkade/ui/primitives";
+import { Badge, Button, Card, cn, StatusDot, Switch, Textarea } from "@inkade/ui/primitives";
 import { useState } from "react";
 import { findMatchingBlockPatterns } from "../../../shared/hostname-match.ts";
 import {
@@ -76,7 +74,7 @@ export function SitesDnrAndBlocklistCards({
                 </div>
               </div>
               <Badge className="shrink-0 gap-1 text-[10px]" size="sm" variant="outline">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+                <StatusDot size="xs" tone="success" />
                 <span>{t("clipper.sitesDnrPermanentBadge")}</span>
               </Badge>
             </div>
@@ -166,22 +164,13 @@ export function SitesDnrAndBlocklistCards({
           />
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-          <Button
-            className="w-fit gap-1.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setBulkEditorOpen((open) => !open)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            {bulkEditorOpen ? (
-              <ChevronDownIcon className="size-3.5" />
-            ) : (
-              <ChevronRightIcon className="size-3.5" />
-            )}
-            <span>{t("clipper.sitesBlocklistBulkToggle")}</span>
-          </Button>
-          <GridDisclosure open={bulkEditorOpen}>
+        <SettingsDisclosure
+          className="border-border/60 bg-transparent"
+          onOpenChange={setBulkEditorOpen}
+          open={bulkEditorOpen}
+          title={t("clipper.sitesBlocklistBulkToggle")}
+        >
+          <div className="p-3">
             <Textarea
               className="min-h-24 w-full font-mono text-xs"
               id="opt-disabled-domains"
@@ -191,8 +180,8 @@ export function SitesDnrAndBlocklistCards({
               size="sm"
               value={domainsDraft}
             />
-          </GridDisclosure>
-        </div>
+          </div>
+        </SettingsDisclosure>
       </Card>
     </>
   );

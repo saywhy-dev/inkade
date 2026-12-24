@@ -4,11 +4,13 @@
 @import "@inkade/ui/control-ui/all-skins.css";
 
 /* Explicit minimal @source closure for popup, sidepanel, and options (skins stay static via all-skins.css). */
-@source "../../../../packages/ui/src/primitives/{copy-button,domain-badges,form,glide-highlight,grid-disclosure,hold-confirm-button,segmented-control,space-icon,status-dot,tag-pill,thinking-indicator}.tsx";
+@source "../../../../packages/ui/src/primitives/{color-swatch-picker,copy-button,domain-badges,filter-chip,form,glide-highlight,grid-disclosure,hold-confirm-button,segmented-control,space-icon,status-dot,tag-pill,thinking-indicator}.tsx";
 @source "../../../../packages/ui/src/theme/semantic-palette.ts";
 @source "../../../../packages/ui/src/control-ui/adapters/inkade-{badge,button,card,command,dialog,empty,input,menu,popover,scroll-area,select,tabs,textarea,toast}.tsx";
 @source "../../../../packages/ui/src/control-ui/{popup-surface.ts,skin.tsx}";
-@source "../../../../packages/ui/src/composites/{ConfirmActionDialog,EditorPopoverSurface,EmptyState,InlineCallout,KbdChordGroup,SelectPopoverList,SettingRow,StepperNumberInput,TagChipsInput,optional-select}.tsx";
+@source "../../../../packages/ui/src/composites/{ConfirmActionDialog,EditorPopoverSurface,EmptyState,EntityPickerPopover,HostKindPicker,InlineCallout,KbdChordGroup,KeyValueGrid,SecretInput,SelectPopoverList,SettingRow,StepperNumberInput,TagChipsInput,optional-select}.tsx";
+@source "../../../../packages/core/src/comment-colors-pure.ts";
+@source "../../../../packages/core/src/markdown/block-specs.ts";
 @source "../../../../packages/ui/src/appearance/**/*.{ts,tsx}";
 @source "../../../../packages/editor/src/core/{EditorPortal,FloatingTriggerMenu,SelectionActionBar,UserFacingErrorNotice,marginalia-slots}.tsx";
 @source "../../../../packages/editor/src/core/marginalia-colors.ts";

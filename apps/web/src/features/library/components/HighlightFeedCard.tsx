@@ -22,7 +22,7 @@ import {
 import type React from "react";
 import { useShiftClickCapture } from "../../../lib/selection-range.ts";
 
-export function getCommentDotClass(color: CommentColor): string {
+function getCommentDotClass(color: CommentColor): string {
   return getCommentColorSpec(color).dotClass;
 }
 

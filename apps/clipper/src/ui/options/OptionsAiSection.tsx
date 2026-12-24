@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   InlineCallout,
   KbdChordGroup,
+  SecretInput,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui/composites";
@@ -23,8 +24,8 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui/primitives";
-import { EyeIcon, EyeOffIcon, PlugIcon, SaveIcon } from "@inkade/ui/icons";
-import { useState, type FormEvent } from "react";
+import { PlugIcon, SaveIcon } from "@inkade/ui/icons";
+import type { FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import {
   AI_PROVIDER_REGISTRY,
@@ -51,7 +52,6 @@ export function OptionsAiSection({
   onSubmit,
 }: OptionsAiSectionProps) {
   const { t } = useInkadeTranslation();
-  const [showAiKey, setShowAiKey] = useState(false);
 
   const watchedAiEnabled = useWatch({ control: form.control, name: "aiEnabled" });
   const watchedAiKind = useWatch({ control: form.control, name: "aiKind" });
@@ -199,29 +199,12 @@ export function OptionsAiSection({
                         {t("clipper.aiApiKeyLabel")}
                       </FormLabel>
                       <FormControl>
-                        <Input
+                        <SecretInput
                           {...field}
                           className="w-full"
-                          endAddon={
-                            <Button
-                              aria-label={t("clipper.toggleSecretVisibility")}
-                              className="size-5 rounded-full p-0 text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground sm:size-5"
-                              onClick={() => setShowAiKey((v) => !v)}
-                              size="icon-xs"
-                              type="button"
-                              variant="ghost"
-                            >
-                              {showAiKey ? (
-                                <EyeOffIcon className="size-3.5" />
-                              ) : (
-                                <EyeIcon className="size-3.5" />
-                              )}
-                            </Button>
-                          }
                           id="opt-ai-key"
                           placeholder={t("clipper.aiApiKeyPlaceholder")}
                           size="sm"
-                          type={showAiKey ? "text" : "password"}
                         />
                       </FormControl>
                       <FormMessage />

@@ -127,6 +127,7 @@ export const enUSEditor = {
     commentColorSky: "Sky highlight",
     commentColorViolet: "Violet highlight",
     commentColorSlate: "Slate highlight",
+    commentColorLabel: "Highlight color",
     addNote: "Add Note",
     notePlaceholder: "Add a note (Markdown supported)…",
     saveNote: "Save Note",

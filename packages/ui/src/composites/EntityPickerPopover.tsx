@@ -1,18 +1,18 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
+import { Input } from "../control-ui/adapters/inkade-input.tsx";
 import {
-  Button,
-  cn,
-  Input,
   Popover,
   PopoverAnchor,
   PopoverPopup,
   PopoverTrigger,
-  SelectPopoverList,
-} from "@inkade/ui";
-import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
-import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+} from "../control-ui/adapters/inkade-popover.tsx";
+import { CloseIcon, SearchIcon } from "../icons/index.ts";
+import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
+import { cn } from "../lib/utils.ts";
+import { SelectPopoverList } from "./SelectPopoverList.tsx";
 
 export interface EntityPickerOption<T extends string = string> {
   readonly value: T;
@@ -161,7 +161,8 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(() => resolveInitialActiveIndex(props));
   const isControlled = controlledOpen !== undefined;
-  const open = disabled ? false : isControlled ? controlledOpen : uncontrolledOpen;
+  const resolvedOpen = isControlled ? controlledOpen : uncontrolledOpen;
+  const open = disabled ? false : resolvedOpen;
   const isMultiple = props.multiple === true;
   const hasCustomShortcuts = useMemo(
     () => options.some((opt) => Boolean(opt.shortcut)),
@@ -189,15 +190,11 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
     [disabled, isControlled, onOpenChange],
   );
 
-  const selectedSet = useMemo(
-    () =>
-      props.multiple === true
-        ? new Set<T>(props.values)
-        : props.value === null
-          ? new Set<T>()
-          : new Set<T>([props.value]),
-    [props],
-  );
+  const selectedSet = useMemo(() => {
+    if (props.multiple === true) return new Set<T>(props.values);
+    if (props.value === null) return new Set<T>();
+    return new Set<T>([props.value]);
+  }, [props]);
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
   const filteredOptions = useMemo(
@@ -380,13 +377,55 @@ export function EntityPickerPopover<T extends string = string>(
     }
   };
 
+  let triggerNode: React.ReactNode = null;
+  if (anchor) triggerNode = <PopoverAnchor>{anchor}</PopoverAnchor>;
+  else if (trigger) triggerNode = <PopoverTrigger render={trigger} />;
+
+  let searchNode: React.ReactNode = null;
+  if (showExplicitSearch) {
+    searchNode = (
+      <Input
+        aria-label={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
+        autoFocus
+        onChange={(e) => {
+          s.setQuery(e.target.value);
+          s.setActiveIndex(0);
+        }}
+        onKeyDown={s.handleKeyDown}
+        placeholder={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
+        size="xs"
+        startAddon={<SearchIcon />}
+        value={s.query}
+      />
+    );
+  } else if (allowTypeToFilter && s.query.length > 0) {
+    searchNode = (
+      <div
+        className="flex items-center justify-between gap-1 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-xs text-muted-foreground"
+        data-testid={testId ? `${testId}-type-filter` : undefined}
+      >
+        <SearchIcon className="size-3 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">{s.query}</span>
+        <Button
+          aria-label={t("common.clear")}
+          className="size-4 shrink-0"
+          onClick={() => {
+            s.setQuery("");
+            s.setActiveIndex(0);
+          }}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <CloseIcon className="size-2.5" />
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <Popover onOpenChange={s.setOpen} open={s.open}>
-      {anchor ? (
-        <PopoverAnchor>{anchor}</PopoverAnchor>
-      ) : trigger ? (
-        <PopoverTrigger render={trigger} />
-      ) : null}
+      {triggerNode}
       <PopoverPopup
         align={align}
         className={cn("w-60 p-1.5", popupClassName)}
@@ -404,42 +443,7 @@ export function EntityPickerPopover<T extends string = string>(
           tabIndex={showExplicitSearch ? undefined : -1}
         >
           {headerSlot}
-          {showExplicitSearch ? (
-            <Input
-              aria-label={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
-              autoFocus
-              onChange={(e) => {
-                s.setQuery(e.target.value);
-                s.setActiveIndex(0);
-              }}
-              onKeyDown={s.handleKeyDown}
-              placeholder={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
-              size="xs"
-              startAddon={<SearchIcon />}
-              value={s.query}
-            />
-          ) : allowTypeToFilter && s.query.length > 0 ? (
-            <div
-              className="flex items-center justify-between gap-1 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-xs text-muted-foreground"
-              data-testid={testId ? `${testId}-type-filter` : undefined}
-            >
-              <SearchIcon className="size-3 shrink-0" />
-              <span className="min-w-0 flex-1 truncate font-medium text-foreground">{s.query}</span>
-              <Button
-                aria-label={t("common.clear")}
-                className="size-4 shrink-0"
-                onClick={() => {
-                  s.setQuery("");
-                  s.setActiveIndex(0);
-                }}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <CloseIcon className="size-2.5" />
-              </Button>
-            </div>
-          ) : null}
+          {searchNode}
           <SelectPopoverList<T>
             activeIndex={s.safeActiveIndex}
             ariaLabel={listAriaLabel}

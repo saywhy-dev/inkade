@@ -686,6 +686,7 @@ export const enUSWorkspace = {
     surfaceHighlightsTab: "Highlights",
     highlightsSearchPlaceholder: "Search highlight quotes, notes, or document titles…",
     highlightsCountLabel: "{{count}} highlights",
+    highlightsColorFilterLabel: "Filter by highlight color",
     highlightsEmptyTitle: "No highlights match these filters",
     highlightsEmptyWorkspaceTitle: "No highlights yet",
     highlightsFilterEmptyDesc: "Clear or adjust filters to view all highlights and annotations.",

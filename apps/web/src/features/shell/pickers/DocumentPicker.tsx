@@ -5,11 +5,15 @@ import {
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { DocumentKindIcon, SpaceIcon } from "@inkade/ui";
+import {
+  DocumentKindIcon,
+  EntityPickerPopover,
+  SpaceIcon,
+  type EntityPickerOption,
+} from "@inkade/ui";
 import { FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { EntityPickerPopover, type EntityPickerOption } from "../EntityPickerPopover.tsx";
 import {
   PICKER_NONE_VALUE,
   PickerSelectTrigger,

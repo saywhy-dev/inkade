@@ -9,6 +9,8 @@
 @source "../../../packages/ui/src";
 @source "../../../packages/editor/src";
 @source "../../../packages/editor-host/src";
+@source "../../../packages/core/src/comment-colors-pure.ts";
+@source "../../../packages/core/src/markdown/block-specs.ts";
 @source "./";
 
 @layer base {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { asSpaceId, asWorkspaceId, type Space } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import { act, useLayoutEffect } from "react";
@@ -13,6 +14,7 @@ import { INITIAL_CAPTURE_SETTINGS } from "./options-schemas.ts";
 import type { AiFormValues } from "./useOptionsQueueAndAi.ts";
 import type { ConnectionFormValues } from "./useOptionsController.ts";
 import { SidePanelRelatedTab } from "../sidepanel/SidePanelRelatedTab.tsx";
+import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 
 const DOM_GLOBAL_KEYS = [
@@ -331,6 +333,67 @@ describe("Clipper input endAddon and horizontal overflow craft", () => {
     expect(classes).not.toContain("sm:flex-row");
     expect(classes).not.toContain("sm:justify-end");
     // Unmount while rAF globals are still active so Base UI's focus cleanup never leaks past afterEach.
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+  });
+
+  test("SpaceSelectField renders hierarchical indentation and auto search above threshold", async () => {
+    const workspaceId = asWorkspaceId("ws_default");
+    const makeSpace = (id: string, name: string, parentId: string | null, sortOrder: number): Space => ({
+      id: asSpaceId(id),
+      workspaceId,
+      parentId: parentId ? asSpaceId(parentId) : null,
+      slug: id,
+      name,
+      icon: null,
+      color: null,
+      defaultKind: null,
+      guidanceDocId: null,
+      sortOrder,
+      archivedAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const spaces: Space[] = [
+      makeSpace("spc_research", "Research", null, 1),
+      makeSpace("spc_ai", "AI", "spc_research", 1),
+      makeSpace("spc_inbox", "Inbox", null, 2),
+      makeSpace("spc_work", "Work", null, 3),
+      makeSpace("spc_life", "Life", null, 4),
+      makeSpace("spc_archive", "Archive", null, 5),
+    ];
+    const changes: string[] = [];
+    const container = render(
+      <SpaceSelectField
+        id="sp-space-test"
+        label="Space"
+        onChange={(next) => changes.push(next)}
+        spaces={spaces}
+        value={asSpaceId("spc_ai")}
+      />,
+    );
+    const trigger = container.querySelector<HTMLButtonElement>("#sp-space-test");
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain("AI");
+    await act(async () => {
+      trigger?.click();
+      await Promise.resolve();
+    });
+    const childOption = env!.container.ownerDocument.querySelector<HTMLElement>(
+      '[data-picker-option="spc_ai"]',
+    );
+    expect(childOption).not.toBeNull();
+    expect(childOption?.textContent).toContain("AI");
+    expect(childOption?.querySelector("span[style]")?.getAttribute("style") ?? "").toContain(
+      "12px",
+    );
+    expect(
+      env!.container.ownerDocument.querySelector<HTMLInputElement>(
+        'input[placeholder="Filter…"]',
+      ),
+    ).not.toBeNull();
     act(() => {
       root?.unmount();
     });

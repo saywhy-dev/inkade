@@ -3,7 +3,7 @@ import type { ClipperTemplate } from "@inkade/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GlobeIcon, SiteBrandIcon } from "@inkade/ui/icons";
-import { Badge, Button, GridDisclosure, Input, ScrollArea } from "@inkade/ui/primitives";
+import { Badge, Button, FilterChip, GridDisclosure, Input, ScrollArea } from "@inkade/ui/primitives";
 import type { SampleUrlChip } from "./template-blueprints.ts";
 
 export interface TemplateDryRunPreview {
@@ -91,17 +91,20 @@ export function TemplateDryRunTester({
               {t("clipper.templateSampleUrlsLabel")}:
             </span>
             {sampleChips.map((chip) => (
-              <Button
+              <FilterChip
+                active={testUrl === chip.url}
                 className="h-6 gap-1 px-2 font-mono text-[10.5px]"
                 key={chip.url}
+                leading={
+                  chip.brand ? <SiteBrandIcon brand={chip.brand} className="size-3" /> : undefined
+                }
                 onClick={() => onChangeTestUrl(chip.url)}
+                shape="rounded"
                 size="xs"
-                type="button"
-                variant={testUrl === chip.url ? "secondary" : "outline"}
+                variant="neutral"
               >
-                {chip.brand ? <SiteBrandIcon brand={chip.brand} className="size-3" /> : null}
-                <span>{chip.label}</span>
-              </Button>
+                {chip.label}
+              </FilterChip>
             ))}
           </div>
         ) : null}

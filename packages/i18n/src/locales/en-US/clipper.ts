@@ -274,7 +274,6 @@ export const enUSClipper = {
     probingLocal: "Probing…",
     probeLocalFound: "Detected local Inkade server: {{url}}",
     probeLocalNotFound: "No local Inkade server found on default ports (3456/4100)",
-    toggleSecretVisibility: "Show or hide secret",
     optionsNavConnection: "Connection",
     optionsNavCapture: "Capture & Reader",
     optionsNavAi: "AI Interpreter",

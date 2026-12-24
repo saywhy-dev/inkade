@@ -35,7 +35,8 @@ export function PopupClipSubmitFooter({
         <Button
           className="flex-1"
           id="clip-primary-submit"
-          disabled={!isConfigured || submittingClip}
+          disabled={!isConfigured}
+          loading={submittingClip}
           onClick={() => onClipPage("create-new")}
           size="sm"
         >
@@ -52,7 +53,8 @@ export function PopupClipSubmitFooter({
       <Button
         className="w-full"
         id="clip-update-meta-submit"
-        disabled={!isConfigured || submittingClip}
+        disabled={!isConfigured}
+        loading={submittingClip}
         onClick={() => onClipPage("update-meta")}
         size="sm"
       >
@@ -96,8 +98,9 @@ export function PopupClipSubmitFooter({
               {t("clipper.popupOverwriteCancelBtn")}
             </Button>
             <Button
-              disabled={!isConfigured || submittingClip}
+              disabled={!isConfigured}
               id="clip-update-submit"
+              loading={submittingClip}
               onClick={() => {
                 setConfirmingOverwrite(false);
                 onClipPage("update-body");

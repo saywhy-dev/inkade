@@ -1,26 +1,23 @@
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
   PlusIcon,
   resolveSiteBrandsFromTriggers,
   SearchIcon,
   SiteBrandMosaic,
   SparklesIcon,
 } from "@inkade/ui/icons";
+import { EmptyState, SettingsDisclosure } from "@inkade/ui/composites";
 import {
   Badge,
   Button,
   Card,
   cn,
-  Empty,
-  EmptyDescription,
   GlideHighlight,
-  GridDisclosure,
   Input,
   SegmentedControl,
   SegmentedControlItem,
+  StatusDot,
 } from "@inkade/ui/primitives";
 import { useMemo, useState } from "react";
 import {
@@ -115,9 +112,11 @@ export function TemplateDirectory({
         </SegmentedControl>
 
         {filteredTemplates.length === 0 ? (
-          <Empty density="compact" surface="dashed">
-            <EmptyDescription>{t("clipper.templateDirectoryEmpty")}</EmptyDescription>
-          </Empty>
+          <EmptyState
+            density="compact"
+            description={t("clipper.templateDirectoryEmpty")}
+            surface="dashed"
+          />
         ) : (
           <GlideHighlight
             className="flex flex-col gap-1"
@@ -157,18 +156,16 @@ export function TemplateDirectory({
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         {active && isDirty ? (
-                          <span
+                          <StatusDot
                             aria-label={t("clipper.unsavedChangesBadge")}
-                            className="size-1.5 rounded-full bg-warning"
+                            size="xs"
                             title={t("clipper.unsavedChangesBadge")}
+                            tone="warning"
                           />
                         ) : null}
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "size-1.5 rounded-full",
-                            tpl.enabled ? "bg-success" : "bg-muted-foreground/35",
-                          )}
+                        <StatusDot
+                          size="xs"
+                          tone={tpl.enabled ? "success" : "neutral"}
                         />
                       </span>
                     </div>
@@ -213,14 +210,11 @@ export function TemplateDirectory({
       </Card>
 
       {/* Collapsible Starter Blueprints */}
-      <Card className="gap-2 rounded-xl border border-border bg-card p-3">
-        <Button
-          className="h-7 w-full justify-between px-1.5 text-xs font-medium text-foreground"
-          onClick={() => setBlueprintsOpen((open) => !open)}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
+      <SettingsDisclosure
+        className="rounded-xl border-border bg-card"
+        onOpenChange={setBlueprintsOpen}
+        open={blueprintsOpen}
+        title={
           <span className="inline-flex items-center gap-1.5">
             <SparklesIcon className="size-3.5 text-primary" />
             <span>
@@ -229,46 +223,39 @@ export function TemplateDirectory({
               })}
             </span>
           </span>
-          {blueprintsOpen ? (
-            <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-          ) : (
-            <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-          )}
-        </Button>
-
-        <GridDisclosure open={blueprintsOpen}>
-          <div className="flex flex-col gap-1.5 pt-1">
-            {TEMPLATE_STARTER_BLUEPRINTS.map((bp) => (
-              <div
-                className="flex items-start justify-between gap-2 rounded-lg border border-border/75 bg-muted/20 p-2"
-                key={bp.id}
-              >
-                <div className="flex min-w-0 items-start gap-2">
-                  <SiteBrandMosaic brands={bp.brands} size="sm" />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-xs font-medium text-foreground">
-                      {t(bp.nameKey)}
-                    </span>
-                    <span className="line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">
-                      {t(bp.descKey)}
-                    </span>
-                  </div>
+        }
+      >
+        <div className="flex flex-col gap-1.5 p-3">
+          {TEMPLATE_STARTER_BLUEPRINTS.map((bp) => (
+            <div
+              className="flex items-start justify-between gap-2 rounded-lg border border-border/75 bg-muted/20 p-2"
+              key={bp.id}
+            >
+              <div className="flex min-w-0 items-start gap-2">
+                <SiteBrandMosaic brands={bp.brands} size="sm" />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-xs font-medium text-foreground">
+                    {t(bp.nameKey)}
+                  </span>
+                  <span className="line-clamp-2 text-[10.5px] leading-snug text-muted-foreground">
+                    {t(bp.descKey)}
+                  </span>
                 </div>
-                <Button
-                  className="shrink-0"
-                  onClick={() => onCreateFromBlueprint(bp)}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  <PlusIcon className="size-3" />
-                  <span>{t("clipper.templateBlueprintsUseBtn")}</span>
-                </Button>
               </div>
-            ))}
-          </div>
-        </GridDisclosure>
-      </Card>
+              <Button
+                className="shrink-0"
+                onClick={() => onCreateFromBlueprint(bp)}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <PlusIcon className="size-3" />
+                <span>{t("clipper.templateBlueprintsUseBtn")}</span>
+              </Button>
+            </div>
+          ))}
+        </div>
+      </SettingsDisclosure>
     </aside>
   );
 }

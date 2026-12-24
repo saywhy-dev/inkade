@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Card,
   Drawer,
   DrawerDescription,
   DrawerHeader,
@@ -14,8 +13,9 @@ import {
   TabsPanel,
   TabsTab,
 } from "@inkade/ui/primitives";
-import { PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
+import { RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import { OutboundConfirmDialog } from "./popup/OutboundConfirmDialog.tsx";
+import { ClipperSetupCard } from "./shared/ClipperSetupCard.tsx";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
@@ -104,36 +104,16 @@ function SidePanelView() {
         />
 
         {settingsLoaded && !controller.isConfigured ? (
-          <Card className="gap-2 rounded-lg px-3 py-3">
-            <strong className="text-[13px] font-semibold text-foreground">
-              {t("clipper.setupPromptTitle")}
-            </strong>
-            <span className="text-xs text-muted-foreground">{t("clipper.setupPromptDesc")}</span>
-            <div className="flex items-center gap-2">
-              <Button
-                className="flex-1"
-                onClick={() =>
-                  void launchClipperPairingFlow({
-                    serverUrl: settings.serverUrl,
-                    webAppUrl: settings.webAppUrl,
-                    probeLocal: true,
-                  })
-                }
-                size="sm"
-              >
-                <PlugIcon className="size-3.5" />
-                <span>{t("clipper.oneClickPairBtn")}</span>
-              </Button>
-              <Button
-                onClick={() => openClipperOptionsPage("connection")}
-                size="sm"
-                variant="outline"
-              >
-                <SettingsIcon className="size-3.5" />
-                <span>{t("clipper.openSettingsBtn")}</span>
-              </Button>
-            </div>
-          </Card>
+          <ClipperSetupCard
+            onOneClickPair={() =>
+              void launchClipperPairingFlow({
+                serverUrl: settings.serverUrl,
+                webAppUrl: settings.webAppUrl,
+                probeLocal: true,
+              })
+            }
+            onOpenOptions={() => openClipperOptionsPage("connection")}
+          />
         ) : null}
 
         <Tabs

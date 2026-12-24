@@ -1,10 +1,10 @@
+import { getCommentColorSpec } from "@inkade/core";
 import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { KbdChordGroup } from "@inkade/ui/composites";
 import { Button, Card, Field, FieldLabel, Separator } from "@inkade/ui/primitives";
 import { HighlighterIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
-import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 
 export interface PopupHighlightFormProps {
@@ -49,7 +49,7 @@ export function PopupHighlightForm({
         <span
           aria-hidden="true"
           className="mt-1.5 size-1.5 shrink-0 rounded-full"
-          style={{ background: HIGHLIGHT_SWATCH_CSS[highlightColor] }}
+          style={{ background: getCommentColorSpec(highlightColor).swatchHex }}
         />
         <span className="min-w-0 flex-1">{selection.quote}</span>
       </div>
@@ -91,7 +91,8 @@ export function PopupHighlightForm({
       <div className="flex items-center gap-2">
         <Button
           className="flex-1"
-          disabled={!isConfigured || submittingHighlight}
+          disabled={!isConfigured}
+          loading={submittingHighlight}
           onClick={onSyncHighlight}
           size="sm"
         >

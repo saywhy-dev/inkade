@@ -3,11 +3,17 @@
 import type { AdeKind } from "@inkade/core";
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, cn, FilterChip, getHostToneStyle, Input, StatusDot } from "@inkade/ui";
-import { ChevronDownIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
+import {
+  Badge,
+  Button,
+  Card,
+  cn,
+  getHostToneStyle,
+  HostKindPicker,
+  StatusDot,
+} from "@inkade/ui";
+import { ChevronDownIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
-import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface AgentComposerCollapsedBannerProps {
   readonly adeKind: AdeKind;
@@ -71,17 +77,6 @@ export function AgentComposerTopBar({
   onCollapse,
 }: AgentComposerTopBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [customHostOpen, setCustomHostOpen] = useState(false);
-  const [customHostDraft, setCustomHostDraft] = useState("");
-
-  const submitCustomHost = (): void => {
-    const trimmed = customHostDraft.trim();
-    if (trimmed) {
-      onApplyCustomHost(trimmed);
-      setCustomHostDraft("");
-    }
-    setCustomHostOpen(false);
-  };
 
   return (
     <div
@@ -90,62 +85,24 @@ export function AgentComposerTopBar({
     >
       <div className="flex min-w-0 items-center gap-1.5">
         {!hideHostPicker ? (
-          <>
-            <StatusDot className={getHostToneStyle(adeKind).dotClass} size="xs" />
-            <div className="flex min-w-0 flex-wrap items-center gap-0.5" role="group">
-              {hostOptions.map((kind) => (
-                <FilterChip
-                  active={adeKind === kind}
-                  data-ade-kind={kind}
-                  key={kind}
-                  onClick={() => onSelectHost(kind)}
-                  shape="rounded"
-                  size="xs"
-                  variant="neutral"
-                >
-                  {formatAdeKindLabel(kind, t)}
-                </FilterChip>
-              ))}
-              {customHostOpen ? (
-                <div className="flex items-center gap-1 pl-1">
-                  <Input
-                    aria-label={t("common.customHostLabel")}
-                    className="h-6 w-28 text-[11px]"
-                    onChange={(e) => setCustomHostDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !isImeReactKeyEvent(e)) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        submitCustomHost();
-                      } else if (e.key === "Escape") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCustomHostOpen(false);
-                      }
-                    }}
-                    placeholder={t("common.customHostPlaceholder")}
-                    size="sm"
-                    type="text"
-                    value={customHostDraft}
-                  />
-                  <Button onClick={submitCustomHost} size="xs" type="button" variant="outline">
-                    {t("common.useCustomHostBtn")}
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  aria-label={t("common.customHostLabel")}
-                  onClick={() => setCustomHostOpen(true)}
-                  size="icon-xs"
-                  title={t("common.customHostLabel")}
-                  type="button"
-                  variant="ghost"
-                >
-                  <PlusIcon />
-                </Button>
-              )}
-            </div>
-          </>
+          <HostKindPicker
+            allowCustom
+            customLabel={t("common.customHostLabel")}
+            customPlaceholder={t("common.customHostPlaceholder")}
+            customSubmitLabel={t("common.useCustomHostBtn")}
+            leading={<StatusDot className={getHostToneStyle(adeKind).dotClass} size="xs" />}
+            onChange={(next) => onSelectHost(next)}
+            onSubmitCustom={(raw) => {
+              if (raw) onApplyCustomHost(raw);
+            }}
+            options={hostOptions.map((kind) => ({
+              value: kind,
+              label: formatAdeKindLabel(kind, t),
+              dataAttributes: { "data-ade-kind": kind },
+            }))}
+            value={adeKind}
+            variant="chips"
+          />
         ) : null}
       </div>
 

@@ -20,6 +20,7 @@ export const zhCNControlUi = {
     removeTagAria: "移除标签 {{tag}}",
     dismissAria: "关闭提示",
     settingsEmptyTitle: "暂无内容",
+    toggleSecretVisibility: "显示 / 隐藏密钥",
   },
   controlUi: {
     close: "关闭",

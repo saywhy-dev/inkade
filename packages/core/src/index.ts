@@ -118,6 +118,13 @@ export {
 } from "./markdown/pending.ts";
 export { extractToc, patchMarkdownSection } from "./markdown/sections.ts";
 export {
+  COMMENT_COLOR_SPEC_MAP,
+  COMMENT_COLOR_SPECS,
+  getCommentColorSpec,
+  normalizeCommentColor,
+  type CommentColorSpec,
+} from "./comment-colors-pure.ts";
+export {
   CALLOUT_KINDS,
   GFM_CALLOUT_BLOCK_REGEX,
   GFM_CALLOUT_HEADER_ONLY_LINE_REGEX,

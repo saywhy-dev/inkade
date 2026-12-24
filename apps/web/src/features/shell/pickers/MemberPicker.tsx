@@ -1,9 +1,9 @@
 import type { UserId, WorkspaceMember } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { EntityPickerPopover, type EntityPickerOption } from "@inkade/ui";
 import { UserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { EntityPickerPopover, type EntityPickerOption } from "../EntityPickerPopover.tsx";
 import {
   PICKER_NONE_VALUE,
   PickerSelectTrigger,

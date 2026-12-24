@@ -13,7 +13,7 @@ import {
   Badge,
   Button,
   Card,
-  cn,
+  FilterChip,
   Form,
   FormControl,
   FormField,
@@ -138,21 +138,17 @@ export function TemplateEditorForm({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                aria-pressed={testerOpen}
-                className={cn(
-                  testerOpen
-                    ? "border-primary/40 bg-primary/10 text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+              <FilterChip
+                active={testerOpen}
+                leading={<FlaskIcon className="size-3.5" />}
                 onClick={onToggleTester}
+                shape="rounded"
                 size="sm"
                 type="button"
-                variant="outline"
+                variant="neutral"
               >
-                <FlaskIcon className="size-3.5" />
-                <span>{t("clipper.templateTesterToggleBtn")}</span>
-              </Button>
+                {t("clipper.templateTesterToggleBtn")}
+              </FilterChip>
               <Button size="sm" type="submit">
                 <SaveIcon className="size-3.5" />
                 <span>{t("clipper.templateSaveBtn")}</span>

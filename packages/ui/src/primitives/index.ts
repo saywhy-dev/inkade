@@ -55,6 +55,7 @@ export {
 } from "@ctrl-ui/react/ui/collapsible";
 export {
   ColorSwatchPicker,
+  type ColorSwatchLayout,
   type ColorSwatchOption,
   type ColorSwatchPickerProps,
   type ColorSwatchSize,

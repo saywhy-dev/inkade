@@ -13,17 +13,18 @@ export interface KeyValueRow {
 
 export interface KeyValueGridProps {
   readonly rows: readonly KeyValueRow[];
-  readonly columns?: 1 | 2 | 3 | 4 | undefined;
+  readonly columns?: 1 | 2 | 3 | 4 | 5 | undefined;
   readonly variant?: "default" | "card" | undefined;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
 }
 
-const COLUMN_CLASS: Readonly<Record<1 | 2 | 3 | 4, string>> = {
+const COLUMN_CLASS: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = {
   1: "grid-cols-1",
   2: "grid-cols-1 sm:grid-cols-2",
   3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
   4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  5: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5",
 };
 
 function getKeyValueRowBaseKey(row: KeyValueRow): string {

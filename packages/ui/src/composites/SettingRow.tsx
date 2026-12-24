@@ -85,7 +85,7 @@ export function SettingsGroup({
 }
 
 export interface SettingsDisclosureProps {
-  readonly title: string;
+  readonly title: React.ReactNode;
   readonly description?: React.ReactNode | undefined;
   readonly badge?: React.ReactNode | undefined;
   readonly open?: boolean | undefined;
@@ -93,6 +93,8 @@ export interface SettingsDisclosureProps {
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly settingId?: string | undefined;
   readonly className?: string | undefined;
+  readonly testId?: string | undefined;
+  readonly toggleTestId?: string | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -108,6 +110,8 @@ export function SettingsDisclosure({
   onOpenChange,
   settingId,
   className,
+  testId,
+  toggleTestId,
   children,
 }: SettingsDisclosureProps): React.ReactElement {
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
@@ -133,12 +137,14 @@ export function SettingsDisclosure({
       data-open={isOpen ? "true" : "false"}
       data-setting-id={settingId}
       data-slot="settings-disclosure"
+      data-testid={testId}
       id={rowId}
     >
       <button
         aria-controls={contentId}
         aria-expanded={isOpen}
         className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)] sm:px-5"
+        data-testid={toggleTestId}
         onClick={handleToggle}
         type="button"
       >

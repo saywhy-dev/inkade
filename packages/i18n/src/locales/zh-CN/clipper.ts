@@ -274,7 +274,6 @@ export const zhCNClipper = {
     probingLocal: "探测中…",
     probeLocalFound: "已检测到本地 Inkade 服务：{{url}}",
     probeLocalNotFound: "未探测到本地 Inkade 服务（已检查默认端口 3456/4100）",
-    toggleSecretVisibility: "显示 / 隐藏密钥",
     optionsNavConnection: "连接与配对",
     optionsNavCapture: "采集与阅读",
     optionsNavAi: "AI 增强",

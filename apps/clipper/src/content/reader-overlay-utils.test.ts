@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { computeReadingStats } from "@inkade/core/clipper-lite";
 import { JSDOM } from "jsdom";
 import { makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { printSanitizedReaderArticle, shouldShowReaderDeck } from "./ReaderOverlayUtils.ts";
@@ -94,5 +95,23 @@ describe("ReaderOverlayUtils printSanitizedReaderArticle metadata escaping", () 
       },
     });
     expect(shouldShowReaderDeck(distinctDeck)).toBe(true);
+  });
+
+  test("computes CJK-aware word counts and reading minutes for Chinese and mixed text", () => {
+    const chinese = computeReadingStats("这是一段中文测试内容用来验证阅读字数统计");
+    expect(chinese.cjkChars).toBeGreaterThan(10);
+    expect(chinese.latinWords).toBe(0);
+    expect(chinese.words).toBe(chinese.cjkChars);
+    expect(chinese.readingMinutes).toBe(1);
+
+    const mixed = computeReadingStats("Inkade 剪藏 2026 支持 CJK-aware reading stats.");
+    expect(mixed.cjkChars).toBe(4);
+    expect(mixed.latinWords).toBe(6);
+    expect(mixed.words).toBe(mixed.cjkChars + mixed.latinWords);
+    expect(mixed.readingMinutes).toBe(1);
+
+    const longChinese = computeReadingStats("中".repeat(600));
+    expect(longChinese.words).toBe(600);
+    expect(longChinese.readingMinutes).toBe(3);
   });
 });

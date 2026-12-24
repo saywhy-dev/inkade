@@ -2,16 +2,15 @@ import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useState } from "react";
 import { InlineCallout } from "@inkade/ui/composites";
-import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
+import { Badge, Button, Card, Skeleton, StatusDot } from "@inkade/ui/primitives";
 import {
   CopyIcon,
   ExternalLinkIcon,
-  PlugIcon,
   RefreshIcon,
-  SettingsIcon,
   ShieldCheckIcon,
 } from "@inkade/ui/icons";
 import type { PopupConnectionState, PopupExtractionState } from "../stores/popup-store.ts";
+import { ClipperSetupCard } from "../shared/ClipperSetupCard.tsx";
 
 type PopupReceiptKind = "draft" | "queued" | "saved" | "attention";
 
@@ -146,22 +145,10 @@ export function PopupNoticeCards({
       ) : null}
 
       {settingsLoaded && !isConfigured ? (
-        <Card className="gap-2 rounded-lg px-3 py-3">
-          <strong className="text-[13px] font-semibold text-foreground">
-            {t("clipper.setupPromptTitle")}
-          </strong>
-          <span className="text-xs text-muted-foreground">{t("clipper.setupPromptDesc")}</span>
-          <div className="flex items-center gap-2">
-            <Button className="flex-1" onClick={onOneClickPair} size="sm">
-              <PlugIcon className="size-3.5" />
-              <span>{t("clipper.oneClickPairBtn")}</span>
-            </Button>
-            <Button onClick={() => onOpenOptions("connection")} size="sm" variant="outline">
-              <SettingsIcon className="size-3.5" />
-              <span>{t("clipper.openSettingsBtn")}</span>
-            </Button>
-          </div>
-        </Card>
+        <ClipperSetupCard
+          onOneClickPair={onOneClickPair}
+          onOpenOptions={() => onOpenOptions("connection")}
+        />
       ) : null}
 
       {extraction.status === "restricted" ? (
@@ -249,7 +236,7 @@ export function PopupNoticeCards({
                 size="sm"
                 variant="success"
               >
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                <StatusDot size="xs" tone="success" />
                 <span className="min-w-0 truncate">
                   {existingDocTitle
                     ? t("clipper.popupExistingSummary", {

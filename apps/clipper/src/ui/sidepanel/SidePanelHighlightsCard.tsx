@@ -1,12 +1,11 @@
 import { LazyInkadeRichText, LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
-import type { CommentColor, EntityCommentId, EntityCommentRecord } from "@inkade/core";
+import { getCommentColorSpec, type CommentColor, type EntityCommentId, type EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
 import { MapPinIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import { useState } from "react";
 import { getCommentQuote, isTextQuoteComment } from "../../shared/comment-helpers.ts";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
-import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import type { NoteSaveState } from "../stores/sidepanel-store.ts";
 
 function resolveModKeyLabel(): string {
@@ -74,7 +73,7 @@ export function SidePanelHighlightsCard({
                 <span
                   aria-hidden="true"
                   className="mt-1.5 size-1.5 shrink-0 rounded-full"
-                  style={{ background: HIGHLIGHT_SWATCH_CSS[hl.color] }}
+                  style={{ background: getCommentColorSpec(hl.color).swatchHex }}
                 />
                 <span className={isDiscussion ? "min-w-0 flex-1 font-medium" : "min-w-0 flex-1"}>
                   {isDiscussion ? t("clipper.discussionsTitle") : quote}

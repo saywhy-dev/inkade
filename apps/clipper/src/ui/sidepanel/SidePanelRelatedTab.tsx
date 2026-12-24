@@ -15,6 +15,7 @@ import {
   Card,
   cn,
   CopyButton,
+  FilterChip,
   Input,
   Separator,
   ThinkingIndicator,
@@ -205,22 +206,17 @@ export function SidePanelRelatedTab({
         {RELATED_SCOPES.map(({ scope, labelKey }) => {
           const isSelected = relatedScope === scope;
           return (
-            <Button
-              aria-pressed={isSelected}
-              className={cn(
-                "h-6 px-2 text-[11px]",
-                isSelected
-                  ? "border-foreground/30 bg-foreground/8 text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
+            <FilterChip
+              active={isSelected}
               disabled={scope === "selection" && !selection?.quote}
               key={scope}
               onClick={() => patch({ relatedQueryEdited: false, relatedScope: scope })}
+              shape="rounded"
               size="xs"
-              variant="outline"
+              variant="neutral"
             >
-              <span>{t(labelKey)}</span>
-            </Button>
+              {t(labelKey)}
+            </FilterChip>
           );
         })}
       </div>
@@ -273,14 +269,16 @@ export function SidePanelRelatedTab({
             <div className="flex flex-col gap-1.5" key={hit.documentId}>
               {index > 0 ? <Separator /> : null}
               <div className="flex items-center justify-between gap-2">
-                <button
-                  className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[12.5px] font-semibold text-foreground hover:underline"
+                <Button
+                  className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-left text-[12.5px] font-semibold"
                   onClick={() => setPreviewHitId((prev) => (prev === hit.documentId ? null : hit.documentId))}
+                  size="xs"
                   title={hit.title}
                   type="button"
+                  variant="link"
                 >
                   {hit.title}
-                </button>
+                </Button>
                 {matchBadgeLabel ? (
                   <Badge className="shrink-0" size="sm" variant="secondary">
                     {matchBadgeLabel}

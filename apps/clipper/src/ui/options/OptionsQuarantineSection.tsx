@@ -1,5 +1,6 @@
 import { ignoreExpectedError } from "@inkade/core/clipper-lite";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { SettingsEmptyCard } from "@inkade/ui/composites";
 import {
   ArchiveIcon,
   DownloadIcon,
@@ -74,9 +75,7 @@ export function OptionsQuarantineSection({
       </div>
 
       {slots.length === 0 ? (
-        <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-          {t("clipper.quarantineEmpty")}
-        </p>
+        <SettingsEmptyCard description={t("clipper.quarantineEmpty")} />
       ) : (
         <div className="flex flex-col gap-3">
           {slots.map((slot) => {

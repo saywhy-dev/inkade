@@ -1,5 +1,13 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui/primitives";
+import {
+  Badge,
+  Button,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+  StatusDot,
+  type StatusDotTone,
+} from "@inkade/ui/primitives";
 import { InkadeLogo, PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import type React from "react";
 
@@ -44,28 +52,24 @@ export function ClipperShellHeader({
   const renderConnectionBadge = (): React.ReactNode => {
     if (!connectionBadge) return null;
     let badgeVariant: "success" | "destructive" | "warning" = "warning";
-    let dotClass = "bg-warning";
+    let dotTone: StatusDotTone = "warning";
     let badgeLabel = t("clipper.disconnectedBadge");
     if (connectionBadge.connected) {
       badgeVariant = "success";
-      dotClass = "bg-success";
+      dotTone = "success";
       badgeLabel = t("clipper.connectedBadge");
     } else if (isConfigured) {
       badgeVariant = "destructive";
-      dotClass = "bg-destructive";
+      dotTone = "danger";
       badgeLabel = t("clipper.connectionErrorBadge");
     }
     if (connectionBadge.connecting) {
-      dotClass = "bg-primary";
+      dotTone = "primary";
       badgeLabel = t("clipper.connectingBadge");
     }
     const badgeContent = (
       <Badge size="sm" variant={badgeVariant}>
-        <span
-          aria-hidden="true"
-          className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
-          data-motion-essential={connectionBadge.connecting ? "pulse" : undefined}
-        />
+        <StatusDot pulse={connectionBadge.connecting} size="xs" tone={dotTone} />
         <span>{badgeLabel}</span>
       </Badge>
     );
@@ -82,11 +86,13 @@ export function ClipperShellHeader({
       <Popover>
         <PopoverTrigger
           render={
-            <button
+            <Button
               aria-label={badgeLabel}
-              className="inline-flex cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
+              className="h-auto w-auto rounded-full px-0 py-0 hover:bg-transparent"
               data-testid="clipper-connection-status-trigger"
+              size="icon-xs"
               type="button"
+              variant="ghost"
             />
           }
         >

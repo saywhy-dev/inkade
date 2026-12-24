@@ -1,8 +1,8 @@
+import { computeReadingStats } from "@inkade/core/clipper-lite";
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ExternalLinkIcon } from "./page-ui-icons.tsx";
 import {
-  estimateWordCountAndMinutes,
   formatPublishedDate,
   resolveFaviconUrl,
   shouldShowAuthor,
@@ -21,7 +21,7 @@ export function ReaderOverlayHero({
   onFaviconError,
 }: ReaderOverlayHeroProps) {
   const { t } = useInkadeTranslation();
-  const stats = estimateWordCountAndMinutes(article);
+  const stats = computeReadingStats(article.markdown);
   const publishedStr = formatPublishedDate(article.meta.published);
   const siteLabel = (article.meta.site || article.meta.domain || "").trim();
   const authorLabel = (article.meta.author || "").trim();
@@ -43,7 +43,7 @@ export function ReaderOverlayHero({
         {showAuthor ? <span>{`· ${authorLabel}`}</span> : null}
         {publishedStr ? <span>{`· ${publishedStr}`}</span> : null}
         <span>
-          {`· ${t("clipper.popupMetaReadMinutes", { minutes: stats.minutes })} · ${t("clipper.readerWordsMeta", { count: stats.words })}`}
+          {`· ${t("clipper.popupMetaReadMinutes", { minutes: stats.readingMinutes })} · ${t("clipper.readerWordsMeta", { count: stats.words })}`}
         </span>
         <a
           className="ink-reader-source-link"

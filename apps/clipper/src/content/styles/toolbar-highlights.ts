@@ -1,3 +1,25 @@
+import { COMMENT_COLOR_SPECS } from "@inkade/core/clipper-lite";
+
+const HIGHLIGHT_RECT_COLOR_CSS = COMMENT_COLOR_SPECS.map(
+  (spec) => `
+.ink-hl-rect.${spec.color} {
+  background: ${spec.overlayFillRgba};
+  border-bottom: 1.5px solid ${spec.overlayBorderRgba};
+}
+
+.ink-hl-rect.${spec.color}:hover {
+  background: ${spec.overlayHoverRgba};
+}`,
+).join("\n");
+
+const HIGHLIGHT_PIN_COLOR_CSS = COMMENT_COLOR_SPECS.map(
+  (spec) => `.ink-hl-pin.${spec.color} { background: ${spec.pinHex}; }`,
+).join("\n");
+
+const HIGHLIGHT_DOT_COLOR_CSS = COMMENT_COLOR_SPECS.map(
+  (spec) => `.ink-dot-btn.${spec.color} { background: ${spec.swatchHex}; }`,
+).join("\n");
+
 export const PAGE_UI_TOOLBAR_HIGHLIGHTS_CSS = `
 .ink-overlay-layer {
   position: fixed;
@@ -19,35 +41,7 @@ export const PAGE_UI_TOOLBAR_HIGHLIGHTS_CSS = `
     box-shadow var(--duration-fast) var(--ease-smooth-out);
 }
 
-.ink-hl-rect.amber {
-  background: rgba(251, 191, 36, 0.24);
-  border-bottom: 1.5px solid rgba(217, 119, 6, 0.72);
-}
-
-.ink-hl-rect.rose {
-  background: rgba(251, 113, 133, 0.22);
-  border-bottom: 1.5px solid rgba(225, 29, 72, 0.72);
-}
-
-.ink-hl-rect.emerald {
-  background: rgba(52, 211, 153, 0.22);
-  border-bottom: 1.5px solid rgba(5, 150, 105, 0.72);
-}
-
-.ink-hl-rect.sky {
-  background: rgba(56, 189, 248, 0.22);
-  border-bottom: 1.5px solid rgba(2, 132, 199, 0.72);
-}
-
-.ink-hl-rect.violet {
-  background: rgba(167, 139, 250, 0.22);
-  border-bottom: 1.5px solid rgba(124, 58, 237, 0.72);
-}
-
-.ink-hl-rect.slate {
-  background: rgba(148, 163, 184, 0.24);
-  border-bottom: 1.5px solid rgba(71, 85, 105, 0.72);
-}
+${HIGHLIGHT_RECT_COLOR_CSS}
 
 .ink-hl-rect.pulse {
   box-shadow: 0 0 0 2px var(--ink-accent-bg, #2563eb);
@@ -81,12 +75,7 @@ export const PAGE_UI_TOOLBAR_HIGHLIGHTS_CSS = `
   outline-offset: 2px;
 }
 
-.ink-hl-pin.amber { background: #d97706; }
-.ink-hl-pin.rose { background: #e11d48; }
-.ink-hl-pin.emerald { background: #059669; }
-.ink-hl-pin.sky { background: #0284c7; }
-.ink-hl-pin.violet { background: #7c3aed; }
-.ink-hl-pin.slate { background: #475569; }
+${HIGHLIGHT_PIN_COLOR_CSS}
 
 .ink-toolbar-pill {
   display: inline-flex;
@@ -141,12 +130,7 @@ export const PAGE_UI_TOOLBAR_HIGHLIGHTS_CSS = `
   outline: 2px solid var(--ink-float-focus);
   outline-offset: 2px;
 }
-.ink-dot-btn.amber { background: #f59e0b; }
-.ink-dot-btn.rose { background: #f43f5e; }
-.ink-dot-btn.emerald { background: #10b981; }
-.ink-dot-btn.sky { background: #0ea5e9; }
-.ink-dot-btn.violet { background: #8b5cf6; }
-.ink-dot-btn.slate { background: #64748b; }
+${HIGHLIGHT_DOT_COLOR_CSS}
 
 .ink-popover {
   width: 304px;

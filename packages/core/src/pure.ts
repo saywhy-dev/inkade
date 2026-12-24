@@ -277,7 +277,12 @@ export {
   type TaskQuerySpec,
   type TaskQuerySpecInput,
 } from "./task-query-spec.ts";
-export { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
+export {
+  computeReadingStats,
+  stripMarkdownToExcerpt,
+  stripMarkdownToPlainText,
+  type ReadingStats,
+} from "./text.ts";
 export {
   BOUND_CURSOR_DOMAINS,
   computeDocumentListFingerprint,
@@ -413,6 +418,13 @@ export {
   toggleTodoCheckedState,
 } from "./outline/outline-helpers.ts";
 export { parseIndentedMarkdownToOutlineEntries } from "./markdown/outline-parse.ts";
+export {
+  COMMENT_COLOR_SPEC_MAP,
+  COMMENT_COLOR_SPECS,
+  getCommentColorSpec,
+  normalizeCommentColor,
+  type CommentColorSpec,
+} from "./comment-colors-pure.ts";
 export {
   CALLOUT_KINDS,
   GFM_CALLOUT_BLOCK_REGEX,

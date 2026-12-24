@@ -1,4 +1,5 @@
 import type { DocumentRecord, SelectionAnchor } from "@inkade/core";
+import { computeReadingStats as computeCoreReadingStats } from "@inkade/core/pure";
 import { findScrollParent } from "../../core/dom-scroll-helpers.ts";
 
 export { findScrollParent };
@@ -53,19 +54,10 @@ export function scrollElementWithinScrollParent(
 export function computeReadingStats(
   markdown: string,
 ): { readonly wordCount: number; readonly minutes: number } {
-  const plain = markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`[^`]*`/g, " ")
-    .replace(/[#>*_\-[\]()!|]/g, " ")
-    .trim();
-  if (!plain) return { wordCount: 0, minutes: 1 };
-  const cjkChars = (plain.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
-  const nonCjk = plain.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ").trim();
-  const latinWords = nonCjk ? nonCjk.split(/\s+/).filter(Boolean).length : 0;
-  const total = cjkChars + latinWords;
+  const stats = computeCoreReadingStats(markdown);
   return {
-    wordCount: total,
-    minutes: Math.max(1, Math.ceil(total / 260)),
+    wordCount: stats.words,
+    minutes: Math.max(1, stats.readingMinutes),
   };
 }
 

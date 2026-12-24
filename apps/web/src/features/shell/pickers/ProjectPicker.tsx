@@ -1,10 +1,9 @@
 import type { ProjectId, ProjectRecord, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, SpaceColorBadge } from "@inkade/ui";
+import { Badge, EntityPickerPopover, SpaceColorBadge, type EntityPickerOption } from "@inkade/ui";
 import { FolderKanbanIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { EntityPickerPopover, type EntityPickerOption } from "../EntityPickerPopover.tsx";
 import {
   PICKER_NONE_VALUE,
   PickerSelectTrigger,

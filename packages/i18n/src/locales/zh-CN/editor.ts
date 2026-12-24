@@ -126,6 +126,7 @@ export const zhCNEditor = {
     commentColorSky: "天蓝高亮",
     commentColorViolet: "紫罗兰高亮",
     commentColorSlate: "石板灰高亮",
+    commentColorLabel: "高亮颜色",
     addNote: "添加批注",
     notePlaceholder: "写下边注思考（支持 Markdown）…",
     saveNote: "保存批注",

@@ -16,14 +16,16 @@ import {
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, FilterChip } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  EntityPickerPopover,
+  FilterChip,
+  type EntityPickerOption,
+} from "@inkade/ui";
 import { CheckCircleIcon, CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import {
-  EntityPickerPopover,
-  type EntityPickerOption,
-} from "../../features/shell/EntityPickerPopover.tsx";
 import { PickerSelectTrigger } from "../../features/shell/pickers/picker-shared.tsx";
 import { DocumentPicker } from "../../features/shell/pickers/DocumentPicker.tsx";
 import { ProjectPicker } from "../../features/shell/pickers/ProjectPicker.tsx";

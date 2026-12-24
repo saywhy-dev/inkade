@@ -15,9 +15,9 @@ import {
   Button,
   Card,
   Checkbox,
-  cn,
   Field,
   FieldLabel,
+  FilterChip,
   Separator,
 } from "@inkade/ui/primitives";
 import { CopyIcon, SendIcon, StopIcon, UndoIcon } from "@inkade/ui/icons";
@@ -187,20 +187,16 @@ export function SidePanelAdeTab({
           {presetPrompts.map((preset) => {
             const isSelected = adePrompt.trim() === preset;
             return (
-              <Button
-                aria-pressed={isSelected}
-                className={cn(
-                  isSelected
-                    ? "border-foreground/30 bg-foreground/8 text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+              <FilterChip
+                active={isSelected}
                 key={preset}
                 onClick={() => handleApplyPreset(preset)}
+                shape="rounded"
                 size="xs"
-                variant="outline"
+                variant="neutral"
               >
-                <span>{preset}</span>
-              </Button>
+                {preset}
+              </FilterChip>
             );
           })}
         </div>
@@ -299,7 +295,8 @@ export function SidePanelAdeTab({
           <Button
             className="flex-1"
             data-testid="sidepanel-handoff-send-btn"
-            disabled={!isConfigured || adeSubmitting || (!extracted && !activeTab?.url)}
+            disabled={!isConfigured || (!extracted && !activeTab?.url)}
+            loading={adeSubmitting}
             onClick={onDispatchAde}
             size="sm"
           >

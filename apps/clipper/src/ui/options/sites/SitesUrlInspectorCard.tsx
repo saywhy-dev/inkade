@@ -1,14 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InlineCallout } from "@inkade/ui/composites";
+import { InlineCallout, SettingsDisclosure } from "@inkade/ui/composites";
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
   ExternalLinkIcon,
   GlobeIcon,
   ShieldCheckIcon,
   SiteBrandTile,
 } from "@inkade/ui/icons";
-import { Button, Card, cn, GridDisclosure, Input } from "@inkade/ui/primitives";
+import { Button, Card, cn, Input, StatusDot } from "@inkade/ui/primitives";
 import { useState, type RefObject } from "react";
 import type { UrlRuleInspectionResult } from "../../shared/site-extractor-catalog.ts";
 import { localizeBuiltinTemplateName } from "../../shared/template-display.ts";
@@ -166,12 +164,9 @@ export function SitesUrlInspectorCard({
                   {t("clipper.sitesInspectorToolbarLabel")}
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      inspection.toolbarBlocked ? "bg-warning" : "bg-success",
-                    )}
+                  <StatusDot
+                    size="sm"
+                    tone={inspection.toolbarBlocked ? "warning" : "success"}
                   />
                   <span className="truncate">
                     {inspection.toolbarBlocked
@@ -196,58 +191,46 @@ export function SitesUrlInspectorCard({
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Button
-              aria-expanded={inspectorAdvancedOpen}
-              className="w-fit gap-1.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-              data-testid="sites-inspector-advanced-toggle"
-              onClick={() => setInspectorAdvancedOpen((open) => !open)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {inspectorAdvancedOpen ? (
-                <ChevronDownIcon className="size-3.5" />
-              ) : (
-                <ChevronRightIcon className="size-3.5" />
-              )}
-              <span>{t("clipper.sitesInspectorAdvancedToggle")}</span>
-            </Button>
-            <GridDisclosure open={inspectorAdvancedOpen}>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="flex flex-col gap-1 rounded-lg border border-border/75 bg-muted/20 px-3 py-2">
-                  <span className="text-[10.5px] font-medium text-muted-foreground">
-                    {t("clipper.sitesInspectorEngineLabel")}
-                  </span>
-                  <code className="truncate font-mono text-[11px] text-foreground">
-                    {inspection.matchedSite?.extractorKey ?? GENERIC_EXTRACTOR_KEY}
-                  </code>
-                </div>
-                <div className="flex flex-col gap-1 rounded-lg border border-border/75 bg-muted/20 px-3 py-2">
-                  <span className="text-[10.5px] font-medium text-muted-foreground">
-                    {t("clipper.sitesInspectorDnrLabel")}
-                  </span>
-                  <span className="inline-flex items-start gap-1.5 text-xs font-medium text-foreground">
-                    <ShieldCheckIcon
-                      className={cn(
-                        "mt-0.5 size-3.5 shrink-0",
-                        inspection.permanentDnr
-                          ? "text-[var(--success-text)]"
-                          : "text-[var(--info-text)]",
-                      )}
-                    />
-                    <span className="break-words leading-snug">
-                      {inspection.permanentDnr
-                        ? t("clipper.sitesInspectorDnrPermanent", {
-                            cdn: inspection.permanentDnr.cdnPattern,
-                          })
-                        : t("clipper.sitesInspectorDnrDynamic")}
-                    </span>
-                  </span>
-                </div>
+          <SettingsDisclosure
+            className="border-border/60 bg-transparent"
+            onOpenChange={setInspectorAdvancedOpen}
+            open={inspectorAdvancedOpen}
+            title={t("clipper.sitesInspectorAdvancedToggle")}
+            toggleTestId="sites-inspector-advanced-toggle"
+          >
+            <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1 rounded-lg border border-border/75 bg-muted/20 px-3 py-2">
+                <span className="text-[10.5px] font-medium text-muted-foreground">
+                  {t("clipper.sitesInspectorEngineLabel")}
+                </span>
+                <code className="truncate font-mono text-[11px] text-foreground">
+                  {inspection.matchedSite?.extractorKey ?? GENERIC_EXTRACTOR_KEY}
+                </code>
               </div>
-            </GridDisclosure>
-          </div>
+              <div className="flex flex-col gap-1 rounded-lg border border-border/75 bg-muted/20 px-3 py-2">
+                <span className="text-[10.5px] font-medium text-muted-foreground">
+                  {t("clipper.sitesInspectorDnrLabel")}
+                </span>
+                <span className="inline-flex items-start gap-1.5 text-xs font-medium text-foreground">
+                  <ShieldCheckIcon
+                    className={cn(
+                      "mt-0.5 size-3.5 shrink-0",
+                      inspection.permanentDnr
+                        ? "text-[var(--success-text)]"
+                        : "text-[var(--info-text)]",
+                    )}
+                  />
+                  <span className="break-words leading-snug">
+                    {inspection.permanentDnr
+                      ? t("clipper.sitesInspectorDnrPermanent", {
+                          cdn: inspection.permanentDnr.cdnPattern,
+                        })
+                      : t("clipper.sitesInspectorDnrDynamic")}
+                  </span>
+                </span>
+              </div>
+            </div>
+          </SettingsDisclosure>
         </div>
       ) : (
         <p

@@ -13,11 +13,14 @@ import {
   DangerZone,
   EditorPopoverSurface,
   EmptyState,
+  EntityPickerPopover,
   FloatingBulkActionBar,
+  HostKindPicker,
   InlineCallout,
   KbdChordGroup,
   KeyValueGrid,
   MonoPreviewBlock,
+  SecretInput,
   SelectPopoverList,
   type SelectPopoverOption,
   SettingRow,
@@ -250,6 +253,72 @@ describe("KeyValueGrid", () => {
     expect(html).toContain("alpha");
     expect(html).toContain("beta");
     expect(html).toContain("gamma");
+  });
+
+  it("supports five-column card grids for capture previews", () => {
+    const html = renderToStaticMarkup(
+      <KeyValueGrid
+        columns={5}
+        rows={[{ label: "Space", value: "Research" }]}
+        variant="card"
+      />,
+    );
+    expect(html).toContain("lg:grid-cols-5");
+    expect(html).toContain("rounded-[var(--radius-panel)]");
+  });
+});
+
+describe("shared composites", () => {
+  it("renders EntityPickerPopover trigger and HostKindPicker select/chips variants", () => {
+    const pickerHtml = renderToStaticMarkup(
+      <EntityPickerPopover
+        onChange={() => {}}
+        options={[{ value: "a", label: "Alpha" }]}
+        trigger={<button type="button">Open picker</button>}
+        value="a"
+      />,
+    );
+    expect(pickerHtml).toContain("Open picker");
+
+    const selectHtml = renderToStaticMarkup(
+      <HostKindPicker
+        allowCustom
+        id="host-select"
+        onChange={() => {}}
+        options={[
+          { value: "any", label: "Any host", dotTone: "neutral" },
+          { value: "codex", label: "Codex", dotTone: "primary" },
+        ]}
+        value="codex"
+      />,
+    );
+    expect(selectHtml).toContain('id="host-select"');
+    expect(selectHtml).toContain("Codex");
+
+    const chipsHtml = renderToStaticMarkup(
+      <HostKindPicker
+        allowCustom
+        onChange={() => {}}
+        options={[
+          { value: "codex", label: "Codex", dataAttributes: { "data-ade-kind": "codex" } },
+          { value: "cursor", label: "Cursor", dataAttributes: { "data-ade-kind": "cursor" } },
+        ]}
+        value="codex"
+        variant="chips"
+      />,
+    );
+    expect(chipsHtml).toContain('data-ade-kind="codex"');
+    expect(chipsHtml).toContain('data-slot="filter-chip"');
+    expect(chipsHtml).toContain('aria-pressed="true"');
+  });
+
+  it("renders SecretInput with an accessible visibility toggle", () => {
+    const html = renderToStaticMarkup(
+      <SecretInput aria-label="API key" id="secret" value="abc" onChange={() => {}} />,
+    );
+    expect(html).toContain('type="password"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain("显示 / 隐藏密钥");
   });
 });
 

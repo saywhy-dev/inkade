@@ -12,7 +12,15 @@ import {
 } from "@inkade/ui/icons";
 import type { InkadeIconPackPreference } from "@inkade/ui/icons";
 import type { InkadeSkinId } from "@inkade/ui/primitives";
-import { Badge, Button, cn, GlideHighlight, ScrollArea, Skeleton } from "@inkade/ui/primitives";
+import {
+  Badge,
+  Button,
+  cn,
+  GlideHighlight,
+  ScrollArea,
+  Skeleton,
+  StatusDot,
+} from "@inkade/ui/primitives";
 import type React from "react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ClipperPageFrame, mountClipperPage } from "./shared/clipper-page-bootstrap.tsx";
@@ -255,7 +263,7 @@ function OptionsView() {
                   size="sm"
                   variant="success"
                 >
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                  <StatusDot size="xs" tone="success" />
                   <span className="truncate">{controller.connInfo.tokenName}</span>
                 </Badge>
               ) : null}
@@ -295,10 +303,11 @@ function OptionsView() {
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         {item.dirty ? (
-                          <span
+                          <StatusDot
                             aria-label={t("clipper.unsavedChangesBadge")}
-                            className="size-1.5 shrink-0 rounded-full bg-warning"
                             data-testid={`options-nav-dirty-${item.id}`}
+                            size="xs"
+                            tone="warning"
                           />
                         ) : null}
                         {item.badge ? (
@@ -326,7 +335,7 @@ function OptionsView() {
               </div>
               {controller.connInfo ? (
                 <Badge className="shrink-0" size="sm" variant="success">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+                  <StatusDot size="xs" tone="success" />
                   <span>{controller.connInfo.tokenName}</span>
                 </Badge>
               ) : null}
@@ -352,9 +361,10 @@ function OptionsView() {
                       {item.icon}
                       <span>{item.label}</span>
                       {item.dirty ? (
-                        <span
+                        <StatusDot
                           aria-label={t("clipper.unsavedChangesBadge")}
-                          className="size-1.5 shrink-0 rounded-full bg-warning"
+                          size="xs"
+                          tone="warning"
                         />
                       ) : null}
                       {item.badge ? (

@@ -20,6 +20,7 @@ export const enUSControlUi = {
     removeTagAria: "Remove tag {{tag}}",
     dismissAria: "Dismiss",
     settingsEmptyTitle: "Nothing here yet",
+    toggleSecretVisibility: "Show or hide secret",
   },
   controlUi: {
     close: "Close",

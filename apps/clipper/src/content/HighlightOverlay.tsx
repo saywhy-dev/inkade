@@ -22,6 +22,7 @@ import {
 } from "./overlay-geometry.ts";
 import { useHighlightGeometries } from "./useHighlightGeometries.ts";
 import { InkButton } from "./ui/InkButton.tsx";
+import { InkTextarea } from "./ui/InkTextarea.tsx";
 
 export interface HighlightOverlayProps {
   readonly highlights: readonly EntityCommentRecord[];
@@ -209,25 +210,14 @@ export function HighlightOverlay({
 
           <div className="ink-popover-quote">{getCommentQuote(activeGeom.highlight)}</div>
 
-          <textarea
-            className="ink-popover-textarea"
+          <InkTextarea
             onChange={(e) => setNoteDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                handleClearActive();
-                return;
-              }
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                e.stopPropagation();
-                void runOverlayMutation(() =>
-                  onUpdateHighlight(activeGeom.highlight.id, { bodyMarkdown: noteDraft }),
-                );
-              }
-            }}
+            onCancel={handleClearActive}
+            onSubmit={() =>
+              void runOverlayMutation(() =>
+                onUpdateHighlight(activeGeom.highlight.id, { bodyMarkdown: noteDraft }),
+              )
+            }
             placeholder={t("clipper.toolbarNotePlaceholder")}
             value={noteDraft}
           />

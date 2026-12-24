@@ -7,7 +7,13 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, EditorPopoverSurface, isImeReactKeyEvent, Textarea } from "@inkade/ui";
+import {
+  Button,
+  ColorSwatchPicker,
+  EditorPopoverSurface,
+  isImeReactKeyEvent,
+  Textarea,
+} from "@inkade/ui";
 import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -101,27 +107,23 @@ export function BubbleHighlightPanel({
       density="panel"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {COMMENT_COLOR_SPECS.map((spec) => (
-            <button
-              aria-label={t(spec.i18nKey)}
-              aria-pressed={color === spec.color}
-              className={cn(
-                "size-4 cursor-pointer rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/15",
-                spec.swatchClass,
-                color === spec.color && "outline-2 outline-offset-1 outline-foreground/60",
-              )}
-              key={spec.color}
-              onClick={() => {
-                onColorChange(spec.color);
-                if (submitOnColorClick) {
-                  submitNow(spec.color);
-                }
-              }}
-              type="button"
-            />
-          ))}
-        </div>
+        <ColorSwatchPicker
+          ariaLabel={t("reader.commentColorLabel")}
+          onChange={(nextColor) => {
+            onColorChange(nextColor);
+            if (submitOnColorClick) {
+              submitNow(nextColor);
+            }
+          }}
+          options={COMMENT_COLOR_SPECS.map((spec) => ({
+            value: spec.color,
+            label: t(spec.i18nKey),
+            swatchClassName: spec.swatchClass,
+            dataColor: spec.color,
+          }))}
+          size="sm"
+          value={color}
+        />
         {onClear ? (
           <Button
             aria-label={t("editor.bubbleHighlightClear")}

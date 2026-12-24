@@ -1,9 +1,8 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SpaceIcon } from "@inkade/ui";
+import { EntityPickerPopover, SpaceIcon, type EntityPickerOption } from "@inkade/ui";
 import type React from "react";
 import { useMemo } from "react";
-import { EntityPickerPopover, type EntityPickerOption } from "../EntityPickerPopover.tsx";
 import { flattenSpaceHierarchy } from "../space-hierarchy.ts";
 import {
   PICKER_NONE_VALUE,

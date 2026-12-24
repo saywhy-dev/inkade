@@ -1,3 +1,11 @@
+import {
+  READER_FONT_FAMILIES,
+  READER_MEASURES,
+  TYPESET_PRESETS,
+  type ReaderFontFamilyPref,
+  type ReaderMeasurePref,
+  type TypesetPreset,
+} from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { CloseIcon, MinusIcon, PlusIcon, RotateCcwIcon } from "./page-ui-icons.tsx";
 import {
@@ -24,6 +32,58 @@ export interface ReaderPrefsUpdate {
 }
 
 const ZEN_SHORTCUT_KEY = "Z";
+
+const FONT_FAMILY_LABEL_KEYS: Readonly<
+  Record<
+    ReaderFontFamilyPref,
+    "clipper.readerFontSans" | "clipper.readerFontSerif" | "clipper.readerFontMono"
+  >
+> = {
+  sans: "clipper.readerFontSans",
+  serif: "clipper.readerFontSerif",
+  mono: "clipper.readerFontMono",
+};
+const FONT_FAMILY_OPTIONS = READER_FONT_FAMILIES.values.map((id) => ({
+  id,
+  labelKey: FONT_FAMILY_LABEL_KEYS[id],
+}));
+
+const LINE_HEIGHT_LABEL_KEYS: Readonly<
+  Record<
+    TypesetPreset,
+    | "clipper.readerLineHeightCompact"
+    | "clipper.readerLineHeightStandard"
+    | "clipper.readerLineHeightRelaxed"
+  >
+> = {
+  compact: "clipper.readerLineHeightCompact",
+  standard: "clipper.readerLineHeightStandard",
+  relaxed: "clipper.readerLineHeightRelaxed",
+};
+const LINE_HEIGHT_OPTIONS = TYPESET_PRESETS.values.map((id) => ({
+  id,
+  labelKey: LINE_HEIGHT_LABEL_KEYS[id],
+}));
+
+const WIDTH_LABEL_KEYS: Readonly<
+  Record<
+    ClipperReaderWidth,
+    "clipper.readerWidthNarrow" | "clipper.readerWidthDefault" | "clipper.readerWidthWide"
+  >
+> = {
+  narrow: "clipper.readerWidthNarrow",
+  default: "clipper.readerWidthDefault",
+  wide: "clipper.readerWidthWide",
+};
+const WIDTH_BY_MEASURE: Readonly<Partial<Record<ReaderMeasurePref, ClipperReaderWidth>>> = {
+  [READER_MEASURES.byKey.V65ch]: "narrow",
+  [READER_MEASURES.byKey.V72ch]: "default",
+  [READER_MEASURES.byKey.V88ch]: "wide",
+};
+const WIDTH_OPTIONS = READER_MEASURES.values.flatMap((measure) => {
+  const id = WIDTH_BY_MEASURE[measure];
+  return id ? [{ id, labelKey: WIDTH_LABEL_KEYS[id] }] : [];
+});
 
 export interface ReaderPrefsPopoverProps {
   readonly open: boolean;
@@ -95,13 +155,7 @@ export function ReaderPrefsPopover({
       <div className="ink-reader-prefs-section">
         <span className="ink-reader-prefs-label">{t("clipper.readerFontFamilyLabel")}</span>
         <div className="ink-reader-seg">
-          {(
-            [
-              { id: "sans", labelKey: "clipper.readerFontSans" },
-              { id: "serif", labelKey: "clipper.readerFontSerif" },
-              { id: "mono", labelKey: "clipper.readerFontMono" },
-            ] as const
-          ).map((f) => (
+          {FONT_FAMILY_OPTIONS.map((f) => (
             <button
               aria-pressed={fontFamily === f.id}
               className={`ink-reader-seg-btn ${fontFamily === f.id ? "active" : ""}`}
@@ -145,13 +199,7 @@ export function ReaderPrefsPopover({
       <div className="ink-reader-prefs-section">
         <span className="ink-reader-prefs-label">{t("clipper.readerLineHeightLabel")}</span>
         <div className="ink-reader-seg">
-          {(
-            [
-              { id: "compact", labelKey: "clipper.readerLineHeightCompact" },
-              { id: "standard", labelKey: "clipper.readerLineHeightStandard" },
-              { id: "relaxed", labelKey: "clipper.readerLineHeightRelaxed" },
-            ] as const
-          ).map((lh) => (
+          {LINE_HEIGHT_OPTIONS.map((lh) => (
             <button
               aria-pressed={lineHeight === lh.id}
               className={`ink-reader-seg-btn ${lineHeight === lh.id ? "active" : ""}`}
@@ -169,13 +217,7 @@ export function ReaderPrefsPopover({
       <div className="ink-reader-prefs-section">
         <span className="ink-reader-prefs-label">{t("clipper.readerMeasureLabel")}</span>
         <div className="ink-reader-seg">
-          {(
-            [
-              { id: "narrow", labelKey: "clipper.readerWidthNarrow" },
-              { id: "default", labelKey: "clipper.readerWidthDefault" },
-              { id: "wide", labelKey: "clipper.readerWidthWide" },
-            ] as const
-          ).map((w) => (
+          {WIDTH_OPTIONS.map((w) => (
             <button
               aria-pressed={width === w.id}
               className={`ink-reader-seg-btn ${width === w.id ? "active" : ""}`}

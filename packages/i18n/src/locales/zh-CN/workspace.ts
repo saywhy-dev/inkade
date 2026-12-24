@@ -680,6 +680,7 @@ export const zhCNWorkspace = {
     surfaceHighlightsTab: "高亮",
     highlightsSearchPlaceholder: "搜索高亮原文、批注或文档标题…",
     highlightsCountLabel: "{{count}} 条高亮",
+    highlightsColorFilterLabel: "按高亮颜色筛选",
     highlightsEmptyTitle: "暂无符合条件的高亮与批注",
     highlightsEmptyWorkspaceTitle: "还没有高亮与批注",
     highlightsFilterEmptyDesc: "清除或调整筛选条件以查看全部高亮与批注。",
