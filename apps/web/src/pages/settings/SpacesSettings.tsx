@@ -228,10 +228,10 @@ function ArchivedSpacesGroup({
   if (archivedSpaces.length === 0) return null;
   return (
     <div
-      className="rounded-[var(--radius-panel)]"
-      data-setting-id="archive-space"
       ref={(el) => {
-        registry?.registerSettingAnchor("archive-space", el);
+        const target =
+          el?.querySelector<HTMLElement>('[data-slot="settings-disclosure"]') ?? el;
+        registry?.registerSettingAnchor("archive-space", target);
       }}
     >
       <SettingsDisclosure
@@ -242,6 +242,7 @@ function ArchivedSpacesGroup({
         }
         onOpenChange={setOpen}
         open={open}
+        settingId="archive-space"
         title={t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}
       >
       {archivedSpaces.map((space) => (
