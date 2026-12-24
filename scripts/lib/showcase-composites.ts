@@ -1,4 +1,12 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
+import {
+  buildStageSurfaceCss,
+  DEFAULT_DARK_STAGE_THEME,
+  DEFAULT_LIGHT_STAGE_THEME,
+  deriveDarkVariantPath,
+  SHOWCASE_STAGE_THEMES,
+  type ShowcaseStageThemeId,
+} from "../showcase/stage-themes.ts";
 
 export type ShowcaseSurface = "light" | "light-dimmed" | "dark" | "dark-dimmed";
 export type ShowcaseCompositeLocale = "en-US" | "zh-CN";
@@ -143,42 +151,49 @@ export async function captureMultiSkinShowcase(params: {
   readonly baseUrl: string;
   readonly heroDocId: string;
   readonly outPath: string;
+  readonly darkOutPath?: string | undefined;
+  readonly lightTheme?: ShowcaseStageThemeId | undefined;
+  readonly darkTheme?: ShowcaseStageThemeId | undefined;
   readonly locale?: ShowcaseCompositeLocale | undefined;
 }): Promise<void> {
   const { browser, baseUrl, heroDocId, outPath } = params;
   const locale = params.locale ?? "en-US";
   const isZh = locale === "zh-CN";
+  const lightThemeId = params.lightTheme ?? DEFAULT_LIGHT_STAGE_THEME;
+  const darkThemeId = params.darkTheme ?? DEFAULT_DARK_STAGE_THEME;
+  const darkOutPath = params.darkOutPath ?? deriveDarkVariantPath(outPath);
+
   const tiles = [
     {
       skin: "inkade",
       pack: "solar-linear",
       surface: "light" as const,
-      title: isZh ? "Inkade · 默认浅色" : "Inkade · Default Light",
-      badge: isZh ? "自动 · Solar Linear" : "Auto · Solar Linear",
+      title: isZh ? "Inkade · 默认浅色" : "Inkade · Light",
+      meta: "Solar Linear",
       path: `/docs/${heroDocId}`,
     },
     {
       skin: "linear",
       pack: "lucide",
       surface: "dark" as const,
-      title: isZh ? "Linear 深色 · 紧凑专业" : "Linear Dark · Compact Pro",
-      badge: isZh ? "自动 · Lucide" : "Auto · Lucide",
+      title: isZh ? "Linear · 深色紧凑" : "Linear · Dark",
+      meta: "Lucide",
       path: "/tasks?view=board",
     },
     {
       skin: "minimal",
       pack: "lucide",
       surface: "light-dimmed" as const,
-      title: isZh ? "Minimal · 平面编辑" : "Minimal · Flat Editorial",
-      badge: isZh ? "自动 · Lucide" : "Auto · Lucide",
+      title: isZh ? "Minimal · 柔纸编辑" : "Minimal · Warm Paper",
+      meta: "Lucide",
       path: "/daily",
     },
     {
       skin: "inkade",
       pack: "solar-linear",
       surface: "dark" as const,
-      title: isZh ? "Inkade 深色 · 专注工作台" : "Inkade Dark · Focused Studio",
-      badge: isZh ? "自动 · Solar Linear" : "Auto · Solar Linear",
+      title: isZh ? "Inkade · 深色工作台" : "Inkade · Dark",
+      meta: "Solar Linear",
       path: "/library?view=table",
     },
   ] as const;
@@ -210,102 +225,119 @@ export async function captureMultiSkinShowcase(params: {
     await ctx.close();
   }
 
-  const comp = await browser.newPage({
-    viewport: { width: 1440, height: 984 },
-    deviceScaleFactor: 2,
-  });
-  await comp.setContent(`
-    <!doctype html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <style>
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body {
-            width: 1440px; height: 984px;
-            background: linear-gradient(135deg, #0b1120 0%, #111827 55%, #0f172a 100%);
-            font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif;
-            color: #f8fafc;
-            padding: 18px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-          }
-          .hdr { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px; }
-          .hdr h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
-          .hdr .meta { font-size: 12px; color: #94a3b8; }
-          .grid {
-            flex: 1;
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            grid-template-rows: repeat(2, minmax(0, 1fr));
-            gap: 14px;
-            min-height: 0;
-          }
-          .tile {
-            border-radius: 12px;
-            overflow: hidden;
-            border: 1px solid rgba(255,255,255,0.14);
-            background: #0f172a;
-            display: flex;
-            flex-direction: column;
-            box-shadow: 0 12px 28px rgba(0,0,0,0.34);
-          }
-          .tile-bar {
-            height: 30px;
-            padding: 0 12px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: rgba(15,23,42,0.96);
-            border-bottom: 1px solid rgba(255,255,255,0.08);
-            font-size: 12px;
-            font-weight: 600;
-          }
-          .badge {
-            font-size: 10.5px;
-            font-weight: 500;
-            color: #93c5fd;
-            background: rgba(59,130,246,0.16);
-            padding: 2px 8px;
-            border-radius: 999px;
-          }
-          .tile-img { flex: 1; width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; min-height: 0; }
-        </style>
-      </head>
-      <body>
-        <div class="hdr">
-          <h1>${isZh ? "Inkade 多皮肤与自动图标包引擎 · 3 套纯 CSS 皮肤 × 4 套开源图标包" : "Inkade Multi-Skin &amp; Auto Icon Pack Engine · 3 Pure-CSS Skins × 4 Open-Licensed Icon Packs"}</h1>
-          <span class="meta">${isZh ? "零页面刷新 · 严格 L1 布局不变量 · 实时悬停预览" : "Zero Page Reload · Strict L1 Layout Invariants · Live Hover Preview"}</span>
-        </div>
-        <div class="grid">
-          ${captured
-            .map(
-              (c) => `
-            <div class="tile">
-              <div class="tile-bar">
-                <span>${c.title}</span>
-                <span class="badge">${c.badge}</span>
-              </div>
-              <img class="tile-img" src="data:image/png;base64,${c.b64}" />
-            </div>`,
-            )
-            .join("")}
-        </div>
-      </body>
-    </html>
-  `);
-  await comp.evaluate(async () => {
-    await Promise.all(
-      [...document.images].map((img) =>
-        img.complete ? Promise.resolve() : new Promise((resolve) => {
-          img.onload = resolve;
-        }),
-      ),
-    );
-  });
-  await comp.screenshot({ path: outPath, type: "png" });
-  await comp.close();
+  const variants: readonly { readonly themeId: ShowcaseStageThemeId; readonly targetPath: string }[] = [
+    { themeId: lightThemeId, targetPath: outPath },
+    { themeId: darkThemeId, targetPath: darkOutPath },
+  ];
+
+  for (const variant of variants) {
+    const theme = SHOWCASE_STAGE_THEMES[variant.themeId];
+    const comp = await browser.newPage({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+    });
+    await comp.setContent(`
+      <!doctype html>
+      <html lang="${locale}">
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            ${buildStageSurfaceCss(theme)}
+            body {
+              width: 1440px;
+              height: 960px;
+              padding: 36px 40px 32px;
+              display: flex;
+              flex-direction: column;
+            }
+            .grid {
+              flex: 1;
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              grid-template-rows: repeat(2, minmax(0, 1fr));
+              column-gap: 28px;
+              row-gap: 24px;
+              min-height: 0;
+            }
+            .item {
+              display: flex;
+              flex-direction: column;
+              gap: 10px;
+              min-height: 0;
+            }
+            .frame {
+              flex: 1;
+              border-radius: 12px;
+              overflow: hidden;
+              border: 1px solid ${theme.cardBorder};
+              background: ${theme.cardBg};
+              box-shadow: ${theme.cardShadow};
+              min-height: 0;
+            }
+            .tile-img {
+              width: 100%;
+              height: 100%;
+              object-fit: cover;
+              object-position: top left;
+              display: block;
+            }
+            .caption {
+              display: flex;
+              align-items: baseline;
+              justify-content: space-between;
+              padding: 0 4px;
+              line-height: 1.3;
+            }
+            .caption-title {
+              font-size: 12.5px;
+              font-weight: 500;
+              letter-spacing: -0.01em;
+              color: ${theme.labelPrimary};
+            }
+            .caption-meta {
+              font-size: 11.5px;
+              font-weight: 400;
+              color: ${theme.labelSecondary};
+            }
+          </style>
+        </head>
+        <body>
+          <div class="grid">
+            ${captured
+              .map(
+                (c) => `
+              <figure class="item">
+                <div class="frame">
+                  <img class="tile-img" src="data:image/png;base64,${c.b64}" alt="${c.title}" />
+                </div>
+                <figcaption class="caption">
+                  <span class="caption-title">${c.title}</span>
+                  <span class="caption-meta">${c.meta}</span>
+                </figcaption>
+              </figure>`,
+              )
+              .join("")}
+          </div>
+        </body>
+      </html>
+    `);
+    await comp.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        [...document.images].map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                img.onload = resolve;
+                img.onerror = resolve;
+              }),
+        ),
+      );
+    });
+    await comp.screenshot({ path: variant.targetPath, type: "png" });
+    await comp.close();
+  }
 }
 
 export async function captureIconPacksShowcase(params: {
@@ -313,13 +345,19 @@ export async function captureIconPacksShowcase(params: {
   readonly baseUrl: string;
   readonly articleId: string;
   readonly outPath: string;
+  readonly darkOutPath?: string | undefined;
+  readonly lightTheme?: ShowcaseStageThemeId | undefined;
+  readonly darkTheme?: ShowcaseStageThemeId | undefined;
   readonly locale?: ShowcaseCompositeLocale | undefined;
 }): Promise<void> {
   const { browser, baseUrl, articleId, outPath } = params;
   const locale = params.locale ?? "en-US";
   const isZh = locale === "zh-CN";
+  const lightThemeId = params.lightTheme ?? DEFAULT_LIGHT_STAGE_THEME;
+  const darkThemeId = params.darkTheme ?? DEFAULT_DARK_STAGE_THEME;
+  const darkOutPath = params.darkOutPath ?? deriveDarkVariantPath(outPath);
 
-  // 1. Left panel: exact aspect ratio match to left card (760 x 742 -> 940 x 918) so 0px is cropped
+  // 1. Left panel: clean Appearance settings crop with Lucide hover preview
   const left = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -327,8 +365,8 @@ export async function captureIconPacksShowcase(params: {
     accent: "indigo",
     shell: "flush",
     sidebarCollapsed: true,
-    width: 940,
-    height: 918,
+    width: 900,
+    height: 860,
     deviceScaleFactor: 2,
     language: locale,
   });
@@ -341,12 +379,32 @@ export async function captureIconPacksShowcase(params: {
     await settlePageVisuals(left.page, 250);
   }
   await left.page.evaluate(() => {
-    const target = document.querySelector<HTMLElement>('[data-setting-id="accent-preset"]');
-    if (target) {
-      target.scrollIntoView({ block: "start", behavior: "instant" });
-      const scroller = target.closest(".overflow-y-auto");
-      if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 16);
+    const target = document.querySelector<HTMLElement>('[data-setting-id="appearance-customize"]');
+    if (!target) return;
+    let scroller: HTMLElement | null = target.parentElement;
+    while (scroller && scroller !== document.body && scroller !== document.documentElement) {
+      const oy = getComputedStyle(scroller).overflowY;
+      if ((oy === "auto" || oy === "scroll") && scroller.scrollHeight > scroller.clientHeight + 2) {
+        break;
+      }
+      scroller = scroller.parentElement;
     }
+    const scrollEl =
+      scroller && scroller !== document.body && scroller !== document.documentElement
+        ? scroller
+        : (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+    // Add tail room inside the active scroll container so scrolling `appearance-customize` to y=24
+    // never bottoms out on maxScrollTop and slices the preceding setting row on shorter locales.
+    if (target.parentElement) {
+      target.parentElement.style.paddingBottom = "420px";
+    }
+    void scrollEl.scrollHeight;
+    const containerTop =
+      scrollEl === document.documentElement || scrollEl === document.body
+        ? 0
+        : scrollEl.getBoundingClientRect().top;
+    const targetTop = target.getBoundingClientRect().top;
+    scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + (targetTop - containerTop) - 24);
   });
   await left.page.getByTestId("icon-pack-select-trigger").waitFor({ state: "visible", timeout: 10000 });
   await left.page.getByTestId("icon-pack-select-trigger").click();
@@ -363,36 +421,44 @@ export async function captureIconPacksShowcase(params: {
       skin: "inkade",
       surface: "light" as const,
       label: "Solar Linear",
-      badge: isZh ? "默认 · Inkade" : "Default · Inkade",
-      license: "MIT / CC BY 4.0",
-      bg: "#ffffff",
+      meta: isZh ? "默认 · Inkade" : "Default · Inkade",
+      bg: "#FFFFFF",
+      darkBg: "#FFFFFF",
+      border: "rgba(0, 0, 0, 0.08)",
+      darkBorder: "rgba(255, 255, 255, 0.14)",
     },
     {
       id: "solar-duotone",
       skin: "inkade",
       surface: "light-dimmed" as const,
       label: "Solar Duotone",
-      badge: isZh ? "可选 · 双色柔和" : "Optional · Soft Duotone",
-      license: "MIT / CC BY 4.0",
-      bg: "#f8fafc",
+      meta: isZh ? "双色柔和" : "Soft Duotone",
+      bg: "#FAF8F4",
+      darkBg: "#FAF8F4",
+      border: "rgba(45, 40, 30, 0.09)",
+      darkBorder: "rgba(255, 255, 255, 0.14)",
     },
     {
       id: "lucide",
       skin: "linear",
       surface: "dark" as const,
       label: "Lucide",
-      badge: isZh ? "自动 · Linear / Minimal" : "Auto · Linear / Minimal",
-      license: "ISC",
-      bg: "#111217",
+      meta: isZh ? "自动 · Linear / Minimal" : "Auto · Linear / Minimal",
+      bg: "#141517",
+      darkBg: "#1F2126",
+      border: "rgba(255, 255, 255, 0.12)",
+      darkBorder: "rgba(255, 255, 255, 0.20)",
     },
     {
       id: "phosphor",
       skin: "minimal",
       surface: "light-dimmed" as const,
       label: "Phosphor",
-      badge: isZh ? "可选 · 几何描边" : "Optional · Geometric Stroke",
-      license: "MIT",
-      bg: "#f6f3eb",
+      meta: isZh ? "几何描边" : "Geometric Stroke",
+      bg: "#F6F3EB",
+      darkBg: "#F6F3EB",
+      border: "rgba(45, 40, 30, 0.09)",
+      darkBorder: "rgba(255, 255, 255, 0.14)",
     },
   ] as const;
 
@@ -424,7 +490,11 @@ export async function captureIconPacksShowcase(params: {
         await editBtn.click();
       }
       await page.getByTestId("document-header-more-menu").click();
-      await page.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]').filter({ hasText: /格式工具栏|Format toolbar|Toggle formatting toolbar/ }).first().click();
+      await page
+        .locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')
+        .filter({ hasText: /格式工具栏|Format toolbar|Toggle formatting toolbar/ })
+        .first()
+        .click();
     }
     await toolbar.waitFor({ state: "visible", timeout: 15000 });
     await page.evaluate(() => {
@@ -445,117 +515,179 @@ export async function captureIconPacksShowcase(params: {
     await ctx.close();
   }
 
-  const iconComp = await browser.newPage({
-    viewport: { width: 1440, height: 840 },
-    deviceScaleFactor: 2,
-  });
-  await iconComp.setContent(`
-    <!doctype html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <style>
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body {
-            width: 1440px; height: 840px;
-            background: linear-gradient(135deg, #0b1120 0%, #111827 55%, #0f172a 100%);
-            font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", sans-serif;
-            color: #f8fafc;
-            padding: 18px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-          }
-          .hdr { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px; }
-          .hdr h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
-          .hdr .meta { font-size: 12px; color: #94a3b8; }
-          .grid { flex: 1; display: grid; grid-template-columns: 760px 1fr; gap: 16px; min-height: 0; }
-          .left-card {
-            border-radius: 12px; overflow: hidden;
-            border: 1px solid rgba(255,255,255,0.14); background: #ffffff;
-            display: flex; flex-direction: column; box-shadow: 0 12px 28px rgba(0,0,0,0.35);
-          }
-          .card-bar {
-            height: 32px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
-            background: rgba(15,23,42,0.96); border-bottom: 1px solid rgba(255,255,255,0.08);
-            font-size: 12px; font-weight: 600; color: #f8fafc;
-          }
-          .pill {
-            font-size: 10.5px; font-weight: 500; color: #cbd5e1;
-            background: rgba(255,255,255,0.08); padding: 2px 8px; border-radius: 999px;
-          }
-          .left-img-wrap { flex: 1; overflow: hidden; background: #ffffff; }
-          .left-img { width: 100%; height: 100%; object-fit: contain; object-position: top left; display: block; }
-          .right-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-          .pack-row {
-            flex: 1; border-radius: 10px; overflow: hidden;
-            border: 1px solid rgba(255,255,255,0.14); background: #1e293b;
-            display: flex; flex-direction: column; box-shadow: 0 6px 16px rgba(0,0,0,0.24);
-          }
-          .pack-head {
-            height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 8px;
-            background: rgba(15,23,42,0.94); border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 12px;
-          }
-          .pack-name { font-weight: 700; color: #f8fafc; }
-          .pack-badge {
-            font-size: 10.5px; color: #93c5fd; background: rgba(59,130,246,0.16);
-            padding: 1px 7px; border-radius: 999px;
-          }
-          .pack-lic { margin-left: auto; font-size: 10px; color: #94a3b8; }
-          .pack-body {
-            flex: 1; display: flex; flex-direction: column; justify-content: center;
-            gap: 6px; padding: 8px 12px; overflow: hidden;
-          }
-          .strip-img { width: 100%; height: auto; max-height: 58px; object-fit: contain; object-position: left center; display: block; border-radius: 6px; }
-          .header-img { width: 100%; height: auto; max-height: 36px; object-fit: contain; object-position: left center; display: block; border-radius: 6px; opacity: 0.94; }
-        </style>
-      </head>
-      <body>
-        <div class="hdr">
-          <h1>${isZh ? "Inkade 可切换图标包引擎 · 4 套开源图标包 × 242 个语义图标" : "Inkade Switchable Icon Pack Engine · 4 Open-Licensed Packs × 242 Semantic Glyphs"}</h1>
-          <span class="meta">${isZh ? "按皮肤自动匹配 · 实时悬停预览 · 零首包膨胀" : "Auto Skin-Linked Defaults · Live Hover Preview · Zero Initial-Bundle Bloat"}</span>
-        </div>
-        <div class="grid">
-          <div class="left-card">
-            <div class="card-bar">
-              <span>${isZh ? "设置 → 外观 · 实时悬停预览（Lucide）" : "Settings → Appearance · Live Hover Preview (Lucide)"}</span>
-              <span class="pill">${isZh ? "14 个侧边栏图标 + 控件实时替换" : "14 Sidebar Icons + Controls Live-Swapped"}</span>
-            </div>
-            <div class="left-img-wrap">
-              <img class="left-img" src="data:image/png;base64,${settingsDropdownPng}" />
+  const variants: readonly { readonly themeId: ShowcaseStageThemeId; readonly targetPath: string }[] = [
+    { themeId: lightThemeId, targetPath: outPath },
+    { themeId: darkThemeId, targetPath: darkOutPath },
+  ];
+
+  for (const variant of variants) {
+    const theme = SHOWCASE_STAGE_THEMES[variant.themeId];
+    const iconComp = await browser.newPage({
+      viewport: { width: 1440, height: 800 },
+      deviceScaleFactor: 2,
+    });
+    await iconComp.setContent(`
+      <!doctype html>
+      <html lang="${locale}">
+        <head>
+          <meta charset="utf-8" />
+          <style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            ${buildStageSurfaceCss(theme)}
+            body {
+              width: 1440px;
+              height: 800px;
+              padding: 36px 40px 32px;
+              display: flex;
+              flex-direction: column;
+            }
+            .layout {
+              flex: 1;
+              display: grid;
+              grid-template-columns: 700px minmax(0, 1fr);
+              gap: 28px;
+              min-height: 0;
+            }
+            .left-wrap {
+              display: flex;
+              flex-direction: column;
+              gap: 10px;
+              min-height: 0;
+            }
+            .left-frame {
+              flex: 1;
+              border-radius: 12px;
+              overflow: hidden;
+              border: 1px solid ${theme.cardBorder};
+              background: #FFFFFF;
+              box-shadow: ${theme.cardShadow};
+              min-height: 0;
+            }
+            .left-img {
+              width: 100%;
+              height: 100%;
+              object-fit: cover;
+              object-position: top left;
+              display: block;
+            }
+            .caption {
+              display: flex;
+              align-items: baseline;
+              justify-content: space-between;
+              padding: 0 4px;
+              line-height: 1.3;
+            }
+            .caption-title {
+              font-size: 12.5px;
+              font-weight: 500;
+              letter-spacing: -0.01em;
+              color: ${theme.labelPrimary};
+            }
+            .caption-meta {
+              font-size: 11.5px;
+              font-weight: 400;
+              color: ${theme.labelSecondary};
+            }
+            .right-col {
+              display: flex;
+              flex-direction: column;
+              justify-content: space-between;
+              gap: 14px;
+              min-height: 0;
+            }
+            .pack-item {
+              flex: 1;
+              display: flex;
+              flex-direction: column;
+              gap: 7px;
+              min-height: 0;
+            }
+            .pack-surface {
+              flex: 1;
+              border-radius: 12px;
+              overflow: hidden;
+              border: 1px solid ${theme.cardBorder};
+              box-shadow: ${theme.cardShadow};
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              gap: 8px;
+              padding: 12px 16px;
+              min-height: 0;
+            }
+            .strip-img {
+              width: 100%;
+              height: auto;
+              max-height: 54px;
+              object-fit: contain;
+              object-position: left center;
+              display: block;
+              border-radius: 6px;
+            }
+            .header-img {
+              width: 100%;
+              height: auto;
+              max-height: 36px;
+              object-fit: contain;
+              object-position: left center;
+              display: block;
+              border-radius: 6px;
+              opacity: 0.94;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="layout">
+            <figure class="left-wrap">
+              <div class="left-frame">
+                <img class="left-img" src="data:image/png;base64,${settingsDropdownPng}" alt="Appearance settings" />
+              </div>
+              <figcaption class="caption">
+                <span class="caption-title">${isZh ? "外观设置 · 实时悬停预览" : "Appearance · Live Hover Preview"}</span>
+                <span class="caption-meta">${isZh ? "悬停：Lucide" : "Hover: Lucide"}</span>
+              </figcaption>
+            </figure>
+            <div class="right-col">
+              ${strips
+                .map((s) => {
+                  const surfaceBg = theme.tone === "dark" ? s.darkBg : s.bg;
+                  const surfaceBorder = theme.tone === "dark" ? s.darkBorder : s.border;
+                  const extraInset =
+                    theme.tone === "dark" && s.surface === "dark"
+                      ? `box-shadow: ${theme.cardShadow}, inset 0 1px 0 rgba(255, 255, 255, 0.08);`
+                      : "";
+                  return `
+                <figure class="pack-item">
+                  <div class="pack-surface" style="background:${surfaceBg}; border-color:${surfaceBorder}; ${extraInset}">
+                    <img class="strip-img" src="data:image/png;base64,${s.toolbarB64}" alt="${s.label} toolbar" />
+                    <img class="header-img" src="data:image/png;base64,${s.headerB64}" alt="${s.label} header" />
+                  </div>
+                  <figcaption class="caption">
+                    <span class="caption-title">${s.label}</span>
+                    <span class="caption-meta">${s.meta}</span>
+                  </figcaption>
+                </figure>`;
+                })
+                .join("")}
             </div>
           </div>
-          <div class="right-col">
-            ${strips
-              .map(
-                (s) => `
-              <div class="pack-row">
-                <div class="pack-head">
-                  <span class="pack-name">${s.label}</span>
-                  <span class="pack-badge">${s.badge}</span>
-                  <span class="pack-lic">${s.license}</span>
-                </div>
-                <div class="pack-body" style="background:${s.bg};">
-                  <img class="strip-img" src="data:image/png;base64,${s.toolbarB64}" />
-                  <img class="header-img" src="data:image/png;base64,${s.headerB64}" />
-                </div>
-              </div>`,
-              )
-              .join("")}
-          </div>
-        </div>
-      </body>
-    </html>
-  `);
-  await iconComp.evaluate(async () => {
-    await Promise.all(
-      [...document.images].map((img) =>
-        img.complete ? Promise.resolve() : new Promise((resolve) => {
-          img.onload = resolve;
-        }),
-      ),
-    );
-  });
-  await iconComp.screenshot({ path: outPath, type: "png" });
-  await iconComp.close();
+        </body>
+      </html>
+    `);
+    await iconComp.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        [...document.images].map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                img.onload = resolve;
+                img.onerror = resolve;
+              }),
+        ),
+      );
+    });
+    await iconComp.screenshot({ path: variant.targetPath, type: "png" });
+    await iconComp.close();
+  }
 }

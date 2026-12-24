@@ -37,6 +37,15 @@ import {
   type UiNode,
 } from "./lib/mobile-android-adb.ts";
 import { seedShowcase } from "./seed-showcase.ts";
+import {
+  buildStageSurfaceCss,
+  DEFAULT_DARK_STAGE_THEME,
+  DEFAULT_LIGHT_STAGE_THEME,
+  deriveDarkVariantPath,
+  parseShowcaseStageTheme,
+  SHOWCASE_STAGE_THEMES,
+  type ShowcaseStageThemeId,
+} from "./showcase/stage-themes.ts";
 import { assertIsolatedTestDevice } from "./verify-mobile-release.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -60,10 +69,7 @@ interface LocaleCopy {
   readonly locale: ShowcaseLocale;
   readonly outRelDir: string;
   readonly compositeRelPath: string;
-  readonly title: string;
-  readonly subtitle: string;
-  readonly footer: string;
-  readonly labels: Readonly<Record<MobileShotId, { readonly tag: string; readonly title: string }>>;
+  readonly labels: Readonly<Record<MobileShotId, string>>;
   readonly extraTasks: readonly {
     readonly title: string;
     readonly dayOffset: number;
@@ -78,15 +84,12 @@ const LOCALE_COPY: Readonly<Record<ShowcaseLocale, LocaleCopy>> = {
     locale: "en-US",
     outRelDir: "docs/assets/showcase/mobile",
     compositeRelPath: "docs/assets/showcase/mobile-showcase.png",
-    title: "Inkade Mobile · Native-First Shell × Local-First Sync V4",
-    subtitle: "Expo Router · React Native · expo-sqlite Dual-Zone Store · Bundled @inkade/editor-host",
-    footer: "Zero remote JS hot-updates (App Store 2.5.2 / 4.7.2) · Android GPU glass & iOS Liquid Glass · Local-only vault & Keychain/Keystore",
     labels: {
-      daily: { tag: "DAILY", title: "Focus & Outline Stream" },
-      tasks: { tag: "TASKS", title: "Native Task Workbench" },
-      inbox: { tag: "INBOX", title: "Clips & Swipe Triage" },
-      library: { tag: "LIBRARY", title: "Spaces, Docs & Highlights" },
-      reader: { tag: "READER", title: "Offline Editor Canvas" },
+      daily: "Daily",
+      tasks: "Tasks",
+      inbox: "Inbox",
+      library: "Library",
+      reader: "Offline Reader",
     },
     extraTasks: [
       { title: "Review Sync V4 offline queue metrics #sync", dayOffset: 0, priority: "p1", durationMin: 30 },
@@ -99,15 +102,12 @@ const LOCALE_COPY: Readonly<Record<ShowcaseLocale, LocaleCopy>> = {
     locale: "zh-CN",
     outRelDir: "docs/assets/showcase/zh-CN/mobile",
     compositeRelPath: "docs/assets/showcase/zh-CN/mobile-showcase.png",
-    title: "Inkade 移动端 · Native-First 原生壳 × 本地优先 Sync V4",
-    subtitle: "Expo Router · React Native · expo-sqlite 双区引擎 · 独立离线 @inkade/editor-host",
-    footer: "零远程 JS 热更新（App Store 2.5.2 / 4.7.2）· Android GPU 玻璃与 iOS Liquid Glass · 纯离线 local_only 库与 Keychain/Keystore",
     labels: {
-      daily: { tag: "今日", title: "焦点与大纲记录流" },
-      tasks: { tag: "任务", title: "原生任务工作台" },
-      inbox: { tag: "收件箱", title: "剪藏与左滑分拣" },
-      library: { tag: "资料库", title: "空间、文档与高亮流" },
-      reader: { tag: "阅读器", title: "离线编辑画布" },
+      daily: "今日",
+      tasks: "待办",
+      inbox: "收件箱",
+      library: "资料库",
+      reader: "离线阅读",
     },
     extraTasks: [
       { title: "复核 Sync V4 离线队列指标 #sync", dayOffset: 0, priority: "p1", durationMin: 30 },
@@ -643,198 +643,140 @@ async function captureLocaleShots(params: {
   }
 }
 
-async function composeMobileShowcase(locale: ShowcaseLocale): Promise<void> {
+async function composeMobileShowcase(
+  locale: ShowcaseLocale,
+  lightThemeId: ShowcaseStageThemeId = DEFAULT_LIGHT_STAGE_THEME,
+  darkThemeId: ShowcaseStageThemeId = DEFAULT_DARK_STAGE_THEME,
+): Promise<void> {
   const copy = LOCALE_COPY[locale];
   const srcDir = join(REPO_ROOT, copy.outRelDir);
-  const outPath = join(REPO_ROOT, copy.compositeRelPath);
+  const lightRelPath = copy.compositeRelPath;
+  const darkRelPath = deriveDarkVariantPath(lightRelPath);
 
   const tiles = SHOT_ORDER.map((shot) => {
     const file = join(srcDir, `${shot}.png`);
     if (!existsSync(file)) throw new Error(`Missing screenshot for composite: ${file}`);
     const b64 = readFileSync(file).toString("base64");
-    return { shot, ...copy.labels[shot], b64 };
+    return { shot, label: copy.labels[shot], b64 };
   });
+
+  const variants: readonly { readonly themeId: ShowcaseStageThemeId; readonly relPath: string }[] = [
+    { themeId: lightThemeId, relPath: lightRelPath },
+    { themeId: darkThemeId, relPath: darkRelPath },
+  ];
 
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 820 },
-      deviceScaleFactor: 2,
-    });
-    await page.setContent(`
-      <!doctype html>
-      <html lang="${locale}">
-        <head>
-          <meta charset="utf-8" />
-          <style>
-            * { box-sizing: border-box; margin: 0; padding: 0; }
-            body {
-              width: 1440px;
-              height: 820px;
-              background:
-                radial-gradient(960px 480px at 14% -8%, rgba(59,130,246,0.16), transparent 62%),
-                radial-gradient(840px 460px at 88% 108%, rgba(99,102,241,0.14), transparent 60%),
-                linear-gradient(135deg, #0b1120 0%, #111827 55%, #0f172a 100%);
-              font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Noto Sans SC", sans-serif;
-              color: #f8fafc;
-              padding: 28px 36px 22px;
-              display: flex;
-              flex-direction: column;
-              gap: 18px;
-              overflow: hidden;
-            }
-            .hdr {
-              display: flex;
-              align-items: baseline;
-              justify-content: space-between;
-              gap: 20px;
-              padding: 0 2px;
-            }
-            .hdr h1 {
-              font-size: 21px;
-              font-weight: 700;
-              letter-spacing: -0.02em;
-              color: #f8fafc;
-            }
-            .hdr .meta {
-              font-size: 12px;
-              font-weight: 500;
-              color: #94a3b8;
-              white-space: nowrap;
-            }
-            .stage {
-              flex: 1;
-              display: grid;
-              grid-template-columns: repeat(5, minmax(0, 1fr));
-              gap: 26px;
-              align-items: center;
-              min-height: 0;
-            }
-            .col {
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              gap: 10px;
-              min-width: 0;
-            }
-            .col-head {
-              width: 100%;
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              gap: 4px;
-            }
-            .tag {
-              font-size: 10px;
-              font-weight: 700;
-              letter-spacing: 0.08em;
-              color: #93c5fd;
-              background: rgba(59,130,246,0.16);
-              border: 1px solid rgba(147,197,253,0.22);
-              padding: 2px 9px;
-              border-radius: 999px;
-              line-height: 1.4;
-            }
-            .col-title {
-              font-size: 13px;
-              font-weight: 600;
-              color: #e2e8f0;
-              letter-spacing: -0.01em;
-              white-space: nowrap;
-            }
-            .device {
-              width: 248px;
-              height: 552px;
-              border-radius: 32px;
-              padding: 7px;
-              background: linear-gradient(160deg, rgba(255,255,255,0.22) 0%, rgba(148,163,184,0.10) 45%, rgba(15,23,42,0.92) 100%);
-              box-shadow:
-                0 26px 52px rgba(0,0,0,0.52),
-                0 4px 12px rgba(0,0,0,0.34),
-                inset 0 1px 0 rgba(255,255,255,0.24);
-              display: flex;
-            }
-            .screen {
-              flex: 1;
-              border-radius: 25px;
-              overflow: hidden;
-              background: #0b0c0e;
-              position: relative;
-            }
-            .screen img {
-              width: 100%;
-              height: 100%;
-              object-fit: cover;
-              object-position: top center;
-              display: block;
-            }
-            .footer {
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              border-top: 1px solid rgba(148,163,184,0.14);
-              padding-top: 11px;
-              font-size: 11.5px;
-              color: #94a3b8;
-            }
-            .footer-pill {
-              font-size: 10.5px;
-              font-weight: 600;
-              color: #cbd5e1;
-              background: rgba(255,255,255,0.06);
-              border: 1px solid rgba(255,255,255,0.1);
-              padding: 2px 9px;
-              border-radius: 999px;
-              white-space: nowrap;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="hdr">
-            <h1>${copy.title}</h1>
-            <span class="meta">${copy.subtitle}</span>
-          </div>
-          <div class="stage">
-            ${tiles
-              .map(
-                (tile) => `
-              <div class="col">
-                <div class="col-head">
-                  <span class="tag">${tile.tag}</span>
-                  <span class="col-title">${tile.title}</span>
-                </div>
-                <div class="device">
-                  <div class="screen">
-                    <img src="data:image/png;base64,${tile.b64}" alt="${tile.title}" />
+    for (const variant of variants) {
+      const theme = SHOWCASE_STAGE_THEMES[variant.themeId];
+      const outPath = join(REPO_ROOT, variant.relPath);
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 688 },
+        deviceScaleFactor: 2,
+      });
+      await page.setContent(`
+        <!doctype html>
+        <html lang="${locale}">
+          <head>
+            <meta charset="utf-8" />
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              ${buildStageSurfaceCss(theme)}
+              body {
+                width: 1440px;
+                height: 688px;
+                padding: 44px 44px 36px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+              }
+              .stage {
+                width: 100%;
+                display: grid;
+                grid-template-columns: repeat(5, minmax(0, 1fr));
+                gap: 28px;
+                align-items: start;
+              }
+              .col {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 16px;
+                min-width: 0;
+              }
+              .device {
+                width: 244px;
+                height: 544px;
+                border-radius: 34px;
+                padding: 7px;
+                background: ${theme.phoneBezelBg};
+                border: 1px solid ${theme.phoneOuterBorder};
+                box-shadow:
+                  ${theme.phoneShadow},
+                  inset 0 1px 0 ${theme.phoneInnerHighlight};
+                display: flex;
+              }
+              .screen {
+                flex: 1;
+                border-radius: 27px;
+                overflow: hidden;
+                background: ${theme.phoneScreenBg};
+                position: relative;
+              }
+              .screen img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                object-position: top center;
+                display: block;
+              }
+              .label {
+                font-size: 13px;
+                font-weight: 500;
+                letter-spacing: -0.01em;
+                color: ${theme.labelSecondary};
+                line-height: 1.3;
+                white-space: nowrap;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="stage">
+              ${tiles
+                .map(
+                  (tile) => `
+                <figure class="col">
+                  <div class="device">
+                    <div class="screen">
+                      <img src="data:image/png;base64,${tile.b64}" alt="${tile.label}" />
+                    </div>
                   </div>
-                </div>
-              </div>`,
-              )
-              .join("")}
-          </div>
-          <div class="footer">
-            <span>${copy.footer}</span>
-            <span class="footer-pill">Android 15 ARM64 · 1080×2400</span>
-          </div>
-        </body>
-      </html>
-    `);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all(
-        [...document.images].map((img) =>
-          img.complete
-            ? Promise.resolve()
-            : new Promise((res) => {
-                img.onload = res;
-                img.onerror = res;
-              }),
-        ),
-      );
-    });
-    mkdirSync(resolve(outPath, ".."), { recursive: true });
-    await page.screenshot({ path: outPath, type: "png" });
-    log(`composited ${copy.compositeRelPath}`);
+                  <figcaption class="label">${tile.label}</figcaption>
+                </figure>`,
+                )
+                .join("")}
+            </div>
+          </body>
+        </html>
+      `);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all(
+          [...document.images].map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((res) => {
+                  img.onload = res;
+                  img.onerror = res;
+                }),
+          ),
+        );
+      });
+      mkdirSync(resolve(outPath, ".."), { recursive: true });
+      await page.screenshot({ path: outPath, type: "png" });
+      await page.close();
+      log(`composited ${variant.relPath} (theme=${variant.themeId})`);
+    }
   } finally {
     await browser.close();
   }
@@ -848,12 +790,23 @@ async function main(): Promise<void> {
       avd: { type: "string" },
       apk: { type: "string" },
       locale: { type: "string" },
+      theme: { type: "string" },
+      "dark-theme": { type: "string" },
       "compose-only": { type: "boolean" },
       "keep-emulator": { type: "boolean" },
       "kill-emulator": { type: "boolean" },
     },
     strict: false,
   });
+
+  const lightTheme = parseShowcaseStageTheme(
+    typeof values.theme === "string" ? values.theme : undefined,
+    DEFAULT_LIGHT_STAGE_THEME,
+  );
+  const darkTheme = parseShowcaseStageTheme(
+    typeof values["dark-theme"] === "string" ? values["dark-theme"] : undefined,
+    DEFAULT_DARK_STAGE_THEME,
+  );
 
   const rawLocale = typeof values.locale === "string" ? values.locale : "both";
   let locales: readonly ShowcaseLocale[] = ["en-US", "zh-CN"];
@@ -865,7 +818,7 @@ async function main(): Promise<void> {
 
   if (values["compose-only"]) {
     for (const loc of locales) {
-      await composeMobileShowcase(loc);
+      await composeMobileShowcase(loc, lightTheme, darkTheme);
     }
     return;
   }
@@ -912,7 +865,7 @@ async function main(): Promise<void> {
     enterDemoMode(serial);
     for (const loc of locales) {
       await captureLocaleShots({ runner, serial, locale: loc, apkPath });
-      await composeMobileShowcase(loc);
+      await composeMobileShowcase(loc, lightTheme, darkTheme);
     }
   } finally {
     clearTimeout(watchdog);

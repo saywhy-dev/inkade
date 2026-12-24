@@ -26,6 +26,11 @@ import {
   settlePageVisuals,
   waitSkinAndIconsReady,
 } from "./lib/showcase-composites.ts";
+import {
+  DEFAULT_DARK_STAGE_THEME,
+  DEFAULT_LIGHT_STAGE_THEME,
+  parseShowcaseStageTheme,
+} from "./showcase/stage-themes.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const WEB_DIST_DIR = join(REPO_ROOT, "apps/web/dist");
@@ -440,9 +445,20 @@ async function main(): Promise<void> {
       only: { type: "string" },
       list: { type: "boolean" },
       locale: { type: "string" },
+      theme: { type: "string" },
+      "dark-theme": { type: "string" },
     },
     strict: false,
   });
+
+  const lightTheme = parseShowcaseStageTheme(
+    typeof values.theme === "string" ? values.theme : undefined,
+    DEFAULT_LIGHT_STAGE_THEME,
+  );
+  const darkTheme = parseShowcaseStageTheme(
+    typeof values["dark-theme"] === "string" ? values["dark-theme"] : undefined,
+    DEFAULT_DARK_STAGE_THEME,
+  );
 
   const locale: CaptureLocale = values.locale === "zh-CN" ? "zh-CN" : "en-US";
   const copy = loadShowcaseCaptureCopy(locale);
@@ -535,10 +551,26 @@ async function main(): Promise<void> {
             await captureConnectShot(browser, baseUrl, outPath, copy);
             break;
           case "multi-skin":
-            await captureMultiSkinShowcase({ browser, baseUrl, heroDocId, outPath, locale });
+            await captureMultiSkinShowcase({
+              browser,
+              baseUrl,
+              heroDocId,
+              outPath,
+              lightTheme,
+              darkTheme,
+              locale,
+            });
             break;
           case "icon-packs":
-            await captureIconPacksShowcase({ browser, baseUrl, articleId: heroDocId, outPath, locale });
+            await captureIconPacksShowcase({
+              browser,
+              baseUrl,
+              articleId: heroDocId,
+              outPath,
+              lightTheme,
+              darkTheme,
+              locale,
+            });
             break;
         }
         const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
