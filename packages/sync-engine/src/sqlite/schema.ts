@@ -440,32 +440,38 @@ function resolveReplicaOutlineNodeDocumentId(
   return null;
 }
 
+function readStringOrEmpty(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value === "string") return value;
+  return "";
+}
+
+function readFirstNonEmptyString(
+  record: Record<string, unknown>,
+  primaryKey: string,
+  fallbackKey: string,
+): string {
+  const primary = readStringOrEmpty(record, primaryKey);
+  if (primary.length > 0) return primary;
+  return readStringOrEmpty(record, fallbackKey);
+}
+
 function aggregateReplicaOutlineNodesText(
   nodesById: ReadonlyMap<string, Record<string, unknown>>,
 ): string {
   const aliveNodes = [...nodesById.entries()]
     .filter(([, data]) => !(typeof data.deletedAt === "string" && data.deletedAt.length > 0))
     .sort(([idA, a], [idB, b]) => {
-      const keyA = typeof a.orderKey === "string" ? a.orderKey : "";
-      const keyB = typeof b.orderKey === "string" ? b.orderKey : "";
+      const keyA = readStringOrEmpty(a, "orderKey");
+      const keyB = readStringOrEmpty(b, "orderKey");
       return keyA.localeCompare(keyB) || idA.localeCompare(idB);
     });
 
   const parts: string[] = [];
   let approxBytes = 0;
   for (const [, data] of aliveNodes) {
-    const content =
-      typeof data.contentText === "string" && data.contentText.length > 0
-        ? data.contentText
-        : typeof data.contentMarkdown === "string"
-          ? data.contentMarkdown
-          : "";
-    const note =
-      typeof data.noteText === "string" && data.noteText.length > 0
-        ? data.noteText
-        : typeof data.noteMarkdown === "string"
-          ? data.noteMarkdown
-          : "";
+    const content = readFirstNonEmptyString(data, "contentText", "contentMarkdown");
+    const note = readFirstNonEmptyString(data, "noteText", "noteMarkdown");
     const text = (note ? `${content}\n${note}` : content).trim();
     if (!text) continue;
     if (approxBytes >= MAX_REPLICA_OUTLINE_FTS_BYTES) break;
