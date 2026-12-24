@@ -641,26 +641,30 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     const daily = makeTestSpace({ id: asSpaceId("spc_daily"), name: "Daily", slug: "daily" });
     const inbox = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
     const navigatedSections: string[] = [];
+    const storedTokens: Array<Record<string, unknown>> = [];
 
     const client = createTestInkadeClient((input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/api/v1/tokens") && init?.method === "POST") {
         const parsed = JSON.parse(typeof init.body === "string" ? init.body : "{}") as CreateApiTokenInput;
+        const mintedToken = {
+          id: "tok_guard_1",
+          workspaceId: "ws_1",
+          name: parsed.name,
+          tokenPrefix: "ink_unconfir",
+          scope: parsed.scope,
+          lastUsedAt: null,
+          expiresAt: null,
+          revokedAt: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        };
+        storedTokens.push(mintedToken);
         return Promise.resolve(
           new Response(
             JSON.stringify({
               rawToken: "ink_unconfirmed_nav_guard_secret",
-              token: {
-                id: "tok_guard_1",
-                workspaceId: "ws_1",
-                name: parsed.name,
-                tokenPrefix: "ink_unconfir",
-                scope: parsed.scope,
-                lastUsedAt: null,
-                expiresAt: null,
-                revokedAt: null,
-                createdAt: "2026-12-01T00:00:00.000Z",
-              },
+              token: mintedToken,
             }),
             { status: 201, headers: { "content-type": "application/json" } },
           ),
@@ -693,7 +697,14 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
       if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 }));
       if (url.includes("/api/v1/wake/sessions")) return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
-      if (url.includes("/api/v1/tokens")) return Promise.resolve(new Response(JSON.stringify({ tokens: [] }), { status: 200 }));
+      if (url.includes("/api/v1/tokens")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ tokens: storedTokens }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
       if (url.includes("/api/v1/audit-batches")) return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
       return Promise.resolve(new Response(JSON.stringify({ ok: true, totalTools: 40 }), { status: 200 }));
     });
@@ -757,8 +768,15 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
         await Promise.resolve();
       });
       await waitForCondition(
+        () =>
+          view.container.querySelector('[data-setting-id="integrations-mcp"]')?.className.includes("order-2")
+            ? true
+            : null,
+        { label: "hasActiveConnections flipped to true after first token mint" },
+      );
+      await waitForCondition(
         () => harness!.document.body.querySelector('[data-testid="token-reveal-saved-confirm"]'),
-        { label: "TokenRevealDialog visible for unconfirmed secret" },
+        { label: "TokenRevealDialog stays open after hasActiveConnections flips false -> true" },
       );
 
       // 1. Clicking "Manage Tokens & Scope Rules" while unconfirmed is intercepted (does not navigate).

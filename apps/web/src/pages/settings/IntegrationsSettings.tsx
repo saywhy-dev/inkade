@@ -104,18 +104,20 @@ export function IntegrationsSettings({
   };
 
   const connectedSection = (
-    <ConnectedAgentsAndGuardrailsSection
-      bridgeSessions={s.bridgeSessions}
-      canAdminTokens={s.canAdminTokens}
-      onlineBridgeCount={s.onlineBridgeCount}
-      spaces={s.spaces}
-      verifiedWriteTokenIds={s.verifiedWriteTokenIds}
-    />
+    <div className={hasActiveConnections ? "order-1" : "order-2"}>
+      <ConnectedAgentsAndGuardrailsSection
+        bridgeSessions={s.bridgeSessions}
+        canAdminTokens={s.canAdminTokens}
+        onlineBridgeCount={s.onlineBridgeCount}
+        spaces={s.spaces}
+        verifiedWriteTokenIds={s.verifiedWriteTokenIds}
+      />
+    </div>
   );
 
   const presetSection = (
     <div
-      className="rounded-[var(--radius-panel)]"
+      className={`rounded-[var(--radius-panel)] ${hasActiveConnections ? "order-2" : "order-1"}`}
       data-setting-id="integrations-mcp"
       ref={(el) => registry?.registerSettingAnchor("integrations-mcp", el)}
     >
@@ -171,17 +173,10 @@ export function IntegrationsSettings({
         </Button>
       </div>
 
-      {hasActiveConnections ? (
-        <>
-          {connectedSection}
-          {presetSection}
-        </>
-      ) : (
-        <>
-          {presetSection}
-          {connectedSection}
-        </>
-      )}
+      <div className="flex flex-col gap-6">
+        {presetSection}
+        {connectedSection}
+      </div>
 
       <div
         className="rounded-[var(--radius-panel)]"
