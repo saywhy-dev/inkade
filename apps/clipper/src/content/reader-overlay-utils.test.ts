@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { makeSampleArticle } from "../test-helpers/fixtures.ts";
-import { printSanitizedReaderArticle } from "./ReaderOverlayUtils.ts";
+import { printSanitizedReaderArticle, shouldShowReaderDeck } from "./ReaderOverlayUtils.ts";
 
 describe("ReaderOverlayUtils printSanitizedReaderArticle metadata escaping", () => {
   let dom: JSDOM;
@@ -58,5 +58,41 @@ describe("ReaderOverlayUtils printSanitizedReaderArticle metadata escaping", () 
     expect(doc?.body.innerHTML).toContain("&lt;img src=x onerror=alert(2)&gt;");
     expect(doc?.body.innerHTML).toContain("&lt;/div&gt;&lt;script&gt;alert(3)&lt;/script&gt;");
     expect(doc?.querySelector("h1")?.textContent).toContain("<script>");
+  });
+
+  test("suppresses reader deck when meta description duplicates the opening paragraph (EN & ZH)", () => {
+    const duplicateEn = makeSampleArticle({
+      title: "Web Locks API",
+      markdown:
+        "The **Web Locks API** allows scripts running in one tab or worker to asynchronously acquire a lock, hold it while work is performed, then release it.",
+      meta: {
+        domain: "developer.mozilla.org",
+        description:
+          "The Web Locks API allows scripts running in one tab or worker to asynchronously acquire a lock, hold it while work is performed, then release it.",
+      },
+    });
+    expect(shouldShowReaderDeck(duplicateEn)).toBe(false);
+
+    const duplicateZh = makeSampleArticle({
+      title: "Web Locks API",
+      markdown:
+        "**Web Locks API** 允许在一个标签页或 worker 中运行的脚本异步获取锁，在执行工作时持有锁，最后释放锁。",
+      meta: {
+        domain: "developer.mozilla.org",
+        description:
+          "Web Locks API 允许在一个标签页或 worker 中运行的脚本异步获取锁，在执行工作时持有锁，最后释放锁。",
+      },
+    });
+    expect(shouldShowReaderDeck(duplicateZh)).toBe(false);
+
+    const distinctDeck = makeSampleArticle({
+      title: "Local-First Sync",
+      markdown: "Every replica maintains a separate durable outbox table for pending writes.",
+      meta: {
+        domain: "example.com",
+        description: "Architectural overview of dual-zone offline reconciliation.",
+      },
+    });
+    expect(shouldShowReaderDeck(distinctDeck)).toBe(true);
   });
 });

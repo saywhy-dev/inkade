@@ -24,6 +24,7 @@ import { useRef } from "react";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
 
@@ -229,7 +230,7 @@ function SidePanelActiveSourceCard({
             </span>
             {matchedTemplateName ? (
               <Badge className="shrink-0" size="sm" variant="secondary">
-                {matchedTemplateName}
+                {localizeBuiltinTemplateName(matchedTemplateName, t)}
               </Badge>
             ) : null}
           </div>

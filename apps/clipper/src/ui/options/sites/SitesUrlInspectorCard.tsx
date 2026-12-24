@@ -11,6 +11,7 @@ import {
 import { Button, Card, cn, GridDisclosure, Input } from "@inkade/ui/primitives";
 import { useState, type RefObject } from "react";
 import type { UrlRuleInspectionResult } from "../../shared/site-extractor-catalog.ts";
+import { localizeBuiltinTemplateName } from "../../shared/template-display.ts";
 import { GENERIC_EXTRACTOR_KEY, resolveSiteDisplayName } from "./sites-section-meta.ts";
 
 export interface SitesUrlInspectorCardProps {
@@ -41,10 +42,11 @@ export function SitesUrlInspectorCard({
 
   let templateLabel = "—";
   if (inspection.matchedTemplate) {
+    const localizedName = localizeBuiltinTemplateName(inspection.matchedTemplate.name, t);
     templateLabel = inspection.templateAutoMatched
-      ? inspection.matchedTemplate.name
+      ? localizedName
       : t("clipper.sitesInspectorTemplateFallback", {
-          name: inspection.matchedTemplate.name,
+          name: localizedName,
         });
   }
 

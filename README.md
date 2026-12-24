@@ -26,6 +26,8 @@
   &nbsp;·&nbsp;
   <a href="#mobile-app">Mobile</a>
   &nbsp;·&nbsp;
+  <a href="#web-clipper">Clipper</a>
+  &nbsp;·&nbsp;
   <a href="#security-and-offline-sync">Security &amp; Sync</a>
   &nbsp;·&nbsp;
   <a href="#mcp-and-integrations">MCP</a>
@@ -228,6 +230,40 @@ The mobile app is built with Expo 58 and React Native 0.88 (Fabric), sharing the
 
 ---
 
+<a id="web-clipper"></a>
+
+## Web clipper (`apps/clipper`)
+
+The browser extension targets Manifest V3 on Chrome, Edge, and Firefox under the MIT license.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/showcase/clipper-showcase-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/showcase/clipper-showcase.png" />
+  <img alt="Inkade Web Clipper in Chromium: one-key clip popup, W3C web highlights with floating selection toolbar, Shadow DOM Reader view with highlights rail, and Companion Side Panel" src="./docs/assets/showcase/clipper-showcase.png" width="100%" />
+</picture>
+
+- **One-key popup and site adapters.** Extracts clean Markdown directly from the browser DOM using `defuddle` and 8 site adapters, applies Liquid templates, and mirrors images into workspace attachments in the background.
+- **W3C web highlights and floating toolbar.** Renders persistent multi-color highlights inside an isolated `#inkade-clipper-root` Shadow DOM without touching host stylesheets, paired with a floating selection bar for notes and clips.
+- **Shadow DOM Reader view.** Switches any article into a clean reading view (`Light`, `Sepia`, `Dimmed`, or `Dark`) with a collapsible rail for the table of contents and synced highlights.
+- **Companion Side Panel and offline queue.** Shows clip status, synced page highlights, Knowledge Recall hits, and agent handoff beside the active tab. Failed writes stay queued locally until reconnected.
+
+<details>
+<summary>Inspect individual 2880×1780 Retina Google Chrome captures</summary>
+<br />
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/clipper/popup.png"><img src="./docs/assets/showcase/clipper/popup.png" width="100%" alt="One-key clip popup" /></a><br /><sub>Clip popup</sub></td>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/clipper/highlights.png"><img src="./docs/assets/showcase/clipper/highlights.png" width="100%" alt="W3C web highlights and floating toolbar" /></a><br /><sub>W3C highlights</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/clipper/reader.png"><img src="./docs/assets/showcase/clipper/reader.png" width="100%" alt="Shadow DOM Reader view with highlights rail" /></a><br /><sub>Reader view</sub></td>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/clipper/sidepanel.png"><img src="./docs/assets/showcase/clipper/sidepanel.png" width="100%" alt="Companion Side Panel beside highlighted article" /></a><br /><sub>Side Panel</sub></td>
+  </tr>
+</table>
+</details>
+
+---
+
 <a id="security-and-offline-sync"></a>
 
 ## Security and offline sync
@@ -364,6 +400,7 @@ To regenerate README screenshots with custom stage presets (`warm-paper`, `pure-
 bun run build:web
 bun run capture:showcase -- --theme warm-paper --dark-theme pure-graphite
 bun run capture:mobile-showcase -- --compose-only --locale both
+bun run capture:clipper-showcase -- --locale both          # requires cua-driver + Google Chrome; add --compose-only to re-theme existing PNGs
 ```
 
 ### Documentation

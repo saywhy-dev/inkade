@@ -26,6 +26,8 @@
   &nbsp;·&nbsp;
   <a href="#移动端应用">移动端</a>
   &nbsp;·&nbsp;
+  <a href="#网页剪藏扩展">剪藏</a>
+  &nbsp;·&nbsp;
   <a href="#安全边界与离线同步">安全</a>
   &nbsp;·&nbsp;
   <a href="#mcp-与开放集成">MCP</a>
@@ -228,6 +230,40 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
 
 ---
 
+<a id="网页剪藏扩展"></a>
+
+## 网页剪藏扩展（`apps/clipper`）
+
+纯 MIT 协议的 Manifest V3 浏览器扩展，支持 Chrome、Edge 与 Firefox。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/showcase/zh-CN/clipper-showcase-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/showcase/zh-CN/clipper-showcase.png" />
+  <img alt="Inkade 网页剪藏扩展 Chromium 实拍：一键剪藏弹窗、W3C 网页高亮与划词浮条、Shadow DOM 沉浸阅读视图与伴随侧边栏" src="./docs/assets/showcase/zh-CN/clipper-showcase.png" width="100%" />
+</picture>
+
+- **一键弹窗与站点适配。** 在浏览器 DOM 内通过 `defuddle` 与 8 套站点适配器提取干净 Markdown，套用 Liquid 模板，并在后台防盗链镜像图片为工作区附件。
+- **W3C 网页高亮与划词浮条。** 在隔离的 `#inkade-clipper-root` Shadow DOM 内回显持久化多色高亮，不污染宿主样式；划词即可弹出浮条记批注或剪藏片段。
+- **Shadow DOM 沉浸阅读视图。** 一键切换无干扰阅读排版（浅色、暖纸、柔灰、深色），配合可折叠侧轨浏览目录与本页已同步高亮。
+- **伴随侧边栏与离线队列。** 在原网页旁查看入库状态、批注与知识回忆，并派发给外部编程工具；断网或令牌失效时暂存本地待传队列，重连后继续同步。
+
+<details>
+<summary>展开查看 4 张 2880×1780 Retina Google Chrome 实拍原图</summary>
+<br />
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/zh-CN/clipper/popup.png"><img src="./docs/assets/showcase/zh-CN/clipper/popup.png" width="100%" alt="一键剪藏弹窗" /></a><br /><sub>剪藏弹窗</sub></td>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/zh-CN/clipper/highlights.png"><img src="./docs/assets/showcase/zh-CN/clipper/highlights.png" width="100%" alt="网页 W3C 高亮与划词浮条" /></a><br /><sub>W3C 高亮</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/zh-CN/clipper/reader.png"><img src="./docs/assets/showcase/zh-CN/clipper/reader.png" width="100%" alt="Shadow DOM 沉浸阅读视图与高亮侧轨" /></a><br /><sub>阅读视图</sub></td>
+    <td width="50%" align="center"><a href="./docs/assets/showcase/zh-CN/clipper/sidepanel.png"><img src="./docs/assets/showcase/zh-CN/clipper/sidepanel.png" width="100%" alt="伴随侧边栏与网页同步高亮" /></a><br /><sub>伴随侧边栏</sub></td>
+  </tr>
+</table>
+</details>
+
+---
+
 <a id="安全边界与离线同步"></a>
 
 ## 安全边界与离线同步
@@ -364,6 +400,7 @@ bun run test:e2e              # Playwright 端到端测试（Web、扩展与无�
 bun run build:web
 bun run capture:showcase -- --theme warm-paper --dark-theme pure-graphite
 bun run capture:mobile-showcase -- --compose-only --locale both
+bun run capture:clipper-showcase -- --locale both          # 依赖本地 cua-driver 与 Google Chrome；加 --compose-only 仅重合成主题
 ```
 
 ### 详细文档

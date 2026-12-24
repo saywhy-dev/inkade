@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
-import { initInkadeI18n } from "@inkade/i18n";
+import { initInkadeI18n, t } from "@inkade/i18n";
+import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import { JSDOM } from "jsdom";
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { makeSampleArticle } from "../../test-helpers/fixtures.ts";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
+import { derivePopupClipViewModel } from "./derivePopupClipViewModel.ts";
 import { PopupClipForm } from "./PopupClipForm.tsx";
 
 const SAMPLE_ARTICLE = makeSampleArticle();
@@ -356,5 +359,46 @@ describe("@inkade/clipper PopupClipForm 1-key default state", () => {
     const confirmBtn = env.container.querySelector<HTMLButtonElement>("#clip-update-submit")!;
     act(() => confirmBtn.click());
     expect(actions).toEqual(["update-meta", "update-body"]);
+  });
+
+  test("localizes built-in template display names and singular image counts in en-US", () => {
+    initInkadeI18n("en-US");
+    expect(localizeBuiltinTemplateName("通用网页文章", t)).toBe("General Web Article");
+    expect(localizeBuiltinTemplateName("Custom Team Template", t)).toBe("Custom Team Template");
+
+    const singleImgVm = derivePopupClipViewModel(
+      {
+        clipMode: "client-dom",
+        extracted: { ...SAMPLE_ARTICLE, imageUrls: ["https://example.com/diagram.png"] },
+        templates: BUILTIN_CLIPPER_TEMPLATES,
+        selectedTemplateId: "tpl_default_article",
+        autoMatchedTemplateId: "tpl_default_article",
+        mirrorImages: true,
+        saveSnapshot: true,
+        appendToDaily: false,
+      },
+      t,
+    );
+    expect(singleImgVm.selectedTemplateLabel).toBe("General Web Article (auto-matched)");
+    expect(singleImgVm.metaSummary).toContain("1 image");
+    expect(singleImgVm.metaSummary).not.toContain("1 images");
+
+    const multiImgVm = derivePopupClipViewModel(
+      {
+        clipMode: "client-dom",
+        extracted: {
+          ...SAMPLE_ARTICLE,
+          imageUrls: ["https://example.com/a.png", "https://example.com/b.png"],
+        },
+        templates: BUILTIN_CLIPPER_TEMPLATES,
+        selectedTemplateId: "tpl_default_article",
+        autoMatchedTemplateId: "",
+        mirrorImages: true,
+        saveSnapshot: true,
+        appendToDaily: false,
+      },
+      t,
+    );
+    expect(multiImgVm.metaSummary).toContain("2 images");
   });
 });

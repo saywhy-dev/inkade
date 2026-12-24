@@ -6,6 +6,7 @@ import {
   formatPublishedDate,
   resolveFaviconUrl,
   shouldShowAuthor,
+  shouldShowReaderDeck,
 } from "./ReaderOverlayUtils.ts";
 
 export interface ReaderOverlayHeroProps {
@@ -57,7 +58,7 @@ export function ReaderOverlayHero({
 
       <h1 className="ink-reader-hero-title">{article.title}</h1>
 
-      {article.meta.description && article.meta.description.trim() !== article.title.trim() ? (
+      {shouldShowReaderDeck(article) ? (
         <p className="ink-reader-deck">{article.meta.description}</p>
       ) : null}
     </div>

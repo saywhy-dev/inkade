@@ -3,6 +3,7 @@ import type { ClipperTemplate } from "@inkade/core";
 import { findCatalogOption, CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { ClipperTranslateFn } from "../shared/clipper-ui-helpers.ts";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 
 const GENERIC_EXTRACTORS = new Set(["defuddle", "defuddle-full", "readability", "fallback", "dom"]);
 
@@ -38,9 +39,10 @@ export function derivePopupClipViewModel(
   );
   let selectedTemplateLabel = "";
   if (selectedTemplate) {
+    const localizedName = localizeBuiltinTemplateName(selectedTemplate.name, t);
     selectedTemplateLabel = isAutoMatchedTemplate
-      ? t("clipper.templateAutoMatched", { name: selectedTemplate.name })
-      : selectedTemplate.name;
+      ? t("clipper.templateAutoMatched", { name: localizedName })
+      : localizedName;
   }
 
   const normalizedExtractor = input.extracted.extractor.trim().toLowerCase();
@@ -69,7 +71,12 @@ export function derivePopupClipViewModel(
     wordCount !== undefined ? t("clipper.wordCountMeta", { count: wordCount }) : null,
     readMinutes !== null ? t("clipper.popupMetaReadMinutes", { minutes: readMinutes }) : null,
     input.extracted.imageUrls.length > 0
-      ? t("clipper.imageCountMeta", { count: input.extracted.imageUrls.length })
+      ? t(
+          input.extracted.imageUrls.length === 1
+            ? "clipper.imageCountMetaSingle"
+            : "clipper.imageCountMeta",
+          { count: input.extracted.imageUrls.length },
+        )
       : null,
   ].filter(Boolean);
 

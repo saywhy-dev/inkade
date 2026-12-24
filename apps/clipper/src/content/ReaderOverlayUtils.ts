@@ -78,6 +78,21 @@ export function shouldShowAuthor(authorLabel: string, siteLabel: string): boolea
   );
 }
 
+export function shouldShowReaderDeck(article: ExtractedArticle): boolean {
+  const descNorm = normalizeHeadingCompare(article.meta.description ?? "");
+  if (!descNorm) return false;
+  const titleNorm = normalizeHeadingCompare(article.title);
+  if (descNorm === titleNorm) return false;
+  const bodyNorm = normalizeHeadingCompare(
+    (article.markdown || article.cleanHtml.replace(/<[^>]+>/g, " ")).slice(0, 2400),
+  );
+  if (!bodyNorm) return true;
+  if (bodyNorm.includes(descNorm)) return false;
+  const probeLen = Math.min(descNorm.length, 48);
+  if (probeLen >= 18 && bodyNorm.includes(descNorm.slice(0, probeLen))) return false;
+  return true;
+}
+
 export function resolveFaviconUrl(article: ExtractedArticle, faviconBroken: boolean): string | null {
   if (!article || faviconBroken) return null;
   const explicitFavicon = article.meta.favicon?.trim();

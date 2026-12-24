@@ -205,15 +205,15 @@ export function PopupNoticeCards({
       {canGrantHostPerm ? (
         <InlineCallout
           actions={
-            <Button onClick={onGrantHostPerm} size="xs" variant="outline">
+            <Button className="shrink-0" onClick={onGrantHostPerm} size="xs" variant="outline">
               <ShieldCheckIcon className="size-3" />
-              <span>{t("clipper.requestHostPermBtn")}</span>
+              <span>{t("clipper.requestHostPermAction")}</span>
             </Button>
           }
-          className="px-2.5 py-2"
+          className="items-center px-2.5 py-2"
           tone="warning"
         >
-          <span className="truncate text-[11.5px]">{t("clipper.requestHostPermBtn")}</span>
+          <span className="block truncate text-[11.5px]">{t("clipper.requestHostPermBtn")}</span>
         </InlineCallout>
       ) : null}
 
