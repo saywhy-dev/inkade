@@ -1416,6 +1416,15 @@ export const enUSWorkspace = {
     emptyTitle: "No graph nodes match your filters",
     emptyDesc:
       "Try clearing space, type, or isolation filters, or link notes with [[Wikilinks]].",
+    emptyWorkspaceTitle: "No notes to graph yet",
+    emptyWorkspaceDesc:
+      "Create your first note and connect ideas with [[Wikilinks]] to build your graph.",
+    emptyIsolatedDesc:
+      "Only isolated notes exist right now. Turn on Show Isolated to display them.",
+    showIsolatedAction: "Show isolated notes",
+    createNoteAction: "New note",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
     loading: "Rendering WebGL graph…",
     errorLoad: "Failed to load workspace graph",
     previewClose: "Close preview",
@@ -1668,6 +1677,7 @@ export const enUSWorkspace = {
   projects: {
     title: "Projects",
     newProject: "New Project",
+    newTaskCta: "New task",
     createTitle: "Create Project",
     createDesc: "Group milestones, tasks, PRD documents, and owner-attested guidance memory.",
     nameLabel: "Project name",

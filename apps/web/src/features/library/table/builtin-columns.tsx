@@ -187,15 +187,38 @@ function AdeTableCell({ row, table }: CellContext<DocumentSummary, unknown>): Re
   );
 }
 
+function formatUpdatedAtDisplay(iso: string, locale: InkadeLocale): string {
+  const relative = formatRelativeTime(iso, { locale });
+  const parsedMs = Date.parse(iso);
+  if (!Number.isFinite(parsedMs)) return relative;
+  const nowMs = Date.now();
+  const diffMs = Math.max(0, nowMs - parsedMs);
+  if (diffMs < 60 * 60_000) return relative;
+  const parsedDate = new Date(parsedMs);
+  const nowDate = new Date(nowMs);
+  const isSameLocalDay =
+    parsedDate.getFullYear() === nowDate.getFullYear() &&
+    parsedDate.getMonth() === nowDate.getMonth() &&
+    parsedDate.getDate() === nowDate.getDate();
+  if (isSameLocalDay) {
+    return `${relative} · ${formatTimestamp(iso, { variant: "hm", locale })}`;
+  }
+  const diffDays = diffMs / (24 * 60 * 60_000);
+  if (diffDays < 14) {
+    return `${relative} · ${formatTimestamp(iso, { variant: "local-short", locale })}`;
+  }
+  return formatTimestamp(iso, { variant: "local-short", locale });
+}
+
 function UpdatedAtTableCell({ row, table }: CellContext<DocumentSummary, unknown>): React.ReactElement | null {
   const meta = readLibraryTableMeta(table.options.meta);
   if (!meta) return null;
   return (
     <span
       className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums"
-      title={row.original.updatedAt}
+      title={formatTimestamp(row.original.updatedAt, { variant: "local-full", locale: meta.locale })}
     >
-      {formatRelativeTime(row.original.updatedAt, { locale: meta.locale })}
+      {formatUpdatedAtDisplay(row.original.updatedAt, meta.locale)}
     </span>
   );
 }
@@ -325,7 +348,7 @@ export function buildTrailingColumns({
     {
       id: BUILTIN_COLUMN_IDS.updatedAt,
       accessorKey: "updatedAt",
-      size: 96,
+      size: 140,
       enableGrouping: false,
       header: t("library.colUpdated"),
       cell: UpdatedAtTableCell,

@@ -54,7 +54,12 @@ export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState
           </MenuItem>
         )}
         {!isReadOnly && dailyDoc && (
-          <MenuItem onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}>
+          <MenuItem
+            disabled={toggleReviewedMutation.isPending}
+            onClick={() => {
+              if (!toggleReviewedMutation.isPending) toggleReviewedMutation.mutate(!reviewedAt);
+            }}
+          >
             {reviewedAt ? (
               <CheckCircleIcon className="text-success-text" />
             ) : (

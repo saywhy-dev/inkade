@@ -96,4 +96,54 @@ describe("graph-layout & theme palette resolution", () => {
       }
     }
   });
+
+  it("centers 2-6 node low-data graphs near origin without scattering to stage corners", () => {
+    const palette = resolveGraphThemePalette("light", "default", "light", null);
+    const spaceA = asSpaceId("spc_alpha");
+    const spaceColorMap = new Map<SpaceId, string>([[spaceA, "#123456"]]);
+
+    const pairNodes: WorkspaceGraphNode[] = [
+      { id: asDocumentId("doc_p1"), entityType: "document", slug: "p1", title: "Note A", kind: "article", spaceId: spaceA, degree: 0, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_p2"), entityType: "document", slug: "p2", title: "Note B", kind: "article", spaceId: spaceA, degree: 0, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+    ];
+    const pairGraph = buildGraphologyInstance(pairNodes, [], palette, spaceColorMap);
+    const pCoords: Array<{ x: number; y: number }> = [];
+    pairGraph.forEachNode((_key, attrs) => {
+      expect(Number.isFinite(attrs.x)).toBe(true);
+      expect(Number.isFinite(attrs.y)).toBe(true);
+      pCoords.push({ x: attrs.x, y: attrs.y });
+    });
+    const pairMeanX = (pCoords[0]!.x + pCoords[1]!.x) / 2;
+    const pairMeanY = (pCoords[0]!.y + pCoords[1]!.y) / 2;
+    expect(Math.abs(pairMeanX)).toBeLessThan(1e-6);
+    expect(Math.abs(pairMeanY)).toBeLessThan(1e-6);
+    expect(Math.abs(pCoords[1]!.x - pCoords[0]!.x)).toBeLessThan(400);
+
+    const fourNodes: WorkspaceGraphNode[] = Array.from({ length: 4 }, (_, idx) => ({
+      id: asDocumentId(`doc_q${idx + 1}`),
+      entityType: "document",
+      slug: `q${idx + 1}`,
+      title: `Compact Node ${idx + 1}`,
+      kind: "article",
+      spaceId: spaceA,
+      degree: 0,
+      tags: [],
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    }));
+    const fourGraph = buildGraphologyInstance(fourNodes, [], palette, spaceColorMap);
+    const qCoords: Array<{ x: number; y: number }> = [];
+    fourGraph.forEachNode((_key, attrs) => {
+      expect(Number.isFinite(attrs.x)).toBe(true);
+      expect(Number.isFinite(attrs.y)).toBe(true);
+      qCoords.push({ x: attrs.x, y: attrs.y });
+    });
+    const meanX = qCoords.reduce((acc, c) => acc + c.x, 0) / qCoords.length;
+    const meanY = qCoords.reduce((acc, c) => acc + c.y, 0) / qCoords.length;
+    const spanX = Math.max(...qCoords.map((c) => c.x)) - Math.min(...qCoords.map((c) => c.x));
+    const spanY = Math.max(...qCoords.map((c) => c.y)) - Math.min(...qCoords.map((c) => c.y));
+    expect(Math.abs(meanX)).toBeLessThan(1e-6);
+    expect(Math.abs(meanY)).toBeLessThan(1e-6);
+    expect(spanX).toBeLessThan(650);
+    expect(spanY).toBeLessThan(500);
+  });
 });

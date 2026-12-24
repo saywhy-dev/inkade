@@ -591,4 +591,140 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
       await handle.unmount();
     }
   });
+
+  it("renders zoom buttons, visible narrow tag filter, clear-filters xs alignment, Escape drawer close, safe fallbacks, and GraphListView empty CTAs (W5-05)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const h = harness;
+    const queryClient = createTestQueryClient();
+    const space = makeTestSpace({ id: asSpaceId("spc_res"), name: "Research" });
+    let zoomInCount = 0;
+    let zoomOutCount = 0;
+    let drawerClosed = 0;
+    let clearedCount = 0;
+    let shownIsolated = 0;
+
+    const handle = await renderWithApp(
+      <GraphToolbar
+        availableTags={[]}
+        edgeCount={0}
+        includeIsolated
+        includeSemantic={false}
+        kindFilter={null}
+        nodeCount={0}
+        onClearFilters={() => { clearedCount += 1; }}
+        onIncludeIsolatedChange={() => {}}
+        onIncludeSemanticChange={() => {}}
+        onKindFilterChange={() => {}}
+        onResetCamera={() => {}}
+        onRunLayout={() => {}}
+        onSearchQueryChange={() => {}}
+        onSpaceFilterChange={() => {}}
+        onTagFilterChange={() => {}}
+        onToggleScopeExpanded={() => {}}
+        onZoomIn={() => { zoomInCount += 1; }}
+        onZoomOut={() => { zoomOutCount += 1; }}
+        scope={resolveGraphScope({ nodes: [], edges: [], expanded: false })}
+        scopeExpanded={false}
+        searchQuery=""
+        spaceFilter={null}
+        spaces={[space]}
+        tagFilter="orphan-url-tag"
+      />,
+      { container: h.container, queryClient },
+    );
+
+    try {
+      const zoomInBtn = h.container.querySelector<HTMLButtonElement>('[data-testid="graph-zoom-in"]');
+      const zoomOutBtn = h.container.querySelector<HTMLButtonElement>('[data-testid="graph-zoom-out"]');
+      expect(zoomInBtn?.getAttribute("aria-label")).toBe("Zoom in");
+      expect(zoomOutBtn?.getAttribute("aria-label")).toBe("Zoom out");
+      expect(zoomInBtn?.getAttribute("data-inkade-size")).toBe("icon-xs");
+      act(() => {
+        zoomInBtn?.click();
+        zoomOutBtn?.click();
+      });
+      expect(zoomInCount).toBe(1);
+      expect(zoomOutCount).toBe(1);
+
+      const tagSelect = h.container.querySelector('[data-testid="graph-filter-tag"]');
+      expect(tagSelect).not.toBeNull();
+      expect(tagSelect?.className).not.toContain("hidden");
+      expect(tagSelect?.textContent).toContain("#orphan-url-tag");
+
+      const clearBtn = h.container.querySelector('[data-testid="graph-clear-filters"]');
+      expect(clearBtn?.getAttribute("data-inkade-size")).toBe("xs");
+      expect(clearBtn?.className).toContain("sm:h-7");
+
+      // GraphNodeDrawer Escape close + untitled semantic fallback + unknownSpace fallback + z-index above legend
+      const selected = { ...makeNode("doc_esc", "spc_missing"), title: "   " };
+      const untitledSem = { ...makeNode("doc_sem_blank", "spc_missing"), title: "" };
+      await handle.rerender(
+        <GraphNodeDrawer
+          directNeighbors={[]}
+          excerpt={null}
+          excerptPending={false}
+          kindLabels={{ article: "Article", outline: "Outline", clip: "Clip" }}
+          linkPending={false}
+          onClose={() => { drawerClosed += 1; }}
+          onLinkSemantic={() => {}}
+          onOpenPrimary={() => {}}
+          onOpenSplit={() => {}}
+          onSelectNode={() => {}}
+          selectedNode={selected}
+          semanticNeighbors={[{ node: untitledSem, weight: 0.8, direction: "out" }]}
+          spaceNameMap={new Map()}
+        />,
+      );
+      const drawer = h.container.querySelector('[data-slot="graph-node-drawer"]');
+      expect(drawer?.className).toContain("sm:bottom-3");
+      expect(drawer?.className).toContain("z-[calc(var(--z-graph-legend)+1)]");
+      expect(drawer?.textContent).toContain("Unknown space");
+      expect(drawer?.textContent).not.toContain("spc_missing");
+      expect(drawer?.textContent).toContain("Untitled");
+      act(() => {
+        h.window.dispatchEvent(new h.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(drawerClosed).toBe(1);
+
+      // GraphListView empty CTAs distinguish filter empty vs isolated hidden
+      await handle.rerender(
+        <GraphListView
+          edges={[]}
+          hasActiveFilters
+          includeIsolated
+          nodes={[]}
+          onClearFilters={() => { clearedCount += 1; }}
+          onOpenPrimary={() => {}}
+          onSelectNode={() => {}}
+          selectedNodeId={null}
+          spaceNameMap={new Map()}
+        />,
+      );
+      act(() => {
+        h.container.querySelector<HTMLButtonElement>('[data-testid="graph-list-empty-clear-filters"]')?.click();
+      });
+      expect(clearedCount).toBe(1);
+
+      await handle.rerender(
+        <GraphListView
+          edges={[]}
+          hasActiveFilters={false}
+          includeIsolated={false}
+          nodes={[]}
+          onOpenPrimary={() => {}}
+          onSelectNode={() => {}}
+          onShowIsolated={() => { shownIsolated += 1; }}
+          selectedNodeId={null}
+          spaceNameMap={new Map()}
+        />,
+      );
+      act(() => {
+        h.container.querySelector<HTMLButtonElement>('[data-testid="graph-list-empty-show-isolated"]')?.click();
+      });
+      expect(shownIsolated).toBe(1);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

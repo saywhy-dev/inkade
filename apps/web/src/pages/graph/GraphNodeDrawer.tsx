@@ -14,8 +14,9 @@ import {
   Link2Icon,
   SparklesIcon,
 } from "@inkade/ui/icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type React from "react";
+import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
 import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
 import type {
@@ -149,7 +150,7 @@ function GraphDrawerNeighbors({
                       onClick={() => onSelectNode(node.id)}
                       type="button"
                     >
-                      {node.title}
+                      {node.title.trim() || t("common.untitled")}
                     </button>
                     <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
                       <Badge size="sm" variant="outline">
@@ -204,22 +205,36 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
     buildNodeMenuItems,
   } = props;
   const primaryTarget = resolveGraphPrimaryNodeTarget(selectedNode);
+  const displayTitle = selectedNode.title.trim() || t("common.untitled");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeEvent(event) || hasActiveOverlayInDom()) {
+        return;
+      }
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   return (
     <aside
-      aria-label={selectedNode.title}
-      className="absolute inset-x-3 bottom-3 top-auto z-[var(--z-float-bar)] flex max-h-[55%] flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-background/95 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-sm sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-14 sm:max-h-none sm:w-80"
+      aria-label={displayTitle}
+      className="absolute inset-x-3 bottom-3 top-auto z-[calc(var(--z-graph-legend)+1)] flex max-h-[55%] flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-background/95 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-sm sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-3 sm:max-h-none sm:w-80"
       data-slot="graph-node-drawer"
     >
       <EntityContextMenu items={buildNodeMenuItems ? buildNodeMenuItems(selectedNode) : []}>
         <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold text-foreground">
-              {selectedNode.title.trim() || t("common.untitled")}
+              {displayTitle}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <Badge size="sm" variant="outline">
-                {spaceNameMap.get(selectedNode.spaceId) ?? selectedNode.spaceId}
+                {spaceNameMap.get(selectedNode.spaceId) ?? t("graph.unknownSpace")}
               </Badge>
               <Badge size="sm" variant="secondary">
                 {selectedNode.kind

@@ -1,12 +1,13 @@
 import type { DocumentKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FilterSelect, Switch, type SwitchProps } from "@inkade/ui";
-import { CloseIcon, ListIcon, MaximizeIcon, RefreshIcon, StructureIcon } from "@inkade/ui/icons";
+import { CloseIcon, ListIcon, MaximizeIcon, RefreshIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { getDocumentKindOptions } from "../../components/shell/domain-labels.ts";
 import { WorkspaceSearchInput } from "../../features/shell/WorkspaceSearchInput.tsx";
 import type { GraphScopeResult } from "./graph-scope.ts";
+import { dispatchGraphCameraZoom, publishGraphToolbarEmptyState } from "./graph-layout.ts";
 
 const GRAPH_SWITCH_STYLE: NonNullable<SwitchProps["style"]> = {
   "--cui-switch-inline-size": "1.75rem",
@@ -33,6 +34,8 @@ export interface GraphToolbarProps {
   readonly onIncludeIsolatedChange: (next: boolean) => void;
   readonly onRunLayout: () => void;
   readonly onResetCamera: () => void;
+  readonly onZoomIn?: (() => void) | undefined;
+  readonly onZoomOut?: (() => void) | undefined;
   readonly onClearFilters: () => void;
   readonly scope: GraphScopeResult;
   readonly scopeExpanded: boolean;
@@ -56,8 +59,6 @@ function GraphScopeBanner({
   readonly scopeExpanded: boolean;
   readonly scopeSpaceName?: string | undefined;
   readonly onToggleScopeExpanded: () => void;
-  readonly viewMode?: "canvas" | "list" | undefined;
-  readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const hiddenCount = Math.max(0, scope.totalNodeCount - scope.nodes.length);
@@ -104,6 +105,8 @@ function GraphToolbarHeader({
   onViewModeChange,
   onRunLayout,
   onResetCamera,
+  onZoomIn,
+  onZoomOut,
 }: {
   readonly nodeCount: number;
   readonly edgeCount: number;
@@ -111,6 +114,8 @@ function GraphToolbarHeader({
   readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
   readonly onRunLayout: () => void;
   readonly onResetCamera: () => void;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -138,11 +143,33 @@ function GraphToolbarHeader({
         ) : null}
         {viewMode === "canvas" ? (
           <>
-            <Button onClick={onRunLayout} size="xs" variant="outline">
+            <Button
+              aria-label={t("graph.zoomOut")}
+              data-testid="graph-zoom-out"
+              onClick={onZoomOut}
+              size="icon-xs"
+              title={t("graph.zoomOut")}
+              type="button"
+              variant="outline"
+            >
+              <ZoomOutIcon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("graph.zoomIn")}
+              data-testid="graph-zoom-in"
+              onClick={onZoomIn}
+              size="icon-xs"
+              title={t("graph.zoomIn")}
+              type="button"
+              variant="outline"
+            >
+              <ZoomInIcon className="size-3.5" />
+            </Button>
+            <Button onClick={onRunLayout} size="xs" type="button" variant="outline">
               <RefreshIcon />
               <span>{t("graph.runLayout")}</span>
             </Button>
-            <Button onClick={onResetCamera} size="xs" variant="ghost">
+            <Button onClick={onResetCamera} size="xs" type="button" variant="ghost">
               <MaximizeIcon />
               <span>{t("graph.resetCamera")}</span>
             </Button>
@@ -234,11 +261,11 @@ function GraphToolbarFilters({
           value={kindFilter}
         />
 
-        {availableTags.length > 0 ? (
+        {availableTags.length > 0 || tagFilter !== null ? (
           <FilterSelect<string>
             allLabel={t("graph.filterTagAll")}
             ariaLabel={t("graph.filterTagAll")}
-            className="hidden w-24 text-xs sm:inline-flex"
+            className="w-24 text-xs"
             onValueChange={onTagFilterChange}
             options={tagOptions}
             size="sm"
@@ -270,10 +297,10 @@ function GraphToolbarFilters({
         </div>
         {hasActiveFilters ? (
           <Button
-            className="text-muted-foreground hover:text-foreground"
+            className="h-8 text-muted-foreground hover:text-foreground sm:h-7"
             data-testid="graph-clear-filters"
             onClick={onClearFilters}
-            size="sm"
+            size="xs"
             type="button"
             variant="ghost"
           >
@@ -306,6 +333,8 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
     onIncludeIsolatedChange,
     onRunLayout,
     onResetCamera,
+    onZoomIn,
+    onZoomOut,
     onClearFilters,
     scope,
     scopeExpanded,
@@ -315,6 +344,29 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
     onViewModeChange,
   } = props;
 
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    spaceFilter !== null ||
+    kindFilter !== null ||
+    tagFilter !== null;
+  const onClearFiltersRef = useRef(onClearFilters);
+  const onIncludeIsolatedChangeRef = useRef(onIncludeIsolatedChange);
+  useEffect(() => {
+    onClearFiltersRef.current = onClearFilters;
+    onIncludeIsolatedChangeRef.current = onIncludeIsolatedChange;
+  });
+  useEffect(() => {
+    publishGraphToolbarEmptyState({
+      hasActiveFilters,
+      includeIsolated,
+      onClearFilters: () => onClearFiltersRef.current(),
+      onShowIsolated: () => onIncludeIsolatedChangeRef.current(true),
+    });
+    return () => {
+      publishGraphToolbarEmptyState(null);
+    };
+  }, [hasActiveFilters, includeIsolated]);
+
   const activeSpaceOptions = useMemo(
     () =>
       spaces
@@ -323,10 +375,14 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
     [spaces],
   );
   const kindOptions = useMemo(() => getDocumentKindOptions(t, "short"), [t]);
-  const tagOptions = useMemo(
-    () => availableTags.map((tag) => ({ value: tag, label: `#${tag}` })),
-    [availableTags],
-  );
+  const tagOptions = useMemo(() => {
+    const seen = new Set(availableTags);
+    const items = availableTags.map((tag) => ({ value: tag, label: `#${tag}` }));
+    if (tagFilter !== null && !seen.has(tagFilter)) {
+      items.unshift({ value: tagFilter, label: `#${tagFilter}` });
+    }
+    return items;
+  }, [availableTags, tagFilter]);
 
   return (
     <div className="flex flex-col border-b bg-background/95">
@@ -336,6 +392,8 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
         onResetCamera={onResetCamera}
         onRunLayout={onRunLayout}
         onViewModeChange={onViewModeChange}
+        onZoomIn={onZoomIn ?? (() => dispatchGraphCameraZoom("zoom-in"))}
+        onZoomOut={onZoomOut ?? (() => dispatchGraphCameraZoom("zoom-out"))}
         viewMode={viewMode}
       />
       <GraphScopeBanner

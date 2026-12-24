@@ -67,7 +67,7 @@ function DailyReviewItemRow<TDoc extends DailyReviewDocCandidate>({
           type="button"
         >
           <DocumentKindIcon kind={doc.kind} size="xs" />
-          <span className="truncate">{doc.title}</span>
+          <span className="truncate">{doc.title.trim() || t("common.untitled")}</span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
           {reason === "pinned" && <PinIcon className="size-3 text-amber-500 dark:text-warning" />}

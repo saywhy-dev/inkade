@@ -15,6 +15,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  INKADE_MEDIA_QUERIES,
 } from "@inkade/ui";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
@@ -28,21 +29,38 @@ import "@react-sigma/core/lib/style.css";
 import { StructureIcon } from "@inkade/ui/icons";
 import { MultiUndirectedGraph } from "graphology";
 import type React from "react";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
 import { EntityAnchoredMenu } from "../../features/shell/EntityContextMenu.tsx";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import type { RouteGraphCameraState } from "../../features/shell/useWorkspaceListReturnRestore.ts";
 import { GraphCanvasSkeleton } from "../../features/shell/ViewSkeletons.tsx";
 import {
   buildGraphologyInstance,
+  getGraphToolbarEmptyStateSnapshot,
   isNarrowGraphViewport,
   type GraphEdgeAttr,
   type GraphNodeAttr,
   resolveEdgeColorByKind,
   runGraphForceLayout,
+  subscribeGraphCameraZoom,
+  subscribeGraphToolbarEmptyState,
 } from "./graph-layout.ts";
 import { GraphLegend } from "./GraphLegend.tsx";
-import { buildGraphSigmaOptions } from "./graph-sigma.ts";
+import {
+  buildGraphSigmaOptions,
+  buildGraphSigmaSettings,
+} from "./graph-sigma.ts";
 import type { GraphThemePalette } from "./graph-theme.ts";
 
 function GraphLegendWithQuerySpaces(props: {
@@ -63,6 +81,9 @@ interface GraphCanvasControllerProps {
   readonly hoveredNodeId: string | null;
   readonly layoutVersion: number;
   readonly fitSignal: number;
+  readonly zoomInSignal?: number | undefined;
+  readonly zoomOutSignal?: number | undefined;
+  readonly isNarrow: boolean;
   readonly initialCamera?: RouteGraphCameraState | undefined;
   readonly palette: GraphThemePalette;
   readonly spaceColorMap: ReadonlyMap<SpaceId, string>;
@@ -93,6 +114,9 @@ function GraphCanvasController({
   hoveredNodeId,
   layoutVersion,
   fitSignal,
+  zoomInSignal = 0,
+  zoomOutSignal = 0,
+  isNarrow,
   initialCamera,
   palette,
   spaceColorMap,
@@ -104,8 +128,9 @@ function GraphCanvasController({
   const sigma = useSigma<GraphNodeAttr, GraphEdgeAttr>();
   const loadGraph = useLoadGraph<GraphNodeAttr, GraphEdgeAttr>();
   const registerEvents = useRegisterEvents();
-  const { reset } = useCamera();
+  const { reset, zoomIn, zoomOut } = useCamera();
   const prevTopologyKeyRef = useRef("");
+  const prevIsNarrowRef = useRef(isNarrow);
   const restoredCameraAppliedRef = useRef(false);
   const onCameraChangeRef = useRef(onCameraChange);
   useLayoutEffect(() => {
@@ -158,13 +183,41 @@ function GraphCanvasController({
     if (layoutVersion === 0) return;
     const graph = sigma.getGraph();
     if (graph.order < 2) return;
-    runGraphForceLayout(graph, isNarrowGraphViewport());
+    runGraphForceLayout(graph, isNarrow);
     sigma.refresh();
-  }, [layoutVersion, sigma]);
+  }, [isNarrow, layoutVersion, sigma]);
+
+  useEffect(() => {
+    if (prevIsNarrowRef.current === isNarrow) return;
+    prevIsNarrowRef.current = isNarrow;
+    sigma.setSettings(buildGraphSigmaSettings(isNarrow));
+    const graph = sigma.getGraph();
+    if (graph.order >= 2) {
+      runGraphForceLayout(graph, isNarrow);
+    }
+    sigma.refresh();
+  }, [isNarrow, sigma]);
 
   useEffect(() => {
     if (fitSignal > 0) void reset({ duration: 280 });
   }, [fitSignal, reset]);
+
+  useEffect(() => {
+    if (zoomInSignal > 0) void zoomIn({ duration: 180 });
+  }, [zoomIn, zoomInSignal]);
+
+  useEffect(() => {
+    if (zoomOutSignal > 0) void zoomOut({ duration: 180 });
+  }, [zoomOut, zoomOutSignal]);
+
+  useEffect(
+    () =>
+      subscribeGraphCameraZoom((direction) => {
+        if (direction === "zoom-in") void zoomIn({ duration: 180 });
+        else void zoomOut({ duration: 180 });
+      }),
+    [zoomIn, zoomOut],
+  );
 
   useEffect(() => {
     const graph = sigma.getGraph();
@@ -218,25 +271,132 @@ function GraphCanvasController({
   return null;
 }
 
-export interface GraphCanvasProps extends Omit<GraphCanvasControllerProps, "onRightClickNode"> {
+export interface GraphCanvasProps extends Omit<GraphCanvasControllerProps, "onRightClickNode" | "isNarrow"> {
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly onRetry?: (() => void) | undefined;
   readonly hasSelectedNode: boolean;
+  readonly hasActiveFilters?: boolean | undefined;
+  readonly includeIsolated?: boolean | undefined;
+  readonly onClearFilters?: (() => void) | undefined;
+  readonly onShowIsolated?: (() => void) | undefined;
+  readonly onCreateNote?: (() => void) | undefined;
+  readonly isReadOnly?: boolean | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly buildNodeMenuItems?: ((node: WorkspaceGraphNode) => readonly EntityActionSpec[]) | undefined;
 }
 
+function GraphCanvasEmptyState({
+  hasActiveFilters,
+  includeIsolated,
+  onClearFilters,
+  onShowIsolated,
+  onCreateNote,
+  isReadOnly,
+}: {
+  readonly hasActiveFilters: boolean;
+  readonly includeIsolated: boolean;
+  readonly onClearFilters: (() => void) | undefined;
+  readonly onShowIsolated: (() => void) | undefined;
+  readonly onCreateNote: (() => void) | undefined;
+  readonly isReadOnly: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (hasActiveFilters) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <Empty data-testid="graph-empty-state" surface="dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <StructureIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("graph.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("graph.emptyDesc")}</EmptyDescription>
+          </EmptyHeader>
+          {onClearFilters ? (
+            <EmptyContent>
+              <Button data-testid="graph-empty-clear-filters" onClick={onClearFilters} size="sm" type="button" variant="outline">
+                {t("inbox.clearFilter")}
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </div>
+    );
+  }
+  if (!includeIsolated) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <Empty data-testid="graph-empty-state" surface="dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <StructureIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("graph.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("graph.emptyIsolatedDesc")}</EmptyDescription>
+          </EmptyHeader>
+          {onShowIsolated ? (
+            <EmptyContent>
+              <Button data-testid="graph-empty-show-isolated" onClick={onShowIsolated} size="sm" type="button" variant="outline">
+                {t("graph.showIsolatedAction")}
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full items-center justify-center p-6">
+      <Empty data-testid="graph-empty-state" surface="dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <StructureIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("graph.emptyWorkspaceTitle")}</EmptyTitle>
+          <EmptyDescription>{t("graph.emptyWorkspaceDesc")}</EmptyDescription>
+        </EmptyHeader>
+        {!isReadOnly && onCreateNote ? (
+          <EmptyContent>
+            <Button data-testid="graph-empty-create-note" onClick={onCreateNote} size="sm" type="button" variant="default">
+              {t("graph.createNoteAction")}
+            </Button>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    </div>
+  );
+}
+
 export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+  const effectiveReadOnly = useReadOnlyMode(props.isReadOnly);
+  const toolbarBridge = useSyncExternalStore(
+    subscribeGraphToolbarEmptyState,
+    getGraphToolbarEmptyStateSnapshot,
+    () => null,
+  );
   const { isPending, isError, onRetry, nodes, palette, hasSelectedNode, spaceColorMap, spaces, buildNodeMenuItems } = props;
   const hasQueryClient = Boolean(useContext(QueryClientContext));
   const hasSdkClient = Boolean(useOptionalInkadeSdkContext());
   const paletteRef = useRef(palette);
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => isNarrowGraphViewport());
   const [contextMenu, setContextMenu] = useState<{
     readonly node: WorkspaceGraphNode;
     readonly anchor: { readonly x: number; readonly y: number };
   } | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncNarrow = () => setIsNarrow(isNarrowGraphViewport());
+    window.addEventListener("resize", syncNarrow);
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia(INKADE_MEDIA_QUERIES.sm) : null;
+    mq?.addEventListener?.("change", syncNarrow);
+    return () => {
+      window.removeEventListener("resize", syncNarrow);
+      mq?.removeEventListener?.("change", syncNarrow);
+    };
+  }, []);
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const handleRightClickNode = useCallback(
     (nodeId: string, anchor: { readonly x: number; readonly y: number }) => {
@@ -249,7 +409,13 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   useLayoutEffect(() => {
     paletteRef.current = palette;
   });
-  const sigmaOptions = useMemo(() => buildGraphSigmaOptions(paletteRef), []);
+  const sigmaOptions = useMemo(() => buildGraphSigmaOptions(paletteRef, isNarrow), [isNarrow]);
+  const effectiveHasActiveFilters = props.hasActiveFilters ?? toolbarBridge?.hasActiveFilters ?? false;
+  const effectiveIncludeIsolated = props.includeIsolated ?? toolbarBridge?.includeIsolated ?? true;
+  const effectiveClearFilters = props.onClearFilters ?? toolbarBridge?.onClearFilters;
+  const effectiveShowIsolated = props.onShowIsolated ?? toolbarBridge?.onShowIsolated;
+  const effectiveCreateNote =
+    props.onCreateNote ?? (navigation.openNewDocument ? () => navigation.openNewDocument?.() : undefined);
 
   const renderStage = (): React.ReactElement => {
     if (isPending) {
@@ -278,15 +444,20 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
     }
     if (nodes.length === 0) {
       return (
-        <div className="flex h-full items-center justify-center p-6">
-          <Empty><EmptyHeader><EmptyMedia variant="icon"><StructureIcon /></EmptyMedia><EmptyTitle>{t("graph.emptyTitle")}</EmptyTitle><EmptyDescription>{t("graph.emptyDesc")}</EmptyDescription></EmptyHeader></Empty>
-        </div>
+        <GraphCanvasEmptyState
+          hasActiveFilters={effectiveHasActiveFilters}
+          includeIsolated={effectiveIncludeIsolated}
+          isReadOnly={effectiveReadOnly}
+          onClearFilters={effectiveClearFilters}
+          onCreateNote={effectiveCreateNote}
+          onShowIsolated={effectiveShowIsolated}
+        />
       );
     }
     return (
       <div className="h-full w-full" style={{ "--sigma-background-color": palette.canvasBg } as React.CSSProperties}>
         <SigmaContainer className="h-full w-full" graph={MultiUndirectedGraph} options={sigmaOptions} style={{ height: "100%", width: "100%", background: palette.canvasBg }}>
-          <GraphCanvasController {...props} onRightClickNode={buildNodeMenuItems ? handleRightClickNode : undefined} />
+          <GraphCanvasController {...props} isNarrow={isNarrow} onRightClickNode={buildNodeMenuItems ? handleRightClickNode : undefined} />
         </SigmaContainer>
       </div>
     );

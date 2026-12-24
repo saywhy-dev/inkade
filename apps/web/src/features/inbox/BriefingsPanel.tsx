@@ -13,6 +13,26 @@ export interface BriefingsPanelProps {
   readonly embedded?: boolean | undefined;
 }
 
+function isJobMatchingPreset(
+  job: AgentBriefingJobRecord,
+  preset: BriefingPresetTemplate,
+  presetName: string,
+): boolean {
+  if (job.cronExpr !== preset.cronExpr) return false;
+  if (
+    job.target.mode === preset.target.mode &&
+    job.target.sectionHeading === preset.target.sectionHeading
+  ) {
+    return true;
+  }
+  const hasDistinctPresetTag = preset.target.tags.some(
+    (tag) => tag !== "briefing" && job.target.tags.includes(tag),
+  );
+  if (hasDistinctPresetTag) return true;
+  if (job.promptTemplate.trim() === preset.promptTemplate.trim()) return true;
+  return job.name.trim() === presetName.trim();
+}
+
 function BriefingPresetsBar({
   presets,
   jobs,
@@ -40,7 +60,9 @@ function BriefingPresetsBar({
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
         {presets.map((preset) => {
           const labels = getPresetLabel(preset.id);
-          const matchingJobsCount = jobs.filter((j) => j.cronExpr === preset.cronExpr).length;
+          const matchingJobsCount = jobs.filter((j) =>
+            isJobMatchingPreset(j, preset, labels.name),
+          ).length;
           const isConfigured = matchingJobsCount > 0;
           return (
             <div className={cn("flex flex-col justify-between gap-2.5 rounded-lg border px-3.5 py-3", isConfigured ? "border-primary/40 bg-primary/[0.04]" : "border-border/70 bg-muted/25")} key={preset.id}>
@@ -81,7 +103,7 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
     <>
       {embedded && !state.isReadOnly ? (
         <div className="flex items-center justify-end gap-2">
-          <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
+          <Button onClick={() => state.openCreateDialog()} size="xs" variant="default">
             <PlusIcon />
             <span>{t("briefings.newJobBtn")}</span>
           </Button>

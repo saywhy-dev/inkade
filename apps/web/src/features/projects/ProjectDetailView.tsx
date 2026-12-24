@@ -1,5 +1,7 @@
 import {
   CORE_ENTITY_TYPES,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
   type DocumentId,
   type DocumentSummary,
   type TaskRecord,
@@ -409,9 +411,27 @@ export function ProjectDetailView({
         {project.taskStats.totalTaskCount === 0 && !project.descriptionDocId && !isReadOnly ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-4 py-2 text-xs text-muted-foreground lg:px-6" data-testid="project-empty-guide">
             <span>{t("entities.projectEmptyGuideDesc")}</span>
-            <Button disabled={creatingMainDoc} loading={creatingMainDoc} onClick={() => void createMainDocument(project)} size="xs" type="button" variant="outline">
-              {t("projects.mainDocumentCreate")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                data-testid="project-empty-guide-new-task"
+                onClick={() =>
+                  useWorkspaceShellStore.getState().openQuickCapture({
+                    intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+                    destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
+                    spaceId: project.spaceId,
+                    projectId: project.id,
+                  })
+                }
+                size="xs"
+                type="button"
+                variant="default"
+              >
+                {t("projects.newTaskCta")}
+              </Button>
+              <Button disabled={creatingMainDoc} loading={creatingMainDoc} onClick={() => void createMainDocument(project)} size="xs" type="button" variant="outline">
+                {t("projects.mainDocumentCreate")}
+              </Button>
+            </div>
           </div>
         ) : null}
         {activeTab === "tasks" ? (

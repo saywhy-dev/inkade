@@ -27,10 +27,14 @@ export interface DailyYesterdayRolloverSectionProps {
 }
 
 function formatDueHint(
+  sourceDate: string,
   originalDueDate: string | null,
   originalDueTimeMin: number | null,
 ): string | null {
   if (!originalDueDate) return null;
+  if (originalDueDate === sourceDate) {
+    return originalDueTimeMin !== null ? formatMinutesAsHm(originalDueTimeMin) : null;
+  }
   if (originalDueTimeMin === null) return originalDueDate;
   return `${originalDueDate} ${formatMinutesAsHm(originalDueTimeMin)}`;
 }
@@ -75,7 +79,7 @@ export function DailyYesterdayRolloverSection({
             item.origin === "yesterday"
               ? t("daily.yesterdayRolloverOriginYesterday", { date: item.sourceDate })
               : t("daily.yesterdayRolloverOriginOverdue", { date: item.sourceDate });
-          const dueHint = formatDueHint(item.originalDueDate, item.originalDueTimeMin);
+          const dueHint = formatDueHint(item.sourceDate, item.originalDueDate, item.originalDueTimeMin);
           const isScheduling = schedulingTaskId === task.id;
 
           return (

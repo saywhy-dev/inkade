@@ -6,11 +6,28 @@ import {
   type WorkspaceGraphNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, InlineCallout, ScrollArea } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  InlineCallout,
+  ScrollArea,
+} from "@inkade/ui";
 import { Columns2Icon, ExternalLinkIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
+import {
+  getGraphToolbarEmptyStateSnapshot,
+  subscribeGraphToolbarEmptyState,
+} from "./graph-layout.ts";
 
 export interface GraphListViewProps {
   readonly nodes: readonly WorkspaceGraphNode[];
@@ -19,6 +36,12 @@ export interface GraphListViewProps {
   readonly selectedNodeId: string | null;
   readonly isFallbackNotice?: boolean | undefined;
   readonly canSplit?: boolean | undefined;
+  readonly hasActiveFilters?: boolean | undefined;
+  readonly includeIsolated?: boolean | undefined;
+  readonly onClearFilters?: (() => void) | undefined;
+  readonly onShowIsolated?: (() => void) | undefined;
+  readonly onCreateNote?: (() => void) | undefined;
+  readonly isReadOnly?: boolean | undefined;
   readonly onSelectNode: (nodeId: string) => void;
   readonly onOpenPrimary: (node: WorkspaceGraphNode) => void;
   readonly onOpenSplit?: ((node: WorkspaceGraphNode) => void) | undefined;
@@ -62,23 +85,74 @@ export function GraphListView({
   selectedNodeId,
   isFallbackNotice = false,
   canSplit = false,
+  hasActiveFilters,
+  includeIsolated,
+  onClearFilters,
+  onShowIsolated,
+  onCreateNote,
+  isReadOnly,
   onSelectNode,
   onOpenPrimary,
   onOpenSplit,
 }: GraphListViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+  const effectiveReadOnly = useReadOnlyMode(isReadOnly);
+  const toolbarBridge = useSyncExternalStore(
+    subscribeGraphToolbarEmptyState,
+    getGraphToolbarEmptyStateSnapshot,
+    () => null,
+  );
   const edgeCounts = useMemo(() => summarizeNodeEdges(edges), [edges]);
+  const effectiveHasActiveFilters = hasActiveFilters ?? toolbarBridge?.hasActiveFilters ?? false;
+  const effectiveIncludeIsolated = includeIsolated ?? toolbarBridge?.includeIsolated ?? true;
+  const effectiveClearFilters = onClearFilters ?? toolbarBridge?.onClearFilters;
+  const effectiveShowIsolated = onShowIsolated ?? toolbarBridge?.onShowIsolated;
+  const effectiveCreateNote =
+    onCreateNote ?? (navigation.openNewDocument ? () => navigation.openNewDocument?.() : undefined);
 
   if (nodes.length === 0) {
+    let title = t("graph.emptyWorkspaceTitle");
+    let desc = t("graph.emptyWorkspaceDesc");
+    let action: React.ReactElement | null = null;
+    if (effectiveHasActiveFilters) {
+      title = t("graph.listViewEmpty");
+      desc = t("graph.emptyDesc");
+      if (effectiveClearFilters) {
+        action = (
+          <Button data-testid="graph-list-empty-clear-filters" onClick={effectiveClearFilters} size="sm" type="button" variant="outline">
+            {t("inbox.clearFilter")}
+          </Button>
+        );
+      }
+    } else if (!effectiveIncludeIsolated) {
+      title = t("graph.listViewEmpty");
+      desc = t("graph.emptyIsolatedDesc");
+      if (effectiveShowIsolated) {
+        action = (
+          <Button data-testid="graph-list-empty-show-isolated" onClick={effectiveShowIsolated} size="sm" type="button" variant="outline">
+            {t("graph.showIsolatedAction")}
+          </Button>
+        );
+      }
+    } else if (!effectiveReadOnly && effectiveCreateNote) {
+      action = (
+        <Button data-testid="graph-list-empty-create-note" onClick={effectiveCreateNote} size="sm" type="button" variant="default">
+          {t("graph.createNoteAction")}
+        </Button>
+      );
+    }
     return (
       <div className="flex h-full flex-1 items-center justify-center p-6" data-testid="graph-list-view">
-        <Empty>
+        <Empty surface="dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <StructureIcon />
             </EmptyMedia>
-            <EmptyTitle>{t("graph.listViewEmpty")}</EmptyTitle>
+            <EmptyTitle>{title}</EmptyTitle>
+            <EmptyDescription>{desc}</EmptyDescription>
           </EmptyHeader>
+          {action ? <EmptyContent>{action}</EmptyContent> : null}
         </Empty>
       </div>
     );

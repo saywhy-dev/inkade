@@ -286,4 +286,93 @@ describe("W2-14 PowerTable refinements", () => {
       label: "title column width resets to default 220px",
     });
   });
+
+  it("formats UpdatedAtTableCell title with local-full timestamp and appends exact time for >=1h ages", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const origNow = Date.now;
+    const fixedNow = Date.parse("2026-12-24T15:30:00.000Z");
+    Date.now = () => fixedNow;
+    try {
+      const twoHoursAgo = new Date(fixedNow - 2 * 60 * 60 * 1000).toISOString();
+      const doc = makeTestDoc({
+        id: asDocumentId("doc_updated_fmt"),
+        title: "Updated Timestamp Doc",
+        updatedAt: twoHoursAgo,
+      });
+      function TimestampProbe() {
+        const { t } = useInkadeTranslation();
+        const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+        const scrollToDocIdRef = useRef<((docId: typeof doc.id) => void) | null>(null);
+        const itemRefs = useRef(new Map<string, HTMLElement>());
+        const noopMutation = { mutate: () => undefined, isPending: false };
+        const state = {
+          t,
+          isReadOnly: false,
+          isLgUp: true,
+          isCompact: false,
+          displayOptions: {
+            showProperties: false,
+            showTags: false,
+            showAdeBadge: false,
+            showEmptyDailies: false,
+            showExcerpt: false,
+            showSplitPreview: false,
+            density: "comfortable",
+          },
+          filteredDocs: [doc],
+          docsQuery: { hasNextPage: false },
+          activeSpaces: [],
+          activeSchemaFields: [],
+          allSchemaFields: [],
+          tableVisibleColumns: ["updatedAt"],
+          setTableVisibleColumns: () => undefined,
+          tableColumnWidths: null,
+          setTableColumnWidths: () => undefined,
+          tableSortRules: null,
+          setTableSortRules: () => undefined,
+          sortBy: "updatedAt",
+          sortDir: "desc",
+          applyLibrarySort: () => undefined,
+          spaceById: new Map(),
+          bindingsByDocId: new Map(),
+          allWorkspaceTags: [],
+          selectedDocIds: new Set(),
+          selectedDocs: [],
+          activeCursorDocId: null,
+          openPriorityEditorDocId: null,
+          setOpenPriorityEditorDocId: () => undefined,
+          kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
+          itemRefs,
+          toggleDocSelection: () => undefined,
+          toggleSelectAllVisible: () => undefined,
+          handleOpenStudioDoc: () => undefined,
+          handleSplitFromStudio: () => undefined,
+          togglePinMutation: noopMutation,
+          quickMoveSpaceMutation: noopMutation,
+          quickUpdatePriorityMutation: noopMutation,
+          quickUpdateTagsMutation: noopMutation,
+          quickUpdatePropertiesMutation: noopMutation,
+        } as unknown as LibraryWorkspaceState;
+        return (
+          <div ref={scrollViewportRef} style={{ height: 300, width: 900, overflow: "auto" }}>
+            <LibraryPowerTable
+              scrollToDocIdRef={scrollToDocIdRef}
+              scrollViewportRef={scrollViewportRef}
+              state={state}
+            />
+          </div>
+        );
+      }
+      rendered = await renderWithApp(<TimestampProbe />, { container: dom.container });
+      const cellSpan = await waitForCondition(
+        () => dom.container.querySelector<HTMLSpanElement>('tbody td span[title]'),
+        { label: "updatedAt cell span rendered" },
+      );
+      expect(cellSpan.getAttribute("title")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+      expect(cellSpan.textContent).toMatch(/· \d{2}:\d{2}$/);
+    } finally {
+      Date.now = origNow;
+    }
+  });
 });

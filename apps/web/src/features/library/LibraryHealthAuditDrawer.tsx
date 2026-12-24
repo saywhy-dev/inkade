@@ -27,6 +27,7 @@ import {
 import {
   ArchiveIcon,
   CheckCircleIcon,
+  CloseIcon,
   RefreshIcon,
   ShieldCheckIcon,
   SparklesIcon,
@@ -101,7 +102,7 @@ function HealthAuditFindingCard({
         {finding.documents.slice(0, 6).map((doc) => (
           <li className="flex items-center justify-between gap-2 text-[11px]" key={doc.id}>
             <button
-              className="min-w-0 truncate text-left text-foreground hover:text-primary hover:underline"
+              className="min-w-0 cursor-pointer truncate rounded-sm text-left text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
               onClick={() => {
                 onOpenDocument?.(doc.id);
                 onClose();
@@ -156,7 +157,7 @@ function HealthAuditScanContent({
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {WORKSPACE_HEALTH_ISSUE_KINDS.values.map((issueKind) => (
           <Card
             className="gap-0.5 px-3 py-2"
@@ -264,17 +265,29 @@ export function LibraryHealthAuditDrawer({
               </p>
             </div>
           </div>
-          <Button
-            disabled={isScanning}
-            loading={isScanning}
-            onClick={rescan}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <RefreshIcon className="size-3.5" />
-            <span>{t("healthAudit.rescanBtn")}</span>
-          </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              disabled={isScanning}
+              loading={isScanning}
+              onClick={rescan}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <RefreshIcon className="size-3.5" />
+              <span>{t("healthAudit.rescanBtn")}</span>
+            </Button>
+            <Button
+              aria-label={t("common.close")}
+              data-testid="health-audit-close-btn"
+              onClick={() => onOpenChange(false)}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <CloseIcon className="size-3.5" />
+            </Button>
+          </div>
         </DrawerHeader>
 
         {lastBatch && (

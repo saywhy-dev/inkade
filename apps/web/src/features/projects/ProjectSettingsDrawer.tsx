@@ -16,7 +16,6 @@ import {
   DrawerPopup,
   DrawerTitle,
   GridDisclosure,
-  Input,
 } from "@inkade/ui";
 import { ArchiveIcon, ArchiveRestoreIcon, ChevronDownIcon, SettingsIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -113,18 +112,16 @@ export function ProjectSettingsDrawer({
           <DrawerDescription>{t("projects.settingsDesc")}</DrawerDescription>
         </DrawerHeader>
         <DrawerPanel className="flex flex-col gap-4">
-          <label className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-foreground">{t("projects.keyPrefixLabel")}</span>
-            <Input
-              className="font-mono uppercase"
+            <div
+              className="inline-flex h-8 w-fit items-center rounded-[var(--radius-control)] border border-border/70 bg-muted/40 px-2.5 font-mono text-xs font-medium uppercase tracking-wide text-foreground sm:h-7"
               data-testid="project-settings-key-prefix"
-              disabled
-              readOnly
-              size="sm"
-              value={project.keyPrefix}
-            />
+            >
+              {project.keyPrefix}
+            </div>
             <span className="text-[11px] text-muted-foreground">{t("projects.keyPrefixHint")}</span>
-          </label>
+          </div>
 
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-foreground">{t("projects.prdSectionTitle")}</span>
@@ -203,7 +200,7 @@ export function ProjectSettingsDrawer({
                 onClick={() => setDeleteOpen(true)}
                 size="xs"
                 type="button"
-                variant="destructive"
+                variant="destructive-outline"
               >
                 <TrashIcon className="size-3.5" />
                 <span>{t("projects.deleteAction")}</span>

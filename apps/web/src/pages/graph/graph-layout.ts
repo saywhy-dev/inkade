@@ -62,13 +62,68 @@ export function isNarrowGraphViewport(): boolean {
   return typeof window !== "undefined" && window.innerWidth < 640;
 }
 
-function relaxGraphNodeLabels(
-  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
-  isNarrow: boolean,
-): void {
-  if (graph.order < 2 || graph.order > 200) return;
+export type GraphCameraZoomDirection = "zoom-in" | "zoom-out";
 
-  const nodesData: Array<{ key: string; x: number; y: number; hw: number; hh: number }> = [];
+export interface GraphToolbarEmptyBridgeState {
+  readonly hasActiveFilters: boolean;
+  readonly includeIsolated: boolean;
+  readonly onClearFilters: (() => void) | undefined;
+  readonly onShowIsolated: (() => void) | undefined;
+}
+
+type GraphZoomListener = (direction: GraphCameraZoomDirection) => void;
+type GraphBridgeListener = () => void;
+
+const graphZoomListeners = new Set<GraphZoomListener>();
+const graphBridgeListeners = new Set<GraphBridgeListener>();
+let currentToolbarEmptyState: GraphToolbarEmptyBridgeState | null = null;
+
+/** Lightweight WebGL-free sibling bridge between GraphToolbar and GraphCanvas/GraphListView inside GraphPage. */
+export function dispatchGraphCameraZoom(direction: GraphCameraZoomDirection): void {
+  for (const listener of graphZoomListeners) {
+    listener(direction);
+  }
+}
+
+export function subscribeGraphCameraZoom(listener: GraphZoomListener): () => void {
+  graphZoomListeners.add(listener);
+  return () => {
+    graphZoomListeners.delete(listener);
+  };
+}
+
+export function publishGraphToolbarEmptyState(state: GraphToolbarEmptyBridgeState | null): void {
+  currentToolbarEmptyState = state;
+  for (const listener of graphBridgeListeners) {
+    listener();
+  }
+}
+
+export function subscribeGraphToolbarEmptyState(listener: GraphBridgeListener): () => void {
+  graphBridgeListeners.add(listener);
+  return () => {
+    graphBridgeListeners.delete(listener);
+  };
+}
+
+export function getGraphToolbarEmptyStateSnapshot(): GraphToolbarEmptyBridgeState | null {
+  return currentToolbarEmptyState;
+}
+
+interface LayoutNodeBox {
+  key: string;
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
+}
+
+const SMALL_GRAPH_MAX_ORDER = 6;
+
+function buildGraphLayoutNodes(
+  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
+): LayoutNodeBox[] {
+  const nodesData: LayoutNodeBox[] = [];
   graph.forEachNode((key, attrs) => {
     const labelLen = typeof attrs.label === "string" ? Math.min(attrs.label.length, 52) : 12;
     const nodeSize = typeof attrs.size === "number" && Number.isFinite(attrs.size) ? attrs.size : 8;
@@ -80,7 +135,128 @@ function relaxGraphNodeLabels(
       hh: 46 + nodeSize,
     });
   });
+  return nodesData;
+}
 
+function separateOverlappingBoxes(nodesData: LayoutNodeBox[], iterations: number): void {
+  for (let iter = 0; iter < iterations; iter++) {
+    for (let i = 0; i < nodesData.length; i++) {
+      const a = nodesData[i];
+      if (!a) continue;
+      for (let j = i + 1; j < nodesData.length; j++) {
+        const b = nodesData[j];
+        if (!b) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const ox = a.hw + b.hw - Math.abs(dx);
+        const oy = a.hh + b.hh - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+
+        if (oy * 2.4 <= ox) {
+          const push = oy * 0.35 * resolveAxisSign(dy, i);
+          a.y -= push;
+          b.y += push;
+        } else {
+          const push = ox * 0.35 * resolveAxisSign(dx, i);
+          a.x -= push;
+          b.x += push;
+        }
+      }
+    }
+  }
+}
+
+function commitLayoutBoxes(
+  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
+  nodesData: readonly LayoutNodeBox[],
+  centerAtOrigin: boolean,
+): void {
+  let offsetX = 0;
+  let offsetY = 0;
+  if (centerAtOrigin && nodesData.length > 0) {
+    let sumX = 0;
+    let sumY = 0;
+    for (const n of nodesData) {
+      sumX += n.x;
+      sumY += n.y;
+    }
+    offsetX = sumX / nodesData.length;
+    offsetY = sumY / nodesData.length;
+  }
+  for (const n of nodesData) {
+    const nextX = n.x - offsetX;
+    const nextY = n.y - offsetY;
+    graph.setNodeAttribute(n.key, "x", Number.isFinite(nextX) ? nextX : 0);
+    graph.setNodeAttribute(n.key, "y", Number.isFinite(nextY) ? nextY : 0);
+  }
+}
+
+function layoutSmallGraphCentered(
+  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
+  isNarrow: boolean,
+): void {
+  const nodesData = buildGraphLayoutNodes(graph);
+  const count = nodesData.length;
+  if (count === 0) return;
+  if (count === 1) {
+    const only = nodesData[0];
+    if (only) {
+      only.x = 0;
+      only.y = 0;
+    }
+    commitLayoutBoxes(graph, nodesData, false);
+    return;
+  }
+
+  if (count === 2) {
+    const first = nodesData[0];
+    const second = nodesData[1];
+    if (first && second) {
+      if (isNarrow) {
+        const halfGapY = (first.hh + second.hh) * 0.5 + 16;
+        first.x = 0;
+        first.y = -halfGapY;
+        second.x = 0;
+        second.y = halfGapY;
+      } else {
+        const halfGapX = (first.hw + second.hw) * 0.5 + 18;
+        first.x = -halfGapX;
+        first.y = 0;
+        second.x = halfGapX;
+        second.y = 0;
+      }
+    }
+    commitLayoutBoxes(graph, nodesData, true);
+    return;
+  }
+
+  let maxHw = 0;
+  let maxHh = 0;
+  for (const n of nodesData) {
+    if (n.hw > maxHw) maxHw = n.hw;
+    if (n.hh > maxHh) maxHh = n.hh;
+  }
+  // Keep 3-6 nodes compactly centered around the origin instead of scattering to a 1020x700 stage.
+  const baseRx = isNarrow ? Math.min(180, maxHw * 0.95 + count * 10) : Math.min(280, maxHw * 1.15 + count * 18);
+  const baseRy = isNarrow ? Math.min(220, maxHh * 2.2 + count * 12) : Math.min(210, maxHh * 1.85 + count * 16);
+  for (let i = 0; i < count; i++) {
+    const node = nodesData[i];
+    if (!node) continue;
+    const angle = -Math.PI / 2 + (i / count) * Math.PI * 2;
+    node.x = Math.cos(angle) * baseRx;
+    node.y = Math.sin(angle) * baseRy;
+  }
+  separateOverlappingBoxes(nodesData, 80);
+  commitLayoutBoxes(graph, nodesData, true);
+}
+
+function relaxGraphNodeLabels(
+  graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
+  isNarrow: boolean,
+): void {
+  if (graph.order < 2 || graph.order > 200) return;
+
+  const nodesData = buildGraphLayoutNodes(graph);
   const stageW = isNarrow ? 340 : 1020;
   const stageH = isNarrow ? 440 : 700;
 
@@ -104,42 +280,22 @@ function relaxGraphNodeLabels(
       n.y = (n.y - minY) * scale;
     }
 
-    for (let iter = 0; iter < 50; iter++) {
-      for (let i = 0; i < nodesData.length; i++) {
-        const a = nodesData[i]!;
-        for (let j = i + 1; j < nodesData.length; j++) {
-          const b = nodesData[j]!;
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const ox = a.hw + b.hw - Math.abs(dx);
-          const oy = a.hh + b.hh - Math.abs(dy);
-          if (ox <= 0 || oy <= 0) continue;
-
-          if (oy * 2.4 <= ox) {
-            const push = oy * 0.35 * resolveAxisSign(dy, i);
-            a.y -= push;
-            b.y += push;
-          } else {
-            const push = ox * 0.35 * resolveAxisSign(dx, i);
-            a.x -= push;
-            b.x += push;
-          }
-        }
-      }
-    }
+    separateOverlappingBoxes(nodesData, 50);
   }
 
-  for (const n of nodesData) {
-    graph.setNodeAttribute(n.key, "x", n.x);
-    graph.setNodeAttribute(n.key, "y", n.y);
-  }
+  commitLayoutBoxes(graph, nodesData, false);
 }
 
 export function runGraphForceLayout(
   graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
   isNarrow: boolean,
 ): void {
-  if (graph.order >= 2 && graph.size >= 1) {
+  if (graph.order <= SMALL_GRAPH_MAX_ORDER) {
+    layoutSmallGraphCentered(graph, isNarrow);
+    return;
+  }
+
+  if (graph.size >= 1) {
     const inferred = forceAtlas2.inferSettings(graph);
     forceAtlas2.assign(graph, {
       iterations: 95,
@@ -153,8 +309,10 @@ export function runGraphForceLayout(
     });
     if (!isNarrow) {
       graph.forEachNode((nodeKey, attrs) => {
-        graph.setNodeAttribute(nodeKey, "x", attrs.x * 1.65);
-        graph.setNodeAttribute(nodeKey, "y", attrs.y * 1.15);
+        const nextX = attrs.x * 1.65;
+        const nextY = attrs.y * 1.15;
+        graph.setNodeAttribute(nodeKey, "x", Number.isFinite(nextX) ? nextX : 0);
+        graph.setNodeAttribute(nodeKey, "y", Number.isFinite(nextY) ? nextY : 0);
       });
     }
   }

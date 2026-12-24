@@ -2,10 +2,26 @@ import type React from "react";
 import { DEFAULT_DEPTH_LAYERS } from "sigma";
 import { layerDashed, layerPlain, pathLine, pathLoop } from "sigma/rendering";
 import { DEFAULT_NODE_PRIMITIVES, DEFAULT_STYLES } from "sigma/types";
+import { isNarrowGraphViewport } from "./graph-layout.ts";
 import type { GraphThemePalette } from "./graph-theme.ts";
 
-export function buildGraphSigmaOptions(paletteRef: React.RefObject<GraphThemePalette>) {
-  const isNarrow = typeof window !== "undefined" && window.innerWidth < 640;
+export function buildGraphSigmaSettings(isNarrow: boolean) {
+  return {
+    itemSizesReference: "screen" as const,
+    autoRescaleContent: isNarrow ? ("nodes" as const) : ("labels" as const),
+    renderLabels: true,
+    labelDensity: isNarrow ? 0.6 : 4,
+    labelGridCellSize: isNarrow ? 135 : 42,
+    labelRenderedSizeThreshold: 0,
+    enableEdgeEvents: false,
+    stagePadding: isNarrow ? 76 : 112,
+  };
+}
+
+export function buildGraphSigmaOptions(
+  paletteRef: React.RefObject<GraphThemePalette>,
+  isNarrow: boolean = isNarrowGraphViewport(),
+) {
   return {
     primitives: {
       nodes: DEFAULT_NODE_PRIMITIVES,
@@ -56,15 +72,6 @@ export function buildGraphSigmaOptions(paletteRef: React.RefObject<GraphThemePal
           typeof attrs["gapSize"] === "number" ? attrs["gapSize"] : 0,
       },
     },
-    settings: {
-      itemSizesReference: "screen" as const,
-      autoRescaleContent: isNarrow ? ("nodes" as const) : ("labels" as const),
-      renderLabels: true,
-      labelDensity: isNarrow ? 0.6 : 4,
-      labelGridCellSize: isNarrow ? 135 : 42,
-      labelRenderedSizeThreshold: 0,
-      enableEdgeEvents: false,
-      stagePadding: isNarrow ? 76 : 112,
-    },
+    settings: buildGraphSigmaSettings(isNarrow),
   };
 }

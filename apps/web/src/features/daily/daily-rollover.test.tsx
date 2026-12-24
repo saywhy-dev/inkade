@@ -631,4 +631,66 @@ describe("Web Daily yesterday rollover tasks & origin backlink", () => {
       await handle.unmount();
     }
   });
+
+  it("omits duplicate due date when rollover sourceDate equals originalDueDate", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const todayDate = "2026-12-23";
+    const dailyDoc = makeDailyDoc("doc_today_dup", todayDate);
+    const sameDayNoTime = makeTestTask({
+      id: asTaskId("tsk_same_day"),
+      spaceId: dailyDoc.spaceId,
+      title: "Same day task",
+      scheduledDate: "2026-12-22",
+      dueDate: "2026-12-22",
+      dueTimeMin: null,
+    });
+    const sameDayWithTime = makeTestTask({
+      id: asTaskId("tsk_same_day_time"),
+      spaceId: dailyDoc.spaceId,
+      title: "Same day timed task",
+      scheduledDate: "2026-12-22",
+      dueDate: "2026-12-22",
+      dueTimeMin: 900,
+    });
+    const projected = projectYesterdayRolloverTasks({
+      activeDate: todayDate,
+      candidates: [sameDayNoTime, sameDayWithTime],
+    });
+    function Harness() {
+      const { t } = useInkadeTranslation();
+      const railState = {
+        t,
+        navigation: { openDocument: () => undefined, openInbox: () => undefined, openProject: () => undefined, openTasks: () => undefined },
+        isReadOnly: false,
+        activeDate: todayDate,
+        todayStr: todayDate,
+        focusRailOpen: true,
+        dailyQuery: { isPending: false, isError: false },
+        allDocsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
+        dailyDoc,
+        spaces: [],
+        focusRailTasks: [],
+        scheduleBuckets: { morning: [], afternoon: [], evening: [], unslotted: [] },
+        totalPlannedMinutes: 0,
+        yesterdayRolloverTasks: projected,
+        unreadAgentDocsCount: 0,
+        createdTodayDocs: [],
+        serendipityPicks: [],
+        quotingDocId: null,
+        schedulePopoverTaskId: null,
+        setSchedulePopoverTaskId: () => {},
+        scheduleTaskForTodayMutation: { isPending: false, mutate: () => {} },
+        toggleFocusTaskMutation: { mutate: () => {} },
+      } as unknown as DailyWorkspaceState;
+      return <DailyFocusRail state={railState} />;
+    }
+    const handle = await renderWithApp(<Harness />, { container: harness.container });
+    try {
+      expect(harness.container.querySelector(`[data-testid="daily-yesterday-rollover-due-${sameDayNoTime.id}"]`)).toBeNull();
+      const timedDue = harness.container.querySelector(`[data-testid="daily-yesterday-rollover-due-${sameDayWithTime.id}"]`);
+      expect(timedDue?.textContent).toBe("Due 15:00");
+    } finally {
+      await handle.unmount();
+    }
+  });
 });
