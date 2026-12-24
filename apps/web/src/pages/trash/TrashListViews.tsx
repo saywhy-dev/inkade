@@ -7,6 +7,7 @@ import {
   ConfirmActionDialog,
   DocumentKindIcon,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -20,6 +21,7 @@ import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
 import { buildTrashDocumentContextMenuEntries } from "../../features/shell/EntityContextMenus.tsx";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
 import { toTrashDeleteTarget, type TrashDeleteTarget } from "./trash-pagination.ts";
@@ -261,18 +263,54 @@ export function TrashOfflineEmptyState({
   );
 }
 
-export function TrashEmptyState(): React.ReactElement {
+export function TrashEmptyState({
+  hasActiveFilters = false,
+  onClearFilters,
+  onBackToLibrary,
+}: {
+  readonly hasActiveFilters?: boolean | undefined;
+  readonly onClearFilters?: (() => void) | undefined;
+  readonly onBackToLibrary?: (() => void) | undefined;
+} = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+  const handleBack = onBackToLibrary ?? (() => navigation.openLibrary());
+  if (hasActiveFilters) {
+    return (
+      <Empty className="py-14" data-testid="trash-filter-empty-state" surface="dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <TrashIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("trash.filterEmptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("trash.filterEmptyDesc")}</EmptyDescription>
+        </EmptyHeader>
+        {onClearFilters ? (
+          <EmptyContent>
+            <Button onClick={onClearFilters} size="sm" type="button" variant="outline">
+              {t("library.clearFilters")}
+            </Button>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    );
+  }
   return (
-    <Empty className="py-14" surface="dashed">
+    <Empty className="py-14" data-testid="trash-empty-state" surface="dashed">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <TrashIcon />
         </EmptyMedia>
         <EmptyTitle>{t("trash.emptyTitle")}</EmptyTitle>
-        <EmptyDescription>{t("trash.emptyDesc")}</EmptyDescription>
-        <p className="mt-1 text-xs text-muted-foreground">{t("trash.retentionHint")}</p>
+        <EmptyDescription>
+          {`${t("trash.emptyDesc")} ${t("trash.retentionHint")}`}
+        </EmptyDescription>
       </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={handleBack} size="sm" type="button" variant="outline">
+          {t("spaceHub.backToLibrary")}
+        </Button>
+      </EmptyContent>
     </Empty>
   );
 }

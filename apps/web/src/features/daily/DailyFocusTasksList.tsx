@@ -13,6 +13,7 @@ import {
   Checkbox,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -23,6 +24,7 @@ import {
   ArrowRightIcon,
   CalendarIcon,
   CheckSquareIcon,
+  PlusIcon,
   RepeatIcon,
   SendIcon,
 } from "@inkade/ui/icons";
@@ -297,14 +299,33 @@ export function DailyFocusTasksList({
       ) : null}
 
       {focusTasks.length === 0 ? (
-        <Empty className="py-6" density="compact">
+        <Empty className="py-6" data-testid="daily-focus-tasks-empty" density="compact" surface="dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CheckSquareIcon />
             </EmptyMedia>
-            <EmptyTitle>{t("daily.viewModeTasks")}</EmptyTitle>
+            <EmptyTitle>{t("daily.focusTasksEmptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("daily.focusTasksEmpty")}</EmptyDescription>
           </EmptyHeader>
+          {!isReadOnly ? (
+            <EmptyContent>
+              <Button
+                data-testid="daily-focus-tasks-empty-cta"
+                onClick={() => {
+                  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+                    '[data-testid="daily-tasks-quick-add"]',
+                  );
+                  input?.focus();
+                }}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <PlusIcon className="size-3.5" />
+                <span>{t("daily.addFocusTaskCta")}</span>
+              </Button>
+            </EmptyContent>
+          ) : null}
         </Empty>
       ) : (
         <div className="flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background">

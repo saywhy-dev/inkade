@@ -121,10 +121,12 @@ function SpacePinnedDocsSection({
   pinnedDocs,
   onOpenDocument,
   onOpenSidePeek,
+  onBrowseDocs,
 }: {
   readonly pinnedDocs: readonly DocumentSummary[];
   readonly onOpenDocument: (docId: DocumentId) => void;
   readonly onOpenSidePeek: (docId: DocumentId) => void;
+  readonly onBrowseDocs: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -142,10 +144,24 @@ function SpacePinnedDocsSection({
       </div>
       {pinnedDocs.length === 0 ? (
         <EmptyState
+          actions={
+            <Button
+              data-testid="space-overview-pinned-empty-cta"
+              onClick={onBrowseDocs}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("spaceHub.backToDocsCta")}
+            </Button>
+          }
           className="rounded-lg px-3 py-4"
           density="compact"
-          description={t("library.emptyTitle")}
+          description={t("spaceHub.pinnedDocsEmptyDesc")}
+          icon={<PinIcon />}
           surface="dashed"
+          testId="space-overview-pinned-empty"
+          title={t("spaceHub.pinnedDocsEmptyTitle")}
         />
       ) : (
         <div className="flex flex-col gap-1">
@@ -336,6 +352,7 @@ export function SpaceOverviewDrawer({
           {space ? <SpaceGuidanceSection isReadOnly={isReadOnly} space={space} /> : null}
 
           <SpacePinnedDocsSection
+            onBrowseDocs={() => handleJumpTab("docs")}
             onOpenDocument={(docId) => {
               onOpenChange(false);
               navigation.openDocument(docId);

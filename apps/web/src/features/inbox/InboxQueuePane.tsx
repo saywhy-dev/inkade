@@ -1,7 +1,7 @@
 import type { AgentApprovalDecision, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, InlineCallout, INKADE_MEDIA_QUERIES, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { SearchIcon } from "@inkade/ui/icons";
+import { Button, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, InlineCallout, INKADE_MEDIA_QUERIES, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import { CheckCircleIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
@@ -366,59 +366,88 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
     ? filterTabs.find((tab) => tab.id !== activeTab && tab.count > 0)
     : undefined;
 
+  const showStandaloneInboxZero =
+    !isError &&
+    !hasAnyFilterActive &&
+    !firstNonEmptyOtherTab &&
+    props.tabCounts.all === 0 &&
+    (props.systemCount ?? 0) === 0 &&
+    snoozedCount === 0;
+
+  let listContent: React.ReactElement;
+  if (isLoading) {
+    listContent = (
+      <MasterListBody>
+        <InboxQueueSkeleton rows={5} />
+      </MasterListBody>
+    );
+  } else if (filteredItems.length === 0 && showStandaloneInboxZero) {
+    listContent = (
+      <Empty className="min-h-[15rem] py-8" data-testid="inbox-queue-zero-empty" density="compact">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CheckCircleIcon className="text-emerald-600 dark:text-emerald-400" />
+          </EmptyMedia>
+          <EmptyTitle>{t("inbox.inboxZeroTitle")}</EmptyTitle>
+          <EmptyDescription className="min-h-10">{t("inbox.inboxZeroDesc")}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (filteredItems.length === 0) {
+    listContent = (
+      <InboxQueueEmptyState
+        activeTab={activeTab}
+        activeTabLabel={activeTabLabel}
+        filterText={filterText}
+        firstNonEmptyOtherTab={firstNonEmptyOtherTab}
+        hasFilterRules={props.hasFilterRules === true}
+        hasFilteredOutItems={props.hasFilteredOutItems === true}
+        isError={isError}
+        onChangeFilterText={onChangeFilterText}
+        onChangeTab={onChangeTab}
+        onClearUnreadOnly={props.onClearUnreadOnly}
+        onResetAllFilters={props.onResetAllFilters}
+        onRetry={onRetry}
+        snoozedCount={snoozedCount}
+        unreadOnly={props.unreadOnly === true}
+      />
+    );
+  } else {
+    listContent = (
+      <MasterListBody>
+        {isError ? (
+          <InlineCallout
+            actions={
+              onRetry ? (
+                <Button onClick={onRetry} size="xs" variant="outline">
+                  {t("common.retry")}
+                </Button>
+              ) : null
+            }
+            className="mb-2 px-2.5 py-2"
+            role="alert"
+            tone="danger"
+          >
+            {t("inbox.loadFailedTitle")}
+          </InlineCallout>
+        ) : null}
+        <InboxQueueVirtualRows
+          items={filteredItems}
+          measureElement={virtualizer.measureElement}
+          props={props}
+          totalSize={virtualizer.getTotalSize()}
+          virtualRows={virtualizer.getVirtualItems()}
+        />
+      </MasterListBody>
+    );
+  }
+
   return (
     <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollbarGutter="auto" scrollFade viewportRef={scrollViewportRef}>
       <div className="sticky top-0 z-10 bg-background px-2 pt-1.5 pb-1" data-slot="inbox-queue-filters">
         <InboxQueuePillTabs activeTab={activeTab} filterTabs={filterTabs} onChangeTab={onChangeTab} />
       </div>
-      {isLoading ? (
-        <MasterListBody>
-          <InboxQueueSkeleton rows={5} />
-        </MasterListBody>
-      ) : filteredItems.length === 0 ? (
-        <InboxQueueEmptyState
-          activeTab={activeTab}
-          activeTabLabel={activeTabLabel}
-          filterText={filterText}
-          firstNonEmptyOtherTab={firstNonEmptyOtherTab}
-          hasFilterRules={props.hasFilterRules === true}
-          hasFilteredOutItems={props.hasFilteredOutItems === true}
-          isError={isError}
-          onChangeFilterText={onChangeFilterText}
-          onChangeTab={onChangeTab}
-          onClearUnreadOnly={props.onClearUnreadOnly}
-          onResetAllFilters={props.onResetAllFilters}
-          onRetry={onRetry}
-          snoozedCount={snoozedCount}
-          unreadOnly={props.unreadOnly === true}
-        />
-      ) : (
-        <MasterListBody>
-          {isError ? (
-            <InlineCallout
-              actions={
-                onRetry ? (
-                  <Button onClick={onRetry} size="xs" variant="outline">
-                    {t("common.retry")}
-                  </Button>
-                ) : null
-              }
-              className="mb-2 px-2.5 py-2"
-              role="alert"
-              tone="danger"
-            >
-              {t("inbox.loadFailedTitle")}
-            </InlineCallout>
-          ) : null}
-          <InboxQueueVirtualRows
-            items={filteredItems}
-            measureElement={virtualizer.measureElement}
-            props={props}
-            totalSize={virtualizer.getTotalSize()}
-            virtualRows={virtualizer.getVirtualItems()}
-          />
-        </MasterListBody>
-      )}
+      {listContent}
       <InboxQueueFooter
         activeTabTotalCount={(() => {
           if (activeTab === "exceptions") return props.tabCounts.exceptions;

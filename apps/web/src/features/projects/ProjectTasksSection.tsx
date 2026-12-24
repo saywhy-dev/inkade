@@ -1,4 +1,4 @@
-import type { ProjectWithTaskStats, TaskRecord, WorkflowStateRecord } from "@inkade/core";
+import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, TASK_PRIORITIES, type ProjectWithTaskStats, type TaskRecord, type WorkflowStateRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   DEFAULT_INFINITE_TASKS_PAGE_SIZE,
@@ -7,7 +7,7 @@ import {
   useLocalFirstTaskMutations,
 } from "@inkade/client-runtime";
 import { Badge, Button, Card, Checkbox, cn, EmptyState, Skeleton, StatusDot } from "@inkade/ui";
-import { ArrowUpRightIcon, FolderKanbanIcon } from "@inkade/ui/icons";
+import { ArrowUpRightIcon, CheckSquareIcon, FolderKanbanIcon, PlusIcon } from "@inkade/ui/icons";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo } from "react";
@@ -23,7 +23,6 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
 import type { TaskComposerExpandPayload } from "../tasks/composer/useTaskComposerState.ts";
 import { resolveProjectQuickTaskInput } from "./project-task-intent.ts";
-import { TASK_PRIORITIES } from "@inkade/core";
 
 export interface ProjectTasksSectionProps {
   readonly project: ProjectWithTaskStats;
@@ -186,10 +185,34 @@ export function ProjectTasksSection({
         </div>
       ) : tasksQuery.tasks.length === 0 ? (
         <EmptyState
-          className="rounded-lg px-3 py-4"
+          actions={
+            !readonly ? (
+              <Button
+                data-testid="project-tasks-empty-cta"
+                onClick={() =>
+                  useWorkspaceShellStore.getState().openQuickCapture({
+                    intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+                    destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
+                    spaceId: project.spaceId,
+                    projectId: project.id,
+                  })
+                }
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <PlusIcon className="size-3.5" />
+                <span>{t("projects.newTaskCta")}</span>
+              </Button>
+            ) : null
+          }
+          className="rounded-lg px-3 py-5"
           density="compact"
-          description={t("tasks.emptyTitle")}
+          description={t("projects.tasksEmptyDesc")}
+          icon={<CheckSquareIcon />}
           surface="dashed"
+          testId="project-tasks-empty"
+          title={t("projects.tasksEmptyTitle")}
         />
       ) : (
         <div className="flex flex-col gap-1.5">

@@ -150,6 +150,7 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
             className="items-start rounded-lg px-4 py-4 text-left [&_[data-slot=empty-header]]:items-start [&_[data-slot=empty-header]]:text-left"
             density="compact"
             description={t("briefings.emptyDesc")}
+            icon={<CalendarMarkIcon />}
             surface="dashed"
             title={t("briefings.emptyTitle")}
           />
@@ -163,6 +164,8 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
             }
             className="items-start rounded-lg px-4 py-4 text-left [&_[data-slot=empty-header]]:items-start [&_[data-slot=empty-header]]:text-left"
             density="compact"
+            description={t("briefings.emptyActionDesc")}
+            icon={<CalendarMarkIcon />}
             surface="dashed"
             title={t("briefings.emptyTitle")}
           />

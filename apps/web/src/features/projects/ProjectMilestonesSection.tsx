@@ -1,10 +1,10 @@
 import { SAVED_VIEW_TASK_STATUS_FILTERS, type ProjectId, type ProjectMilestoneRecord, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjectMilestones, useLocalFirstProjectMutations } from "@inkade/client-runtime";
-import { Badge, Button, Checkbox, cn, ConfirmActionDialog, DatePicker, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@inkade/ui";
-import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import { Badge, Button, Checkbox, cn, ConfirmActionDialog, DatePicker, EmptyState, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@inkade/ui";
+import { FlagIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
@@ -116,6 +116,7 @@ export function ProjectMilestonesSection({
   const [newName, setNewName] = useState("");
   const [newTargetDate, setNewTargetDate] = useState("");
   const [filter, setFilter] = useState<MilestoneFilter>("all");
+  const newNameInputRef = useRef<HTMLInputElement | null>(null);
 
   const allMilestones = useMemo(
     () =>
@@ -187,22 +188,51 @@ export function ProjectMilestonesSection({
     );
   } else if (allMilestones.length > 0 && filter !== "all") {
     milestonesBody = (
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="project-milestones-filter-empty">
-        <span>{t("command.noResultsTitle")}</span>
-        <Button
-          data-testid="project-milestones-reset-filter"
-          onClick={() => setFilter("all")}
-          size="xs"
-          type="button"
-          variant="outline"
-        >
-          {t("inbox.showAllItems")}
-        </Button>
-      </div>
+      <EmptyState
+        actions={
+          <Button
+            data-testid="project-milestones-reset-filter"
+            onClick={() => setFilter("all")}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            {t("inbox.showAllItems")}
+          </Button>
+        }
+        className="rounded-lg px-3 py-5"
+        density="compact"
+        description={t("projects.milestoneFilterEmptyDesc")}
+        icon={<FlagIcon />}
+        surface="dashed"
+        testId="project-milestones-filter-empty"
+        title={t("projects.milestoneFilterEmptyTitle")}
+      />
     );
   } else {
     milestonesBody = (
-      <p className="text-xs text-muted-foreground">{t("projects.milestonesEmpty")}</p>
+      <EmptyState
+        actions={
+          !readonly ? (
+            <Button
+              onClick={() => newNameInputRef.current?.focus()}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <PlusIcon className="size-3.5" />
+              <span>{t("projects.milestoneAddBtn")}</span>
+            </Button>
+          ) : null
+        }
+        className="rounded-lg px-3 py-5"
+        density="compact"
+        description={t("projects.milestonesEmpty")}
+        icon={<FlagIcon />}
+        surface="dashed"
+        testId="project-milestones-empty"
+        title={t("projects.milestonesEmptyTitle")}
+      />
     );
   }
 
@@ -229,7 +259,7 @@ export function ProjectMilestonesSection({
       {milestonesBody}
       {!readonly ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void handleAdd(e)}>
-          <Input aria-label={t("projects.milestoneAddPlaceholder")} className="min-w-44 flex-1" data-testid="project-milestone-input" onChange={(e) => setNewName(e.target.value)} placeholder={t("projects.milestoneAddPlaceholder")} size="sm" value={newName} />
+          <Input aria-label={t("projects.milestoneAddPlaceholder")} className="min-w-44 flex-1" data-testid="project-milestone-input" onChange={(e) => setNewName(e.target.value)} placeholder={t("projects.milestoneAddPlaceholder")} ref={newNameInputRef} size="sm" value={newName} />
           <DatePicker ariaLabel={t("projects.targetDateLabel")} className="w-36" onChange={setNewTargetDate} size="sm" testId="project-milestone-date" value={newTargetDate} />
           <Button data-testid="project-milestone-add-btn" disabled={!newName.trim()} loading={projectMutations.upsertMilestone.isPending} size="sm" type="submit" variant="secondary">
             <PlusIcon className="size-3.5" />

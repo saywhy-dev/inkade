@@ -17,7 +17,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { CheckSquareIcon } from "@inkade/ui/icons";
+import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { Suspense } from "react";
@@ -315,29 +315,58 @@ export function TasksWorkspaceContent({
       hasFilters: emptySignals.hasFilters,
       hasQuery: emptySignals.hasQuery,
     });
+    const isFilterEmpty = canResetEmptyKind(emptyKind);
+    let action: React.ReactElement | null = null;
+    if (isFilterEmpty) {
+      action = (
+        <Button
+          data-testid="tasks-empty-clear-filters"
+          onClick={state.clearAllTaskFilters}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {state.t("inbox.clearFilter")}
+        </Button>
+      );
+    } else if (!state.isReadOnly) {
+      action = (
+        <Button
+          data-testid="tasks-empty-create-task"
+          onClick={() =>
+            useWorkspaceShellStore.getState().openQuickCapture({
+              intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+              destination: state.spaceFilter
+                ? QUICK_CAPTURE_DESTINATIONS.byKey.Space
+                : QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
+              ...(state.spaceFilter ? { spaceId: state.spaceFilter } : {}),
+              ...(state.projectFilter ? { projectId: state.projectFilter } : {}),
+            })
+          }
+          size="sm"
+          type="button"
+          variant="default"
+        >
+          <PlusIcon className="size-3.5" />
+          <span>{state.t("spaceHub.emptyTasksCta")}</span>
+        </Button>
+      );
+    }
     return (
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-        <Empty className="py-12" surface="dashed">
+        <Empty className="py-12" data-testid="tasks-empty-state" surface="dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CheckSquareIcon />
             </EmptyMedia>
-            <EmptyTitle>{state.t("tasks.emptyTitle")}</EmptyTitle>
-            <EmptyDescription>{state.t("tasks.emptyDesc")}</EmptyDescription>
+            <EmptyTitle>
+              {isFilterEmpty ? state.t("tasks.emptyTitle") : state.t("tasks.emptyWorkspaceTitle")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {isFilterEmpty ? state.t("tasks.filterEmptyDesc") : state.t("tasks.emptyDesc")}
+            </EmptyDescription>
           </EmptyHeader>
-          {canResetEmptyKind(emptyKind) ? (
-            <EmptyContent>
-              <Button
-                data-testid="tasks-empty-clear-filters"
-                onClick={state.clearAllTaskFilters}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {state.t("inbox.clearFilter")}
-              </Button>
-            </EmptyContent>
-          ) : null}
+          {action ? <EmptyContent>{action}</EmptyContent> : null}
         </Empty>
       </div>
     );

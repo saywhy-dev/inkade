@@ -80,37 +80,48 @@ export function LibraryEmptyState({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const showReset = canResetFilters && Boolean(onResetFilters);
+  let action: React.ReactElement | null = null;
+  if (showReset) {
+    action = (
+      <Button
+        data-testid="library-empty-clear-filters"
+        onClick={onResetFilters}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {t("library.clearFilters")}
+      </Button>
+    );
+  } else if (!isReadOnly) {
+    action = (
+      <Button
+        className="transition-[transform,colors] active:scale-[0.985]"
+        data-testid="library-empty-create-article"
+        onClick={onCreateArticle}
+        size="sm"
+        type="button"
+        variant="default"
+      >
+        <FilePlusIcon />
+        {t("library.createArticle")}
+      </Button>
+    );
+  }
   return (
-    <Empty className="py-12">
+    <Empty className="py-12" data-testid="library-empty-state" surface="dashed">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <LibraryIcon />
         </EmptyMedia>
-        <EmptyTitle>{t("library.emptyTitle")}</EmptyTitle>
-        <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>
+        <EmptyTitle>
+          {showReset ? t("library.emptyTitle") : t("library.emptyWorkspaceTitle")}
+        </EmptyTitle>
+        <EmptyDescription>
+          {showReset ? t("library.emptyDesc") : t("library.emptyWorkspaceDesc")}
+        </EmptyDescription>
       </EmptyHeader>
-      {!isReadOnly || showReset ? (
-        <EmptyContent>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {showReset ? (
-              <Button onClick={onResetFilters} size="sm" type="button" variant="outline">
-                {t("library.clearFilters")}
-              </Button>
-            ) : null}
-            {!isReadOnly ? (
-              <Button
-                className="active:scale-[0.985] transition-[transform,colors]"
-                onClick={onCreateArticle}
-                size="sm"
-                variant="outline"
-              >
-                <FilePlusIcon />
-                {t("library.createArticle")}
-              </Button>
-            ) : null}
-          </div>
-        </EmptyContent>
-      ) : null}
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
     </Empty>
   );
 }

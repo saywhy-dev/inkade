@@ -1,13 +1,15 @@
-import type { DocumentId } from "@inkade/core";
+import { DOCUMENT_KINDS, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Button,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { FileTextIcon } from "@inkade/ui/icons";
+import { FilePlusIcon, FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { DocumentDetailView } from "../../docs/DocumentDetailView.tsx";
@@ -58,6 +60,52 @@ function LibrarySplitDetailSection({
   }
   if (docsQuery.isPending) return <DocumentDetailSkeleton />;
 
+  const firstDoc = filteredDocs[0];
+  if (!firstDoc) {
+    const hasFilters = state.hasExtraFilters || state.searchText.trim().length > 0;
+    const createArticle = state.navigation.openNewDocument
+      ? () =>
+          state.navigation.openNewDocument?.({
+            spaceId: state.activeSpace?.id,
+            kind:
+              state.activeSpace?.defaultKind === DOCUMENT_KINDS.byKey.Outline
+                ? DOCUMENT_KINDS.byKey.Outline
+                : DOCUMENT_KINDS.byKey.Article,
+          })
+      : undefined;
+    let emptyAction: React.ReactElement | null = null;
+    if (hasFilters) {
+      emptyAction = (
+        <Button onClick={state.handleResetFilters} size="sm" type="button" variant="outline">
+          {t("library.clearFilters")}
+        </Button>
+      );
+    } else if (!isReadOnly && createArticle) {
+      emptyAction = (
+        <Button onClick={createArticle} size="sm" type="button" variant="default">
+          <FilePlusIcon className="size-3.5" />
+          <span>{t("library.createArticle")}</span>
+        </Button>
+      );
+    }
+    return (
+      <Empty className="h-full py-20">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FileTextIcon />
+          </EmptyMedia>
+          <EmptyTitle>
+            {hasFilters ? t("library.emptyTitle") : t("library.emptyWorkspaceTitle")}
+          </EmptyTitle>
+          <EmptyDescription>
+            {hasFilters ? t("library.emptyDesc") : t("library.emptyWorkspaceDesc")}
+          </EmptyDescription>
+        </EmptyHeader>
+        {emptyAction ? <EmptyContent>{emptyAction}</EmptyContent> : null}
+      </Empty>
+    );
+  }
+
   return (
     <Empty className="h-full py-20">
       <EmptyHeader>
@@ -70,6 +118,11 @@ function LibrarySplitDetailSection({
           {t("library.selectDocDescSuffix")}
         </EmptyDescription>
       </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={() => state.setSelectedDocId(firstDoc.id)} size="sm" type="button" variant="outline">
+          {t("library.openFirstDoc")}
+        </Button>
+      </EmptyContent>
     </Empty>
   );
 }

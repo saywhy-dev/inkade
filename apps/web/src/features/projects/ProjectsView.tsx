@@ -199,29 +199,34 @@ function ProjectsBodyGrid({
     );
   }
   if (projects.length === 0) {
+    let action: React.ReactElement | null = null;
+    if (hasActiveFilters) {
+      action = (
+        <Button data-testid="projects-clear-filters-btn" onClick={onClearFilters} size="sm" type="button" variant="outline">
+          {t("entities.projectsClearFilters")}
+        </Button>
+      );
+    } else if (!isReadOnly) {
+      action = (
+        <Button onClick={onOpenCreate} size="sm" type="button" variant="default">
+          <PlusIcon className="size-3.5" />
+          <span>{t("projects.newProject")}</span>
+        </Button>
+      );
+    }
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         <Empty className="w-full max-w-md py-12" data-testid="projects-empty" surface="dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon"><FolderKanbanIcon /></EmptyMedia>
-            <EmptyTitle>{t("projects.emptyTitle")}</EmptyTitle>
-            <EmptyDescription>{t("projects.emptyDesc")}</EmptyDescription>
+            <EmptyTitle>
+              {hasActiveFilters ? t("projects.filterEmptyTitle") : t("projects.emptyTitle")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {hasActiveFilters ? t("projects.filterEmptyDesc") : t("projects.emptyDesc")}
+            </EmptyDescription>
           </EmptyHeader>
-          {hasActiveFilters || !isReadOnly ? (
-            <EmptyContent>
-              {hasActiveFilters ? (
-                <Button data-testid="projects-clear-filters-btn" onClick={onClearFilters} size="sm" type="button" variant="outline">
-                  {t("entities.projectsClearFilters")}
-                </Button>
-              ) : null}
-              {!isReadOnly ? (
-                <Button onClick={onOpenCreate} size="sm" type="button" variant={hasActiveFilters ? "ghost" : "default"}>
-                  <PlusIcon className="size-3.5" />
-                  <span>{t("projects.newProject")}</span>
-                </Button>
-              ) : null}
-            </EmptyContent>
-          ) : null}
+          {action ? <EmptyContent>{action}</EmptyContent> : null}
         </Empty>
       </div>
     );

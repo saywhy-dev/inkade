@@ -1,4 +1,4 @@
-import { asSpaceId, type DocumentId } from "@inkade/core";
+import { asSpaceId, DOCUMENT_KINDS, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   BoardTrack,
@@ -11,7 +11,7 @@ import {
   EmptyTitle,
   InlineCallout,
 } from "@inkade/ui";
-import { FolderKanbanIcon, KanbanIcon } from "@inkade/ui/icons";
+import { FilePlusIcon, FolderKanbanIcon, KanbanIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { bindPragmaticEdgeAutoScroll } from "../shared/pragmatic-dnd.ts";
@@ -31,36 +31,57 @@ import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
 function LibraryBoardEmptyState({
   hasExtraFilters,
+  isReadOnly,
   onResetFilters,
+  onCreateArticle,
 }: {
   readonly hasExtraFilters: boolean;
+  readonly isReadOnly: boolean;
   readonly onResetFilters: () => void;
+  readonly onCreateArticle: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  let action: React.ReactElement | null = null;
+  if (hasExtraFilters) {
+    action = (
+      <Button
+        data-testid="library-board-empty-clear-filters"
+        onClick={onResetFilters}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {t("library.clearFilters")}
+      </Button>
+    );
+  } else if (!isReadOnly && onCreateArticle) {
+    action = (
+      <Button
+        data-testid="library-board-empty-create"
+        onClick={onCreateArticle}
+        size="sm"
+        type="button"
+        variant="default"
+      >
+        <FilePlusIcon className="size-3.5" />
+        <span>{t("library.createArticle")}</span>
+      </Button>
+    );
+  }
   return (
-    <Empty className="border-border/70">
+    <Empty className="border-border/70 py-12" surface="dashed">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <KanbanIcon />
         </EmptyMedia>
         <EmptyTitle>
-          {hasExtraFilters ? t("command.noResultsTitle") : t("library.emptyTitle")}
+          {hasExtraFilters ? t("library.emptyTitle") : t("library.emptyWorkspaceTitle")}
         </EmptyTitle>
-        <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>
+        <EmptyDescription>
+          {hasExtraFilters ? t("library.emptyDesc") : t("library.emptyWorkspaceDesc")}
+        </EmptyDescription>
       </EmptyHeader>
-      {hasExtraFilters ? (
-        <EmptyContent>
-          <Button
-            data-testid="library-board-empty-clear-filters"
-            onClick={onResetFilters}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {t("library.clearFilters")}
-          </Button>
-        </EmptyContent>
-      ) : null}
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
     </Empty>
   );
 }
@@ -183,9 +204,21 @@ export function LibraryBoardMode({
   const handleMoveDoc = useLibraryBoardMoveHandler(state, effectiveGroupField);
 
   if (filteredDocs.length === 0) {
+    const createArticle = state.navigation.openNewDocument
+      ? () =>
+          state.navigation.openNewDocument?.({
+            spaceId: state.activeSpace?.id,
+            kind:
+              state.activeSpace?.defaultKind === DOCUMENT_KINDS.byKey.Outline
+                ? DOCUMENT_KINDS.byKey.Outline
+                : DOCUMENT_KINDS.byKey.Article,
+          })
+      : undefined;
     return (
       <LibraryBoardEmptyState
         hasExtraFilters={state.hasExtraFilters}
+        isReadOnly={isReadOnly}
+        onCreateArticle={createArticle}
         onResetFilters={state.handleResetFilters}
       />
     );

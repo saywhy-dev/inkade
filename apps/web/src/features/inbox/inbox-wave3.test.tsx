@@ -7,6 +7,7 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
+  BRIEFING_PRESET_TEMPLATES,
   type AgentBriefingJobRecord,
   type DocumentRecord,
   type InboxFeedItem,
@@ -255,8 +256,54 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
       expect(h.container.textContent).toContain("Weekly · Fri 17:00");
       expect(h.container.querySelector('[title="30 7 * * *"]')).not.toBeNull();
       expect(h.container.textContent).not.toContain("Use a preset above to launch");
+      await waitForCondition(
+        () =>
+          h.container.textContent?.includes(
+            "Create a scheduled briefing job to collect clips and tasks automatically.",
+          ) === true,
+        { label: "briefings empty state description rendered" },
+      );
 
       await handle.unmount();
+
+      // Custom job sharing cronExpr "30 7 * * *" with unrelated metadata must NOT flag morning_clips_rss as duplicate.
+      const customSameCronJob: AgentBriefingJobRecord = {
+        ...makeBriefingJob("30 7 * * *"),
+        id: asBriefingJobId("job_custom_morning"),
+        name: "Engineering Release Watch",
+        promptTemplate: "Track CI status and release notes.",
+        target: {
+          mode: "space_article",
+          sectionHeading: "## Release Watch",
+          targetSpaceId: null,
+          titleTemplate: "Release Watch {{date}}",
+          tags: ["release"],
+        },
+      };
+      const dedupeClient = createInboxWave3Client({ spaces: [], docs: [] });
+      dedupeClient.briefings.listJobs = () =>
+        Promise.resolve({ jobs: [customSameCronJob], presets: [...BRIEFING_PRESET_TEMPLATES] });
+      const dedupeQueryClient = createTestQueryClient();
+      const dedupeHandle = await renderWithApp(<BriefingsPanel embedded />, {
+        container: h.container,
+        client: dedupeClient,
+        queryClient: dedupeQueryClient,
+      });
+      try {
+        await waitForCondition(
+          () => h.container.textContent?.includes("Engineering Release Watch") === true,
+          { label: "embedded briefings panel with custom job loaded" },
+        );
+        expect(h.container.textContent).toContain("Morning 07:30 Clips & RSS Briefing");
+        expect(h.container.querySelector('[data-testid="briefing-duplicate-preset-morning_clips_rss"]')).toBeNull();
+        const embeddedNewBtn = Array.from(h.container.querySelectorAll<HTMLButtonElement>("button")).find(
+          (btn) => btn.textContent?.includes("New Briefing Job"),
+        );
+        expect(embeddedNewBtn?.getAttribute("data-inkade-size")).toBe("xs");
+      } finally {
+        await dedupeHandle.unmount();
+        await dedupeQueryClient.cancelQueries();
+      }
 
       const cardHandle = await renderWithApp(
         <BriefingJobCard

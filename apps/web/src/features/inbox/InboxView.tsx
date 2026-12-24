@@ -100,11 +100,12 @@ function InboxEmptyOrErrorState({
                 <Kbd className="ml-1 hidden sm:inline-flex">{quickCaptureShortcut}</Kbd>
               ) : null}
             </Button>
-          ) : null}
-          <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
-            <CalendarIcon />
-            {t("nav.dailyToday")}
-          </Button>
+          ) : (
+            <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
+              <CalendarIcon />
+              {t("nav.dailyToday")}
+            </Button>
+          )}
         </EmptyContent>
       </Empty>
     </div>

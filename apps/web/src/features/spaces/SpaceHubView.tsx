@@ -6,7 +6,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/client-runtime";
-import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Suspense, useCallback, useMemo, useState } from "react";
@@ -60,6 +60,7 @@ function SpaceEmptyTasksState({
               <CheckSquareIcon />
             </EmptyMedia>
             <EmptyTitle>{t("spaceHub.emptyTasksTitle")}</EmptyTitle>
+            <EmptyDescription>{t("spaceHub.emptyTasksDesc")}</EmptyDescription>
           </EmptyHeader>
           {!isReadOnly ? (
             <EmptyContent>
@@ -116,6 +117,7 @@ function SpaceHubBody({
   summary,
   projectsQuery,
   onTaskUrlStateChange,
+  onSelectTab,
   renderDocsTab,
   renderTasksTab,
 }: Pick<
@@ -129,6 +131,7 @@ function SpaceHubBody({
   readonly summary: ReturnType<typeof useInkadeSpaceSummary>["data"];
   readonly projectsQuery: ReturnType<typeof useInkadeProjects>;
   readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
+  readonly onSelectTab: (tab: SpaceHubTab) => void;
 }): React.ReactElement {
   if (activeTab === SPACE_HUB_TABS.byKey.Docs) {
     if (renderDocsTab) return <>{renderDocsTab()}</>;
@@ -185,7 +188,11 @@ function SpaceHubBody({
 
   return (
     <WorkspaceLayout header={<SpaceCollabHeader summary={summary} />} paneManaged>
-      <SpaceCollaborationTab pinnedDocuments={summary?.pinnedDocuments} spaceId={spaceId} />
+      <SpaceCollaborationTab
+        onBrowseDocs={() => onSelectTab(SPACE_HUB_TABS.byKey.Docs)}
+        pinnedDocuments={summary?.pinnedDocuments}
+        spaceId={spaceId}
+      />
     </WorkspaceLayout>
   );
 }
@@ -329,6 +336,7 @@ export function SpaceHubView({
             activeViewId={activeViewId}
             effectiveTaskUrlState={effectiveTaskUrlState}
             isReadOnly={isReadOnly}
+            onSelectTab={handleTabChange}
             onTaskUrlStateChange={handleTaskUrlStateChange}
             projectsQuery={projectsQuery}
             renderDocsTab={renderDocsTab}

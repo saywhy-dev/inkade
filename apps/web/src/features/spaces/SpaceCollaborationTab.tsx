@@ -26,6 +26,7 @@ import {
   cn,
   DocumentKindIcon,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -224,6 +225,7 @@ function SpaceCollabGroupCard({
 export interface SpaceCollaborationTabProps {
   readonly spaceId: SpaceId;
   readonly pinnedDocuments?: readonly DocumentSummary[] | undefined;
+  readonly onBrowseDocs?: (() => void) | undefined;
 }
 
 /**
@@ -233,6 +235,7 @@ export interface SpaceCollaborationTabProps {
 export function SpaceCollaborationTab({
   spaceId,
   pinnedDocuments = [],
+  onBrowseDocs,
 }: SpaceCollaborationTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
@@ -307,6 +310,13 @@ export function SpaceCollaborationTab({
             <EmptyTitle>{t("spaceHub.emptyCollabTitle")}</EmptyTitle>
             <EmptyDescription>{t("spaceHub.emptyCollabDesc")}</EmptyDescription>
           </EmptyHeader>
+          {onBrowseDocs ? (
+            <EmptyContent>
+              <Button data-testid="space-collab-empty-docs-cta" onClick={onBrowseDocs} size="sm" type="button" variant="outline">
+                {t("spaceHub.backToDocsCta")}
+              </Button>
+            </EmptyContent>
+          ) : null}
         </Empty>
       </div>
     );

@@ -157,17 +157,31 @@ function HighlightsFeedBody({
   if (isError && items.length === 0) return <LibraryErrorState onRetry={onRetry} />;
   if (items.length === 0) {
     return (
-      <Empty className="py-14" surface="dashed">
+      <Empty className="py-14" data-testid="library-highlights-empty" surface="dashed">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <BookmarkIcon />
           </EmptyMedia>
-          <EmptyTitle>{t("library.highlightsEmptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("library.highlightsEmptyDesc")}</EmptyDescription>
+          <EmptyTitle>
+            {canResetFilters
+              ? t("library.highlightsEmptyTitle")
+              : t("library.highlightsEmptyWorkspaceTitle")}
+          </EmptyTitle>
+          <EmptyDescription>
+            {canResetFilters
+              ? t("library.highlightsFilterEmptyDesc")
+              : t("library.highlightsEmptyDesc")}
+          </EmptyDescription>
         </EmptyHeader>
         {canResetFilters ? (
           <EmptyContent>
-            <Button onClick={onResetFilters} size="sm" type="button" variant="outline">
+            <Button
+              data-testid="library-highlights-clear-filters"
+              onClick={onResetFilters}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
               {t("library.clearFilters")}
             </Button>
           </EmptyContent>

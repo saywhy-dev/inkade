@@ -1003,4 +1003,69 @@ describe("Projects V2 domain", () => {
     });
     clearRouteContextSnapshots();
   });
+
+  it("distinguishes filter-empty from no-projects empty, shows read-only keyPrefix + destructive-outline delete in settings, and offers New task CTA in empty project guide", async () => {
+    harness = installProjectsHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_w503"), name: "Workspace" });
+    const emptyProject = makeTestProject({
+      id: asProjectId("prj_w503_empty"),
+      spaceId: space.id,
+      name: "Fresh Project",
+      keyPrefix: "FRSH",
+      descriptionDocId: null,
+      taskStats: { totalTaskCount: 0, completedTaskCount: 0 },
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.projects.list = () => Promise.resolve([emptyProject]);
+    client.projects.get = () => Promise.resolve(emptyProject);
+    client.projects.listMilestones = () => Promise.resolve([]);
+    client.tasks.list = () => Promise.resolve([]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [], total: 0, hasMore: false });
+    client.workflows.listStates = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
+
+    const filteredRouter = mountProjectsRouter(
+      <ProjectsView urlState={{ q: "nonexistent-needle" }} />,
+      "/projects",
+    );
+    rendered = await renderWithApp(<RouterProvider router={filteredRouter} />, {
+      container: harness.container,
+      client,
+    });
+    const filterEmpty = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-empty"]'),
+      { label: "projects filter empty rendered" },
+    );
+    expect(filterEmpty.textContent).toContain("No matching projects");
+    expect(filterEmpty.querySelector('[data-testid="projects-clear-filters-btn"]')).not.toBeNull();
+    expect(filterEmpty.textContent).not.toContain("New Project");
+
+    await rendered.unmount();
+    const detailRouter = mountProjectsRouter(
+      <ProjectDetailView projectId={emptyProject.id} />,
+      `/projects/${emptyProject.id}`,
+    );
+    rendered = await renderWithApp(<RouterProvider router={detailRouter} />, {
+      container: harness.container,
+      client,
+    });
+    const newTaskGuideBtn = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="project-empty-guide-new-task"]'),
+      { label: "project empty guide new task button" },
+    );
+    expect(newTaskGuideBtn.textContent).toContain("New task");
+
+    clickEl(harness.container.querySelector('[data-testid="project-settings-btn"]'));
+    const prefixDisplay = await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="project-settings-key-prefix"]'),
+      { label: "read-only key prefix display" },
+    );
+    expect(prefixDisplay.tagName).not.toBe("INPUT");
+    expect(prefixDisplay.textContent).toBe("FRSH");
+    const deleteBtn = harness.document.body.querySelector('[data-testid="project-delete-btn"]');
+    expect(deleteBtn?.getAttribute("data-inkade-variant")).toBe("destructive-outline");
+  });
 });
