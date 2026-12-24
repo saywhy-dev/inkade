@@ -2,11 +2,13 @@ import type { SupportedLocale, TaskCreateContextDefaults } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { formatDailyHeading } from "../../shell/dates.ts";
+import { formatDailyCompactHeading } from "../../shell/dates.ts";
 import { TaskComposer } from "../composer/TaskComposer.tsx";
 import type { AgendaTimeRangeSelection } from "./agenda-kernel-support.tsx";
 import { resolveAgendaProjectedSlot } from "./agenda-event-projection.ts";
 import { AgendaAnchoredPopover } from "./AgendaAnchoredPopover.tsx";
+
+const DATE_RANGE_SEPARATOR = "–";
 
 export interface AgendaCreateSubmitPayload {
   readonly rawText: string;
@@ -53,10 +55,11 @@ export function AgendaCreatePopover({
         scheduledSlot: resolveAgendaProjectedSlot(selection.scheduledStartMin),
         durationMin: selection.durationMin,
       };
-  const dateHeading =
+  const startDateHeading = formatDailyCompactHeading(selection.scheduledDate, locale);
+  const endDateHeading =
     selection.scheduledEndDate && selection.scheduledEndDate > selection.scheduledDate
-      ? `${formatDailyHeading(selection.scheduledDate, locale)} – ${formatDailyHeading(selection.scheduledEndDate, locale)}`
-      : formatDailyHeading(selection.scheduledDate, locale);
+      ? formatDailyCompactHeading(selection.scheduledEndDate, locale)
+      : null;
 
   return (
     <AgendaAnchoredPopover
@@ -68,13 +71,19 @@ export function AgendaCreatePopover({
       testId="agenda-create-popover"
       width={360}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <CalendarIcon className="size-3 shrink-0" />
           <span className="truncate">{t("tasks.agendaCreateInSlot")}</span>
         </span>
-        <span className="ml-auto min-w-0 max-w-full font-mono tabular-nums text-foreground">
-          {dateHeading}
+        <span className="ml-auto inline-flex max-w-full flex-wrap items-center gap-x-1 font-mono tabular-nums text-foreground">
+          <span className="whitespace-nowrap">{startDateHeading}</span>
+          {endDateHeading ? (
+            <>
+              <span aria-hidden="true">{DATE_RANGE_SEPARATOR}</span>
+              <span className="whitespace-nowrap">{endDateHeading}</span>
+            </>
+          ) : null}
         </span>
       </div>
       <div className="min-h-0 overflow-y-auto px-3 pb-2.5 pt-1">

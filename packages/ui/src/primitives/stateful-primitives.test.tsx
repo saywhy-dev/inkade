@@ -1094,7 +1094,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     expect(slotTexts).toContain("05:45");
     expect(slotTexts).toContain("06:00");
     expect(slotTexts).toContain("23:45");
-    expect(popup.querySelector('[data-scrollbar-gutter="stable"]')).not.toBeNull();
+    expect(popup.querySelector('[data-scrollbar-gutter="auto"]')).not.toBeNull();
 
     const earlyBtn = Array.from(popup.querySelectorAll("button")).find(
       (b) => b.textContent === "02:30",

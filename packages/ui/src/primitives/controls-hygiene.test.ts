@@ -739,7 +739,7 @@ describe("controls semantic & ARIA contracts", () => {
       expect(doc.body.textContent).toContain("搜索要执行的命令…");
       expect(doc.body.textContent).not.toContain("Command palette");
       const selectScroll = doc.querySelector('#select-popup-gutter [data-scrollbar-gutter]');
-      expect(selectScroll?.getAttribute("data-scrollbar-gutter")).toBe("stable");
+      expect(selectScroll?.getAttribute("data-scrollbar-gutter")).toBe("auto");
     } finally {
       for (const id of pendingRafTimers) {
         dom.window.clearTimeout(id);

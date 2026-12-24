@@ -329,7 +329,7 @@ export function SelectPopoverList<T extends string = string>({
         <ScrollArea
           className={maxHeightClassName}
           lockAxis="x"
-          scrollbarGutter="stable"
+          scrollbarGutter="auto"
           scrollFade
           viewportClassName={maxHeightClassName}
         >

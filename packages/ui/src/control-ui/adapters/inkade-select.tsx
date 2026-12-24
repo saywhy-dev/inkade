@@ -186,7 +186,7 @@ export function SelectPopup({
         >
           <ScrollArea
             lockAxis="x"
-            scrollbarGutter="stable"
+            scrollbarGutter="auto"
             viewportProps={{ render: renderListAsScrollViewport }}
           >
             {children}

@@ -283,20 +283,21 @@
       [data-variant="inverse"][data-control-family="toolbar"] *
     )
   ) {
-    --cui-button-background: color-mix(in oklab, var(--secondary) 92%, var(--foreground) 8%);
+    --cui-button-background: var(--secondary);
     --cui-button-background-image: none;
     --cui-button-foreground: var(--secondary-foreground);
     --cui-button-border-width: 1px;
-    --cui-button-border-color: color-mix(in oklab, var(--border) 48%, transparent);
+    --cui-button-border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
     --cui-button-shadow: 0 0 transparent;
-    --cui-button-hover-background: color-mix(in oklab, var(--secondary) 84%, var(--foreground) 14%);
+    --cui-button-hover-background: color-mix(in oklab, var(--secondary) 94%, var(--foreground) 6%);
     --cui-button-hover-foreground: var(--foreground);
-    --cui-button-hover-border-color: color-mix(in oklab, var(--border) 70%, transparent);
+    --cui-button-hover-border-color: color-mix(in oklab, var(--foreground) 15%, transparent);
     --cui-button-hover-shadow: 0 0 transparent;
-    --cui-button-press-background: color-mix(in oklab, var(--secondary) 78%, var(--foreground) 18%);
-    --cui-button-active-background: color-mix(in oklab, var(--secondary) 76%, var(--primary) 16%);
+    --cui-button-press-background: color-mix(in oklab, var(--secondary) 88%, var(--foreground) 12%);
+    --cui-button-active-background: color-mix(in oklab, var(--secondary) 86%, var(--primary) 14%);
     --cui-button-active-foreground: var(--foreground);
-    --cui-button-active-hover-background: color-mix(in oklab, var(--secondary) 70%, var(--primary) 20%);
+    --cui-button-active-hover-background: color-mix(in oklab, var(--secondary) 80%, var(--primary) 20%);
+    background-clip: padding-box;
   }
 
   /* Zero duplicate inner padding inside InputGroup; outer box + addons own horizontal spacing. */

@@ -216,6 +216,97 @@ function TaskComposerTitleField({
   );
 }
 
+function TaskComposerActions({
+  variant,
+  controls,
+  composer,
+  disabled,
+  isPending,
+  showExpandButton,
+  showCancel,
+  expandTestId,
+  submitTestId,
+  cancelLabel,
+  submitLabel,
+  onCancel,
+  onExpandToQuickCapture,
+}: {
+  readonly variant: TaskComposerVariant;
+  readonly controls: (typeof TASK_COMPOSER_CONTROL_SIZES)[TaskComposerSize];
+  readonly composer: ReturnType<typeof useTaskComposerState>;
+  readonly disabled: boolean;
+  readonly isPending: boolean;
+  readonly showExpandButton: boolean;
+  readonly showCancel: boolean;
+  readonly expandTestId: string;
+  readonly submitTestId?: string | undefined;
+  readonly cancelLabel: string;
+  readonly submitLabel: string;
+  readonly onCancel?: (() => void) | undefined;
+  readonly onExpandToQuickCapture?: ((payload: TaskComposerExpandPayload) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  const handleExpandClick = (): void => {
+    const expandPayload = composer.buildExpandPayload();
+    if (onExpandToQuickCapture) {
+      onExpandToQuickCapture(expandPayload);
+      composer.reset();
+      return;
+    }
+    if (variant === "popover") onCancel?.();
+    useWorkspaceShellStore.getState().openQuickCapture(expandPayload.prefill);
+    composer.reset();
+  };
+
+  return (
+    <div className={cn("flex shrink-0 items-center gap-1.5", variant !== "inline" && "justify-end")}>
+      {showExpandButton ? (
+        <Button
+          aria-label={t("desktop.expandToQuickCapture")}
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+          data-testid={expandTestId}
+          disabled={disabled}
+          onClick={handleExpandClick}
+          size={controls.iconButton}
+          title={t("desktop.expandToQuickCapture")}
+          type="button"
+          variant="ghost"
+        >
+          <ArrowUpRightIcon className="size-3.5" />
+        </Button>
+      ) : null}
+      {showCancel && onCancel ? (
+        <Button
+          onClick={() => {
+            if (composer.notesOpen) {
+              composer.cancel();
+              return;
+            }
+            onCancel();
+          }}
+          size={controls.button}
+          type="button"
+          variant="ghost"
+        >
+          {cancelLabel}
+        </Button>
+      ) : null}
+      <Button
+        data-testid={submitTestId}
+        disabled={!composer.canSubmit}
+        loading={isPending || composer.isSubmitting}
+        size={controls.button}
+        type="submit"
+        variant={variant === "inline" ? "default" : "secondary"}
+      >
+        <PlusIcon className="size-3.5" />
+        <span>{submitLabel}</span>
+      </Button>
+    </div>
+  );
+}
+
 /**
  * One shared task composer grammar across three form factors:
  *
@@ -296,84 +387,37 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
     />
   );
 
-  const cancelButton =
-    showCancel && onCancel ? (
-      <Button
-        onClick={() => {
-          if (composer.notesOpen) {
-            composer.cancel();
-            return;
-          }
-          onCancel();
-        }}
-        size={controls.button}
-        type="button"
-        variant="ghost"
-      >
-        {resolvedCancelLabel}
-      </Button>
-    ) : null;
-
-  const submitButton = (
-    <Button
-      data-testid={submitTestId}
-      disabled={!composer.canSubmit}
-      loading={isPending || composer.isSubmitting}
-      size={controls.button}
-      type="submit"
-      variant={variant === "inline" ? "default" : "secondary"}
-    >
-      <PlusIcon className="size-3.5" />
-      <span>{resolvedSubmitLabel}</span>
-    </Button>
-  );
-
-  const handleExpandClick = (): void => {
-    const expandPayload = composer.buildExpandPayload();
-    if (onExpandToQuickCapture) {
-      onExpandToQuickCapture(expandPayload);
-      composer.reset();
-      return;
-    }
-    if (variant === "popover") onCancel?.();
-    useWorkspaceShellStore.getState().openQuickCapture(expandPayload.prefill);
-    composer.reset();
-  };
-
-  const expandButton = showExpandButton ? (
-    <Button
-      aria-label={t("desktop.expandToQuickCapture")}
-      className="shrink-0 text-muted-foreground hover:text-foreground"
-      data-testid={expandTestId}
-      disabled={disabled}
-      onClick={handleExpandClick}
-      size={controls.iconButton}
-      title={t("desktop.expandToQuickCapture")}
-      type="button"
-      variant="ghost"
-    >
-      <ArrowUpRightIcon className="size-3.5" />
-    </Button>
-  ) : null;
-
   const actions = (
-    <div className={cn("flex shrink-0 items-center gap-1.5", variant !== "inline" && "justify-end")}>
-      {expandButton}
-      {cancelButton}
-      {submitButton}
-    </div>
+    <TaskComposerActions
+      cancelLabel={resolvedCancelLabel}
+      composer={composer}
+      controls={controls}
+      disabled={disabled}
+      expandTestId={expandTestId}
+      isPending={isPending}
+      onCancel={onCancel}
+      onExpandToQuickCapture={onExpandToQuickCapture}
+      showCancel={showCancel}
+      showExpandButton={showExpandButton}
+      submitLabel={resolvedSubmitLabel}
+      submitTestId={submitTestId}
+      variant={variant}
+    />
   );
 
   const notesToggle = showNotesToggle ? (
     <Button
       aria-expanded={composer.notesOpen}
       aria-label={t("tasks.quickAddNoteToggle")}
-      className="shrink-0"
+      className={cn(
+        "shrink-0 text-muted-foreground hover:text-foreground",
+        composer.notesOpen && "bg-accent text-foreground",
+      )}
       onClick={composer.toggleNotes}
       size={controls.iconButton}
       title={t("tasks.quickAddNoteToggle")}
       type="button"
-      variant={composer.notesOpen ? "secondary" : "outline"}
+      variant="ghost"
     >
       <FilePlusIcon className="size-3.5" />
     </Button>
@@ -443,9 +487,40 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
     );
   }
 
+  if (variant === "popover") {
+    const hasLeadingMeta = Boolean(resolvedLockedTimeLabel) || showContextRow;
+    return (
+      <form
+        className={cn("flex flex-col gap-2", className)}
+        data-testid={formTestId}
+        noValidate
+        onSubmit={composer.handleSubmit}
+      >
+        <div className="flex flex-col gap-1.5">
+          {titleField}
+          {tokenChips}
+        </div>
+        {composer.notesOpen ? notesField : null}
+        {children}
+        {attachmentsSlot}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          {hasLeadingMeta ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {resolvedLockedTimeLabel ? <LockedTimePill label={resolvedLockedTimeLabel} /> : null}
+              {showContextRow ? contextControls : null}
+            </div>
+          ) : (
+            <span />
+          )}
+          {actions}
+        </div>
+      </form>
+    );
+  }
+
   return (
     <form
-      className={cn("flex flex-col", variant === "popover" ? "gap-2" : "gap-2.5", className)}
+      className={cn("flex flex-col gap-2.5", className)}
       data-testid={formTestId}
       noValidate
       onSubmit={composer.handleSubmit}

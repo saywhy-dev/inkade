@@ -478,7 +478,7 @@ describe("EmptyState dashed surface & SelectPopoverList", () => {
       />,
     );
     expect(listHtml).toContain('role="listbox"');
-    expect(listHtml).toContain('data-scrollbar-gutter="stable"');
+    expect(listHtml).toContain('data-scrollbar-gutter="auto"');
     expect(listHtml).toContain('aria-multiselectable="true"');
     expect(listHtml).toContain('aria-selected="true"');
     expect(listHtml).toContain("Alpha");

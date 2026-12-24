@@ -402,7 +402,7 @@ export function TimePicker({
             className="max-h-48"
             lockAxis="x"
             overscrollContain
-            scrollbarGutter="stable"
+            scrollbarGutter="auto"
             viewportClassName="max-h-48"
           >
             <div className="grid grid-cols-3 gap-1">
