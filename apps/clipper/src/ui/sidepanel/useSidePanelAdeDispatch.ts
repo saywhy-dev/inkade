@@ -218,10 +218,15 @@ export function useSidePanelAdeDispatch(options: {
           await refreshContext(snapshotSettings, { lookupOnly: true });
         },
         { kind: "dispatch-ade", label: snapshot.targetTitle, payload: adePayload },
-        (message, ackSnapshot) => {
+        (message, ackSnapshot, authRequired) => {
           applyOfflineQueueSnapshotAck(ackSnapshot);
           if (!isSameContext()) return;
-          patch({ status: statusSuccess(message) });
+          const finalMessage = authRequired
+            ? t("clipper.clipQueuedAuthRequired", { title: snapshot.targetTitle })
+            : message;
+          patch({
+            status: authRequired ? statusError(finalMessage) : statusSuccess(finalMessage),
+          });
         },
         t("clipper.clipQueuedAwaitConfirm", { title: snapshot.targetTitle }),
         enqueueOfflineActionViaBackground,

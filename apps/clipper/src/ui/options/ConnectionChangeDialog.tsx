@@ -126,7 +126,7 @@ export function ConnectionChangeDialog({
           </p>
         </DialogPanel>
 
-        <DialogFooter className="flex flex-col gap-2">
+        <DialogFooter className="flex flex-col gap-2 sm:flex-col sm:items-stretch sm:justify-start">
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             {canMigrate ? (
               <Button

@@ -197,6 +197,21 @@ function isOfflineNavigator(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
+export function isOfflineAuthFailureError(error: unknown): boolean {
+  let status: number | undefined;
+  if (isInkadeApiError(error)) {
+    status = error.status;
+  } else if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof error.status === "number"
+  ) {
+    status = error.status;
+  }
+  return status === 401 || status === 403;
+}
+
 export function isRetryableNetworkError(error: unknown): boolean {
   if (isInkadeApiError(error)) return isRetryableOfflineStatus(error.status);
   if (error instanceof TypeError) {

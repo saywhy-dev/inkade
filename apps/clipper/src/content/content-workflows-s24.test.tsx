@@ -682,4 +682,122 @@ describe("@inkade/clipper S2.4 C06/C07/C08 content workflows", () => {
     expect(headerHtml).toContain(t("clipper.readerSavedOpenBtn"));
     expect(headerHtml).not.toContain(t("clipper.readerClipBtn"));
   });
+
+  test("F-P1-20 & F-P2-33: clears cached text index across SPA DOM swap and observes document.body mutations and resizes when rootNode is omitted", async () => {
+    const env = createDomEnv(
+      `<!doctype html><html><body><p id="b">ALPHA_SPA_MARKER</p><div id="root"></div></body></html>`,
+    );
+    restoreDom = env.restore;
+
+    const observedTargets: Element[] = [];
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const savedRO = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe(el: Element): void {
+        observedTargets.push(el);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    (env.win as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver;
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver;
+
+    let currentTop = 120;
+    const origGetClientRectsDesc = Object.getOwnPropertyDescriptor(
+      env.win.Range.prototype,
+      "getClientRects",
+    );
+    env.win.Range.prototype.getClientRects = function (this: Range) {
+      // Returning empty rects for detached Text nodes catches stale textIndexCacheRef reuse.
+      if (!this.startContainer.isConnected) return [] as unknown as DOMRectList;
+      return [
+        {
+          left: 24,
+          top: currentTop,
+          right: 224,
+          bottom: currentTop + 20,
+          width: 200,
+          height: 20,
+          x: 24,
+          y: currentTop,
+          toJSON: () => ({}),
+        } as DOMRect,
+      ] as unknown as DOMRectList;
+    };
+
+    const hl = makeComment("cmt_spa_1", "ALPHA_SPA_MARKER");
+    const renderOverlay = (highlights: readonly EntityCommentRecord[]) => {
+      act(() => {
+        root?.render(
+          <HighlightOverlay
+            highlights={highlights}
+            onAskAde={() => Promise.resolve()}
+            onDeleteHighlight={() => Promise.resolve()}
+            onOpenInInkade={() => undefined}
+            onUpdateHighlight={() => Promise.resolve()}
+            rootNode={undefined}
+            scrollContainer={undefined}
+          />,
+        );
+      });
+    };
+
+    try {
+      const mountHost = env.doc.createElement("div");
+      env.doc.body.appendChild(mountHost);
+      root = createRoot(mountHost);
+      renderOverlay([hl]);
+
+      const initialRect = mountHost.querySelector<HTMLElement>(".ink-hl-rect.amber");
+      expect(initialRect).not.toBeNull();
+      expect(initialRect?.style.top).toBe("120px");
+      expect(mountHost.querySelector(".ink-drifted-pill")).toBeNull();
+      expect(observedTargets).toContain(env.doc.body);
+
+      // F-P1-20: SPA leaves route (highlights=[]), replaces body DOM with fresh Text node of same text, returns.
+      renderOverlay([]);
+      const oldP = env.doc.getElementById("b")!;
+      const freshP = env.doc.createElement("p");
+      freshP.id = "b";
+      freshP.textContent = "ALPHA_SPA_MARKER";
+      oldP.replaceWith(freshP);
+      renderOverlay([hl]);
+
+      expect(mountHost.querySelector(".ink-hl-rect.amber")).not.toBeNull();
+      expect(mountHost.querySelector(".ink-drifted-pill")).toBeNull();
+
+      // F-P2-33: Dynamic top banner inserted into document.body triggers debounced MutationObserver re-measure.
+      currentTop = 192;
+      const banner = env.doc.createElement("div");
+      banner.textContent = "Announcement banner";
+      await act(async () => {
+        env.doc.body.insertBefore(banner, env.doc.body.firstChild);
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      });
+      expect(mountHost.querySelector<HTMLElement>(".ink-hl-rect.amber")?.style.top).toBe("192px");
+
+      // F-P2-33: ResizeObserver skips initial mount callback, then re-measures on subsequent layout change.
+      currentTop = 240;
+      const roCb = resizeCallback as ResizeObserverCallback | null;
+      expect(roCb).not.toBeNull();
+      await act(async () => {
+        roCb?.([], {} as ResizeObserver);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(mountHost.querySelector<HTMLElement>(".ink-hl-rect.amber")?.style.top).toBe("192px");
+      await act(async () => {
+        roCb?.([], {} as ResizeObserver);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(mountHost.querySelector<HTMLElement>(".ink-hl-rect.amber")?.style.top).toBe("240px");
+    } finally {
+      if (origGetClientRectsDesc) {
+        Object.defineProperty(env.win.Range.prototype, "getClientRects", origGetClientRectsDesc);
+      }
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = savedRO;
+    }
+  });
 });

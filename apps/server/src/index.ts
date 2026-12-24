@@ -325,15 +325,6 @@ async function runSidecarServer(): Promise<void> {
       configDir,
     );
 
-    const readyPayload = {
-      type: "sidecar_ready",
-      url,
-      port: resolvedPort,
-      pid: process.pid,
-      serverInstanceId: activeInstance.services.serverInstanceId,
-    };
-    process.stdout.write(`${JSON.stringify(readyPayload)}\n`);
-
     stopStdinWatchdog = startStdinEofWatchdog(() => {
       void handleShutdown("STDIN_EOF");
     });
@@ -344,6 +335,15 @@ async function runSidecarServer(): Promise<void> {
     process.on("SIGTERM", () => {
       void handleShutdown("SIGTERM");
     });
+
+    const readyPayload = {
+      type: "sidecar_ready",
+      url,
+      port: resolvedPort,
+      pid: process.pid,
+      serverInstanceId: activeInstance.services.serverInstanceId,
+    };
+    process.stdout.write(`${JSON.stringify(readyPayload)}\n`);
   } catch (err) {
     removeLocalServerDiscoveryFile(process.pid, configDir);
     instance?.close();

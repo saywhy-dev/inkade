@@ -166,4 +166,44 @@ describe("apps/clipper withOfflineFallback", () => {
     expect(queued).toEqual([]);
     expect(await loadOfflineQueueItems()).toHaveLength(0);
   });
+
+  test("F-P2-32: passes authRequired=true for 401 TOKEN_REVOKED while preserving retry_wait queue contract", async () => {
+    const callbacks: Array<{ message: string; authRequired: boolean }> = [];
+    const revoked = new InkadeApiError(401, "TOKEN_REVOKED", "revoked");
+    const result401 = await withOfflineFallback<string>(
+      () => Promise.reject(revoked),
+      INGEST_PAYLOAD,
+      (message, _snapshot, authRequired) => {
+        callbacks.push({ message, authRequired });
+      },
+      t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
+    );
+    expect(result401).toBeNull();
+    expect(callbacks).toEqual([
+      {
+        message: t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
+        authRequired: true,
+      },
+    ]);
+    const itemsAfter401 = await loadOfflineQueueItems();
+    expect(itemsAfter401).toHaveLength(1);
+    expect(itemsAfter401[0]?.lastError?.status).toBe(401);
+    expect(itemsAfter401[0]?.status).toBe("pending");
+
+    const networkCallbacks: Array<{ message: string; authRequired: boolean }> = [];
+    await withOfflineFallback<string>(
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      INGEST_PAYLOAD,
+      (message, _snapshot, authRequired) => {
+        networkCallbacks.push({ message, authRequired });
+      },
+      t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
+    );
+    expect(networkCallbacks).toEqual([
+      {
+        message: t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
+        authRequired: false,
+      },
+    ]);
+  });
 });

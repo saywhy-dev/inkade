@@ -15,7 +15,7 @@ pub fn parse_sidecar_ready_line(line: &str) -> Option<SidecarReadyBeacon> {
         || beacon.port == 0
         || beacon.pid == 0
         || beacon.server_instance_id.trim().is_empty()
-        || !beacon.url.starts_with("http://127.0.0.1:")
+        || beacon.url != format!("http://127.0.0.1:{}", beacon.port)
     {
         return None;
     }
@@ -79,6 +79,17 @@ mod tests {
         assert!(parse_sidecar_ready_line(
             r#"{"type":"sidecar_ready","url":"http://0.0.0.0:3456","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#
         ).is_none());
+        for bad in [
+            r#"{"type":"sidecar_ready","url":"http://127.0.0.1:3456","port":3457,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"http://127.0.0.1:3456.evil","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"http://127.0.0.1:3456/path","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"http://127.0.0.1:3456?x=1","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"http://127.0.0.1:0","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"https://127.0.0.1:3456","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+            r#"{"type":"sidecar_ready","url":"http://localhost:3456","port":3456,"pid":1,"serverInstanceId":"srv_1"}"#,
+        ] {
+            assert!(parse_sidecar_ready_line(bad).is_none(), "expected rejection: {bad}");
+        }
         assert!(parse_sidecar_ready_line("not json").is_none());
     }
 

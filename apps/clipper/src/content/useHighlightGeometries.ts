@@ -62,6 +62,7 @@ export function useHighlightGeometries({
       typeof document === "undefined" ||
       typeof window === "undefined"
     ) {
+      textIndexCacheRef.current = null;
       setMeasured([]);
       setDriftedHighlights([]);
       return;
@@ -176,29 +177,28 @@ export function useHighlightGeometries({
       }
       scheduleDebouncedMutation();
     });
-    if (rootNode) {
-      observer.observe(rootNode, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: ["style", "class"],
-      });
-    }
+    const observedRoot = rootNode ?? document.body;
+    observer.observe(observedRoot, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
 
     let parentAttrObserver: MutationObserver | null = null;
-    if (rootNode?.parentElement) {
+    if (observedRoot.parentElement) {
       parentAttrObserver = new MutationObserver(() => {
         scheduleMeasure();
       });
-      parentAttrObserver.observe(rootNode.parentElement, {
+      parentAttrObserver.observe(observedRoot.parentElement, {
         attributes: true,
         attributeFilter: ["style", "class"],
       });
     }
 
     let resizeObserver: ResizeObserver | null = null;
-    if (rootNode && typeof ResizeObserver !== "undefined") {
+    if (typeof ResizeObserver !== "undefined") {
       let initialized = false;
       resizeObserver = new ResizeObserver(() => {
         if (!initialized) {
@@ -207,9 +207,16 @@ export function useHighlightGeometries({
         }
         scheduleMeasure();
       });
-      resizeObserver.observe(rootNode);
-      if (rootNode.parentElement) {
-        resizeObserver.observe(rootNode.parentElement);
+      resizeObserver.observe(observedRoot);
+      if (observedRoot.parentElement) {
+        resizeObserver.observe(observedRoot.parentElement);
+      }
+      if (
+        observedRoot === document.body &&
+        document.documentElement &&
+        document.documentElement !== observedRoot.parentElement
+      ) {
+        resizeObserver.observe(document.documentElement);
       }
     }
 
@@ -221,6 +228,7 @@ export function useHighlightGeometries({
       observer.disconnect();
       parentAttrObserver?.disconnect();
       resizeObserver?.disconnect();
+      textIndexCacheRef.current = null;
     };
   }, [highlights, remeasureTick, rootNode, scrollContainer]);
 

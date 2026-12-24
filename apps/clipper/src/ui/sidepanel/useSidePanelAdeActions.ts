@@ -121,6 +121,7 @@ export function useSidePanelAdeActions(options: {
           readonly ok: boolean;
           readonly document?: { readonly id: string; readonly title?: string };
           readonly queued?: boolean;
+          readonly authRequired?: boolean;
           readonly message?: string;
           readonly error?: string;
           readonly snapshot?: unknown;
@@ -133,10 +134,15 @@ export function useSidePanelAdeActions(options: {
           withOfflineFallback(
             run,
             { kind: "clip-page", label: clipPayload.extracted.title, payload: clipPayload },
-            (message, snapshot) => {
+            (message, snapshot, authRequired) => {
               applyOfflineQueueSnapshotAck(snapshot);
               if (!isSameContext()) return;
-              patch({ status: statusSuccess(message) });
+              const finalMessage = authRequired
+                ? t("clipper.clipQueuedAuthRequired", { title: clipPayload.extracted.title })
+                : message;
+              patch({
+                status: authRequired ? statusError(finalMessage) : statusSuccess(finalMessage),
+              });
             },
             t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
             enqueueOfflineActionViaBackground,
@@ -145,12 +151,17 @@ export function useSidePanelAdeActions(options: {
           if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
           if (!isSameContext()) return;
           onSavedCaptureDraft?.(startedKey, "clip");
+          const finalMessage =
+            res.message ||
+            t("clipper.clipSuccess", { title: clipPayload.extracted.title, images: 0 });
           patch({
-            status: statusSuccess(
-              res.message ||
-                t("clipper.clipSuccess", { title: clipPayload.extracted.title, images: 0 }),
-              res.document?.id ? asDocumentId(res.document.id) : undefined,
-            ),
+            status:
+              res.queued && res.authRequired
+                ? statusError(finalMessage)
+                : statusSuccess(
+                    finalMessage,
+                    res.document?.id ? asDocumentId(res.document.id) : undefined,
+                  ),
           });
           if (!res.queued) await refreshContext(settings, { lookupOnly: true });
         },

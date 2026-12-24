@@ -5,18 +5,43 @@ import { zhCNCommon } from "./locales/zh-CN/common.ts";
 import { createInkadeI18nRuntime } from "./runtime.ts";
 
 /**
- * Namespaces the Inkade Clipper renders: the extension shell (`clipper.*`), plus the shared
- * primitives, validation messages, and capture toasts that live in `common.*` /
- * `validation.*` / `desktop.*` inside the common catalog.
+ * Namespaces the Inkade Clipper scoped runtime (`content-page-ui.js` and background worker)
+ * renders: the full `clipper.*` namespace, plus only the exact `common.*` and `desktop.*` keys
+ * actually referenced by scoped surfaces.
  *
- * These slices are spread straight from the canonical `locales/{zh-CN,en-US}/*` catalogs — there
- * is no second copy of any string. The Web/Editor/Graph/Calendar/Mobile namespaces are simply
- * never imported, so an injected content script ships ~1/5 of the catalog instead of all 4.5k
- * keys of the whole product.
+ * Every string is picked straight from the canonical `locales/{zh-CN,en-US}/*` catalogs — there
+ * is no second copy of any string — while dropping unused `common.*` / `nav.*` / `dialogs.*` /
+ * `cmdk.*` entries so the injected content script stays lean.
  */
 export const clipperResources = {
-  "zh-CN": { translation: { ...zhCNClipper, ...zhCNCommon } },
-  "en-US": { translation: { ...enUSClipper, ...enUSCommon } },
+  "zh-CN": {
+    translation: {
+      ...zhCNClipper,
+      common: {
+        cancel: zhCNCommon.common.cancel,
+        close: zhCNCommon.common.close,
+        undo: zhCNCommon.common.undo,
+        unknownError: zhCNCommon.common.unknownError,
+      },
+      desktop: {
+        captureSuccessDaily: zhCNCommon.desktop.captureSuccessDaily,
+      },
+    },
+  },
+  "en-US": {
+    translation: {
+      ...enUSClipper,
+      common: {
+        cancel: enUSCommon.common.cancel,
+        close: enUSCommon.common.close,
+        undo: enUSCommon.common.undo,
+        unknownError: enUSCommon.common.unknownError,
+      },
+      desktop: {
+        captureSuccessDaily: enUSCommon.desktop.captureSuccessDaily,
+      },
+    },
+  },
 } as const;
 
 const runtime = createInkadeI18nRuntime(clipperResources);

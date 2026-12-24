@@ -5,6 +5,8 @@ import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useForm } from "react-hook-form";
 import { OptionsAiSection } from "./OptionsAiSection.tsx";
+import { ConnectionChangeDialog } from "./ConnectionChangeDialog.tsx";
+import type { ClipperConnectionConflict } from "../../core/connection-gate.ts";
 import { OptionsConnectionSection } from "./OptionsConnectionSection.tsx";
 import { OptionsSitesSection } from "./OptionsSitesSection.tsx";
 import { INITIAL_CAPTURE_SETTINGS } from "./options-schemas.ts";
@@ -279,5 +281,59 @@ describe("Clipper input endAddon and horizontal overflow craft", () => {
       scroller!.dispatchEvent(new Event("scroll", { bubbles: true }));
     });
     expect(scroller?.getAttribute("data-scroll-fade-x")).toBeNull();
+  });
+
+  test("F-P3-18: ConnectionChangeDialog stacks footer rows cleanly at sm+ breakpoints", () => {
+    const conflict: ClipperConnectionConflict = {
+      oldScopeKey: "scope_old",
+      nextScopeKey: "scope_new",
+      counts: {
+        pending: 1,
+        retryWait: 0,
+        deadLetter: 0,
+        evicted: 0,
+        drafts: 1,
+        tagCache: 0,
+        total: 2,
+      },
+      identity: {
+        oldVerified: true,
+        newVerified: true,
+        oldSource: "live",
+        newSource: "live",
+        samePrincipal: false,
+        sameWorkspace: true,
+        newHasWritePermission: true,
+        migrationAllowed: false,
+        migrationBlockedReason: "principal-mismatch",
+      },
+      actions: ["archive", "export", "discard", "cancel"],
+    };
+    render(
+      <ConnectionChangeDialog
+        backupExported={false}
+        busy={null}
+        conflict={conflict}
+        onCancel={() => undefined}
+        onDecide={() => undefined}
+        open
+      />,
+    );
+    const dialog = env!.container.ownerDocument.querySelector('[data-testid="connection-change-dialog"]');
+    expect(dialog).not.toBeNull();
+    const footer = dialog?.querySelector('[data-slot="footer"]');
+    expect(footer).not.toBeNull();
+    const classes = footer?.className ?? "";
+    expect(classes).toContain("flex-col");
+    expect(classes).toContain("sm:flex-col");
+    expect(classes).toContain("sm:items-stretch");
+    expect(classes).toContain("sm:justify-start");
+    expect(classes).not.toContain("sm:flex-row");
+    expect(classes).not.toContain("sm:justify-end");
+    // Unmount while rAF globals are still active so Base UI's focus cleanup never leaks past afterEach.
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
   });
 });

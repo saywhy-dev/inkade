@@ -73,6 +73,7 @@ export const zhCNClipper = {
     clipSuccess: "已剪藏「{{title}}」（镜像 {{images}} 张图）",
     clipSuccessAsync: "已秒存「{{title}}」，正在后台镜像图片",
     clipQueuedOffline: "已加入待传：「{{title}}」（离线暂存，重连后自动补传）",
+    clipQueuedAuthRequired: "令牌已失效：「{{title}}」已暂存，请重新配对后再补传",
     clipQueuedAwaitConfirm: "已存为待确认草稿：「{{title}}」（重连后需确认接收方再发送）",
     clipFailed: "剪藏失败：{{error}}",
     selectionClipSuccess: "已将所选内容建为独立资料「{{title}}」",

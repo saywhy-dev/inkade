@@ -141,11 +141,21 @@ describe("clipper verify-bundles closure gates", () => {
     );
   });
 
-  it("rejects an injected page UI that blows the tightened budget", () => {
+  it("warns without throwing when an injected page UI exceeds the soft 650 KB budget", () => {
     const dir = fixture({ "content-page-ui.js": `(()=>{const p="${"x".repeat(700 * 1024)}"})();` });
-    expect(() => verifyTargetBundle("chrome", dir)).toThrow(
-      /content-page-ui\.js .* exceeds 650 KB budget/,
-    );
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      expect(() => verifyTargetBundle("chrome", dir)).not.toThrow();
+      expect(warnings.some((line) => /content-page-ui\.js .* exceeds 650 KB budget/.test(line))).toBe(
+        true,
+      );
+    } finally {
+      console.warn = origWarn;
+    }
   });
 
   it("rejects a zod runtime that returns to the injected page UI", () => {

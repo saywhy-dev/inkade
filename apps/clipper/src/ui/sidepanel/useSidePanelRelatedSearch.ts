@@ -432,9 +432,16 @@ export function useSidePanelRelatedSearch(
             payload: dailyPayload,
             syncMeta: { nodeId, mutationId, dailyDate: dateStr },
           },
-          (message, snapshot) => {
+          (message, snapshot, authRequired) => {
             applyOfflineQueueSnapshotAck(snapshot);
-            patch({ status: statusSuccess(message, undefined, { queuedOffline: true }) });
+            const finalMessage = authRequired
+              ? t("clipper.clipQueuedAuthRequired", { title: hit.title })
+              : message;
+            patch({
+              status: authRequired
+                ? statusError(finalMessage)
+                : statusSuccess(finalMessage, undefined, { queuedOffline: true }),
+            });
           },
           t("clipper.clipQueuedOffline", { title: hit.title }),
           enqueueOfflineActionViaBackground,

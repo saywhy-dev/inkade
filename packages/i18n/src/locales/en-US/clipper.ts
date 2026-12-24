@@ -73,6 +73,7 @@ export const enUSClipper = {
     clipSuccess: "Clipped \"{{title}}\" ({{images}} mirrored images)",
     clipSuccessAsync: "Clipped \"{{title}}\" — mirroring images in background",
     clipQueuedOffline: "Added to pending queue: \"{{title}}\" (will retry when reconnected)",
+    clipQueuedAuthRequired: "Token expired: \"{{title}}\" is saved pending — re-pair to upload",
     clipQueuedAwaitConfirm: "Saved as draft awaiting confirmation: \"{{title}}\" (confirm recipient after reconnecting)",
     clipFailed: "Clip failed: {{error}}",
     selectionClipSuccess: "Saved selection as standalone clip \"{{title}}\"",

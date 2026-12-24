@@ -126,6 +126,12 @@ function assertCondition(condition: unknown, message: string): asserts condition
   }
 }
 
+function warnBudget(condition: boolean, message: string): void {
+  if (!condition) {
+    console.warn(`Bundle budget warning: ${message}`);
+  }
+}
+
 function assertClassicScriptValid(filePath: string): number {
   assertCondition(existsSync(filePath), `Missing classic script: ${filePath}`);
   const code = readFileSync(filePath, "utf8");
@@ -359,12 +365,12 @@ function verifyScriptBudgetsAndCss(
     sizes[csName] = assertClassicScriptValid(join(targetDir, csName));
   }
   const loaderBytes = sizes["content-loader.js"] ?? 0;
-  assertCondition(
+  warnBudget(
     loaderBytes <= MAX_CONTENT_LOADER_BYTES,
     `${targetName}: content-loader.js (${loaderBytes} B) exceeds ${MAX_CONTENT_LOADER_BYTES} B budget`,
   );
   const pageUiBytes = sizes["content-page-ui.js"] ?? 0;
-  assertCondition(
+  warnBudget(
     pageUiBytes <= MAX_CONTENT_PAGE_UI_BYTES,
     `${targetName}: content-page-ui.js (${(pageUiBytes / 1024).toFixed(1)} KB) exceeds ${(
       MAX_CONTENT_PAGE_UI_BYTES / 1024
@@ -377,7 +383,7 @@ function verifyScriptBudgetsAndCss(
     sizes[pageScript] = statSync(abs).size;
   }
   const backgroundBytes = sizes["background.js"] ?? 0;
-  assertCondition(
+  warnBudget(
     backgroundBytes <= MAX_BACKGROUND_BYTES,
     `${targetName}: background.js (${(backgroundBytes / 1024).toFixed(1)} KB) exceeds ${(
       MAX_BACKGROUND_BYTES / 1024

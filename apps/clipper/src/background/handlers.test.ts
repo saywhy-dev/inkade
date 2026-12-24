@@ -825,4 +825,119 @@ describe("@inkade/clipper background message handlers", () => {
       console.warn = origWarn;
     }
   });
+
+  test("F-P2-32: 401 TOKEN_REVOKED queues with honest authRequired reply and error toast", async () => {
+    await saveClipperSettings({
+      serverUrl: "https://api.inkade.test",
+      token: "tok_revoked",
+      defaultSpaceId: asSpaceId("spc_1"),
+    });
+
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ error: { code: "TOKEN_REVOKED", message: "revoked" } }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        ),
+      )) as unknown as typeof globalThis.fetch;
+
+    const deferred = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.bgClipPage, article: SAMPLE_ARTICLE },
+        { tabId: 7 },
+        deferred.sendResponse,
+      ),
+    ).toBe(true);
+
+    const reply = (await deferred.promise) as {
+      readonly ok: boolean;
+      readonly queued: boolean;
+      readonly authRequired?: boolean;
+      readonly message: string;
+    };
+    const expectedAuthMsg = t("clipper.clipQueuedAuthRequired", { title: SAMPLE_ARTICLE.title });
+    const offlineMsg = t("clipper.clipQueuedOffline", { title: SAMPLE_ARTICLE.title });
+    expect(reply).toMatchObject({
+      ok: true,
+      queued: true,
+      authRequired: true,
+      message: expectedAuthMsg,
+    });
+    expect(reply.message).not.toBe(offlineMsg);
+    expect(reply.message).not.toContain("离线暂存");
+    expect(reply.message).not.toContain("will retry when reconnected");
+
+    const toasts: Array<{ readonly kind?: string | undefined; readonly text?: string | undefined }> = [];
+    const { runBackgroundSyncAction } = await import("./utils.ts");
+    const { InkadeApiError } = await import("@inkade/sdk");
+    const tabs = (webExt.chromeMock as {
+      tabs: { sendMessage: (tabId: number, msg: unknown) => Promise<unknown> };
+    }).tabs;
+    const origSend = tabs.sendMessage;
+    tabs.sendMessage = (_tabId, msg) => {
+      const m = msg as { readonly type?: string; readonly kind?: string; readonly text?: string };
+      if (m.type === CLIPPER_MESSAGES.showToast) {
+        toasts.push({ kind: m.kind, text: m.text });
+      }
+      return Promise.resolve({ ok: true });
+    };
+    try {
+      await runBackgroundSyncAction({
+        delivery: { mode: "toast", tabId: 7, errorKey: "clipper.clipFailed" },
+        offlineAction: {
+          kind: "clip-page",
+          label: SAMPLE_ARTICLE.title,
+          payload: {
+            extracted: SAMPLE_ARTICLE,
+            spaceId: asSpaceId("spc_1"),
+            tags: [],
+            mode: "client-dom",
+            mirrorImages: false,
+            saveHtmlSnapshot: false,
+          },
+        },
+        run: () => Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "revoked")),
+      });
+      expect(toasts).toContainEqual({ kind: "error", text: expectedAuthMsg });
+    } finally {
+      tabs.sendMessage = origSend;
+    }
+  });
+
+  test("F-P3-19: handleCreateHighlightMessage prefers msg.url over senderTabUrl when anchor.url is empty", async () => {
+    await saveClipperSettings({
+      serverUrl: "https://api.inkade.test",
+      token: "tok_hl",
+      defaultSpaceId: asSpaceId("spc_1"),
+    });
+
+    globalThis.fetch = (() =>
+      Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof globalThis.fetch;
+
+    const deferred = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        {
+          type: CLIPPER_MESSAGES.bgSyncHighlight,
+          url: "https://explicit.example/article",
+          article: { ...SAMPLE_ARTICLE, url: "https://article.example/fallback" },
+          anchor: {
+            url: "",
+            title: "Explicit URL Highlight",
+            quote: "quoted text",
+            prefixContext: "",
+            suffixContext: "",
+          },
+        },
+        { tabId: 9, tabUrl: "https://sender-tab.example/wrong" },
+        deferred.sendResponse,
+      ),
+    ).toBe(true);
+
+    expect(await deferred.promise).toMatchObject({ ok: true, queued: true });
+    const queued = await loadOfflineQueueItems();
+    const hlItem = queued.find((item) => item.kind === "save-highlight");
+    expect(hlItem?.payload.url).toBe("https://explicit.example/article");
+  });
 });

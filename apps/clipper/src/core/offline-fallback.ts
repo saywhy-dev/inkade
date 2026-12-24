@@ -1,6 +1,9 @@
 import { type EnqueueOfflineActionInput } from "./offline-queue.ts";
 import { enqueueOfflineActionWithSnapshot as persistOfflineActionWithSnapshot } from "./offline-queue/storage.ts";
-import { isRetryableNetworkError } from "./offline-queue-policy.ts";
+import {
+  isOfflineAuthFailureError,
+  isRetryableNetworkError,
+} from "./offline-queue-policy.ts";
 import { type ClipperQueueSnapshot } from "./offline-queue/snapshot.ts";
 
 /**
@@ -37,7 +40,11 @@ async function enqueueOfflineActionWithSnapshot(
 export async function withOfflineFallback<T>(
   action: () => Promise<T>,
   offline: EnqueueOfflineActionInput,
-  onQueued: (message: string, snapshot: ClipperQueueSnapshot | null) => void | Promise<void>,
+  onQueued: (
+    message: string,
+    snapshot: ClipperQueueSnapshot | null,
+    authRequired: boolean,
+  ) => void | Promise<void>,
   queuedMessage: string,
   enqueue: OfflineEnqueueWriter = enqueueOfflineActionWithSnapshot,
 ): Promise<T | null> {
@@ -46,7 +53,7 @@ export async function withOfflineFallback<T>(
   } catch (error) {
     if (!isRetryableNetworkError(error)) throw error;
     const snapshot = await enqueue({ ...offline, error });
-    await onQueued(queuedMessage, snapshot ?? null);
+    await onQueued(queuedMessage, snapshot ?? null, isOfflineAuthFailureError(error));
     return null;
   }
 }

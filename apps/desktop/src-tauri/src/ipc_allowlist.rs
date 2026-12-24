@@ -39,14 +39,29 @@ pub fn validate_internal_route_path(raw: &str) -> Result<&str, String> {
     Ok(raw)
 }
 
+fn is_valid_deep_link_host(host: &str) -> bool {
+    let mut bytes = host.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
+        return false;
+    }
+    bytes.all(|b| {
+        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_' || b == b'-'
+    })
+}
+
 /// Validates a notification deep link: either the app's own `inkade://` scheme
-/// (with a well-formed non-empty host) or an application-internal route path.
+/// (with a well-formed non-empty host matching `[a-z0-9][a-z0-9._-]*`) or an
+/// application-internal route path.
 pub fn validate_deep_link(raw: &str) -> Result<&str, String> {
     if let Some(rest) = raw.strip_prefix(INKADE_SCHEME_PREFIX) {
-        if rest.is_empty()
-            || rest.starts_with('/')
-            || !rest.chars().all(|c| !c.is_control() && c != '\\')
-        {
+        if rest.is_empty() || !rest.chars().all(|c| !c.is_control() && c != '\\') {
+            return Err("Deep link must have a well-formed inkade:// host".to_string());
+        }
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if !is_valid_deep_link_host(host) {
             return Err("Deep link must have a well-formed inkade:// host".to_string());
         }
     } else {
@@ -129,19 +144,40 @@ fn canonical_candidate(raw: &str, allow_root: &Path) -> Result<PathBuf, String> 
         return Err("dataDir must not traverse parent directories".to_string());
     }
 
-    // Canonicalize the nearest existing ancestor and reattach missing segments,
-    // so a symlink anywhere in the existing prefix cannot escape the root.
+    // Probe with symlink_metadata (no-follow) so dangling symlinks fail closed instead of
+    // being treated as missing ordinary directory segments, while existing symlinks resolve
+    // and are checked against the canonicalized allow roots.
     let mut tail: Vec<_> = Vec::new();
     let mut cursor = path.as_path();
-    while !cursor.exists() {
-        let Some(name) = cursor.file_name() else {
-            return Err("Invalid dataDir path".to_string());
-        };
-        tail.push(name.to_os_string());
-        cursor = cursor
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty() && p.components().next().is_some())
-            .ok_or_else(|| "Invalid dataDir path".to_string())?;
+    loop {
+        match std::fs::symlink_metadata(cursor) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                if !cursor.exists() {
+                    return Err(format!(
+                        "dataDir must not traverse a dangling symlink: '{}'",
+                        cursor.display()
+                    ));
+                }
+                break;
+            }
+            Ok(_) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let Some(name) = cursor.file_name() else {
+                    return Err("Invalid dataDir path".to_string());
+                };
+                tail.push(name.to_os_string());
+                cursor = cursor
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty() && p.components().next().is_some())
+                    .ok_or_else(|| "Invalid dataDir path".to_string())?;
+            }
+            Err(err) => {
+                return Err(format!(
+                    "Failed to inspect dataDir '{}': {err}",
+                    cursor.display()
+                ));
+            }
+        }
     }
     if !cursor.is_dir() {
         return Err("dataDir must resolve to a directory".to_string());
@@ -149,10 +185,39 @@ fn canonical_candidate(raw: &str, allow_root: &Path) -> Result<PathBuf, String> 
     if path.is_absolute() && cursor.components().count() == 0 {
         return Err("Invalid dataDir path".to_string());
     }
-    let mut resolved = canonical_boundary(cursor)?;
+    let mut resolved = std::fs::canonicalize(cursor).map_err(|err| {
+        format!(
+            "Failed to canonicalize dataDir '{}': {err}",
+            cursor.display()
+        )
+    })?;
     for seg in tail.into_iter().rev() {
         let next = resolved.join(&seg);
-        resolved = canonical_boundary(&next).unwrap_or(next);
+        match std::fs::symlink_metadata(&next) {
+            Ok(_) => {
+                if !next.exists() {
+                    return Err(format!(
+                        "dataDir must not traverse a dangling symlink: '{}'",
+                        next.display()
+                    ));
+                }
+                resolved = std::fs::canonicalize(&next).map_err(|err| {
+                    format!(
+                        "Failed to canonicalize dataDir '{}': {err}",
+                        next.display()
+                    )
+                })?;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                resolved = next;
+            }
+            Err(err) => {
+                return Err(format!(
+                    "Failed to inspect dataDir '{}': {err}",
+                    next.display()
+                ));
+            }
+        }
     }
     Ok(resolved)
 }
@@ -289,6 +354,50 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn allowed_data_dir_rejects_dangling_and_escaping_symlinks_but_allows_internal_symlink() {
+        let base = unique_temp_dir("allow-dangling-symlink");
+        let allowed = base.join("app-local-data");
+        let outside = base.join("outside");
+        let inside_real = allowed.join("real-dir");
+        std::fs::create_dir_all(&inside_real).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let missing_target = outside.join("missing-target");
+        std::os::unix::fs::symlink(&missing_target, allowed.join("dangling-link")).unwrap();
+        assert!(validate_allowed_data_dir_from("dangling-link/nested", &allowed, None).is_err());
+        assert!(validate_allowed_data_dir_from(
+            allowed.join("dangling-link").to_str().unwrap(),
+            &allowed,
+            None
+        )
+        .is_err());
+
+        // Once the external target exists, the symlink still escapes the allow root.
+        std::fs::create_dir_all(&missing_target).unwrap();
+        assert!(validate_allowed_data_dir_from("dangling-link/nested", &allowed, None).is_err());
+
+        // A valid symlink targeting a directory strictly inside the allow root resolves cleanly.
+        std::os::unix::fs::symlink(&inside_real, allowed.join("inside-link")).unwrap();
+        let resolved = validate_allowed_data_dir_from("inside-link/nested", &allowed, None)
+            .expect("internal symlink within allow root resolves safely");
+        assert_eq!(
+            resolved,
+            std::fs::canonicalize(&inside_real).unwrap().join("nested")
+        );
+
+        // Fresh missing tail segments under the root remain allowed for first-launch setup.
+        let fresh = validate_allowed_data_dir_from("fresh/nested", &allowed, None)
+            .expect("fresh child directory under allow root is allowed");
+        assert_eq!(
+            fresh,
+            std::fs::canonicalize(&allowed).unwrap().join("fresh/nested")
+        );
+
+        cleanup(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn symlinked_allow_root_is_bound_to_its_canonical_target() {
         let base = unique_temp_dir("allow-root-link");
         let real_root = base.join("real-root");
@@ -358,6 +467,14 @@ mod tests {
             "inkade://doc/doc_1"
         );
         assert_eq!(
+            validate_deep_link("inkade://space/spc_1").unwrap(),
+            "inkade://space/spc_1"
+        );
+        assert_eq!(
+            validate_deep_link("inkade://capture?text=a").unwrap(),
+            "inkade://capture?text=a"
+        );
+        assert_eq!(
             validate_deep_link("/daily/2026-12-09").unwrap(),
             "/daily/2026-12-09"
         );
@@ -374,6 +491,14 @@ mod tests {
             "INKADE://doc/doc_1",
             "inkade:/doc/doc_1",
             "inkade:///doc/doc_1",
+            "inkade://?text=a",
+            "inkade://#frag",
+            "inkade://user@evil/path",
+            "inkade://doc:8080/path",
+            "inkade://Doc/doc_1",
+            "inkade://-doc/doc_1",
+            "inkade://.doc/doc_1",
+            "inkade://doc name/doc_1",
             "inkade://doc/\u{0000}evil",
             "inkade://doc/\u{000a}evil",
             &format!("/{}", "a".repeat(2049)),

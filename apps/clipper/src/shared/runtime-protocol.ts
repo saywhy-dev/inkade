@@ -189,4 +189,12 @@ export type ClipperBackgroundMessage =
 
 export type ClipperBackgroundMessageType = ClipperBackgroundMessage["type"];
 
+export interface BackgroundQueuedActionReply {
+  readonly ok: true;
+  readonly queued: true;
+  readonly message: string;
+  readonly authRequired?: boolean | undefined;
+  readonly snapshot?: unknown;
+}
+
 export type SendRuntimeResponse = (response: unknown) => void;

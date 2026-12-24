@@ -753,4 +753,163 @@ describe("runMarkdownEscapeMirror real desktop directory writes", () => {
       process.off("unhandledRejection", onUnhandled);
     }
   });
+
+  test("retains recovery journal on manifest ENOSPC so a subsequent V3 sync advances while protecting external edits", async () => {
+    const targetDir = createTempDir("inkade-mirror-journal-v3-");
+    const cleanFs = createNodeMirrorFileSystem();
+    const docV1 = makeDoc("doc_jv3_11111111", "Journaled Note", {
+      contentMarkdown: "# V1\n",
+      version: 1,
+    });
+    const relPath = expectedPaths([docV1]).get(docV1.id)!;
+    const diskPath = join(targetDir, relPath);
+    const journalPath = join(targetDir, MIRROR_JOURNAL_FILENAME);
+
+    await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docV1]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T01:00:00.000Z",
+    });
+    const manifestV1 = await readManifestRaw(targetDir);
+
+    const docV2 = makeDoc(docV1.id, docV1.title, {
+      contentMarkdown: "# V2\n",
+      updatedAt: "2026-12-07T02:00:00.000Z",
+      version: 2,
+    });
+    const enospc = createFaultyMirrorFs({
+      failManifestWrite: () => errnoError("ENOSPC", "no space left on device"),
+    });
+    const err = await captureError(() =>
+      runMarkdownEscapeMirror({
+        pullAllDocuments: () => Promise.resolve([docV2]),
+        spaces: SPACES,
+        fs: enospc.fs,
+        targetDir,
+        nowIso: () => "2026-12-07T02:00:00.000Z",
+      }),
+    );
+    expect(err).toBeInstanceOf(MarkdownMirrorOperationError);
+    expect((err as MarkdownMirrorOperationError).code).toBe("ENOSPC");
+    expect(await readText(diskPath)).toContain("# V2");
+    expect(await readManifestRaw(targetDir)).toBe(manifestV1);
+    expect(existsSync(journalPath)).toBe(true);
+
+    // Editing to V3 immediately after manifest ENOSPC must recover using the retained V2 journal.
+    const docV3 = makeDoc(docV1.id, docV1.title, {
+      contentMarkdown: "# V3\n",
+      updatedAt: "2026-12-07T03:00:00.000Z",
+      version: 3,
+    });
+    const run3 = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docV3]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T03:00:00.000Z",
+    });
+    expect(run3.conflicts).toEqual([]);
+    expect(run3.writtenFiles).toEqual([relPath]);
+    const v3Disk = await readText(diskPath);
+    expect(v3Disk).toContain("# V3");
+    expect(run3.manifest.sha256ByDocId[docV1.id]).toBe(sha256Hex(v3Disk));
+    expect(existsSync(journalPath)).toBe(false);
+
+    // A genuine user edit outside Inkade (without matching journal) must remain protected.
+    writeFileSync(diskPath, "# user manual edit\n", "utf8");
+    const docV4 = makeDoc(docV1.id, docV1.title, {
+      contentMarkdown: "# V4\n",
+      updatedAt: "2026-12-07T04:00:00.000Z",
+      version: 4,
+    });
+    const run4 = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docV4]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T04:00:00.000Z",
+    });
+    expect(run4.conflicts).toEqual([
+      { documentId: docV1.id, relativePath: relPath, reason: "external-modification" },
+    ]);
+    expect(await readText(diskPath)).toBe("# user manual edit\n");
+
+    // If a user edits the file after an interrupted manifest write (disk sha != journal sha), protect it.
+    const enospc2 = createFaultyMirrorFs({
+      failManifestWrite: () => errnoError("ENOSPC", "no space left on device"),
+    });
+    const docV5 = makeDoc("doc_jv5_22222222", "Post Interrupt Edit", {
+      contentMarkdown: "# V5\n",
+      version: 1,
+    });
+    await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docV5]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T05:00:00.000Z",
+    });
+    const docV6 = makeDoc(docV5.id, docV5.title, {
+      contentMarkdown: "# V6\n",
+      version: 2,
+    });
+    await captureError(() =>
+      runMarkdownEscapeMirror({
+        pullAllDocuments: () => Promise.resolve([docV6]),
+        spaces: SPACES,
+        fs: enospc2.fs,
+        targetDir,
+        nowIso: () => "2026-12-07T05:01:00.000Z",
+      }),
+    );
+    const v5RelPath = expectedPaths([docV5]).get(docV5.id)!;
+    const v5DiskPath = join(targetDir, v5RelPath);
+    writeFileSync(v5DiskPath, "# user edited after interrupt\n", "utf8");
+    const docV7 = makeDoc(docV5.id, docV5.title, {
+      contentMarkdown: "# V7\n",
+      version: 3,
+    });
+    const run7 = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docV7]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T05:02:00.000Z",
+    });
+    expect(run7.conflicts).toContainEqual({
+      documentId: docV5.id,
+      relativePath: v5RelPath,
+      reason: "external-modification",
+    });
+    expect(await readText(v5DiskPath)).toBe("# user edited after interrupt\n");
+  });
+
+  test("truncates long Emoji mirror segments on Unicode code-point boundaries without U+FFFD or lone surrogates", async () => {
+    const targetDir = createTempDir("inkade-mirror-emoji-seg-");
+    const cleanFs = createNodeMirrorFileSystem();
+    const docs = [
+      makeDoc("doc_2234567890", `${"a".repeat(79)}🚀tail`),
+      makeDoc("doc_3334567890", "🚀".repeat(60)),
+    ];
+    const rendered = renderMirrorDocuments({ documents: docs, spaces: SPACES });
+    for (const file of rendered) {
+      expect(file.relativePath).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      expect(file.relativePath).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+      expect(file.relativePath).not.toContain("\uFFFD");
+      expect(Buffer.from(file.relativePath, "utf8").toString("utf8")).toBe(file.relativePath);
+    }
+
+    await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([docs[0]!]),
+      spaces: SPACES,
+      fs: cleanFs,
+      targetDir,
+      nowIso: () => "2026-12-07T06:00:00.000Z",
+    });
+    const diskFiles = readdirSync(join(targetDir, "notes"));
+    expect(diskFiles).toEqual([rendered[0]!.relativePath.split("/").pop()!]);
+    expect(diskFiles[0]).not.toContain("\uFFFD");
+  });
 });

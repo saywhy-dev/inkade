@@ -50,7 +50,7 @@ export const DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME = "_inkade-storage-migrat
 export const DESKTOP_WRITER_GENERATION_FILENAME = "_inkade-storage-writer-generation.json";
 
 /**
- * Written before any document file and removed before the manifest is committed. Its presence
+ * Written before any document file and removed after the manifest is committed. Its presence
  * means a previous run aborted, so files matching its hashes are Inkade's own partial writes
  * and may be repaired on recovery instead of being mistaken for user-owned files.
  */
@@ -240,7 +240,7 @@ function sanitizeMirrorSegment(raw: string, fallback: string): string {
     .replace(/-+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
   if (!cleaned) return fallback;
-  return cleaned.slice(0, MAX_SEGMENT_LENGTH).replace(/[-.]+$/g, "") || fallback;
+  return Array.from(cleaned).slice(0, MAX_SEGMENT_LENGTH).join("").replace(/[-.]+$/g, "") || fallback;
 }
 
 function deriveShortDocId(docId: string): string {
@@ -556,6 +556,11 @@ async function planMirrorRun(input: {
     const isInFlightInkadeWrite =
       priorEntry?.path === file.relativePath && priorEntry?.sha256 === file.sha256;
     const diskSha256 = await readDiskSha256(input.fs, absolutePath);
+    const priorJournalMatchesDisk =
+      priorEntry !== undefined &&
+      priorEntry.path === file.relativePath &&
+      diskSha256 !== null &&
+      diskSha256 === priorEntry.sha256;
     const recordManaged = (sha256: string, relativePath: string): void => {
       sha256ByDocId[file.documentId] = sha256;
       relativePathByDocId[file.documentId] = relativePath;
@@ -567,7 +572,7 @@ async function planMirrorRun(input: {
         recordManaged(file.sha256, file.relativePath);
         continue;
       }
-      if (diskSha256 !== null && diskSha256 !== prevSha) {
+      if (diskSha256 !== null && diskSha256 !== prevSha && !priorJournalMatchesDisk) {
         // Inkade's last write was changed outside the app: preserve the user's edit.
         conflicts.push({
           documentId: file.documentId,
@@ -582,7 +587,12 @@ async function planMirrorRun(input: {
       continue;
     }
 
-    if (diskSha256 !== null && diskSha256 !== file.sha256 && !isInFlightInkadeWrite) {
+    if (
+      diskSha256 !== null &&
+      diskSha256 !== file.sha256 &&
+      !isInFlightInkadeWrite &&
+      !priorJournalMatchesDisk
+    ) {
       // A file already occupies this path and Inkade never wrote it: never overwrite it.
       conflicts.push({
         documentId: file.documentId,
@@ -593,7 +603,10 @@ async function planMirrorRun(input: {
       continue;
     }
 
-    if (diskSha256 === null || (isInFlightInkadeWrite && diskSha256 !== file.sha256)) {
+    if (
+      diskSha256 === null ||
+      ((isInFlightInkadeWrite || priorJournalMatchesDisk) && diskSha256 !== file.sha256)
+    ) {
       writes.push({ file, absolutePath });
     } else {
       // The desired bytes are already on disk (e.g. a run aborted before the manifest advanced).
@@ -800,10 +813,6 @@ export async function runMarkdownEscapeMirror(
     inactiveEntries,
   });
 
-  // Drop the recovery journal before committing; a later manifest failure still leaves all
-  // document files at their verified target bytes, which the next run adopts by hash.
-  await unlinkOptionalFile(input.fs, journalPath);
-
   const conflicts = [...plan.conflicts, ...pruned.conflicts];
   const manifest: MarkdownMirrorManifest = {
     version: MIRROR_MANIFEST_VERSION,
@@ -820,6 +829,9 @@ export async function runMarkdownEscapeMirror(
     `${JSON.stringify(manifest, null, 2)}\n`,
     "manifest",
   );
+
+  // Only remove the recovery journal after the manifest is durably committed.
+  await unlinkOptionalFile(input.fs, journalPath);
 
   return {
     mirroredAt,

@@ -48,7 +48,7 @@ export function handleCreateHighlightMessage(
     const article =
       msg.article ?? (tabId ? (await extractBundleFromTab(tabId))?.article : undefined);
     const hlPayload: SaveHighlightOfflinePayload = {
-      url: anchor.url || senderTabUrl || article?.url || "",
+      url: anchor.url || msg.url || article?.url || senderTabUrl || "",
       title: msg.title ?? article?.title ?? anchor.title ?? senderTabTitle,
       spaceId:
         (msg.spaceId ? asSpaceId(msg.spaceId) : undefined) ?? (settings.defaultSpaceId || undefined),

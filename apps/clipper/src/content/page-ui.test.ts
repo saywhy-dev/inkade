@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { applyClipperHostIsolation, HOST_ISOLATION_STYLES } from "./page-ui-entry.tsx";
+import { PAGE_UI_TOKENS_CSS } from "./styles/tokens.ts";
 import {
   buildDocumentTextIndex,
   locateHighlightRange,
@@ -206,5 +208,41 @@ describe("@inkade/clipper page UI engines", () => {
         expect(located?.range.endOffset).toBe(expectedStartOffset + targetQuote.length);
       },
     );
+  });
+
+  test("F-P2-31: enforces !important host isolation styles against aggressive host CSS", () => {
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*all:\s*initial\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*position:\s*fixed\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*inset:\s*0\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*width:\s*0\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*height:\s*0\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*pointer-events:\s*none\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*z-index:\s*2147483647\s*!important/);
+    expect(PAGE_UI_TOKENS_CSS).toMatch(/:host\s*\{[^}]*font-size:\s*16px\s*!important/);
+    withJsdom("<!doctype html><html><body></body></html>", (document) => {
+      const host = document.createElement("div");
+      const calls: Array<readonly [string, string, string | undefined]> = [];
+      const origSetProperty = host.style.setProperty.bind(host.style);
+      host.style.setProperty = (prop: string, value: string | null, priority?: string) => {
+        calls.push([prop, value ?? "", priority]);
+        origSetProperty(prop, value, priority);
+      };
+      applyClipperHostIsolation(host);
+      expect(HOST_ISOLATION_STYLES.length).toBeGreaterThanOrEqual(8);
+      // Assert every property (including `all`, which jsdom's cssstyle drops) is applied with !important.
+      expect(calls).toEqual(HOST_ISOLATION_STYLES.map(([prop, value]) => [prop, value, "important"]));
+      expect(host.style.getPropertyValue("position")).toBe("fixed");
+      expect(host.style.getPropertyPriority("position")).toBe("important");
+      expect(host.style.getPropertyValue("width")).toBe("0px");
+      expect(host.style.getPropertyPriority("width")).toBe("important");
+      expect(host.style.getPropertyValue("height")).toBe("0px");
+      expect(host.style.getPropertyPriority("height")).toBe("important");
+      expect(host.style.getPropertyValue("pointer-events")).toBe("none");
+      expect(host.style.getPropertyPriority("pointer-events")).toBe("important");
+      expect(host.style.getPropertyValue("font-size")).toBe("16px");
+      expect(host.style.getPropertyPriority("font-size")).toBe("important");
+      expect(host.style.getPropertyValue("z-index")).toBe("2147483647");
+      expect(host.style.getPropertyPriority("z-index")).toBe("important");
+    });
   });
 });

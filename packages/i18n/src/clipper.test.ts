@@ -68,15 +68,29 @@ describe("@inkade/i18n/clipper scoped catalog", () => {
     expect(fullZh.size).toBeGreaterThan(clipperZh.size * 2);
   });
 
-  it("keeps the whole clipper and common namespaces so scoped surfaces never render raw keys", () => {
-    // `check:i18n` statically verifies every `t("...")` reference against these canonical
-    // namespaces; the scoped entry ships both of them in full, plus no unrelated namespace.
+  it("keeps the full clipper namespace and only the minimal common/desktop keys used by scoped surfaces", () => {
+    const expectedCommonKeys = [
+      "common.cancel",
+      "common.close",
+      "common.undo",
+      "common.unknownError",
+    ] as const;
+    const expectedDesktopKeys = ["desktop.captureSuccessDaily"] as const;
+    const expectedExtraKeys = new Set<string>([...expectedCommonKeys, ...expectedDesktopKeys]);
+
     for (const [key, value] of fullZh.entries()) {
-      if (key.startsWith("clipper.") || key.startsWith("common.")) {
+      if (key.startsWith("clipper.")) {
         expect(clipperZh.get(key)).toBe(value);
+      } else if (expectedExtraKeys.has(key)) {
+        expect(clipperZh.get(key)).toBe(value);
+      } else {
+        expect(clipperZh.has(key)).toBe(false);
       }
     }
     expect(clipperZh.has("clipper.clipQueuedOffline")).toBe(true);
+    expect(clipperZh.has("clipper.clipQueuedAuthRequired")).toBe(true);
     expect(clipperZh.has("common.unknownError")).toBe(true);
+    expect(clipperZh.has("desktop.captureSuccessDaily")).toBe(true);
+    expect(clipperZh.has("common.save")).toBe(false);
   });
 });

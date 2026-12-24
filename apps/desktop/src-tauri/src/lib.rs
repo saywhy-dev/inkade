@@ -409,11 +409,14 @@ fn toggle_quick_capture_inner<R: Runtime>(app: &AppHandle<R>, forced: Option<boo
 }
 
 fn dispatch_deep_link<R: Runtime>(app: &AppHandle<R>, raw_url: &str) {
+    let Ok(validated) = ipc_allowlist::validate_deep_link(raw_url) else {
+        return;
+    };
     focus_main_window(app);
     // Cold-start links are emitted before the WebView JS exists, so also queue them for the
     // one-shot `take_pending_deep_links` drain the shell runs when it mounts.
-    queue_pending_deep_link(app, raw_url);
-    let _ = app.emit("inkade://deep-link", raw_url.to_string());
+    queue_pending_deep_link(app, validated);
+    let _ = app.emit("inkade://deep-link", validated.to_string());
 }
 
 fn dispatch_internal_route<R: Runtime>(app: &AppHandle<R>, path: &str) {

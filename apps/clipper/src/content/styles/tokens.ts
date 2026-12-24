@@ -1,6 +1,13 @@
 export const PAGE_UI_TOKENS_CSS = `
 :host {
-  all: initial;
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+  font-size: 16px !important;
   font-family: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   color-scheme: light dark;
   -webkit-font-smoothing: antialiased;

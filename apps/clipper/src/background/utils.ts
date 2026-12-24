@@ -17,7 +17,11 @@ import {
   flushOfflineQueue,
   type EnqueueOfflineActionInput,
 } from "../core/offline-queue.ts";
-import { CLIPPER_MESSAGES, type SendRuntimeResponse } from "../shared/runtime-protocol.ts";
+import {
+  CLIPPER_MESSAGES,
+  type BackgroundQueuedActionReply,
+  type SendRuntimeResponse,
+} from "../shared/runtime-protocol.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
 import { loadStoredClipperTemplates } from "../shared/storage/templates.ts";
@@ -363,16 +367,21 @@ export async function runBackgroundSyncAction(options: {
       await withOfflineFallback(
         run,
         offlineAction,
-        (message, snapshot: ClipperQueueSnapshot | null) => {
+        (message, snapshot: ClipperQueueSnapshot | null, authRequired: boolean) => {
+          const finalMessage = authRequired
+            ? t("clipper.clipQueuedAuthRequired", { title: offlineAction.label })
+            : message;
           if (delivery.mode === "toast") {
-            return notifyTabToast(delivery.tabId, "info", message);
+            return notifyTabToast(delivery.tabId, authRequired ? "error" : "info", finalMessage);
           }
-          delivery.sendResponse({
+          const reply: BackgroundQueuedActionReply = {
             ok: true,
             queued: true,
-            message,
+            message: finalMessage,
+            ...(authRequired ? { authRequired: true } : {}),
             ...(snapshot === null ? {} : { snapshot }),
-          });
+          };
+          delivery.sendResponse(reply);
           return;
         },
         queuedMessage ?? t("clipper.clipQueuedOffline", { title: offlineAction.label }),

@@ -412,5 +412,106 @@ fn mirror_rename_replaces_regular_files_and_rejects_symlinks_dirs_and_fifos() {
         .is_err());
     assert_eq!(fs::read_to_string(&outside_file).unwrap(), "SAFE");
 
+    // Missing source must fail ENOENT before creating any missing target parent directory.
+    let missing_src = root.join("does-not-exist.md");
+    let uncreated_target_dir = root.join("should-not-be-created/sub");
+    let uncreated_target = uncreated_target_dir.join("out.md");
+    let err = mirror_rename_inner(
+        &state,
+        missing_src.to_str().unwrap(),
+        uncreated_target.to_str().unwrap(),
+    )
+    .unwrap_err();
+    assert!(err.starts_with("ENOENT:"), "unexpected error: {err}");
+    assert!(!root.join("should-not-be-created").exists());
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[cfg(unix)]
+#[test]
+fn mirror_write_file_is_atomic_under_concurrent_writers_and_rejects_leaf_symlink_dir_fifo() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (base, root, outside, state) = authorized_fixture("atomic-write");
+    let nested_dir = root.join("concurrent");
+    let target = nested_dir.join("note.md");
+    let target_str = target.to_str().unwrap();
+
+    let payload_ab = format!("{}{}", "A".repeat(49_152), "B".repeat(16_384));
+    let payload_c = "C".repeat(65_536);
+    mirror_write_file_inner(&state, target_str, &payload_c).unwrap();
+
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let done_ref = &done;
+        let state_ref = &state;
+        let ab_ref = &payload_ab;
+        let c_ref = &payload_c;
+        let reader = scope.spawn(move || {
+            let mut reads = 0usize;
+            while !done_ref.load(Ordering::Acquire) {
+                let data = mirror_read_file_inner(state_ref, target_str)
+                    .expect("concurrent read must succeed")
+                    .expect("target must never disappear during atomic replace");
+                assert!(
+                    data == *ab_ref || data == *c_ref,
+                    "observed torn write of length {}",
+                    data.len()
+                );
+                reads += 1;
+            }
+            reads
+        });
+
+        let mut writers = Vec::new();
+        for tid in 0..8usize {
+            let payload = if tid % 2 == 0 { ab_ref } else { c_ref };
+            writers.push(scope.spawn(move || {
+                for _ in 0..40 {
+                    mirror_write_file_inner(state_ref, target_str, payload)
+                        .expect("concurrent atomic write must succeed");
+                }
+            }));
+        }
+        for w in writers {
+            w.join().unwrap();
+        }
+        done.store(true, Ordering::Release);
+        let _ = reader.join().unwrap();
+    });
+
+    let final_data = mirror_read_file_inner(&state, target_str).unwrap().unwrap();
+    assert!(final_data == payload_ab || final_data == payload_c);
+    let entries: Vec<_> = fs::read_dir(&nested_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["note.md".to_string()]);
+
+    // Verify existing symlink/dir/FIFO rejection contracts remain intact.
+    let outside_file = outside.join("keep.md");
+    fs::write(&outside_file, "SAFE").unwrap();
+    let link = root.join("leaf-link.md");
+    symlink(&outside_file, &link).unwrap();
+    assert!(mirror_write_file_inner(&state, link.to_str().unwrap(), "PWN")
+        .unwrap_err()
+        .starts_with("EACCES:"));
+    assert_eq!(fs::read_to_string(&outside_file).unwrap(), "SAFE");
+
+    let dir_target = root.join("a-dir");
+    mirror_mkdir_inner(&state, dir_target.to_str().unwrap()).unwrap();
+    assert!(mirror_write_file_inner(&state, dir_target.to_str().unwrap(), "PWN")
+        .unwrap_err()
+        .starts_with("EISDIR:"));
+
+    let fifo = root.join("a-fifo.md");
+    let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+    assert!(mirror_write_file_inner(&state, fifo.to_str().unwrap(), "PWN").is_err());
+
     let _ = fs::remove_dir_all(&base);
 }

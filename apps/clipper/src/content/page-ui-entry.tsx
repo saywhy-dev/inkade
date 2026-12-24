@@ -14,8 +14,22 @@ declare global {
   }
 }
 
-const HOST_ISOLATION_CSS =
-  "all:initial;position:fixed;inset:0;width:0;height:0;pointer-events:none;z-index:2147483647;";
+export const HOST_ISOLATION_STYLES: ReadonlyArray<readonly [string, string]> = [
+  ["all", "initial"],
+  ["position", "fixed"],
+  ["inset", "0"],
+  ["width", "0"],
+  ["height", "0"],
+  ["pointer-events", "none"],
+  ["z-index", "2147483647"],
+  ["font-size", "16px"],
+];
+
+export function applyClipperHostIsolation(host: HTMLElement): void {
+  for (const [prop, value] of HOST_ISOLATION_STYLES) {
+    host.style.setProperty(prop, value, "important");
+  }
+}
 
 function mountPageUi(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -29,7 +43,7 @@ function mountPageUi(): void {
     document.documentElement.appendChild(host);
   }
   // Always enforce isolation styles even when reusing a host left over from an extension reload.
-  host.style.cssText = HOST_ISOLATION_CSS;
+  applyClipperHostIsolation(host);
 
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   // Clear stale stylesheets & orphaned mount containers left by a previous extension version.

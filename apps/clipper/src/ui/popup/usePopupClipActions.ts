@@ -168,9 +168,11 @@ export function usePopupClipActions(options: {
             : undefined,
         });
       };
-      const finishQueuedClip = (message: string) => {
+      const finishQueuedClip = (message: string, authRequired = false) => {
         completePopupSuccess(successActions, {
-          status: statusSuccess(message, undefined, { queuedOffline: true }),
+          status: authRequired
+            ? statusError(message)
+            : statusSuccess(message, undefined, { queuedOffline: true }),
           queuedOffline: true,
         });
       };
@@ -186,6 +188,7 @@ export function usePopupClipActions(options: {
             readonly document?: ClipLookupResult["document"];
             readonly mirroredImages?: number;
             readonly queued?: boolean;
+            readonly authRequired?: boolean;
             readonly message?: string;
             readonly error?: string;
             readonly snapshot?: unknown;
@@ -198,9 +201,14 @@ export function usePopupClipActions(options: {
             withOfflineFallback(
               run,
               { kind: "clip-page", label: clipPayload.title, payload: clipPayload },
-              (message, snapshot) => {
+              (message, snapshot, authRequired) => {
                 applyOfflineQueueSnapshotAck(snapshot);
-                finishQueuedClip(message);
+                finishQueuedClip(
+                  authRequired
+                    ? t("clipper.clipQueuedAuthRequired", { title: clipPayload.title })
+                    : message,
+                  authRequired,
+                );
               },
               offlineQueuedMessage,
               // Single writer: the queue lives behind the background worker, so a concurrent
@@ -210,7 +218,7 @@ export function usePopupClipActions(options: {
           onBgSuccess: (res) => {
             if (res.queued) {
               applyOfflineQueueSnapshotAck(res.snapshot);
-              finishQueuedClip(res.message || offlineQueuedMessage);
+              finishQueuedClip(res.message || offlineQueuedMessage, res.authRequired === true);
             } else {
               finishClip(res.document, res.mirroredImages ?? 0, res.message);
             }

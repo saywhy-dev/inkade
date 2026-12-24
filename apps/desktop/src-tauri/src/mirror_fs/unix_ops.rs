@@ -7,6 +7,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use super::policy::{
     check_regular_file_kind, check_regular_file_metadata, fs_error, is_eloop,
@@ -292,6 +295,25 @@ pub(crate) fn mirror_read_file_inner(
     Ok(Some(content))
 }
 
+fn create_temp_file_at(parent_dir: &fs::File) -> Result<(CString, fs::File), String> {
+    let pid = std::process::id();
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    for _ in 0..16 {
+        let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".inkade-tmp-{pid}-{seq}");
+        let c_tmp = CString::new(name).map_err(|_| "EINVAL: invalid temp filename".to_string())?;
+        let fd = unsafe { libc::openat(parent_dir.as_raw_fd(), c_tmp.as_ptr(), flags, 0o666) };
+        if fd >= 0 {
+            return Ok((c_tmp, unsafe { fs::File::from_raw_fd(fd) }));
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::EEXIST) {
+            return Err(fs_error(&error));
+        }
+    }
+    Err("EEXIST: failed to allocate unique mirror temporary file".to_string())
+}
+
 pub(crate) fn mirror_write_file_inner(
     state: &MirrorFsState,
     path: &str,
@@ -304,10 +326,35 @@ pub(crate) fn mirror_write_file_inner(
         .ok_or_else(|| "EISDIR: mirror file path must not target root".to_string())?;
     let parent_dir = walk_dir_chain_fd(&root, parent_segments, true)?
         .ok_or_else(|| "EIO: failed opening mirror parent directory".to_string())?;
-    let mut file = open_regular_file_at(&parent_dir, leaf, &resolved, true)?;
-    file.set_len(0).map_err(|error| fs_error(&error))?;
-    file.write_all(content.as_bytes())
-        .map_err(|error| fs_error(&error))
+    let c_leaf = os_str_to_cstring(leaf)?;
+    verify_regular_file_at(&parent_dir, &c_leaf, &resolved, "mirror file target", true)?;
+
+    let (c_tmp, mut tmp_file) = create_temp_file_at(&parent_dir)?;
+    let commit = (|| -> Result<(), String> {
+        tmp_file
+            .write_all(content.as_bytes())
+            .map_err(|error| fs_error(&error))?;
+        tmp_file.sync_all().map_err(|error| fs_error(&error))?;
+        drop(tmp_file);
+        let rc = unsafe {
+            libc::renameat(
+                parent_dir.as_raw_fd(),
+                c_tmp.as_ptr(),
+                parent_dir.as_raw_fd(),
+                c_leaf.as_ptr(),
+            )
+        };
+        if rc != 0 {
+            return Err(fs_error(&io::Error::last_os_error()));
+        }
+        Ok(())
+    })();
+    if commit.is_err() {
+        unsafe {
+            libc::unlinkat(parent_dir.as_raw_fd(), c_tmp.as_ptr(), 0);
+        }
+    }
+    commit
 }
 
 pub(crate) fn mirror_unlink_inner(state: &MirrorFsState, path: &str) -> Result<(), String> {
@@ -343,8 +390,6 @@ pub(crate) fn mirror_rename_inner(
     let from_parent = walk_dir_chain_fd(&from_root, from_parent_segments, false)?.ok_or_else(
         || format!("ENOENT: mirror rename source parent missing: {}", from_resolved.display()),
     )?;
-    let to_parent = walk_dir_chain_fd(&to_root, to_parent_segments, true)?
-        .ok_or_else(|| "EIO: failed opening mirror rename target parent directory".to_string())?;
     let c_from = os_str_to_cstring(from_leaf)?;
     let c_to = os_str_to_cstring(to_leaf)?;
     verify_regular_file_at(
@@ -354,6 +399,8 @@ pub(crate) fn mirror_rename_inner(
         "mirror rename source",
         false,
     )?;
+    let to_parent = walk_dir_chain_fd(&to_root, to_parent_segments, true)?
+        .ok_or_else(|| "EIO: failed opening mirror rename target parent directory".to_string())?;
     verify_regular_file_at(&to_parent, &c_to, &to_resolved, "mirror rename target", true)?;
     let rc = unsafe {
         libc::renameat(

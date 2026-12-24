@@ -655,6 +655,81 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     }
   });
 
+  test("sidecar entrypoint registers SIGTERM and stdin EOF handlers before emitting sidecar_ready", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const dir = mkdtempSync(join(tmpdir(), `inkade-sidecar-sigterm-${round}-`));
+      try {
+        const safeDataDir = join(dir, "local-data");
+        const safeConfigDir = join(dir, "local-config");
+        const secret = "d".repeat(64);
+        const proc = Bun.spawn(["bun", "run", "apps/server/src/index.ts"], {
+          cwd: REPO_ROOT,
+          stdin: "pipe",
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            ...process.env,
+            INKADE_SIDECAR_MODE: "true",
+            INKADE_SIDECAR_SECRET: secret,
+            INKADE_DATA_DIR: safeDataDir,
+            INKADE_DB_PATH: join(safeDataDir, "inkade.db"),
+            INKADE_CONFIG_DIR: safeConfigDir,
+            INKADE_LOCAL_AUTO_AUTH: "true",
+            INKADE_SIDECAR_PORT: "0",
+          },
+        });
+
+        const reader = proc.stdout.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let readyLine: { type?: string; url?: string; port?: number } | null = null;
+        const deadline = Date.now() + 10_000;
+        while (Date.now() < deadline && !readyLine) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buf += decoder.decode(chunk.value, { stream: true });
+          for (const line of buf.split("\n")) {
+            if (line.trim().startsWith("{")) {
+              try {
+                const parsed = JSON.parse(line) as { type?: string; url?: string; port?: number };
+                if (parsed.type === "sidecar_ready") {
+                  readyLine = parsed;
+                  break;
+                }
+              } catch {
+                /* ignore partial line */
+              }
+            }
+          }
+        }
+        reader.releaseLock();
+        expect(readyLine?.type).toBe("sidecar_ready");
+
+        // Immediately send SIGTERM (and close stdin on final round) with zero sleep.
+        proc.kill("SIGTERM");
+        if (round === 4) {
+          try {
+            void Promise.resolve(proc.stdin.end()).catch(() => undefined);
+          } catch {
+            /* already closed */
+          }
+        }
+        const exitCode = await Promise.race([
+          proc.exited,
+          Bun.sleep(5_000).then(() => -1),
+        ]);
+        expect(exitCode).toBe(0);
+        expect(proc.signalCode).toBeNull();
+        expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(false);
+        expect(existsSync(join(safeConfigDir, "local-server.json"))).toBe(false);
+        expect(existsSync(join(safeDataDir, "inkade.db-wal"))).toBe(false);
+        expect(existsSync(join(safeDataDir, "inkade.db-shm"))).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   test("static-spa fallback serves 200 HTML shell for / and SPA routes when webDistDir is missing without altering /api or /mcp 404s", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-spa-fallback-"));
     try {
