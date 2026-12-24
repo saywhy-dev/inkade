@@ -1,6 +1,7 @@
 import type { EffectiveTheme } from "@inkade/core";
 import {
   isDocumentSavedView,
+  isOpenObjectSavedView,
   normalizePrimaryNavOrder,
   SHELL_STYLES,
   SIDEBAR_SECTION_IDS,
@@ -218,7 +219,13 @@ function useWorkspaceSidebarData() {
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeDocs = docsQuery.activeDocs;
-  const savedViews = useMemo(() => (savedViewsQuery.data ?? []).filter(isDocumentSavedView), [savedViewsQuery.data]);
+  const savedViews = useMemo(
+    () =>
+      (savedViewsQuery.data ?? []).filter(
+        (v) => isDocumentSavedView(v) || isOpenObjectSavedView(v),
+      ),
+    [savedViewsQuery.data],
+  );
   // The unauthenticated `/api/v1/bootstrap` payload is redacted (no workspace name/slug), so the
   // display label comes from the authenticated membership summary instead.
   const workspaceName =

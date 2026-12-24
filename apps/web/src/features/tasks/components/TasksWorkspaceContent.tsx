@@ -162,7 +162,8 @@ function TasksBoardContentSection({
                 const resolvedProject = resolvedProjectId
                   ? state.projectById.get(resolvedProjectId)
                   : undefined;
-                const prefillSpaceId = state.spaceFilter ?? resolvedProject?.spaceId;
+                const prefillSpaceId =
+                  contextDefaults.spaceId ?? resolvedProject?.spaceId ?? state.spaceFilter;
                 useWorkspaceShellStore.getState().openQuickCapture({
                   intent: QUICK_CAPTURE_INTENTS.byKey.Task,
                   destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
@@ -284,8 +285,12 @@ export function TasksWorkspaceContent({
               onToggleComplete={(task, nextCompleted) =>
                 state.toggleTodoMutation.mutate({ task, nextCompleted })
               }
-              onUpdateSchedule={(task, patch) =>
-                state.updateScheduleMutation.mutateAsync({ task, patch })
+              onUpdateSchedule={(task, patch, options) =>
+                state.updateScheduleMutation.mutateAsync({
+                  task,
+                  patch,
+                  suppressUndoToast: options?.suppressToast === true,
+                })
               }
               onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
               readonly={state.isReadOnly}

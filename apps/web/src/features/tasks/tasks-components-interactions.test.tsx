@@ -203,6 +203,8 @@ describe("tasks UI components interactive rendering", () => {
 
       const col = harness.document.body.querySelector(`[data-board-column="status:${state.id}"]`);
       expect(col).not.toBeNull();
+      expect(col?.textContent).toContain("KRN-7");
+      expect(col?.querySelector('[data-testid="task-card-key"]')?.textContent).toBe("KRN-7");
 
       // Board column footer invokes prefilled QuickCapture directly (no nested inline form).
       const footerTrigger = harness.document.body.querySelector<HTMLButtonElement>(

@@ -324,6 +324,7 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       id: asTaskId("tsk_grp_1"),
       spaceId: space.id,
       projectId: project.id,
+      taskKey: "RDM-1",
       scheduledDate: today,
       title: "Review roadmap",
     });
@@ -360,6 +361,7 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
         () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="tasks-group-add-today"]'),
         { label: "today group add button" },
       );
+      expect(harness.container.querySelector('[data-testid="task-card-key"]')?.textContent).toBe("RDM-1");
       act(() => {
         groupAddBtn.click();
       });

@@ -1,4 +1,6 @@
 import {
+  asProjectId,
+  asSpaceId,
   classifyTaskBucket,
   compareOrderKeys,
   createOrderKeyBetween,
@@ -7,8 +9,10 @@ import {
   SAVED_VIEW_BOARD_GROUPS,
   TASK_BUCKETS,
   TASK_PRIORITIES,
+  WORKFLOW_SCOPE_TYPES,
   type ProjectId,
   type ProjectRecord,
+  type SpaceId,
   type TaskCreateContextDefaults,
   type TaskPriority,
   type TaskRecord,
@@ -76,21 +80,61 @@ export interface BoardColumnDef {
   readonly targetPriority?: TaskPriority | undefined;
   readonly targetStatusId?: WorkflowStateId | undefined;
   readonly targetProjectId?: ProjectId | null | undefined;
+  readonly targetSpaceId?: SpaceId | undefined;
+  readonly targetProjectSpaceId?: SpaceId | undefined;
 }
 
-function buildStatusBoardColumns(tasks: readonly TaskRecord[], workflowStates: readonly WorkflowStateRecord[]): readonly BoardColumnDef[] {
+function resolveStatusColumnScope(
+  st: WorkflowStateRecord,
+  projectById: ReadonlyMap<string, ProjectRecord>,
+): {
+  readonly title: string;
+  readonly targetProjectId?: ProjectId | undefined;
+  readonly targetProjectSpaceId?: SpaceId | undefined;
+  readonly targetSpaceId?: SpaceId | undefined;
+} {
+  if (st.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && st.scopeId) {
+    const project = projectById.get(st.scopeId);
+    return {
+      title: project ? `${st.name} · ${project.keyPrefix}` : st.name,
+      targetProjectId: asProjectId(st.scopeId),
+      ...(project ? { targetProjectSpaceId: project.spaceId } : {}),
+    };
+  }
+  if (st.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && st.scopeId) {
+    return {
+      title: st.name,
+      targetSpaceId: asSpaceId(st.scopeId),
+    };
+  }
+  return { title: st.name };
+}
+
+function buildStatusBoardColumns(
+  tasks: readonly TaskRecord[],
+  workflowStates: readonly WorkflowStateRecord[],
+  projects: readonly ProjectRecord[] = [],
+): readonly BoardColumnDef[] {
   const sortedStates = [...workflowStates].sort((a, b) => a.position - b.position);
+  const projectById = new Map<string, ProjectRecord>();
+  for (const p of projects) projectById.set(p.id, p);
   const byStatus = new Map<WorkflowStateId, TaskRecord[]>();
   for (const st of sortedStates) byStatus.set(st.id, []);
   for (const task of tasks) byStatus.get(task.statusId)?.push(task);
-  return sortedStates.map((st) => ({
-    id: `status:${st.id}`,
-    title: st.name,
-    accentClass: getWorkflowStateCategoryStyle(st.category).dotClass,
-    items: sortTasksByOrderKey(byStatus.get(st.id) ?? []),
-    droppable: true,
-    targetStatusId: st.id,
-  }));
+  return sortedStates.map((st) => {
+    const scope = resolveStatusColumnScope(st, projectById);
+    return {
+      id: `status:${st.id}`,
+      title: scope.title,
+      accentClass: getWorkflowStateCategoryStyle(st.category).dotClass,
+      items: sortTasksByOrderKey(byStatus.get(st.id) ?? []),
+      droppable: true,
+      targetStatusId: st.id,
+      ...(scope.targetProjectId !== undefined ? { targetProjectId: scope.targetProjectId } : {}),
+      ...(scope.targetProjectSpaceId !== undefined ? { targetProjectSpaceId: scope.targetProjectSpaceId } : {}),
+      ...(scope.targetSpaceId !== undefined ? { targetSpaceId: scope.targetSpaceId } : {}),
+    };
+  });
 }
 
 function buildProjectBoardColumns(
@@ -141,7 +185,7 @@ export function buildTasksBoardColumns({
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly projects?: readonly ProjectRecord[] | undefined;
 }): readonly BoardColumnDef[] {
-  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status) return buildStatusBoardColumns(tasks, workflowStates);
+  if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status) return buildStatusBoardColumns(tasks, workflowStates, projects);
   if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Project) return buildProjectBoardColumns(tasks, projects, t);
   if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Priority) {
     const buckets: Record<TaskPriority, TaskRecord[]> = { p1: [], p2: [], p3: [], p4: [], none: [] };
@@ -217,6 +261,16 @@ export function computeBoardDropSchedulePatch(
 ): TaskSchedulePatch | null {
   if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Status && column.targetStatusId) {
     if (task.statusId === column.targetStatusId) return null;
+    if (column.targetSpaceId !== undefined && column.targetSpaceId !== task.spaceId) return null;
+    if (column.targetProjectId !== undefined && task.projectId !== column.targetProjectId) {
+      if (
+        column.targetProjectSpaceId !== undefined &&
+        column.targetProjectSpaceId !== task.spaceId
+      ) {
+        return null;
+      }
+      return { statusId: column.targetStatusId, projectId: column.targetProjectId };
+    }
     return { statusId: column.targetStatusId };
   }
   if (groupBy === SAVED_VIEW_BOARD_GROUPS.byKey.Project && column.targetProjectId !== undefined) {
@@ -256,5 +310,6 @@ export function resolveQuickAddColumnContextDefaults(
     ...(column.targetPriority !== undefined ? { priority: column.targetPriority } : {}),
     ...(column.targetStatusId !== undefined ? { workflowStateId: column.targetStatusId } : {}),
     ...(column.targetProjectId !== undefined ? { projectId: column.targetProjectId } : {}),
+    ...(column.targetSpaceId !== undefined ? { spaceId: column.targetSpaceId } : {}),
   };
 }

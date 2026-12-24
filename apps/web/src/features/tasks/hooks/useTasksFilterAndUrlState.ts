@@ -36,6 +36,17 @@ import type {
   TasksWorkspaceMode,
 } from "../types.ts";
 
+function buildBoardGroupUrlPatch(
+  next: ExtendedTasksBoardGroupMode,
+): Partial<TasksViewUrlState> {
+  if (next === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule) {
+    const patch: { boardGroup?: ExtendedTasksBoardGroupMode | undefined } = {};
+    patch.boardGroup = undefined;
+    return patch;
+  }
+  return { boardGroup: next };
+}
+
 function useTasksDisplayModeState(params: {
   readonly initialViewMode?: TasksWorkspaceMode | undefined;
   readonly urlState?: TasksViewUrlState | undefined;
@@ -45,7 +56,7 @@ function useTasksDisplayModeState(params: {
   const { embedded = false, initialViewMode, urlState, onUrlStateChange } = params;
   const { preferences, updatePreferences: rawUpdatePreferences } = useUserPreferences();
   const [extendedBoardGroup, setExtendedBoardGroup] = useState<ExtendedTasksBoardGroupMode | null>(null);
-  const [prevUrlBoardGroup, setPrevUrlBoardGroup] = useState<TasksBoardGroupMode | undefined>(
+  const [prevUrlBoardGroup, setPrevUrlBoardGroup] = useState<ExtendedTasksBoardGroupMode | undefined>(
     urlState?.boardGroup,
   );
   if (urlState?.boardGroup !== prevUrlBoardGroup) {
@@ -70,7 +81,7 @@ function useTasksDisplayModeState(params: {
   const displayPrefs = embedded ? embeddedDisplay : preferences.tasks;
 
   const viewMode: TasksWorkspaceMode = urlState?.view ?? initialViewMode ?? displayPrefs.viewMode;
-  const persistedBoardGroup: TasksBoardGroupMode = urlState?.boardGroup ?? displayPrefs.boardGroupBy;
+  const persistedBoardGroup: ExtendedTasksBoardGroupMode = urlState?.boardGroup ?? displayPrefs.boardGroupBy;
   const boardGroupBy: ExtendedTasksBoardGroupMode = extendedBoardGroup ?? persistedBoardGroup;
   const groupFilter: TaskGroupFilter = urlState?.group ?? displayPrefs.groupFilter;
   const prefStatusFilter: TasksStatusFilter = urlState?.status ?? displayPrefs.statusFilter;
@@ -88,18 +99,15 @@ function useTasksDisplayModeState(params: {
   );
   const setBoardGroupBy = useCallback(
     (next: ExtendedTasksBoardGroupMode) => {
-      if (next === SAVED_VIEW_BOARD_GROUPS.byKey.Schedule || next === SAVED_VIEW_BOARD_GROUPS.byKey.Priority) {
+      if (isPersistedBoardGroup(next)) {
         setExtendedBoardGroup(null);
         updatePreferences({ tasks: { boardGroupBy: next } });
-        onUrlStateChange?.({ boardGroup: next });
       } else {
         setExtendedBoardGroup(next);
-        if (urlState?.boardGroup !== undefined) {
-          onUrlStateChange?.({ boardGroup: undefined });
-        }
       }
+      onUrlStateChange?.(buildBoardGroupUrlPatch(next));
     },
-    [onUrlStateChange, updatePreferences, urlState?.boardGroup],
+    [onUrlStateChange, updatePreferences],
   );
   const setGroupFilter = useCallback(
     (next: TaskGroupFilter) => onUrlStateChange?.({ group: next }),
@@ -252,7 +260,7 @@ function buildSavedViewNavigationPatch(
   return {
     viewId,
     view: restored.viewMode,
-    boardGroup: isPersistedBoardGroup(restored.boardGroup) ? restored.boardGroup : undefined,
+    ...buildBoardGroupUrlPatch(restored.boardGroup),
     group: restored.group,
     status: restored.resolvedStatus,
     filter: serializeTaskFilterUrlParam(restored.filterRules),
@@ -291,7 +299,7 @@ function useTaskSavedViewActions({
         onUrlStateChange?.({
           viewId: undefined,
           view: TASKS_VIEW_MODES.byKey.List,
-          boardGroup: SAVED_VIEW_BOARD_GROUPS.byKey.Schedule,
+          ...buildBoardGroupUrlPatch(SAVED_VIEW_BOARD_GROUPS.byKey.Schedule),
           group: TASKS_GROUP_FILTERS.byKey.Today,
           status: TASKS_STATUS_FILTERS.byKey.Open,
           filter: undefined,

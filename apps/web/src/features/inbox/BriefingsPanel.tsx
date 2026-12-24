@@ -101,7 +101,7 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
 
   const body = (
     <>
-      {embedded && !state.isReadOnly ? (
+      {embedded && !state.isReadOnly && state.jobs.length > 0 ? (
         <div className="flex items-center justify-end gap-2">
           <Button onClick={() => state.openCreateDialog()} size="xs" variant="default">
             <PlusIcon />
@@ -119,7 +119,7 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
             </div>
             <p className="text-xs text-muted-foreground">{t("briefings.sectionDesc")}</p>
           </div>
-          {!state.isReadOnly ? (
+          {!state.isReadOnly && state.jobs.length > 0 ? (
             <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
               <PlusIcon />
               <span>{t("briefings.newJobBtn")}</span>

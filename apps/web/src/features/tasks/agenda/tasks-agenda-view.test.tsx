@@ -69,7 +69,11 @@ describe("TasksAgendaView assembly", () => {
   async function mount(task: TaskRecord = makeTask()) {
     harness = installWebDomHarness({ locale: "en-US" });
     const dashboard = {
-      scheduled: [] as { readonly taskId: string; readonly patch: TaskSchedulePatch }[],
+      scheduled: [] as {
+        readonly taskId: string;
+        readonly patch: TaskSchedulePatch;
+        readonly options?: { readonly suppressToast?: boolean } | undefined;
+      }[],
       quickAdds: [] as TasksAgendaQuickAddDraft[],
       toggles: [] as boolean[],
       opened: [] as string[],
@@ -87,8 +91,8 @@ describe("TasksAgendaView assembly", () => {
         onOpenDetail={(next) => dashboard.opened.push(next.id)}
         onQuickAddToSlot={(draft) => dashboard.quickAdds.push(draft)}
         onToggleComplete={(_next, value) => dashboard.toggles.push(value)}
-        onUpdateSchedule={(next, patch) => {
-          dashboard.scheduled.push({ taskId: next.id, patch });
+        onUpdateSchedule={(next, patch, options) => {
+          dashboard.scheduled.push({ taskId: next.id, patch, options });
         }}
         tasks={[task]}
         todayDate={TODAY}
@@ -152,6 +156,7 @@ describe("TasksAgendaView assembly", () => {
       scheduledStartMin: null,
       durationMin: null,
     });
+    expect(dashboard.scheduled[0]?.options).toEqual({ suppressToast: true });
 
     const undoButton = [...harness.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "Undo",
@@ -169,6 +174,7 @@ describe("TasksAgendaView assembly", () => {
       durationMin: 45,
       priority: "none",
     });
+    expect(dashboard.scheduled[1]?.options).toEqual({ suppressToast: true });
   });
 
   it("restores scheduledEndDate via Toast Undo after updating a multi-day all-day task", async () => {

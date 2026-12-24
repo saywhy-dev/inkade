@@ -391,4 +391,43 @@ describe("Wave 2 Tasks URL contracts & snapshot store integration", () => {
       await queryClient.cancelQueries();
     }
   });
+
+  it("preserves boardGroup=status and boardGroup=project URL patches without clearing them", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/tasks?view=board&boardGroup=status", locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_bg"), name: "Board Space" });
+    const project = makeTestProject({ id: asProjectId("prj_bg"), spaceId: space.id, name: "Board Proj", keyPrefix: "BRD" });
+    const statusOpen = makeTestWorkflowState({ id: asWorkflowStateId("wfs_bg"), name: "Todo", category: "unstarted" });
+    const task = makeTestTask({ id: asTaskId("tsk_bg"), spaceId: space.id, projectId: project.id, statusId: statusOpen.id, title: "Board URL task" });
+    const savedView: SavedView = {
+      id: asSavedViewId("view_bg_proj"),
+      workspaceId: asWorkspaceId("ws_default"),
+      targetEntityType: "task",
+      name: "Project Board",
+      filter: { target: "tasks", taskFilter: { viewMode: "board", boardGroup: "project" } },
+      displayMode: "board",
+      groupByField: null,
+      visibleColumns: null,
+      columnWidths: null,
+      sortRules: null,
+      sortOrder: 0,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    const patches: Partial<TasksViewUrlState>[] = [];
+    const client = makeTasksClient({ space, project, statusOpen, task, savedView });
+    const router = mountTasksRouter(
+      { view: "board", boardGroup: "status" },
+      (patch) => patches.push(patch),
+      "/tasks?view=board&boardGroup=status",
+    );
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    await waitForCondition(
+      () => harness!.container.querySelector(`[data-board-column="status:${statusOpen.id}"]`),
+      { label: "status board column rendered from URL boardGroup=status" },
+    );
+    expect(patches).toEqual([]);
+  });
 });

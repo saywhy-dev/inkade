@@ -263,8 +263,37 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
           ) === true,
         { label: "briefings empty state description rendered" },
       );
+      const emptyStateNewBtns = Array.from(
+        h.container.querySelectorAll<HTMLButtonElement>("button"),
+      ).filter((btn) => btn.textContent?.includes("New Briefing Job"));
+      expect(emptyStateNewBtns).toHaveLength(1);
 
       await handle.unmount();
+
+      // Embedded empty state also exposes exactly one New Briefing Job CTA.
+      const embeddedEmptyClient = createInboxWave3Client({ spaces: [], docs: [] });
+      const embeddedEmptyQueryClient = createTestQueryClient();
+      const embeddedEmptyHandle = await renderWithApp(<BriefingsPanel embedded />, {
+        container: h.container,
+        client: embeddedEmptyClient,
+        queryClient: embeddedEmptyQueryClient,
+      });
+      try {
+        await waitForCondition(
+          () =>
+            h.container.textContent?.includes(
+              "Create a scheduled briefing job to collect clips and tasks automatically.",
+            ) === true,
+          { label: "embedded briefings empty state rendered" },
+        );
+        const embeddedEmptyBtns = Array.from(
+          h.container.querySelectorAll<HTMLButtonElement>("button"),
+        ).filter((btn) => btn.textContent?.includes("New Briefing Job"));
+        expect(embeddedEmptyBtns).toHaveLength(1);
+      } finally {
+        await embeddedEmptyHandle.unmount();
+        await embeddedEmptyQueryClient.cancelQueries();
+      }
 
       // Custom job sharing cronExpr "30 7 * * *" with unrelated metadata must NOT flag morning_clips_rss as duplicate.
       const customSameCronJob: AgentBriefingJobRecord = {
@@ -296,10 +325,11 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         );
         expect(h.container.textContent).toContain("Morning 07:30 Clips & RSS Briefing");
         expect(h.container.querySelector('[data-testid="briefing-duplicate-preset-morning_clips_rss"]')).toBeNull();
-        const embeddedNewBtn = Array.from(h.container.querySelectorAll<HTMLButtonElement>("button")).find(
+        const embeddedNewBtns = Array.from(h.container.querySelectorAll<HTMLButtonElement>("button")).filter(
           (btn) => btn.textContent?.includes("New Briefing Job"),
         );
-        expect(embeddedNewBtn?.getAttribute("data-inkade-size")).toBe("xs");
+        expect(embeddedNewBtns).toHaveLength(1);
+        expect(embeddedNewBtns[0]?.getAttribute("data-inkade-size")).toBe("xs");
       } finally {
         await dedupeHandle.unmount();
         await dedupeQueryClient.cancelQueries();

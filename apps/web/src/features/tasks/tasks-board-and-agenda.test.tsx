@@ -117,6 +117,7 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
         onToggleComplete={() => {}}
         onUpdateSchedule={() => {}}
         project={project}
+        showTaskKey
         space={SAMPLE_SPACE}
         task={task}
         todayDate="2026-11-25"
@@ -124,7 +125,7 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
       />,
     );
 
-    expect(html).not.toContain("KRN-1");
+    expect(html).toContain("KRN-1");
     expect(html).toContain("In Progress");
     expect(html).toContain("Kernel V2");
     expect(html).toContain("Bob");

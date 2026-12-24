@@ -356,8 +356,23 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
           ),
         );
       }
+      const customView: SavedView = {
+        id: asSavedViewId("view_exp_board"),
+        workspaceId: asWorkspaceId("ws_primary"),
+        targetEntityType: "custom:experiment",
+        name: "Experiment Board",
+        filter: { propertyFilter: { status: "running" } },
+        displayMode: "board",
+        groupByField: "status",
+        visibleColumns: null,
+        columnWidths: null,
+        sortRules: null,
+        sortOrder: 0,
+        createdAt: "2026-12-12T00:00:00.000Z",
+        updatedAt: "2026-12-12T00:00:00.000Z",
+      };
       return Promise.resolve(
-        new Response(JSON.stringify({ spaces: [], documents: [], savedViews: [] }), {
+        new Response(JSON.stringify({ spaces: [], documents: [], savedViews: [customView] }), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
@@ -396,6 +411,10 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
         const settingsBtn = await waitForCondition(
           () => harness?.container.querySelector<HTMLButtonElement>('[data-testid="sidebar-settings-trigger"]') ?? null,
           { label: "sidebar settings trigger" },
+        );
+        await waitForCondition(
+          () => harness?.container.textContent?.includes("Experiment Board") === true,
+          { label: "custom:* saved view remains visible in WorkspaceSidebar" },
         );
         const footer = harness.container.querySelector<HTMLElement>('[data-testid="sidebar-footer-bar"]');
         const footerActions = harness.container.querySelector<HTMLElement>('[data-testid="sidebar-footer-actions"]');

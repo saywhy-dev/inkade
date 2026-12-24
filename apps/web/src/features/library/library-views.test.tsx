@@ -857,4 +857,95 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       await handle.unmount();
     }
   });
+
+  it("renders a single zero-hit empty state with split preview enabled and keeps openFirstDoc when results exist", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_split_empty"), name: "Split Space" });
+    const docs: DocumentSummary[] = [
+      {
+        ...makeTestDoc({ id: asDocumentId("doc_sp_1"), spaceId: space.id, title: "Alpha Note" }),
+        properties: null,
+      },
+      {
+        ...makeTestDoc({ id: asDocumentId("doc_sp_2"), spaceId: space.id, title: "Beta Note" }),
+        properties: null,
+      },
+    ];
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/documents")) {
+        const parsed = new URL(url, "http://localhost");
+        const q = parsed.searchParams.get("q");
+        const matched = q ? [] : docs;
+        return Promise.resolve(
+          new Response(JSON.stringify({ documents: matched, total: matched.length, hasMore: false }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    function SplitPrefProbe({ urlState }: { readonly urlState: LibraryViewUrlState }) {
+      const { preferences, updatePreferences } = useUserPreferences();
+      return (
+        <div>
+          <button
+            data-testid="enable-split-preview"
+            onClick={() =>
+              updatePreferences({
+                library: {
+                  viewMode: "list",
+                  displayOptions: { ...preferences.library.displayOptions, showSplitPreview: true },
+                },
+              })
+            }
+            type="button"
+          />
+          <DocumentListView onUrlStateChange={() => {}} urlState={urlState} />
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(
+      <SplitPrefProbe urlState={{ view: "list", q: "ZZZ_NO_MATCH_99999" }} />,
+      { container: harness.container, client, queryClient },
+    );
+    try {
+      const enableBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="enable-split-preview"]',
+      );
+      act(() => {
+        enableBtn?.click();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="library-empty-state"]'),
+        { label: "left pane zero-hit empty state rendered" },
+      );
+      expect(harness.container.querySelectorAll('[data-testid="library-empty-state"]')).toHaveLength(1);
+      expect(harness.container.querySelector('[data-testid="library-split-empty-placeholder"]')).not.toBeNull();
+      const emptyTitleOccurrences = (harness.container.textContent ?? "").split("No matching documents").length - 1;
+      expect(emptyTitleOccurrences).toBe(1);
+      const resetBtns = Array.from(
+        harness.container.querySelectorAll<HTMLButtonElement>("button"),
+      ).filter((btn) => btn.textContent?.trim() === "Reset filters");
+      expect(resetBtns).toHaveLength(1);
+
+      await handle.rerender(<SplitPrefProbe urlState={{ view: "list" }} />);
+      await waitForCondition(
+        () => harness!.container.textContent?.includes("Open first article") === true,
+        { label: "openFirstDoc CTA remains when docs exist" },
+      );
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

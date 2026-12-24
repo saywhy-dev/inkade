@@ -125,6 +125,8 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
     try {
       const h1 = h.container.querySelector("h1");
       expect(h1?.textContent).toBe("Knowledge Graph");
+      expect(h.container.textContent).toContain("12 nodes · 5 connections");
+      expect(h.container.textContent).not.toContain("notes");
 
       const switches = Array.from(h.container.querySelectorAll<HTMLElement>('[role="switch"]'));
       expect(switches).toHaveLength(2);

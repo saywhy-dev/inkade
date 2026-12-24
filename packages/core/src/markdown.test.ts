@@ -36,7 +36,12 @@ import {
   serializeInkadeTaskPayload,
 } from "./markdown/task-fence.ts";
 import { createDocumentInputSchema, savedViewFilterSchema } from "./types/index.ts";
-import { getSavedViewTarget, isDocumentSavedView, isTaskSavedView } from "./view-query.ts";
+import {
+  getSavedViewTarget,
+  isDocumentSavedView,
+  isOpenObjectSavedView,
+  isTaskSavedView,
+} from "./view-query.ts";
 
 const SAMPLE_DOC = `# Inkade Research Report
 
@@ -516,6 +521,8 @@ describe("markdown AST utilities", () => {
     expect(isTaskSavedView({ filter: taskFilterParsed })).toBe(true);
     expect(isDocumentSavedView({ filter: taskFilterParsed })).toBe(false);
     expect(isDocumentSavedView({ filter: {} })).toBe(true);
+    expect(isDocumentSavedView({ targetEntityType: "custom:experiment", filter: {} })).toBe(false);
+    expect(isOpenObjectSavedView({ targetEntityType: "custom:experiment", filter: {} })).toBe(true);
   });
 
   test("handles duplicate heading slugs, empty headingPath errors, missing-parent creation, wikilink rewrites, slide edge cases, and LRU cache eviction", () => {

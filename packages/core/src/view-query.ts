@@ -1,6 +1,7 @@
 import { assertNever } from "./domain-literals.ts";
 import type { DocumentId, SpaceId } from "./ids.ts";
 import { normalizeTagKey } from "./normalizers-pure.ts";
+import { isCustomEntityType } from "./open-objects/custom-entity-type-pure.ts";
 import type { OpenEntityType, SortDirection } from "./types/common.ts";
 import type { DocumentSummary } from "./types/document.ts";
 import type { ProjectRecord } from "./types/project.ts";
@@ -38,8 +39,19 @@ export function getSavedViewTarget(view: SavedViewTargetInput): SavedViewTarget 
   return SAVED_VIEW_TARGETS.byKey.Documents;
 }
 
+export function savedViewTargetEntityType(view: SavedViewTargetInput): OpenEntityType {
+  return view.filter?.targetEntityType ?? view.targetEntityType ?? CORE_ENTITY_TYPES.byKey.Document;
+}
+
+export function isOpenObjectSavedView(view: SavedViewTargetInput): boolean {
+  return isCustomEntityType(savedViewTargetEntityType(view));
+}
+
 export function isDocumentSavedView(view: SavedViewTargetInput): boolean {
-  return getSavedViewTarget(view) === SAVED_VIEW_TARGETS.byKey.Documents;
+  return (
+    getSavedViewTarget(view) === SAVED_VIEW_TARGETS.byKey.Documents &&
+    savedViewTargetEntityType(view) === CORE_ENTITY_TYPES.byKey.Document
+  );
 }
 
 export function isTaskSavedView(view: SavedViewTargetInput): boolean {

@@ -2,10 +2,13 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asProjectId,
+  asSavedViewId,
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
+  asWorkspaceId,
   buildClearTaskSchedulePatch,
+  type SavedView,
   type SavedViewTaskFilter,
   type TaskRecord,
 } from "@inkade/core";
@@ -180,7 +183,7 @@ describe("useTasksFilterAndUrlState URL boardGroup sync (P2-3)", () => {
     harness = null;
   });
 
-  it("preserves extendedBoardGroup when clearing boardGroup param and resets immediately on browser back", async () => {
+  it("writes non-default boardGroup (priority|status|project) to URL, omits schedule default, and resets on browser back", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     let latestState: ReturnType<typeof useTasksFilterAndUrlState> | null = null;
     const urlPatches: Partial<TasksViewUrlState>[] = [];
@@ -209,21 +212,48 @@ describe("useTasksFilterAndUrlState URL boardGroup sync (P2-3)", () => {
     );
     expect(latestState!.boardGroupBy).toBe("priority");
 
-    // Switching to non-persisted "status" clears urlState.boardGroup -> undefined without wiping extendedBoardGroup.
+    // Switching to "status" writes boardGroup: "status" to the URL so refreshes keep the grouping.
     await act(async () => {
       latestState!.setBoardGroupBy("status");
       await Promise.resolve();
     });
-    expect(urlPatches).toEqual([{ boardGroup: undefined }]);
+    expect(urlPatches[urlPatches.length - 1]).toEqual({ boardGroup: "status" });
     await rendered.rerender(
       React.createElement(Probe, {
-        urlState: { view: "board", boardGroup: undefined },
+        urlState: { view: "board", boardGroup: "status" },
         onUrlStateChange: handleUrlPatch,
       }),
     );
     expect(latestState!.boardGroupBy).toBe("status");
 
-    // Browser back to ?boardGroup=priority resets extendedBoardGroup immediately.
+    await act(async () => {
+      latestState!.setBoardGroupBy("project");
+      await Promise.resolve();
+    });
+    expect(urlPatches[urlPatches.length - 1]).toEqual({ boardGroup: "project" });
+    await rendered.rerender(
+      React.createElement(Probe, {
+        urlState: { view: "board", boardGroup: "project" },
+        onUrlStateChange: handleUrlPatch,
+      }),
+    );
+    expect(latestState!.boardGroupBy).toBe("project");
+
+    // Default "schedule" omits boardGroup from URL.
+    await act(async () => {
+      latestState!.setBoardGroupBy("schedule");
+      await Promise.resolve();
+    });
+    expect(urlPatches[urlPatches.length - 1]).toEqual({ boardGroup: undefined });
+    await rendered.rerender(
+      React.createElement(Probe, {
+        urlState: { view: "board" },
+        onUrlStateChange: handleUrlPatch,
+      }),
+    );
+    expect(latestState!.boardGroupBy).toBe("schedule");
+
+    // Browser back to ?boardGroup=priority restores priority immediately.
     await rendered.rerender(
       React.createElement(Probe, {
         urlState: { view: "board", boardGroup: "priority" },
@@ -231,5 +261,35 @@ describe("useTasksFilterAndUrlState URL boardGroup sync (P2-3)", () => {
       }),
     );
     expect(latestState!.boardGroupBy).toBe("priority");
+
+    // Applying a SavedView with boardGroup="status" keeps boardGroup in the URL patch.
+    const statusView: SavedView = {
+      id: asSavedViewId("view_tasks_status"),
+      workspaceId: asWorkspaceId("ws_default"),
+      targetEntityType: "task",
+      name: "Status Board",
+      filter: {
+        target: "tasks",
+        taskFilter: { viewMode: "board", boardGroup: "status" },
+      },
+      displayMode: "board",
+      groupByField: null,
+      visibleColumns: null,
+      columnWidths: null,
+      sortRules: null,
+      sortOrder: 0,
+      createdAt: "2026-12-12T00:00:00.000Z",
+      updatedAt: "2026-12-12T00:00:00.000Z",
+    };
+    await act(async () => {
+      latestState!.applyTaskSavedView(statusView);
+      await Promise.resolve();
+    });
+    expect(urlPatches[urlPatches.length - 1]).toMatchObject({
+      viewId: statusView.id,
+      view: "board",
+      boardGroup: "status",
+    });
+    expect(latestState!.boardGroupBy).toBe("status");
   });
 });

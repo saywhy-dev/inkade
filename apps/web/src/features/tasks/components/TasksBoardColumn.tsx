@@ -211,6 +211,7 @@ function BoardTaskCardWrapper({
       schedulePending={schedulePending}
       schedulePopoverOpen={schedulePopoverOpen}
       selected={selected}
+      showTaskKey
       space={space}
       subtasks={subtasks}
       syncIssue={syncIssue}

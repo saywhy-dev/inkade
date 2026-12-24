@@ -27,7 +27,7 @@ export type QuickAddPreset = TasksQuickAddPreset;
 
 export interface TasksViewUrlState {
   readonly view?: TasksWorkspaceMode | undefined;
-  readonly boardGroup?: TasksBoardGroupMode | undefined;
+  readonly boardGroup?: ExtendedTasksBoardGroupMode | undefined;
   readonly group?: TaskGroupFilter | undefined;
   readonly status?: TasksStatusFilter | undefined;
   readonly statusId?: WorkflowStateId | undefined;

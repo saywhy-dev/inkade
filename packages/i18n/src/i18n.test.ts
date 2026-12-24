@@ -255,6 +255,40 @@ describe("@inkade/i18n", () => {
       "inspector.tabActivityShort": ["动态", "Activity"],
       "graph.legendSpacesTitle": ["空间配色", "Spaces"],
       "graph.pageTitle": ["知识图谱", "Knowledge Graph"],
+      "graph.statsSummary": ["{{nodes}} 个节点 · {{edges}} 条关联", "{{nodes}} nodes · {{edges}} connections"],
+      "graph.scopeBanner": [
+        "当前展示最近 {{days}} 天内的前 {{limit}} 个核心关联节点，共 {{total}} 个。",
+        "Showing the {{limit}} most-connected nodes from the last {{days}} days, out of {{total}}.",
+      ],
+      "graph.scopeBannerFiltered": [
+        "当前聚焦「{{space}}」：展示最近 {{days}} 天内的前 {{limit}} 个核心关联节点，共 {{total}} 个。",
+        "Focused on \"{{space}}\": showing the {{limit}} most-connected nodes from the last {{days}} days, out of {{total}}.",
+      ],
+      "graph.scopeExpandedNotice": [
+        "已展开全库：{{total}} 个节点、{{edges}} 条关联。",
+        "Whole vault expanded: {{total}} nodes, {{edges}} links.",
+      ],
+      "graph.scopeHiddenHint": [
+        "已收起较早或较边缘的 {{hidden}} 个节点。",
+        "{{hidden}} older or marginal nodes are hidden.",
+      ],
+      "library.openObjectViewTypeBadge": ["类型：{{type}}", "Type: {{type}}"],
+      "library.openObjectViewBackToAll": ["返回全部文档", "Back to all documents"],
+      "library.openObjectViewCount": ["{{count}} 条记录", "{{count}} items"],
+      "library.openObjectViewEmptyTitle": ["当前视图暂无匹配记录", "No matching items in this view"],
+      "library.openObjectViewEmptyDesc": [
+        "视图「{{name}}」（{{type}}）当前没有符合筛选条件的记录。",
+        "View \"{{name}}\" ({{type}}) has no items matching its filters.",
+      ],
+      "library.openObjectViewOfflineUnavailable": [
+        "离线状态下暂无法加载该自定义视图。",
+        "This custom view is unavailable while offline.",
+      ],
+      "library.openObjectViewLoadFailedTitle": ["无法加载自定义视图", "Unable to load custom view"],
+      "library.openObjectViewLoadFailedDesc": [
+        "请检查访问范围或网络连接后重试。",
+        "Check your access scope or network connection and try again.",
+      ],
       "composer.collapseModal": ["收起弹窗", "Collapse"],
       "composer.expandModal": ["扩大弹窗", "Expand"],
     } as const;
@@ -265,11 +299,15 @@ describe("@inkade/i18n", () => {
     for (const key of keys) {
       expect(t(key)).toBe(expected[key][0]);
     }
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).toBe("5 个节点 · 3 条关联");
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).not.toContain("篇文档");
 
     setInkadeLocale("en-US");
     for (const key of keys) {
       expect(t(key)).toBe(expected[key][1]);
     }
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).toBe("5 nodes · 3 connections");
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).not.toContain("notes");
 
     setInkadeLocale("zh-CN");
   });
@@ -378,11 +416,15 @@ describe("@inkade/i18n", () => {
     for (const key of keys) {
       expect(t(key)).toBe(expected[key][0]);
     }
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).toBe("5 个节点 · 3 条关联");
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).not.toContain("篇文档");
 
     setInkadeLocale("en-US");
     for (const key of keys) {
       expect(t(key)).toBe(expected[key][1]);
     }
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).toBe("5 nodes · 3 connections");
+    expect(t("graph.statsSummary", { nodes: 5, edges: 3 })).not.toContain("notes");
 
     setInkadeLocale("zh-CN");
   });

@@ -57,7 +57,11 @@ export interface TasksAgendaViewProps {
   readonly readonly?: boolean | undefined;
   readonly schedulePendingTaskId?: TaskId | null | undefined;
   readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
-  readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
+  readonly onUpdateSchedule: (
+    task: TaskRecord,
+    patch: TaskSchedulePatch,
+    options?: { readonly suppressToast?: boolean },
+  ) => void | Promise<void>;
   /** Title / non-schedule edits from the anchored quick-edit popover. */
   readonly onUpdateTask?:
     | ((task: TaskRecord, patch: UpdateTaskInput) => void | Promise<void>)
@@ -115,7 +119,7 @@ export function TasksAgendaView({
     onRestore: async (taskId, patch) => {
       const task = completion.findLatestTask(taskId);
       if (!task) return;
-      await onUpdateSchedule(task, patch);
+      await onUpdateSchedule(task, patch, { suppressToast: true });
     },
     notify: notifyUndo,
   });
@@ -124,7 +128,7 @@ export function TasksAgendaView({
     async (task: TaskRecord, patch: TaskSchedulePatch): Promise<void> => {
       const previous = taskScheduleSnapshot(task);
       const changed = !isAgendaSchedulePatchEqual(previous, patch);
-      await onUpdateSchedule(task, patch);
+      await onUpdateSchedule(task, patch, { suppressToast: true });
       // Record after the write lands: the Toast Undo must replay onto the *new* record version,
       // otherwise the local-first baseVersion guard rejects the restore.
       if (!changed) return;

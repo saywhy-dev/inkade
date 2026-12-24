@@ -142,40 +142,50 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
   const updateScheduleMutation = {
     isPending: localTaskMutations.update.isPending,
     variables: localTaskMutations.update.variables ? { taskId: localTaskMutations.update.variables.taskId } : undefined,
-    mutate: (vars: { readonly task: TaskRecord; readonly patch: TaskSchedulePatch }): void => {
+    mutate: (vars: {
+      readonly task: TaskRecord;
+      readonly patch: TaskSchedulePatch;
+      readonly suppressUndoToast?: boolean | undefined;
+    }): void => {
       void updateScheduleMutation.mutateAsync(vars).catch(() => undefined);
     },
-    mutateAsync: async (vars: { readonly task: TaskRecord; readonly patch: TaskSchedulePatch }): Promise<void> => {
+    mutateAsync: async (vars: {
+      readonly task: TaskRecord;
+      readonly patch: TaskSchedulePatch;
+      readonly suppressUndoToast?: boolean | undefined;
+    }): Promise<void> => {
       if (isReadOnly) throw new Error("Read-only mode");
       try {
         const res = await localTaskMutations.update.mutateAsync({ taskId: vars.task.id, patch: buildScheduleUpdateInput(vars.patch), baseVersion: vars.task.version });
         setWhenOpenTaskId(null);
-        const revertPatch = buildScheduleRevertPatch(vars.task, vars.patch);
-        const hasRevertFields = Object.keys(revertPatch).length > 0;
-        const fieldLabel = resolveUpdatedFieldLabel(vars.patch, t);
-        if (hasRevertFields) {
-          inkadeNotifier.withUndo({
-            title: t("entities.boardScheduleUpdatedToast", { field: fieldLabel }),
-            timeout: 4500,
-            undoLabel: t("common.undo"),
-            undoErrorTitle: t("tasks.rescheduleFailed"),
-            onUndo: async () => {
-              const latest =
-                queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.task.id)) ??
-                res.task ??
-                vars.task;
-              const undoRes = await localTaskMutations.update.mutateAsync({
-                taskId: latest.id,
-                patch: revertPatch,
-                baseVersion: latest.version,
-              });
-              if (!undoRes.mutationId) {
-                await Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
-              }
-            },
-          });
-        } else {
-          inkadeNotifier.success(resolveScheduleUpdateToastMessage(vars.patch, todayStr, t));
+        if (!vars.suppressUndoToast) {
+          const revertPatch = buildScheduleRevertPatch(vars.task, vars.patch);
+          const hasRevertFields = Object.keys(revertPatch).length > 0;
+          const fieldLabel = resolveUpdatedFieldLabel(vars.patch, t);
+          if (hasRevertFields) {
+            inkadeNotifier.withUndo({
+              title: t("entities.boardScheduleUpdatedToast", { field: fieldLabel }),
+              timeout: 4500,
+              undoLabel: t("common.undo"),
+              undoErrorTitle: t("tasks.rescheduleFailed"),
+              onUndo: async () => {
+                const latest =
+                  queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.task.id)) ??
+                  res.task ??
+                  vars.task;
+                const undoRes = await localTaskMutations.update.mutateAsync({
+                  taskId: latest.id,
+                  patch: revertPatch,
+                  baseVersion: latest.version,
+                });
+                if (!undoRes.mutationId) {
+                  await Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+                }
+              },
+            });
+          } else {
+            inkadeNotifier.success(resolveScheduleUpdateToastMessage(vars.patch, todayStr, t));
+          }
         }
         const pastDeadline = resolveSchedulePastDeadlineNotice(vars.task, vars.patch, t);
         if (pastDeadline) {

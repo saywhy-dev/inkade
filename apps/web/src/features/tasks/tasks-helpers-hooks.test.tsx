@@ -309,6 +309,90 @@ describe("tasks-mutation-helpers & tasks-board-helpers", () => {
       durationMin: null,
     });
 
+    const otherSpaceId = asSpaceId("spc_other");
+    const prjAInDaily = makeTestProject({ id: prjA.id, spaceId: space.id, name: "Alpha", keyPrefix: "ALP" });
+    const prjBInDaily = makeTestProject({ id: prjB.id, spaceId: space.id, name: "Beta", keyPrefix: "BET" });
+    const prjCInOther = makeTestProject({ id: asProjectId("prj_c"), spaceId: otherSpaceId, name: "Gamma", keyPrefix: "GAM" });
+    const stPrjA = makeTestWorkflowState({
+      id: asWorkflowStateId("wfs_rev_a"),
+      scopeType: "project",
+      scopeId: prjAInDaily.id,
+      name: "In Review",
+      category: "started",
+      position: 0,
+    });
+    const stPrjB = makeTestWorkflowState({
+      id: asWorkflowStateId("wfs_rev_b"),
+      scopeType: "project",
+      scopeId: prjBInDaily.id,
+      name: "In Review",
+      category: "started",
+      position: 1,
+    });
+    const stPrjC = makeTestWorkflowState({
+      id: asWorkflowStateId("wfs_rev_c"),
+      scopeType: "project",
+      scopeId: prjCInOther.id,
+      name: "In Review",
+      category: "started",
+      position: 2,
+    });
+    const stSpaceOther = makeTestWorkflowState({
+      id: asWorkflowStateId("wfs_spc_other"),
+      scopeType: "space",
+      scopeId: otherSpaceId,
+      name: "Triage",
+      category: "unstarted",
+      position: 3,
+    });
+    const scopedCols = buildTasksBoardColumns({
+      tasks: [],
+      groupBy: "status",
+      todayDate,
+      t: translate,
+      workflowStates: [stPrjA, stPrjB, stPrjC, stSpaceOther],
+      projects: [prjAInDaily, prjBInDaily, prjCInOther],
+    });
+    expect(scopedCols[0]?.title).toBe("In Review · ALP");
+    expect(scopedCols[1]?.title).toBe("In Review · BET");
+    expect(scopedCols[2]?.title).toBe("In Review · GAM");
+    expect(scopedCols[0]?.targetProjectId).toBe(prjAInDaily.id);
+    expect(scopedCols[0]?.targetProjectSpaceId).toBe(space.id);
+    expect(scopedCols[3]?.targetSpaceId).toBe(otherSpaceId);
+    expect(resolveQuickAddColumnContextDefaults(scopedCols[0]!)).toEqual({
+      workflowStateId: stPrjA.id,
+      projectId: prjAInDaily.id,
+    });
+    expect(resolveQuickAddColumnContextDefaults(scopedCols[3]!)).toEqual({
+      workflowStateId: stSpaceOther.id,
+      spaceId: otherSpaceId,
+    });
+    const quickAddInput = buildQuickAddCreateInput({
+      rawText: "Review PR",
+      dismissedTokenIds: [],
+      contextDefaults: resolveQuickAddColumnContextDefaults(scopedCols[0]!),
+      todayStr: todayDate,
+      tomorrowStr: "2026-12-13",
+      quickAddPreset: "today",
+      spaceFilter: space.id,
+      spaces: [space],
+    });
+    expect(quickAddInput.projectId).toBe(prjAInDaily.id);
+    expect(quickAddInput.statusId).toBe(stPrjA.id);
+
+    const taskInB = makeTestTask({
+      id: asTaskId("tsk_b_same_spc"),
+      spaceId: space.id,
+      projectId: prjBInDaily.id,
+      statusId: stPrjB.id,
+    });
+    expect(computeBoardDropSchedulePatch(taskInB, scopedCols[0]!, "status", todayDate)).toEqual({
+      statusId: stPrjA.id,
+      projectId: prjAInDaily.id,
+    });
+    expect(computeBoardDropSchedulePatch(taskInB, scopedCols[2]!, "status", todayDate)).toBeNull();
+    expect(computeBoardDropSchedulePatch(taskInB, scopedCols[3]!, "status", todayDate)).toBeNull();
+
     // A bare time inherits the surrounding context date instead of collapsing to "today"...
     const implicitMorning = buildQuickAddCreateInput({
       rawText: "Call Alex @09:00",

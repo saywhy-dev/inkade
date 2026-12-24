@@ -7,7 +7,7 @@ import {
   INBOX_TABS,
   librarySortBySchema,
   projectStatusSchema,
-  tasksBoardGroupBySchema,
+  SAVED_VIEW_BOARD_GROUPS,
   tasksGroupFilterSchema,
   tasksStatusFilterSchema,
   tasksViewModeSchema,
@@ -80,9 +80,11 @@ export const dailySearchSchema = z.object({
 });
 export type DailySearchParams = z.infer<typeof dailySearchSchema>;
 
+const savedViewBoardGroupSchema = z.enum(SAVED_VIEW_BOARD_GROUPS.values);
+
 export const tasksSearchSchema = z.object({
   view: optionalEnumParam(tasksViewModeSchema).optional(),
-  boardGroup: optionalEnumParam(tasksBoardGroupBySchema).optional(),
+  boardGroup: optionalEnumParam(savedViewBoardGroupSchema).optional(),
   group: optionalEnumParam(tasksGroupFilterSchema).optional(),
   status: optionalEnumParam(tasksStatusFilterSchema).optional(),
   statusId: optionalBrandedIdParam(ID_PREFIXES.workflowState).optional(),

@@ -1,7 +1,20 @@
-import type { DocumentId, EntityCommentId, SpaceId } from "@inkade/core";
+import type { DocumentId, EntityCommentId, SavedView, SpaceId } from "@inkade/core";
 import type { MarginaliaStatusFilter } from "@inkade/editor/core";
 import { useInkadeDocument } from "@inkade/client-runtime";
-import { FloatingBulkActionBar } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  FloatingBulkActionBar,
+  Skeleton,
+  TagPill,
+} from "@inkade/ui";
+import { LibraryIcon } from "@inkade/ui/icons";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +40,7 @@ import {
 } from "../shell/useWorkspaceListReturnRestore.ts";
 import { toCanonicalFilterRules } from "../shell/use-view-filter-controller.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { LibrarySplitMasterDetail } from "./components/LibrarySplitMasterDetail.tsx";
 import { LibraryStudioContentPane } from "./components/LibraryStudioContentPane.tsx";
 import { LibraryToolbarHeader } from "./components/LibraryToolbarHeader.tsx";
@@ -47,6 +61,10 @@ import type {
   LibraryViewUrlState,
 } from "./types.ts";
 import { useLibraryWorkspace, type LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
+import {
+  formatOpenObjectPropertySummary,
+  useOpenObjectSavedViewQuery,
+} from "./useOpenObjectSavedViewQuery.ts";
 import { LIBRARY_VIEW_MODES } from "@inkade/core";
 
 export type { DocumentListViewProps, LibraryViewUrlState };
@@ -120,6 +138,140 @@ function LibraryBulkBarOverlay({
         trashPending={bulkTrashMutation.isPending}
       />
     </FloatingBulkActionBar>
+  );
+}
+
+function OpenObjectSavedViewSurface({
+  view,
+  onBackToAllDocuments,
+  t,
+  canvasWidth,
+}: {
+  readonly view: SavedView;
+  readonly onBackToAllDocuments: () => void;
+  readonly t: LibraryWorkspaceState["t"];
+  readonly canvasWidth: LibraryWorkspaceState["canvasWidth"];
+}): React.ReactElement {
+  const { targetEntityType, query } = useOpenObjectSavedViewQuery(view);
+  const items = query.data?.items ?? [];
+  const typeLabel = targetEntityType ?? view.targetEntityType;
+
+  let body: React.ReactElement;
+  if (query.isPending) {
+    body = (
+      <div aria-busy="true" className="flex flex-col gap-2.5">
+        <Skeleton className="h-16 w-full rounded-lg" />
+        <Skeleton className="h-16 w-full rounded-lg" />
+        <Skeleton className="h-16 w-full rounded-lg" />
+      </div>
+    );
+  } else if (query.isError) {
+    body = (
+      <ViewLoadErrorCard
+        description={t("library.openObjectViewLoadFailedDesc")}
+        onRetry={() => void query.refetch()}
+        testId="library-open-object-error"
+        title={t("library.openObjectViewLoadFailedTitle")}
+      />
+    );
+  } else if (items.length === 0) {
+    body = (
+      <Empty data-testid="library-open-object-empty" surface="dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <LibraryIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("library.openObjectViewEmptyTitle")}</EmptyTitle>
+          <EmptyDescription>
+            {t("library.openObjectViewEmptyDesc", { name: view.name, type: typeLabel })}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={onBackToAllDocuments} size="sm" type="button" variant="outline">
+            {t("library.openObjectViewBackToAll")}
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  } else {
+    body = (
+      <ul className="flex flex-col gap-2.5" data-testid="library-open-object-list">
+        {items.map((item) => {
+          const propertySummary = formatOpenObjectPropertySummary(item.properties);
+          return (
+            <li
+              className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card px-4 py-3"
+              data-testid={`library-open-object-item-${item.id}`}
+              key={item.id}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-sm font-medium text-foreground">{item.title}</span>
+                {item.tags.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {item.tags.map((tag) => (
+                      <TagPill key={tag} size="sm" tag={tag} />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {item.summary ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">{item.summary}</p>
+              ) : null}
+              {propertySummary.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {propertySummary.map((entry) => (
+                    <Badge key={entry.key} size="sm" variant="outline">
+                      {entry.key}: {entry.value}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background"
+      data-testid="library-open-object-view"
+    >
+      <div
+        className={`flex flex-col gap-4 py-6 ${resolveWidthContainerClass({
+          kind: "single-column",
+          canvasWidth,
+        })}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="truncate text-base font-semibold tracking-tight text-foreground">
+              {view.name}
+            </h1>
+            <Badge size="sm" variant="secondary">
+              {t("library.openObjectViewTypeBadge", { type: typeLabel })}
+            </Badge>
+            {!query.isPending && !query.isError ? (
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {t("library.openObjectViewCount", { count: items.length })}
+              </span>
+            ) : null}
+          </div>
+          <Button
+            data-testid="library-open-object-back-btn"
+            onClick={onBackToAllDocuments}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("library.openObjectViewBackToAll")}
+          </Button>
+        </div>
+
+        {body}
+      </div>
+    </div>
   );
 }
 
@@ -363,6 +515,39 @@ function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactEl
     { enabled: !showsInlineDocumentDetail },
   );
   const showHistoryReview = reviewHost.open && activeInspectorDoc && !showsInlineDocumentDetail;
+
+  const activeOpenObjectView = state.activeOpenObjectView;
+  const handleBackToAllDocuments = (): void => {
+    if (props.onUrlStateChange) {
+      props.onUrlStateChange({
+        viewId: undefined,
+        spaceId: undefined,
+        kind: undefined,
+        tag: undefined,
+        pinnedOnly: undefined,
+        unreadOnly: undefined,
+        q: undefined,
+        filter: undefined,
+      });
+      return;
+    }
+    navigation.openLibrary();
+  };
+
+  if (activeOpenObjectView) {
+    return (
+      <DocumentAnnotationUiProvider value={annotationUi}>
+        <WorkspaceLayout paneManaged rightRail={{ inspectorDocument: null }}>
+          <OpenObjectSavedViewSurface
+            canvasWidth={state.canvasWidth}
+            onBackToAllDocuments={handleBackToAllDocuments}
+            t={t}
+            view={activeOpenObjectView}
+          />
+        </WorkspaceLayout>
+      </DocumentAnnotationUiProvider>
+    );
+  }
 
   return (
     <DocumentAnnotationUiProvider value={annotationUi}>

@@ -965,4 +965,112 @@ describe("useTasksMutations & useLocalFirstTaskMutations V2 offline write path",
       await handle.unmount();
     }
   });
+
+  it("suppresses the mutation undo toast when suppressUndoToast is true (Agenda single-source undo)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const replicaStore = new MemoryReplicaStore("ns_tasks_suppress_undo");
+    const outboxStore = new MemoryOutboxStore("ns_tasks_suppress_undo");
+    const space = makeTestSpace({ id: asSpaceId("spc_suppress_undo") });
+    const todoState = makeTestWorkflowState({
+      id: asWorkflowStateId("wst_suppress_undo_todo"),
+      category: "unstarted",
+      isDefault: true,
+    });
+    const task = makeTestTask({
+      id: asTaskId("tsk_suppress_undo"),
+      spaceId: space.id,
+      statusId: todoState.id,
+      title: "Agenda single undo",
+      scheduledDate: "2026-12-08",
+      version: 2,
+    });
+    await replicaStore.applyEntriesMonotonic(
+      [
+        {
+          key: `task:${task.id}`,
+          entityType: "task",
+          entityId: task.id,
+          spaceId: task.spaceId,
+          scopeRootType: "task",
+          scopeRootId: task.id,
+          version: 2,
+          updatedAt: task.updatedAt,
+          syncSeq: 1,
+          data: task,
+        },
+      ],
+      [],
+      {
+        lastSeq: 1,
+        syncEpoch: "ep_suppress_undo",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+      },
+    );
+    const engine = new SyncEngine({
+      namespace: "ns_tasks_suppress_undo",
+      replicaStore,
+      outboxStore,
+      initialOnline: false,
+      localDebounceMs: 10,
+      transport: createSdkSyncTransport(createTestInkadeClient()),
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const capturedUndo: UndoToastActionOptions[] = [];
+    const undoSpy = spyOn(inkadeNotifier, "withUndo").mockImplementation((opts) => {
+      capturedUndo.push(opts);
+      return "toast_sched";
+    });
+
+    let capturedMutations: ReturnType<typeof useTasksMutations> | null = null;
+    const Harness: React.FC = () => {
+      const { t } = useInkadeTranslation();
+      capturedMutations = useTasksMutations({
+        t,
+        isReadOnly: false,
+        todayStr: "2026-12-08",
+        tomorrowStr: "2026-12-09",
+        quickAddPreset: "today",
+        spaceFilter: null,
+        projectFilter: null,
+        spaces: [space],
+        navigation: NOOP_NAV,
+        onCreatedTask: () => {},
+        onClearBatchSelection: () => {},
+      });
+      return null;
+    };
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <Harness />
+      </SyncEngineProvider>,
+      { container: harness.container, queryClient },
+    );
+    try {
+      await act(async () => {
+        await capturedMutations!.updateScheduleMutation.mutateAsync({
+          task,
+          patch: { scheduledDate: "2026-12-09" },
+          suppressUndoToast: true,
+        });
+      });
+      expect(capturedUndo).toHaveLength(0);
+
+      await act(async () => {
+        await capturedMutations!.updateScheduleMutation.mutateAsync({
+          task: { ...task, version: 3, scheduledDate: "2026-12-09" },
+          patch: { scheduledDate: "2026-12-10" },
+        });
+      });
+      expect(capturedUndo).toHaveLength(1);
+    } finally {
+      undoSpy.mockRestore();
+      await handle.unmount();
+    }
+  });
 });

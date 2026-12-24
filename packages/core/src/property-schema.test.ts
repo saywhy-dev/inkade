@@ -38,9 +38,11 @@ import {
   formatPropertyScalar,
   getSavedViewTarget,
   isDocumentSavedView,
+  isOpenObjectSavedView,
   isProjectSavedView,
   isTaskSavedView,
   normalizeSortRules,
+  savedViewTargetEntityType,
 } from "./view-query.ts";
 
 const BOOK_FIELDS: readonly PropertyFieldDefinition[] = [
@@ -536,6 +538,13 @@ limit: 12
     expect(isTaskSavedView({ filter: { target: "documents" } })).toBe(false);
     expect(isDocumentSavedView({ filter: { target: "tasks" } })).toBe(false);
     expect(isDocumentSavedView({})).toBe(true);
+    expect(savedViewTargetEntityType({})).toBe("document");
+    expect(savedViewTargetEntityType({ targetEntityType: "custom:experiment" })).toBe("custom:experiment");
+    expect(savedViewTargetEntityType({ filter: { targetEntityType: "custom:lab_run" } })).toBe("custom:lab_run");
+    expect(isOpenObjectSavedView({ targetEntityType: "custom:experiment" })).toBe(true);
+    expect(isOpenObjectSavedView({ targetEntityType: "document" })).toBe(false);
+    expect(isDocumentSavedView({ targetEntityType: "custom:experiment" })).toBe(false);
+    expect(isDocumentSavedView({ filter: { targetEntityType: "custom:experiment" } })).toBe(false);
 
     expect(formatPropertyScalar(null)).toBe("");
     expect(formatPropertyScalar(undefined)).toBe("");

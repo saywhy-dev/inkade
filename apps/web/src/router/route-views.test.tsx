@@ -7,6 +7,7 @@ import {
   asSpaceId,
   asTaskId,
   LOCAL_SYNC_STORAGE_VERSION,
+  tasksBoardGroupBySchema,
   type DocumentKind,
 } from "@inkade/core";
 import { inkadeQueryKeys, InkadeApiError } from "@inkade/sdk";
@@ -1234,5 +1235,21 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
   it("F-P1-04: optionalBooleanParam parses numeric 1 and 0 in route search schemas", () => {
     expect(inboxSearchSchema.parse({ unreadOnly: 1 })).toEqual({ unreadOnly: true });
     expect(inboxSearchSchema.parse({ unreadOnly: 0 })).toEqual({ unreadOnly: false });
+  });
+
+  it("F-P3-05: tasksSearchSchema preserves status/project boardGroup while tasksBoardGroupBySchema stays 2-value", () => {
+    expect(tasksSearchSchema.parse({ view: "board", boardGroup: "status" })).toEqual({
+      view: "board",
+      boardGroup: "status",
+    });
+    expect(tasksSearchSchema.parse({ view: "board", boardGroup: "project" })).toEqual({
+      view: "board",
+      boardGroup: "project",
+    });
+    expect(tasksSearchSchema.parse({ view: "board", boardGroup: "invalid" }).boardGroup).toBeUndefined();
+    expect(tasksBoardGroupBySchema.safeParse("schedule").success).toBe(true);
+    expect(tasksBoardGroupBySchema.safeParse("priority").success).toBe(true);
+    expect(tasksBoardGroupBySchema.safeParse("status").success).toBe(false);
+    expect(tasksBoardGroupBySchema.safeParse("project").success).toBe(false);
   });
 });

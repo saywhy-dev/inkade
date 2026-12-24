@@ -1,5 +1,6 @@
 import {
   isDocumentSavedView,
+  isOpenObjectSavedView,
   LIBRARY_VIEW_MODES,
   type LibrarySortField,
   type LibraryViewMode,
@@ -71,6 +72,15 @@ function useSavedViewSessionState(activeViewId: SavedViewId | undefined) {
         : null,
     [activeViewId, savedViewsQuery.data],
   );
+  const activeOpenObjectView = useMemo(
+    () =>
+      activeViewId
+        ? ((savedViewsQuery.data ?? []).find(
+            (v) => v.id === activeViewId && isOpenObjectSavedView(v),
+          ) ?? null)
+        : null,
+    [activeViewId, savedViewsQuery.data],
+  );
 
   useEffect(() => {
     if (!activeViewId) {
@@ -96,6 +106,7 @@ function useSavedViewSessionState(activeViewId: SavedViewId | undefined) {
     isSavedViewSession,
     savedViewsQuery,
     activeSavedView,
+    activeOpenObjectView,
     appliedSavedViewId,
     savedViewOverrides,
     setSavedViewOverrides,
@@ -190,7 +201,7 @@ export function useLibraryViewState({
     spaceId,
   );
   const {
-    isSavedViewSession, savedViewsQuery, activeSavedView, appliedSavedViewId, savedViewOverrides,
+    isSavedViewSession, savedViewsQuery, activeSavedView, activeOpenObjectView, appliedSavedViewId, savedViewOverrides,
     setSavedViewOverrides, layout, setLayout,
   } = useSavedViewSessionState(activeViewId);
   const [uncontrolledBoardGroup, setUncontrolledBoardGroup] = useState<{
@@ -307,7 +318,7 @@ export function useLibraryViewState({
   return {
     canvasWidth: globalPrefs.layout.workspaceCanvasWidth,
     updatePreferences,
-    isSavedViewSession, savedViewsQuery, activeSavedView,
+    isSavedViewSession, savedViewsQuery, activeSavedView, activeOpenObjectView,
     viewMode, setViewMode, sortBy, setSortBy, sortDir, setSortDir, applyLibrarySort,
     displayOptions, updateDisplayOptions, displayPopoverOpen, setDisplayPopoverOpen,
     boardGroupByField,

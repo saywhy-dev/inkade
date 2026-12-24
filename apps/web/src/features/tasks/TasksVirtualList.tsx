@@ -190,6 +190,7 @@ function TasksVirtualTaskCard({
       selected={state.selectedTaskId === task.id}
       selectionActive={state.selectedBatchIds.size > 0}
       showDetails={state.showCardDetails}
+      showTaskKey
       space={state.spaceById.get(task.spaceId)}
       subtasks={state.subtasksByTaskId.get(task.id)}
       syncIssue={state.taskSyncIssues.get(task.id)}
