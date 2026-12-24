@@ -264,24 +264,29 @@ export function TokensAndScopeSettings({
         title={t("settings.rulesTitle")}
       />
 
-      <SettingsDisclosure
-        description={t("settings.liveMatcherDesc")}
-        onOpenChange={(open) => s.patchUi({ matcherOpen: open })}
-        open={s.ui.matcherOpen}
-        settingId="scope-matcher"
-        title={t("settings.scopeMatcherToggle")}
+      <div
+        className="rounded-[var(--radius-panel)]"
+        data-setting-id="scope-matcher"
+        ref={(el) => registry?.registerSettingAnchor("scope-matcher", el)}
       >
-        {s.ui.matcherOpen ? (
-          <MatchTester
-            matchedRules={s.matchedRules}
-            onTestInputChange={(testInput) => s.patchUi({ testInput })}
-            spaceById={s.spaceById}
-            spaces={s.spaces}
-            testInput={s.ui.testInput}
-            tokens={s.activeTokens}
-          />
-        ) : null}
-      </SettingsDisclosure>
+        <SettingsDisclosure
+          description={t("settings.liveMatcherDesc")}
+          onOpenChange={(open) => s.patchUi({ matcherOpen: open })}
+          open={s.ui.matcherOpen}
+          title={t("settings.scopeMatcherToggle")}
+        >
+          {s.ui.matcherOpen ? (
+            <MatchTester
+              matchedRules={s.matchedRules}
+              onTestInputChange={(testInput) => s.patchUi({ testInput })}
+              spaceById={s.spaceById}
+              spaces={s.spaces}
+              testInput={s.ui.testInput}
+              tokens={s.activeTokens}
+            />
+          ) : null}
+        </SettingsDisclosure>
+      </div>
 
       <TokensAndScopeDialogs s={s} />
     </div>

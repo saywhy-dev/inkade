@@ -3,11 +3,10 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FilterSelect, Switch, type SwitchProps } from "@inkade/ui";
 import { CloseIcon, ListIcon, MaximizeIcon, RefreshIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { getDocumentKindOptions } from "../../components/shell/domain-labels.ts";
 import { WorkspaceSearchInput } from "../../features/shell/WorkspaceSearchInput.tsx";
 import type { GraphScopeResult } from "./graph-scope.ts";
-import { dispatchGraphCameraZoom, publishGraphToolbarEmptyState } from "./graph-layout.ts";
 
 const GRAPH_SWITCH_STYLE: NonNullable<SwitchProps["style"]> = {
   "--cui-switch-inline-size": "1.75rem",
@@ -114,8 +113,8 @@ function GraphToolbarHeader({
   readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
   readonly onRunLayout: () => void;
   readonly onResetCamera: () => void;
-  readonly onZoomIn: () => void;
-  readonly onZoomOut: () => void;
+  readonly onZoomIn?: (() => void) | undefined;
+  readonly onZoomOut?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -143,28 +142,32 @@ function GraphToolbarHeader({
         ) : null}
         {viewMode === "canvas" ? (
           <>
-            <Button
-              aria-label={t("graph.zoomOut")}
-              data-testid="graph-zoom-out"
-              onClick={onZoomOut}
-              size="icon-xs"
-              title={t("graph.zoomOut")}
-              type="button"
-              variant="outline"
-            >
-              <ZoomOutIcon className="size-3.5" />
-            </Button>
-            <Button
-              aria-label={t("graph.zoomIn")}
-              data-testid="graph-zoom-in"
-              onClick={onZoomIn}
-              size="icon-xs"
-              title={t("graph.zoomIn")}
-              type="button"
-              variant="outline"
-            >
-              <ZoomInIcon className="size-3.5" />
-            </Button>
+            {onZoomOut ? (
+              <Button
+                aria-label={t("graph.zoomOut")}
+                data-testid="graph-zoom-out"
+                onClick={onZoomOut}
+                size="icon-xs"
+                title={t("graph.zoomOut")}
+                type="button"
+                variant="outline"
+              >
+                <ZoomOutIcon className="size-3.5" />
+              </Button>
+            ) : null}
+            {onZoomIn ? (
+              <Button
+                aria-label={t("graph.zoomIn")}
+                data-testid="graph-zoom-in"
+                onClick={onZoomIn}
+                size="icon-xs"
+                title={t("graph.zoomIn")}
+                type="button"
+                variant="outline"
+              >
+                <ZoomInIcon className="size-3.5" />
+              </Button>
+            ) : null}
             <Button onClick={onRunLayout} size="xs" type="button" variant="outline">
               <RefreshIcon />
               <span>{t("graph.runLayout")}</span>
@@ -344,29 +347,6 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
     onViewModeChange,
   } = props;
 
-  const hasActiveFilters =
-    searchQuery.trim().length > 0 ||
-    spaceFilter !== null ||
-    kindFilter !== null ||
-    tagFilter !== null;
-  const onClearFiltersRef = useRef(onClearFilters);
-  const onIncludeIsolatedChangeRef = useRef(onIncludeIsolatedChange);
-  useEffect(() => {
-    onClearFiltersRef.current = onClearFilters;
-    onIncludeIsolatedChangeRef.current = onIncludeIsolatedChange;
-  });
-  useEffect(() => {
-    publishGraphToolbarEmptyState({
-      hasActiveFilters,
-      includeIsolated,
-      onClearFilters: () => onClearFiltersRef.current(),
-      onShowIsolated: () => onIncludeIsolatedChangeRef.current(true),
-    });
-    return () => {
-      publishGraphToolbarEmptyState(null);
-    };
-  }, [hasActiveFilters, includeIsolated]);
-
   const activeSpaceOptions = useMemo(
     () =>
       spaces
@@ -392,8 +372,8 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
         onResetCamera={onResetCamera}
         onRunLayout={onRunLayout}
         onViewModeChange={onViewModeChange}
-        onZoomIn={onZoomIn ?? (() => dispatchGraphCameraZoom("zoom-in"))}
-        onZoomOut={onZoomOut ?? (() => dispatchGraphCameraZoom("zoom-out"))}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
         viewMode={viewMode}
       />
       <GraphScopeBanner

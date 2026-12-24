@@ -117,7 +117,7 @@ function collectItemOwnDecorations(
           }
           return host;
         },
-        { side: -1, key: `meta:${keyId}` },
+        { side: -1, key: `meta:${keyId}`, stopEvent: () => true },
       ),
     );
   }

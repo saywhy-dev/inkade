@@ -62,54 +62,6 @@ export function isNarrowGraphViewport(): boolean {
   return typeof window !== "undefined" && window.innerWidth < 640;
 }
 
-export type GraphCameraZoomDirection = "zoom-in" | "zoom-out";
-
-export interface GraphToolbarEmptyBridgeState {
-  readonly hasActiveFilters: boolean;
-  readonly includeIsolated: boolean;
-  readonly onClearFilters: (() => void) | undefined;
-  readonly onShowIsolated: (() => void) | undefined;
-}
-
-type GraphZoomListener = (direction: GraphCameraZoomDirection) => void;
-type GraphBridgeListener = () => void;
-
-const graphZoomListeners = new Set<GraphZoomListener>();
-const graphBridgeListeners = new Set<GraphBridgeListener>();
-let currentToolbarEmptyState: GraphToolbarEmptyBridgeState | null = null;
-
-/** Lightweight WebGL-free sibling bridge between GraphToolbar and GraphCanvas/GraphListView inside GraphPage. */
-export function dispatchGraphCameraZoom(direction: GraphCameraZoomDirection): void {
-  for (const listener of graphZoomListeners) {
-    listener(direction);
-  }
-}
-
-export function subscribeGraphCameraZoom(listener: GraphZoomListener): () => void {
-  graphZoomListeners.add(listener);
-  return () => {
-    graphZoomListeners.delete(listener);
-  };
-}
-
-export function publishGraphToolbarEmptyState(state: GraphToolbarEmptyBridgeState | null): void {
-  currentToolbarEmptyState = state;
-  for (const listener of graphBridgeListeners) {
-    listener();
-  }
-}
-
-export function subscribeGraphToolbarEmptyState(listener: GraphBridgeListener): () => void {
-  graphBridgeListeners.add(listener);
-  return () => {
-    graphBridgeListeners.delete(listener);
-  };
-}
-
-export function getGraphToolbarEmptyStateSnapshot(): GraphToolbarEmptyBridgeState | null {
-  return currentToolbarEmptyState;
-}
-
 interface LayoutNodeBox {
   key: string;
   x: number;
@@ -363,6 +315,7 @@ export function buildGraphologyInstance(
   };
 
   for (const edge of edges) {
+    if (edge.source === edge.target) continue;
     if (!graph.hasNode(edge.source) || !graph.hasNode(edge.target)) continue;
     const baseColor = resolveEdgeColorByKind(edge.kind, palette);
     graph.addEdgeWithKey(edge.id, edge.source, edge.target, {

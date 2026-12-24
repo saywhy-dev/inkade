@@ -37,7 +37,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
@@ -47,14 +46,11 @@ import type { RouteGraphCameraState } from "../../features/shell/useWorkspaceLis
 import { GraphCanvasSkeleton } from "../../features/shell/ViewSkeletons.tsx";
 import {
   buildGraphologyInstance,
-  getGraphToolbarEmptyStateSnapshot,
   isNarrowGraphViewport,
   type GraphEdgeAttr,
   type GraphNodeAttr,
   resolveEdgeColorByKind,
   runGraphForceLayout,
-  subscribeGraphCameraZoom,
-  subscribeGraphToolbarEmptyState,
 } from "./graph-layout.ts";
 import { GraphLegend } from "./GraphLegend.tsx";
 import {
@@ -210,15 +206,6 @@ function GraphCanvasController({
     if (zoomOutSignal > 0) void zoomOut({ duration: 180 });
   }, [zoomOut, zoomOutSignal]);
 
-  useEffect(
-    () =>
-      subscribeGraphCameraZoom((direction) => {
-        if (direction === "zoom-in") void zoomIn({ duration: 180 });
-        else void zoomOut({ duration: 180 });
-      }),
-    [zoomIn, zoomOut],
-  );
-
   useEffect(() => {
     const graph = sigma.getGraph();
     const anchorId = hoveredNodeId ?? focusedNodeId;
@@ -372,11 +359,6 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const effectiveReadOnly = useReadOnlyMode(props.isReadOnly);
-  const toolbarBridge = useSyncExternalStore(
-    subscribeGraphToolbarEmptyState,
-    getGraphToolbarEmptyStateSnapshot,
-    () => null,
-  );
   const { isPending, isError, onRetry, nodes, palette, hasSelectedNode, spaceColorMap, spaces, buildNodeMenuItems } = props;
   const hasQueryClient = Boolean(useContext(QueryClientContext));
   const hasSdkClient = Boolean(useOptionalInkadeSdkContext());
@@ -410,10 +392,10 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
     paletteRef.current = palette;
   });
   const sigmaOptions = useMemo(() => buildGraphSigmaOptions(paletteRef, isNarrow), [isNarrow]);
-  const effectiveHasActiveFilters = props.hasActiveFilters ?? toolbarBridge?.hasActiveFilters ?? false;
-  const effectiveIncludeIsolated = props.includeIsolated ?? toolbarBridge?.includeIsolated ?? true;
-  const effectiveClearFilters = props.onClearFilters ?? toolbarBridge?.onClearFilters;
-  const effectiveShowIsolated = props.onShowIsolated ?? toolbarBridge?.onShowIsolated;
+  const effectiveHasActiveFilters = props.hasActiveFilters ?? false;
+  const effectiveIncludeIsolated = props.includeIsolated ?? true;
+  const effectiveClearFilters = props.onClearFilters;
+  const effectiveShowIsolated = props.onShowIsolated;
   const effectiveCreateNote =
     props.onCreateNote ?? (navigation.openNewDocument ? () => navigation.openNewDocument?.() : undefined);
 

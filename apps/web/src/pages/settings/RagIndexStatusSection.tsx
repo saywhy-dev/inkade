@@ -12,7 +12,10 @@ import type React from "react";
 import { useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import {
+  useHighlightedSettingId,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
 
 export interface RagIndexStatusSectionProps {
   readonly bucketsData: StorageBucketsResponse | undefined;
@@ -252,6 +255,7 @@ export function RagDiagnosticsRows({
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
+  const registry = useSettingsSearchRegistry();
   const needsRebuild = bucketTotalDocs > 0 && indexedDocs < bucketTotalDocs;
   let ragStatusVariant: "secondary" | "warning" | "outline" = "secondary";
   let ragStatusLabel = t("settings.ragStatusReady");
@@ -265,33 +269,36 @@ export function RagDiagnosticsRows({
 
   return (
     <>
-      <SettingRow
-        badge={
-          <Badge size="sm" variant={ragStatusVariant}>
-            <SparklesIcon className="size-3 text-primary" />
-            {ragStatusLabel}
-          </Badge>
-        }
-        description={t("settings.ragEngineDesc")}
-        highlighted={highlightedSettingId === "rag-engine"}
-        settingId="rag-engine"
-        title={t("settings.ragModeEngineLabel")}
-      >
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">
-          {t("settings.ragChunksStat", {
-            docs: indexedDocs,
-            chunks: indexedChunks,
-            dimensions: indexedDimensions,
-          })}
-        </span>
-      </SettingRow>
+      <div ref={(el) => registry?.registerSettingAnchor("rag-engine", el)}>
+        <SettingRow
+          badge={
+            <Badge size="sm" variant={ragStatusVariant}>
+              <SparklesIcon className="size-3 text-primary" />
+              {ragStatusLabel}
+            </Badge>
+          }
+          description={t("settings.ragEngineDesc")}
+          highlighted={highlightedSettingId === "rag-engine"}
+          settingId="rag-engine"
+          title={t("settings.ragModeEngineLabel")}
+        >
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+            {t("settings.ragChunksStat", {
+              docs: indexedDocs,
+              chunks: indexedChunks,
+              dimensions: indexedDimensions,
+            })}
+          </span>
+        </SettingRow>
+      </div>
 
-      <SettingRow
-        description={t("settings.ragDocCountDesc")}
-        highlighted={highlightedSettingId === "rag-doc-count"}
-        settingId="rag-doc-count"
-        title={t("settings.ragDocCountTitle")}
-      >
+      <div ref={(el) => registry?.registerSettingAnchor("rag-doc-count", el)}>
+        <SettingRow
+          description={t("settings.ragDocCountDesc")}
+          highlighted={highlightedSettingId === "rag-doc-count"}
+          settingId="rag-doc-count"
+          title={t("settings.ragDocCountTitle")}
+        >
         {summaryPending ? (
           <Skeleton className="h-5 w-40" />
         ) : (
@@ -307,7 +314,8 @@ export function RagDiagnosticsRows({
             </span>
           </div>
         )}
-      </SettingRow>
+        </SettingRow>
+      </div>
 
       <SettingRow description={t("settings.ragModelDesc")} title={t("settings.ragModelTitle")}>
         <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">

@@ -24,6 +24,7 @@ import {
 import type { SettingsSectionId } from "./types.ts";
 
 const BRIDGE_DIAGNOSTICS_SETTING_IDS = ["integrations-bridge-diagnostics"] as const;
+const CONTEXT_PACKS_SETTING_IDS = ["integrations-context-packs"] as const;
 
 export interface IntegrationsSettingsProps {
   readonly onNavigateSection?: ((section: SettingsSectionId) => void) | undefined;
@@ -40,13 +41,17 @@ export function IntegrationsSettings({
   const [diagOpen, setDiagOpen] = useState(
     highlightedSettingId === "integrations-bridge-diagnostics",
   );
-  const [packsOpen, setPacksOpen] = useState(false);
+  const [packsOpen, setPacksOpen] = useState(
+    highlightedSettingId === "integrations-context-packs",
+  );
   const [hasUnconfirmedSecret, setHasUnconfirmedSecret] = useState(false);
   const [pendingLeaveSection, setPendingLeaveSection] = useState<SettingsSectionId | null>(null);
   const bypassLeaveBlockRef = useRef(false);
   const expandBridgeDiagnostics = useCallback(() => setDiagOpen(true), []);
+  const expandContextPacks = useCallback(() => setPacksOpen(true), []);
 
   useSettingsDisclosureAutoExpand(BRIDGE_DIAGNOSTICS_SETTING_IDS, expandBridgeDiagnostics);
+  useSettingsDisclosureAutoExpand(CONTEXT_PACKS_SETTING_IDS, expandContextPacks);
 
   useEffect(() => {
     if (hasUnconfirmedSecret) {
@@ -178,42 +183,52 @@ export function IntegrationsSettings({
         </>
       )}
 
-      <SettingsDisclosure
-        badge={
-          healthyTools !== null ? (
-            <Badge size="sm" variant="outline">
-              {t("connect.statusHealthy")} · {t("connect.endpointSummaryBadge", { tools: healthyTools })}
-            </Badge>
-          ) : undefined
-        }
-        description={t("settings.integrationsDiagnosticsDesc")}
-        onOpenChange={setDiagOpen}
-        open={diagOpen}
-        settingId="integrations-bridge-diagnostics"
-        title={t("settings.integrationsDiagnosticsTitle")}
+      <div
+        className="rounded-[var(--radius-panel)]"
+        data-setting-id="integrations-bridge-diagnostics"
+        ref={(el) => registry?.registerSettingAnchor("integrations-bridge-diagnostics", el)}
       >
-        <BridgeDiagnosticsSection
-          baseUrl={s.baseUrl}
-          hostLabelMap={s.hostLabelMap}
-          selectedHost={s.selectedHost}
-        />
-      </SettingsDisclosure>
+        <SettingsDisclosure
+          badge={
+            healthyTools !== null ? (
+              <Badge size="sm" variant="outline">
+                {t("connect.statusHealthy")} · {t("connect.endpointSummaryBadge", { tools: healthyTools })}
+              </Badge>
+            ) : undefined
+          }
+          description={t("settings.integrationsDiagnosticsDesc")}
+          onOpenChange={setDiagOpen}
+          open={diagOpen}
+          title={t("settings.integrationsDiagnosticsTitle")}
+        >
+          <BridgeDiagnosticsSection
+            baseUrl={s.baseUrl}
+            hostLabelMap={s.hostLabelMap}
+            selectedHost={s.selectedHost}
+          />
+        </SettingsDisclosure>
+      </div>
 
-      <SettingsDisclosure
-        description={t("settings.integrationsContextPacksDesc")}
-        onOpenChange={setPacksOpen}
-        open={packsOpen}
-        settingId="integrations-context-packs"
-        title={t("settings.integrationsContextPacksTitle")}
+      <div
+        className="rounded-[var(--radius-panel)]"
+        data-setting-id="integrations-context-packs"
+        ref={(el) => registry?.registerSettingAnchor("integrations-context-packs", el)}
       >
-        <ContextPackSection
-          docs={s.docs}
-          isAdmin={s.canManageContextPacks}
-          projects={s.projects}
-          spaces={s.spaces}
-          tasks={s.tasks}
-        />
-      </SettingsDisclosure>
+        <SettingsDisclosure
+          description={t("settings.integrationsContextPacksDesc")}
+          onOpenChange={setPacksOpen}
+          open={packsOpen}
+          title={t("settings.integrationsContextPacksTitle")}
+        >
+          <ContextPackSection
+            docs={s.docs}
+            isAdmin={s.canManageContextPacks}
+            projects={s.projects}
+            spaces={s.spaces}
+            tasks={s.tasks}
+          />
+        </SettingsDisclosure>
+      </div>
       <ConfirmActionDialog
         confirmLabel={t("settings.discardUnconfirmedSecretConfirm")}
         description={t("settings.discardUnconfirmedSecretDesc")}

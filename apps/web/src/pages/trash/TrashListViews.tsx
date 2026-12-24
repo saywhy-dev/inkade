@@ -264,37 +264,13 @@ export function TrashOfflineEmptyState({
 }
 
 export function TrashEmptyState({
-  hasActiveFilters = false,
-  onClearFilters,
   onBackToLibrary,
 }: {
-  readonly hasActiveFilters?: boolean | undefined;
-  readonly onClearFilters?: (() => void) | undefined;
   readonly onBackToLibrary?: (() => void) | undefined;
 } = {}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const handleBack = onBackToLibrary ?? (() => navigation.openLibrary());
-  if (hasActiveFilters) {
-    return (
-      <Empty className="py-14" data-testid="trash-filter-empty-state" surface="dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <TrashIcon />
-          </EmptyMedia>
-          <EmptyTitle>{t("trash.filterEmptyTitle")}</EmptyTitle>
-          <EmptyDescription>{t("trash.filterEmptyDesc")}</EmptyDescription>
-        </EmptyHeader>
-        {onClearFilters ? (
-          <EmptyContent>
-            <Button onClick={onClearFilters} size="sm" type="button" variant="outline">
-              {t("library.clearFilters")}
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
-    );
-  }
   return (
     <Empty className="py-14" data-testid="trash-empty-state" surface="dashed">
       <EmptyHeader>

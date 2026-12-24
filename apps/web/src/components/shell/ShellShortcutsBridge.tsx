@@ -156,9 +156,22 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
   const isTauriDesktop = props.isTauriDesktop ?? tauriRuntime !== null;
   const tabsEnabled = isTauriDesktop && props.isDesktop && props.enableWorkspaceTabs;
   const latestPropsRef = useRef(props);
+  const lastTabCloseRef = useRef<{ readonly source: "menu" | "hotkey"; readonly at: number } | null>(null);
   useLayoutEffect(() => {
     latestPropsRef.current = props;
   });
+
+  const runDeduplicatedTabCloseOrHide = (
+    source: "menu" | "hotkey",
+    params: Parameters<typeof closeActiveTabOrHideWindow>[0],
+  ): boolean => {
+    const now = Date.now();
+    const prev = lastTabCloseRef.current;
+    if (prev && prev.source !== source && now - prev.at < 120) return true;
+    const handled = closeActiveTabOrHideWindow(params);
+    if (handled) lastTabCloseRef.current = { source, at: now };
+    return handled;
+  };
 
   useEffect(() => registerShellDirtyTabCloseGuard(), []);
 
@@ -182,7 +195,7 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
           current.onSetSidebarCollapsed(!current.sidebarCollapsed);
           return;
         case "close-tab-or-window":
-          closeActiveTabOrHideWindow({
+          runDeduplicatedTabCloseOrHide("menu", {
             tabsEnabled: isTauriDesktop && current.isDesktop && current.enableWorkspaceTabs,
             isTauriDesktop,
             tauriRuntime,
@@ -221,7 +234,7 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
   useInkadeHotkey(
     appHotkeys["tab-close"],
     (event) => {
-      const handled = closeActiveTabOrHideWindow({
+      const handled = runDeduplicatedTabCloseOrHide("hotkey", {
         tabsEnabled,
         isTauriDesktop,
         tauriRuntime,

@@ -1147,8 +1147,6 @@ export const enUSWorkspace = {
     emptyTitle: "Trash is empty",
     emptyDesc: "Soft-deleted articles and clips appear here until restored or purged.",
     retentionHint: "Trash keeps everything until you restore an item or delete it permanently.",
-    filterEmptyTitle: "No matching trashed items",
-    filterEmptyDesc: "Adjust or clear filters to view all items in Trash.",
     loadFailedTitle: "Unable to load trash",
     loadFailedDesc: "Check your access scope or network connection and try again.",
     trashedAt: "Trashed at {{time}}",

@@ -1140,8 +1140,6 @@ export const zhCNWorkspace = {
     emptyTitle: "废纸篓为空",
     emptyDesc: "被软删除的文章或剪藏会出现在这里以便恢复。",
     retentionHint: "废纸篓中的内容会一直保留，直到你恢复或永久删除。",
-    filterEmptyTitle: "暂无匹配的废纸篓项目",
-    filterEmptyDesc: "调整或清除筛选条件后查看废纸篓中的全部内容。",
     loadFailedTitle: "无法加载废纸篓",
     loadFailedDesc: "请检查访问范围或网络连接后重试。",
     trashedAt: "移入时间 {{time}}",

@@ -388,7 +388,8 @@ export class OutlineItemNodeView implements NodeView {
       target instanceof Element &&
       (target.closest('[data-outline-handle="true"]') ||
         target.closest('[data-outline-menu-trigger="true"]') ||
-        target.closest('[data-outline-collapsed-pill="true"]'))
+        target.closest('[data-outline-collapsed-pill="true"]') ||
+        target.closest(".inkade-pm-meta-host"))
     ) {
       return true;
     }

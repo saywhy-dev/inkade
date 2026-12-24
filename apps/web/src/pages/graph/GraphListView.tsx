@@ -17,23 +17,23 @@ import {
   EmptyTitle,
   InlineCallout,
   ScrollArea,
+  Skeleton,
 } from "@inkade/ui";
 import { Columns2Icon, ExternalLinkIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
-import {
-  getGraphToolbarEmptyStateSnapshot,
-  subscribeGraphToolbarEmptyState,
-} from "./graph-layout.ts";
 
 export interface GraphListViewProps {
   readonly nodes: readonly WorkspaceGraphNode[];
   readonly edges: readonly WorkspaceGraphEdge[];
   readonly spaceNameMap: ReadonlyMap<SpaceId, string>;
   readonly selectedNodeId: string | null;
+  readonly isPending?: boolean | undefined;
+  readonly isError?: boolean | undefined;
+  readonly onRetry?: (() => void) | undefined;
   readonly isFallbackNotice?: boolean | undefined;
   readonly canSplit?: boolean | undefined;
   readonly hasActiveFilters?: boolean | undefined;
@@ -83,10 +83,13 @@ export function GraphListView({
   edges,
   spaceNameMap,
   selectedNodeId,
+  isPending = false,
+  isError = false,
+  onRetry,
   isFallbackNotice = false,
   canSplit = false,
-  hasActiveFilters,
-  includeIsolated,
+  hasActiveFilters = false,
+  includeIsolated = true,
   onClearFilters,
   onShowIsolated,
   onCreateNote,
@@ -98,39 +101,70 @@ export function GraphListView({
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const effectiveReadOnly = useReadOnlyMode(isReadOnly);
-  const toolbarBridge = useSyncExternalStore(
-    subscribeGraphToolbarEmptyState,
-    getGraphToolbarEmptyStateSnapshot,
-    () => null,
-  );
   const edgeCounts = useMemo(() => summarizeNodeEdges(edges), [edges]);
-  const effectiveHasActiveFilters = hasActiveFilters ?? toolbarBridge?.hasActiveFilters ?? false;
-  const effectiveIncludeIsolated = includeIsolated ?? toolbarBridge?.includeIsolated ?? true;
-  const effectiveClearFilters = onClearFilters ?? toolbarBridge?.onClearFilters;
-  const effectiveShowIsolated = onShowIsolated ?? toolbarBridge?.onShowIsolated;
   const effectiveCreateNote =
     onCreateNote ?? (navigation.openNewDocument ? () => navigation.openNewDocument?.() : undefined);
+
+  if (isPending && nodes.length === 0) {
+    return (
+      <div
+        aria-busy="true"
+        aria-label={t("graph.loading")}
+        className="flex min-h-0 flex-1 flex-col gap-2 bg-background p-4"
+        data-testid="graph-list-loading"
+      >
+        {[0, 1, 2, 3].map((idx) => (
+          <div className="rounded-lg border border-border/60 p-3" key={idx}>
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="mt-2 h-3 w-28" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (isError && nodes.length === 0) {
+    return (
+      <div className="flex h-full flex-1 items-center justify-center p-6" data-testid="graph-list-view">
+        <Empty data-testid="graph-list-error-state" role="alert">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <StructureIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("graph.errorLoad")}</EmptyTitle>
+          </EmptyHeader>
+          {onRetry ? (
+            <EmptyContent>
+              <Button onClick={onRetry} size="sm" type="button" variant="outline">
+                {t("common.retry")}
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </div>
+    );
+  }
 
   if (nodes.length === 0) {
     let title = t("graph.emptyWorkspaceTitle");
     let desc = t("graph.emptyWorkspaceDesc");
     let action: React.ReactElement | null = null;
-    if (effectiveHasActiveFilters) {
+    if (hasActiveFilters) {
       title = t("graph.listViewEmpty");
       desc = t("graph.emptyDesc");
-      if (effectiveClearFilters) {
+      if (onClearFilters) {
         action = (
-          <Button data-testid="graph-list-empty-clear-filters" onClick={effectiveClearFilters} size="sm" type="button" variant="outline">
+          <Button data-testid="graph-list-empty-clear-filters" onClick={onClearFilters} size="sm" type="button" variant="outline">
             {t("inbox.clearFilter")}
           </Button>
         );
       }
-    } else if (!effectiveIncludeIsolated) {
+    } else if (!includeIsolated) {
       title = t("graph.listViewEmpty");
       desc = t("graph.emptyIsolatedDesc");
-      if (effectiveShowIsolated) {
+      if (onShowIsolated) {
         action = (
-          <Button data-testid="graph-list-empty-show-isolated" onClick={effectiveShowIsolated} size="sm" type="button" variant="outline">
+          <Button data-testid="graph-list-empty-show-isolated" onClick={onShowIsolated} size="sm" type="button" variant="outline">
             {t("graph.showIsolatedAction")}
           </Button>
         );

@@ -220,6 +220,8 @@ export function useDesktopShortcutRuntime(options: {
     emitSnapshot({ ...snapshot, configuredShortcut: persisted });
 
     const syncStartup = async (): Promise<boolean> => {
+      const initialStatus = await refreshQuickCaptureShortcutStatus(runtime);
+      if (disposed) return initialStatus !== null;
       if (persisted !== DEFAULT_QUICK_CAPTURE_SHORTCUT) {
         const result = await applyAndPersistQuickCaptureShortcut(persisted, runtime);
         if (!disposed && !result.ok) {
@@ -227,11 +229,10 @@ export function useDesktopShortcutRuntime(options: {
         }
         return result.ok;
       }
-      const status = await refreshQuickCaptureShortcutStatus(runtime);
-      if (!disposed && status?.conflictError) {
-        notifyConflictOnce(status.configuredShortcut || persisted, status.conflictError);
+      if (initialStatus?.conflictError) {
+        notifyConflictOnce(initialStatus.configuredShortcut || persisted, initialStatus.conflictError);
       }
-      return status !== null;
+      return initialStatus !== null;
     };
     void syncStartup();
 

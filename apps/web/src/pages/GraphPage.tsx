@@ -405,11 +405,15 @@ export function GraphPage({
     readonly hoveredNodeId: string | null;
     readonly layoutVersion: number;
     readonly fitSignal: number;
+    readonly zoomInSignal: number;
+    readonly zoomOutSignal: number;
   }>({
     selectedNodeId: urlState?.selectedNodeId ?? initialGraphSnapshot?.selectedNodeId ?? null,
     hoveredNodeId: null,
     layoutVersion: 0,
     fitSignal: 0,
+    zoomInSignal: 0,
+    zoomOutSignal: 0,
   });
 
   const prevUrlStateRef = useRef(urlState);
@@ -532,6 +536,25 @@ export function GraphPage({
     [handleSelectNode, isLgUp, navigation, requestOpenSplitDoc, t],
   );
   const isSelectedDoc = selectedNode?.entityType === CORE_ENTITY_TYPES.byKey.Document;
+  const hasActiveFilters =
+    filters.searchQuery.trim().length > 0 ||
+    filters.spaceId !== null ||
+    filters.kind !== null ||
+    filters.tag !== null;
+  const handleClearFilters = useCallback(() => {
+    setFilters({ ...DEFAULT_GRAPH_FILTERS });
+    onUrlStateChange?.({
+      q: undefined,
+      spaceId: undefined,
+      kind: undefined,
+      tag: undefined,
+      semantic: undefined,
+      isolated: undefined,
+    });
+  }, [onUrlStateChange]);
+  const handleShowIsolated = useCallback(() => {
+    updateGraphFilter({ includeIsolated: true }, { isolated: true });
+  }, [updateGraphFilter]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" ref={graphProbeRef}>
@@ -550,18 +573,10 @@ export function GraphPage({
         }
         onKindFilterChange={(kind) => updateGraphFilter({ kind }, { kind: kind ?? undefined })}
         onResetCamera={() => setInteraction((prev) => ({ ...prev, fitSignal: prev.fitSignal + 1 }))}
+        onZoomIn={() => setInteraction((prev) => ({ ...prev, zoomInSignal: prev.zoomInSignal + 1 }))}
+        onZoomOut={() => setInteraction((prev) => ({ ...prev, zoomOutSignal: prev.zoomOutSignal + 1 }))}
         onRunLayout={() => setInteraction((prev) => ({ ...prev, layoutVersion: prev.layoutVersion + 1 }))}
-        onClearFilters={() => {
-          setFilters({ ...DEFAULT_GRAPH_FILTERS });
-          onUrlStateChange?.({
-            q: undefined,
-            spaceId: undefined,
-            kind: undefined,
-            tag: undefined,
-            semantic: undefined,
-            isolated: undefined,
-          });
-        }}
+        onClearFilters={handleClearFilters}
         onSearchQueryChange={(searchQuery) =>
           updateGraphFilter({ searchQuery }, { q: searchQuery.trim() ? searchQuery : undefined })
         }
@@ -591,11 +606,18 @@ export function GraphPage({
           <GraphListView
             canSplit={isLgUp}
             edges={edges}
+            hasActiveFilters={hasActiveFilters}
+            includeIsolated={filters.includeIsolated}
+            isError={graphQuery.isError}
             isFallbackNotice={isAutoListFallback}
+            isPending={graphQuery.isPending}
             nodes={nodes}
+            onClearFilters={handleClearFilters}
             onOpenPrimary={(node) => openGraphPrimaryNode(node, navigation)}
             onOpenSplit={(node) => requestOpenSplitDoc(asDocumentId(node.id))}
+            onRetry={() => void graphQuery.refetch()}
             onSelectNode={handleSelectNode}
+            onShowIsolated={handleShowIsolated}
             selectedNodeId={interaction.selectedNodeId}
             spaceNameMap={spaceNameMap}
           />
@@ -603,15 +625,21 @@ export function GraphPage({
           <GraphCanvas
             buildNodeMenuItems={buildNodeMenuItems}
             edges={edges} fitSignal={interaction.fitSignal} focusedNodeId={interaction.selectedNodeId}
+            hasActiveFilters={hasActiveFilters}
             hasSelectedNode={Boolean(selectedNode)} hoveredNodeId={interaction.hoveredNodeId}
+            includeIsolated={filters.includeIsolated}
             initialCamera={restoredCamera}
             isError={graphQuery.isError} isPending={graphQuery.isPending} layoutVersion={interaction.layoutVersion}
             nodes={nodes}
             onCameraChange={(cam) => {
               cameraRef.current = cam;
             }}
+            onClearFilters={handleClearFilters}
             onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
+            onShowIsolated={handleShowIsolated}
             palette={palette} searchMatchedIds={searchMatchedIds} spaceColorMap={spaceColorMap}
+            zoomInSignal={interaction.zoomInSignal}
+            zoomOutSignal={interaction.zoomOutSignal}
           />
         )}
         {selectedNode ? (

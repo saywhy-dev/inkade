@@ -19,6 +19,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
 const MAIN_WINDOW_LABEL: &str = "main";
+#[cfg(target_os = "macos")]
+const QUICK_CAPTURE_WINDOW_LABEL: &str = "quick-capture";
 const DEFAULT_SHORTCUT: &str = "CommandOrControl+Shift+Space";
 const TRAY_ID: &str = "inkade-tray";
 const TRAY_MENU_SHOW: &str = "tray_show_main";
@@ -736,6 +738,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn should_close_quick_capture_for_menu(menu_id: &str, quick_capture_focused: bool) -> bool {
+    menu_id == MENU_CLOSE_TAB_OR_WINDOW && quick_capture_focused
+}
+
 #[cfg(target_os = "macos")]
 fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::Submenu;
@@ -753,7 +760,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
                 MENU_PREFERENCES,
                 app_menu_preferences_label(zh),
                 true,
-                Some("CmdOrCtrl+,"),
+                None::<&str>,
             )?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
@@ -817,14 +824,14 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
                 MENU_COMMAND_PALETTE,
                 app_menu_command_palette_label(zh),
                 true,
-                Some("CmdOrCtrl+K"),
+                None::<&str>,
             )?,
             &MenuItem::with_id(
                 app,
                 MENU_TOGGLE_SIDEBAR,
                 app_menu_toggle_sidebar_label(zh),
                 true,
-                Some("CmdOrCtrl+\\"),
+                None::<&str>,
             )?,
         ],
     )?;
@@ -853,6 +860,14 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let id = event.id.as_ref();
+        let quick_capture_focused = app
+            .get_webview_window(QUICK_CAPTURE_WINDOW_LABEL)
+            .and_then(|win| win.is_focused().ok())
+            .unwrap_or(false);
+        if should_close_quick_capture_for_menu(id, quick_capture_focused) {
+            toggle_quick_capture_inner(app, Some(false));
+            return;
+        }
         match id {
             MENU_QUIT => request_graceful_quit(app),
             MENU_QUICK_CAPTURE => {
@@ -861,7 +876,7 @@ fn setup_app_menu(app: &tauri::App) -> tauri::Result<()> {
             _ => {
                 if let Some(action) = macos_menu_action_for_id(id) {
                     focus_main_window(app);
-                    let _ = app.emit(MENU_ACTION_EVENT, action);
+                    let _ = app.emit_to(MAIN_WINDOW_LABEL, MENU_ACTION_EVENT, action);
                 }
             }
         }
@@ -975,10 +990,20 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Inkade desktop shell");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { api, .. } => {
+            let is_quitting = app_handle
+                .try_state::<DesktopShellState>()
+                .is_some_and(|state| state.is_quitting.load(Ordering::Acquire));
+            if !is_quitting {
+                api.prevent_exit();
+                request_graceful_quit(app_handle);
+            }
+        }
+        RunEvent::Exit => {
             sidecar::shutdown_on_exit(app_handle);
         }
+        _ => {}
     });
 }
 
@@ -1164,8 +1189,9 @@ mod shortcut_status_and_menu_tests {
         app_menu_file_label, app_menu_new_capture_label, app_menu_preferences_label,
         app_menu_toggle_sidebar_label, app_menu_view_label, app_menu_window_label,
         macos_menu_action_for_id, record_shortcut_conflict, record_shortcut_success,
-        snapshot_shortcut_status, DesktopShellState, DEFAULT_SHORTCUT, MENU_CLOSE_TAB_OR_WINDOW,
-        MENU_COMMAND_PALETTE, MENU_PREFERENCES, MENU_TOGGLE_SIDEBAR,
+        should_close_quick_capture_for_menu, snapshot_shortcut_status, DesktopShellState,
+        DEFAULT_SHORTCUT, MENU_CLOSE_TAB_OR_WINDOW, MENU_COMMAND_PALETTE, MENU_PREFERENCES,
+        MENU_TOGGLE_SIDEBAR,
     };
 
     #[test]
@@ -1219,5 +1245,8 @@ mod shortcut_status_and_menu_tests {
             Some("toggle-sidebar")
         );
         assert_eq!(macos_menu_action_for_id("unknown"), None);
+        assert!(should_close_quick_capture_for_menu(MENU_CLOSE_TAB_OR_WINDOW, true));
+        assert!(!should_close_quick_capture_for_menu(MENU_CLOSE_TAB_OR_WINDOW, false));
+        assert!(!should_close_quick_capture_for_menu(MENU_PREFERENCES, true));
     }
 }

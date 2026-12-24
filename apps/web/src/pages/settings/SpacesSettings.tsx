@@ -37,7 +37,10 @@ import { SpaceSchemaDialog } from "../../features/shell/SpaceSchemaEditor.tsx";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
-import { useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
+import {
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
 import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
@@ -334,6 +337,7 @@ function useSpaceArchiveActions(
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const router = useRouter({ warn: false });
+  const registry = useSettingsSearchRegistry();
   const capabilities = useSessionCapabilities();
   const canManageSpaces = !capabilities.isOperatorReadOnly;
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
@@ -369,10 +373,7 @@ export function SpacesSettings(): React.ReactElement {
   );
 
   return (
-    <div
-      className="flex flex-col gap-6"
-      data-setting-id={archivedSpaces.length === 0 ? "archive-space" : undefined}
-    >
+    <div className="flex flex-col gap-6">
       <SettingsSectionHeader
         actions={
           canManageSpaces ? (
@@ -392,25 +393,35 @@ export function SpacesSettings(): React.ReactElement {
         title={t("settings.sectionSpacesLabel")}
       />
 
-      <InlineCallout
-        actions={
-          <Button
-            onClick={() => {
-              if (router) void router.navigate({ to: "/library" });
-            }}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <ExternalLinkIcon className="size-3.5" />
-            <span>{t("settings.spacesViewContentLink")}</span>
-          </Button>
-        }
-        testId="spaces-archive-vs-delete-note"
-        tone="info"
+      <div
+        className="rounded-[var(--radius-panel)]"
+        data-setting-id={archivedSpaces.length === 0 ? "archive-space" : undefined}
+        ref={(el) => {
+          if (archivedSpaces.length === 0) {
+            registry?.registerSettingAnchor("archive-space", el);
+          }
+        }}
       >
-        {t("settings.spacesArchiveVsDeleteNote")}
-      </InlineCallout>
+        <InlineCallout
+          actions={
+            <Button
+              onClick={() => {
+                if (router) void router.navigate({ to: "/library" });
+              }}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              <span>{t("settings.spacesViewContentLink")}</span>
+            </Button>
+          }
+          testId="spaces-archive-vs-delete-note"
+          tone="info"
+        >
+          {t("settings.spacesArchiveVsDeleteNote")}
+        </InlineCallout>
+      </div>
 
       {spacesQuery.isPending ? (
         <SettingsGroupSkeleton rows={4} showGroupHeader variant="space" />
