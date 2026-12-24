@@ -5,6 +5,7 @@ import {
   readStringAttr,
   readTokenString,
 } from "../../core/extensions/markdown-node-helpers.ts";
+import { normalizeImageUrl } from "../../core/url-utils.ts";
 import { ImageNodeView } from "../node-views/ImageNodeView.tsx";
 import type { ImageAlignPreset, ImageWidthPreset } from "../types.ts";
 
@@ -26,6 +27,14 @@ export const InkadeImageExtension = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      src: {
+        default: "",
+        parseHTML: (el) => normalizeImageUrl(el.getAttribute("src") ?? "") ?? "",
+        renderHTML: (attrs) => {
+          const safe = normalizeImageUrl(String(attrs.src ?? ""));
+          return safe ? { src: safe } : {};
+        },
+      },
       widthPreset: {
         default: "full" satisfies ImageWidthPreset,
         parseHTML: (el) => normalizeWidth(el.getAttribute("data-width-preset")),
@@ -83,7 +92,7 @@ export const InkadeImageExtension = Image.extend({
     const alt = readTokenString(token, "text").replace(/\\([\\[\]])/g, "$1");
     const rawTitle = readTokenString(token, "title");
     return helpers.createNode("image", {
-      src: readTokenString(token, "href"),
+      src: normalizeImageUrl(readTokenString(token, "href")) ?? "",
       title: rawTitle || undefined,
       alt,
       widthPreset: normalizeWidth(readTokenString(token, "widthPreset", "full")),

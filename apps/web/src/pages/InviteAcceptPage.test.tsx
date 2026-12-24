@@ -18,6 +18,7 @@ import {
 } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
+import { formatTimestamp } from "../features/shell/dates.ts";
 import { InviteAcceptPage } from "./InviteAcceptPage.tsx";
 
 function jsonRes(body: unknown, status = 200): Response {
@@ -302,6 +303,54 @@ describe("InviteAcceptPage public invitation flow", () => {
       );
       expect(harness.container.querySelector('[data-testid="invite-current-account"]')).toBeNull();
       expect(harness.container.textContent).not.toContain("usr_secret_uuid_12345");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("includes the year in the invitation expiration timestamp (F-P3-09)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const expiredIso = "2020-06-15T12:00:00.000Z";
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/v1/invitations/tok_invite_old")) {
+        return Promise.resolve(
+          jsonRes({
+            invitation: {
+              workspaceId: asWorkspaceId("ws_invited_old"),
+              workspaceName: "Archive Lab",
+              workspaceSlug: "archive-lab",
+              role: "viewer",
+              email: "",
+              expiresAt: expiredIso,
+              status: "expired",
+            },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          jsonRes({ initialized: true, hasUsers: true, allowSignup: false, authMode: "better-auth", workspace: null }),
+        );
+      }
+      if (url.endsWith("/api/v1/whoami")) {
+        return Promise.resolve(jsonRes({ error: { code: "UNAUTHORIZED", message: "No session" } }, 401));
+      }
+      return Promise.resolve(jsonRes({}, 404));
+    });
+    const router = makeInviteRouter("tok_invite_old");
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      await waitForCondition(
+        () => harness!.container.textContent?.includes("Archive Lab") ?? false,
+        { label: "expired invite preview loaded" },
+      );
+      const expected = formatTimestamp(expiredIso, { variant: "local-full" });
+      expect(expected).toContain("2020");
+      expect(harness.container.textContent).toContain(expected);
     } finally {
       await handle.unmount();
     }

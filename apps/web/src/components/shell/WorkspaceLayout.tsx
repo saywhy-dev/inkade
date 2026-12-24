@@ -24,7 +24,10 @@ import { usePersistedPaneWidth } from "../../features/shell/use-persisted-pane-w
 import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.tsx";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
-import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
+import {
+  openRightRailWithMutualExclusion,
+  useWorkspaceShellStore,
+} from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
@@ -176,11 +179,8 @@ function useWorkspaceRailHandlers(params: {
   const { isDesktop, isAtLeast1440, splitOpen } = params;
   const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
   const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
-  const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
-  const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
   const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
   const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
-  const closeSplit = useWorkspaceTabsStore((s) => s.closeSplit);
 
   useEffect(() => {
     if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== null) setActiveRightRail(null);
@@ -191,16 +191,32 @@ function useWorkspaceRailHandlers(params: {
   }, [setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen]);
 
   const handleToggleInspector = useCallback(() => {
-    if (!isDesktop && activeRightRail !== "inspector") { setMobileNavOpen(false); setQuickCaptureOpen(false); }
-    else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== "inspector") closeSplit();
-    toggleInspector();
-  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleInspector]);
+    if (activeRightRail === "inspector") {
+      setActiveRightRail(null);
+      return;
+    }
+    if (!isDesktop) {
+      setMobileNavOpen(false);
+      setQuickCaptureOpen(false);
+      setActiveRightRail("inspector");
+      return;
+    }
+    openRightRailWithMutualExclusion("inspector", { isAtLeast1440 });
+  }, [activeRightRail, isAtLeast1440, isDesktop, setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen]);
 
   const handleToggleRightRail = useCallback((kind: WorkspaceRightRailKind) => {
-    if (!isDesktop && activeRightRail !== kind) { setMobileNavOpen(false); setQuickCaptureOpen(false); }
-    else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== kind) closeSplit();
-    toggleRightRail(kind);
-  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleRightRail]);
+    if (activeRightRail === kind) {
+      setActiveRightRail(null);
+      return;
+    }
+    if (!isDesktop) {
+      setMobileNavOpen(false);
+      setQuickCaptureOpen(false);
+      setActiveRightRail(kind);
+      return;
+    }
+    openRightRailWithMutualExclusion(kind, { isAtLeast1440 });
+  }, [activeRightRail, isAtLeast1440, isDesktop, setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen]);
 
   return { activeRightRail, setActiveRightRail, handleMobileRightRailOpenChange, handleToggleInspector, handleToggleRightRail };
 }

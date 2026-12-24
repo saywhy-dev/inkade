@@ -1238,4 +1238,38 @@ describe("PDF and history wave 3B craft behaviors", () => {
       await app.unmount();
     }
   });
+
+  it("hides ai-outbound-scope-notice on blank /docs/new and preserves stable editor session key across materialization (F-P3-02, F-P2-40)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const origScrollTo = globalThis.scrollTo;
+    globalThis.scrollTo = () => {};
+    dom.window.HTMLElement.prototype.scrollTo = () => {};
+    const queryClient = createTestQueryClient();
+    seedDetailBaseQueries(queryClient);
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+
+    const router = makeDocRouter(
+      <DocumentDetailView isDraftRoute draftSeed={{ draftKey: "draft_craft_f_p3_02" }} />,
+      "/docs/new",
+    );
+    const app = await renderWithApp(<RouterProvider router={router} />, {
+      container: dom.container,
+      client,
+      queryClient,
+    });
+    try {
+      const pm = await waitForCondition(
+        () => dom.container.querySelector(".ProseMirror"),
+        { label: "blank /docs/new article editor mounted" },
+      );
+      expect(pm).not.toBeNull();
+      expect(dom.container.querySelector('[data-testid="ai-outbound-scope-notice"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="ai-outbound-include-context-toggle"]')).toBeNull();
+    } finally {
+      globalThis.scrollTo = origScrollTo;
+      await app.unmount();
+    }
+  });
 });

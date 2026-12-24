@@ -14,7 +14,7 @@ import {
   type ViewQueryRequestInput,
   type ViewQueryResponse,
 } from "@inkade/core";
-import { DEFAULT_TYPOGRAPHY_PREFS, type DispatchEntityCommentResult } from "@inkade/editor/core";
+import { DEFAULT_TYPOGRAPHY_PREFS, type DispatchEntityCommentResult, type TaskEmbedSummary } from "@inkade/editor/core";
 import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, Dialog, DialogPopup, DialogTitle, EmptyState, useResolvedTheme } from "@inkade/ui";
@@ -44,6 +44,7 @@ export interface PresentationModalProps {
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
+  readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
   readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
@@ -114,6 +115,7 @@ function PresentationSlideViewport({
   spaces,
   bindings,
   embeddedViewSnapshots,
+  resolveTask,
   onQueryInkadeView,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
@@ -127,6 +129,7 @@ function PresentationSlideViewport({
   | "spaces"
   | "bindings"
   | "embeddedViewSnapshots"
+  | "resolveTask"
   | "onQueryInkadeView"
   | "onIssueArtifactTicket"
   | "onSubmitArtifactComment"
@@ -175,7 +178,7 @@ function PresentationSlideViewport({
                 onIssueArtifactTicket={onIssueArtifactTicket} onOpenDocument={onOpenDocument}
                 onOpenSecuritySettings={onOpenSecuritySettings} onOpenWikilink={onOpenWikilink}
                 onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment}
-                paperMode={paperMode} renderedMarkdown={activeSlide.markdown} spaceById={spaceById}
+                paperMode={paperMode} renderedMarkdown={activeSlide.markdown} resolveTask={resolveTask} spaceById={spaceById}
                 spaces={resolvedSpaces} theme={theme} workspaceDocs={resolvedDocs}
               />
             </div>

@@ -25,6 +25,7 @@ import type React from "react";
 import { useState } from "react";
 import { IMAGE_PLACEHOLDER_MIN_HEIGHT_CLASS } from "../../core/block-geometry.ts";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
+import { normalizeImageUrl } from "../../core/url-utils.ts";
 import type { ImageAlignPreset, ImageWidthPreset } from "../types.ts";
 
 const WIDTH_CLASS_MAP: Readonly<Record<ImageWidthPreset, string>> = {
@@ -62,10 +63,12 @@ export function ImageNodeView({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const src = String(node.attrs?.src ?? "");
+  const safeSrc = normalizeImageUrl(src) ?? "";
   const alt = String(node.attrs?.alt ?? "");
   const widthPreset = (node.attrs?.widthPreset as ImageWidthPreset | undefined) ?? "full";
   const align = (node.attrs?.align as ImageAlignPreset | undefined) ?? "center";
-  const imgError = failedSrc === src;
+  const imgError = failedSrc === safeSrc;
+  const showFallback = imgError || !safeSrc;
 
   const widthPresets: ReadonlyArray<{ readonly id: ImageWidthPreset; readonly label: string }> = [
     { id: "sm", label: t("editor.imageWidthSm") },
@@ -94,7 +97,7 @@ export function ImageNodeView({
             )}
             data-slot="editor-image-frame"
           >
-            {imgError || !src.trim() ? (
+            {showFallback ? (
               <div className={cn("flex flex-col items-center justify-center gap-1.5 px-4 py-6 text-center text-xs text-muted-foreground", IMAGE_PLACEHOLDER_MIN_HEIGHT_CLASS)}>
                 <ImageOffIcon className="size-5 text-muted-foreground/70" />
                 <span>{t("editor.imageLoadError")}</span>
@@ -109,8 +112,8 @@ export function ImageNodeView({
                 alt={alt}
                 className="block h-auto max-h-[640px] w-full object-contain"
                 draggable={false}
-                onError={() => setFailedSrc(src)}
-                src={src}
+                onError={() => setFailedSrc(safeSrc)}
+                src={safeSrc}
               />
             )}
           </div>
@@ -208,11 +211,18 @@ export function ImageNodeView({
           </DialogHeader>
           <DialogPanel>
             <div className="flex max-h-[75vh] items-center justify-center overflow-auto rounded-lg bg-muted/25 p-4">
-              <img
-                alt={alt}
-                className="max-h-[70vh] max-w-full rounded-md object-contain"
-                src={src}
-              />
+              {showFallback ? (
+                <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-8 text-center text-xs text-muted-foreground">
+                  <ImageOffIcon className="size-6 text-muted-foreground/70" />
+                  <span>{t("editor.imageLoadError")}</span>
+                </div>
+              ) : (
+                <img
+                  alt={alt}
+                  className="max-h-[70vh] max-w-full rounded-md object-contain"
+                  src={safeSrc}
+                />
+              )}
             </div>
           </DialogPanel>
         </DialogPopup>

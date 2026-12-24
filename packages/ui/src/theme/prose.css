@@ -452,7 +452,7 @@
 
 .inkade-prose mark,
 .inkade-highlight {
-  padding: 0.06em 0.25em;
+  padding: 0.06em 0;
   border-radius: 3px;
   background: var(--inkade-highlight-amber-bg, color-mix(in srgb, var(--warning) 20%, transparent));
   color: var(--foreground);
@@ -568,7 +568,7 @@
 
 /* Persistent Highlights & Marginalia (borderless, padded, text-safe dimming) */
 .inkade-prose mark[data-inkade-mark] {
-  padding: 0.06em 0.25em;
+  padding: 0.06em 0;
   border-radius: 3px;
   border-bottom: none;
   font-weight: inherit;
@@ -1072,6 +1072,13 @@
 [data-type="inkade-math-block"],
 [data-type="inkade-image"] {
   corner-shape: var(--corner-shape, superellipse(1.5));
+}
+
+/* Large document (>20k chars) top-level block containment for smooth scrolling */
+.inkade-prose-host[data-large-doc="true"] .ProseMirror.inkade-prose > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, [data-type]):not(.ProseMirror-selectednode),
+.inkade-prose[data-large-doc="true"] > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, [data-type]) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2rem;
 }
 
 /* In-document Find & Replace match highlights (beats generic .inkade-prose mark) */

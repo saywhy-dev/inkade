@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, mock, test } from "bun:test";
 import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 
 let renderCount = 0;
+const capturedCharts: string[] = [];
 
 beforeAll(async () => {
   await mock.module("mermaid", () => ({
@@ -9,6 +10,7 @@ beforeAll(async () => {
       initialize: () => {},
       render: (id: string, chart: string) => {
         renderCount += 1;
+        capturedCharts.push(chart);
         return Promise.resolve({
           svg: `<svg id="${id}" viewBox="0 0 10 10"><text>${chart}</text></svg>`,
         });
@@ -31,6 +33,14 @@ describe("renderMermaidDiagram dynamic loading", () => {
       const dark = await renderMermaidDiagram("lazy-mermaid-2", "graph TD;A-->C;", "dark");
       expect(renderCount).toBe(2);
       expect(dark).toContain('id="lazy-mermaid-2"');
+
+      const dirtyChart =
+        'flowchart LR\n  X["<img src=x onerror=window.__xss=8>"] --> Y\n  click X "javascript:alert(1)"';
+      await renderMermaidDiagram("lazy-mermaid-xss", dirtyChart, "light");
+      const lastChart = capturedCharts[capturedCharts.length - 1] ?? "";
+      expect(lastChart).not.toContain("onerror");
+      expect(lastChart).not.toContain("javascript:");
+      expect(lastChart).not.toContain("<img");
     } finally {
       env.cleanup();
     }

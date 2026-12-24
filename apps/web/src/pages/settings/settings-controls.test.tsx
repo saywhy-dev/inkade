@@ -21,7 +21,10 @@ import {
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Navigate,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import type React from "react";
@@ -41,6 +44,11 @@ import { BackupImportTab } from "./BackupImportTab.tsx";
 import { OfflineSyncSections, OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
 import { resolveLegacyMirrorRedirect } from "../SettingsPage.tsx";
+import {
+  isValidOrAliasedSettingsSection,
+  resolveLegacySettingsSectionTarget,
+  resolveSettingsSection,
+} from "./types.ts";
 import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
 import { ShareLinksSettings } from "./ShareLinksSettings.tsx";
 import { StorageAndDataSettings } from "./StorageAndDataSettings.tsx";
@@ -1282,18 +1290,76 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
   });
 
-  it("resolves the legacy /settings/backup#mirror deep link onto the Sync page", () => {
+  it("resolves the legacy /settings/backup#mirror deep link onto the Sync page", async () => {
     const originalUrl = window.location.href;
     try {
       window.history.replaceState(null, "", "/settings/backup#mirror");
       expect(resolveLegacyMirrorRedirect("backup")).toBe("sync");
+      expect(resolveLegacySettingsSectionTarget("backup", "#mirror")).toBe("sync");
+      expect(resolveLegacySettingsSectionTarget("BACKUP", " #MIRROR ")).toBe("sync");
       window.history.replaceState(null, "", "/settings/backup");
       expect(resolveLegacyMirrorRedirect("backup")).toBeNull();
+      expect(resolveLegacySettingsSectionTarget("backup", "")).toBeNull();
       window.history.replaceState(null, "", "/settings/storage-data#mirror");
       expect(resolveLegacyMirrorRedirect("storage-data")).toBeNull();
+      expect(resolveLegacySettingsSectionTarget("storage-data", "#mirror")).toBeNull();
       window.history.replaceState(null, "", "/settings/backup#other");
       expect(resolveLegacyMirrorRedirect("backup")).toBeNull();
       expect(resolveLegacyMirrorRedirect(undefined)).toBeNull();
+
+      // Verify route-level redirect order matches settings-and-mobile-routes.tsx
+      const testCases: ReadonlyArray<{
+        readonly entry: string;
+        readonly expectedPath: string;
+        readonly expectedSearch?: string;
+      }> = [
+        { entry: "/settings/backup?q=mirror#mirror", expectedPath: "/settings/sync", expectedSearch: "?q=mirror" },
+        { entry: "/settings/backup", expectedPath: "/settings/storage-data" },
+        { entry: "/settings/storage-data#mirror", expectedPath: "/settings/storage-data" },
+      ];
+      for (const tc of testCases) {
+        window.history.replaceState(null, "", tc.entry);
+        const testRoot = createRootRoute({ component: () => <Outlet /> });
+        const testSectionRoute = createRoute({
+          getParentRoute: () => testRoot,
+          path: "/settings/$section",
+          component: () => {
+            const { section } = testSectionRoute.useParams();
+            const hash = typeof window !== "undefined" ? window.location.hash : "";
+            const legacyTarget = resolveLegacySettingsSectionTarget(section, hash);
+            if (legacyTarget) {
+              return <Navigate params={{ section: legacyTarget }} replace search={(prev) => prev} to="/settings/$section" />;
+            }
+            if (!isValidOrAliasedSettingsSection(section)) {
+              return <div data-testid="landed-section">{section}</div>;
+            }
+            const resolved = resolveSettingsSection(section);
+            if (section !== resolved) {
+              return <Navigate params={{ section: resolved }} replace search={(prev) => prev} to="/settings/$section" />;
+            }
+            return <div data-testid="landed-section">{resolved}</div>;
+          },
+        });
+        const router = createRouter({
+          routeTree: testRoot.addChildren([testSectionRoute]),
+          history: createMemoryHistory({ initialEntries: [tc.entry] }),
+        });
+        const mounted = await renderWithApp(<RouterProvider router={router} />, {
+          container: harness!.container,
+        });
+        try {
+          await act(async () => {
+            await router.load();
+            await Promise.resolve();
+          });
+          expect(router.state.location.pathname).toBe(tc.expectedPath);
+          if (tc.expectedSearch) {
+            expect(router.state.location.searchStr).toBe(tc.expectedSearch);
+          }
+        } finally {
+          await mounted.unmount();
+        }
+      }
     } finally {
       window.history.replaceState(null, "", originalUrl);
     }

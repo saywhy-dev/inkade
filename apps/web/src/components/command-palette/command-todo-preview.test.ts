@@ -81,4 +81,25 @@ describe("/todo command preview and commit parity", () => {
         .scheduledDate,
     ).toBeNull();
   });
+
+  test("suppresses create-article fallback in command mode (F-P2-15)", () => {
+    initInkadeI18n("en-US");
+    const t = inkadeI18n.getFixedT("en-US");
+    const actions = buildContextualCommandActions({
+      t,
+      navigate: () => Promise.resolve(),
+      todoQuickAddText: null,
+      detectedClipUrl: null,
+      isCommandMode: true,
+      parsedLive: parseSuperCommandQuery("/", TODAY),
+      defaultArticleSpace: null,
+      todayDate: TODAY,
+      searchIsFetching: false,
+      filteredSearchHitsCount: 0,
+      filteredRecentDocsCount: 0,
+      onCreateTodo: () => undefined,
+      onCreateArticle: () => undefined,
+    });
+    expect(actions.some((action) => action.id.startsWith("create-article:"))).toBe(false);
+  });
 });

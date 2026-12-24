@@ -32,6 +32,7 @@ import {
   SegmentedControlItem,
 } from "@inkade/ui";
 import { formatAdeKindLabel } from "../../core/editor-formatters.ts";
+import { sanitizeMarkdownRawHtml } from "../../core/html-sanitize.ts";
 import { ImageInsertDialog } from "../menus/ImageInsertDialog.tsx";
 
 export interface ArticleEditorTopChromeProps {
@@ -268,7 +269,9 @@ export function ArticleEditorDialogs({
                         editor
                           .chain()
                           .focus()
-                          .insertContent(tpl.contentMarkdown, { contentType: "markdown" })
+                          .insertContent(sanitizeMarkdownRawHtml(tpl.contentMarkdown), {
+                            contentType: "markdown",
+                          })
                           .run();
                         onTemplatePickerOpenChange(false);
                       }}

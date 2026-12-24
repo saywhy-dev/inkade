@@ -28,7 +28,10 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useAccentPreset, useIconPackPreference, useSurfaceTheme, useUiSkinId } from "../../features/shell/preferences-store.ts";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
-import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
+import {
+  openRightRailWithMutualExclusion,
+  useWorkspaceShellStore,
+} from "../../features/shell/workspace-shell-store.ts";
 import { SETTINGS_SECTION_REGISTRY } from "../../pages/settings/registry.ts";
 import {
   buildAppearanceCommandActions,
@@ -54,6 +57,7 @@ export interface UseCommandPaletteActionsOptions {
   readonly onRequestDailySerendipity: () => void;
   readonly todoQuickAddText: string | null;
   readonly detectedClipUrl: string | null;
+  readonly isCommandMode?: boolean | undefined;
   readonly parsedLive: ParsedSuperCommandQuery;
   readonly defaultArticleSpace: Space | null;
   readonly activeSpaces: readonly Space[];
@@ -229,7 +233,14 @@ function buildCommandActionsList({
 export function useCommandPaletteActions(options: UseCommandPaletteActionsOptions) {
   const { t, navigate, parsedLive, waitingBindings, docById, onOpenPreferences, onSwitchLanguage } = options;
   const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
-  const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
+  const toggleRightRail = useCallback((kind: "inspector" | "focus" | "toc") => {
+    const shell = useWorkspaceShellStore.getState();
+    if (shell.activeRightRail === kind) {
+      shell.setActiveRightRail(null);
+      return;
+    }
+    openRightRailWithMutualExclusion(kind);
+  }, []);
   const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
   const setBriefingsDialogOpen = useWorkspaceShellStore((s) => s.setBriefingsDialogOpen);
   const { locale, setLocale } = useInkadeLocale();

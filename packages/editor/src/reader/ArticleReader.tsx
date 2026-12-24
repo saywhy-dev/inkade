@@ -234,6 +234,7 @@ function ArticleReaderBodySection({
         <div
           className="inkade-prose min-w-0 max-w-full"
           data-font={ctrl.activeFontFamily}
+          data-large-doc={ctrl.renderedMarkdown.length > 20_000 ? "true" : undefined}
           data-measure={ctrl.activeMeasure}
           data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
           data-size={ctrl.activeFontSize}

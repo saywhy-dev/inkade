@@ -190,6 +190,18 @@ test.describe("Zero-CLS Document Canvas & Async Block Stability (Wave 3)", () =>
     expect(markPadding.left).toBe(0);
     expect(markPadding.right).toBe(0);
 
+    // Complementary assertion: temporary find-in-doc highlights still render (.inkade-search-match)
+    await page.keyboard.press("ControlOrMeta+f");
+    const findBar = page.getByTestId("document-find-bar");
+    await expect(findBar).toBeVisible();
+    await findBar.locator("input").first().fill(bindingQuote.slice(0, 6));
+    const searchMatch = page.locator("mark.inkade-search-match, .inkade-search-match").first();
+    await expect(searchMatch).toBeVisible();
+    const searchMatchBg = await searchMatch.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(searchMatchBg).not.toBe("rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Escape");
+    await expect(findBar).toBeHidden();
+
     // Verify wide blocks align flush with main reading column
     const flushDelta = await page.evaluate(() => {
       const main = document.querySelector<HTMLElement>(".inkade-doc-canvas-main");

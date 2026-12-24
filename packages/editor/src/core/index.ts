@@ -194,6 +194,11 @@ export {
   type ParsedWikilink,
 } from "./markdown-pipeline.ts";
 export {
+  sanitizeExternalHtml,
+  sanitizeMarkdownRawHtml,
+  sanitizeMermaidChart,
+} from "./html-sanitize.ts";
+export {
   buildMermaidCacheKey,
   getCachedMermaidSvg,
   renderMermaidDiagram,

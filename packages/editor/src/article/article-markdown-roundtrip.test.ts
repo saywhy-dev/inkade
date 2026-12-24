@@ -27,6 +27,7 @@ import {
   createInkadeMarkdownHtmlProcessor,
   remarkInkadeHighlights,
 } from "../core/markdown-pipeline.ts";
+import { sanitizeMarkdownRawHtml } from "../core/html-sanitize.ts";
 import { formatCommentsSourcedMarkdown } from "../core/marginalia-helpers.ts";
 import {
   INKADE_RAGGED_TABLE_GUARD,
@@ -1057,6 +1058,55 @@ describe("R11 GFM table fidelity & idempotence on production createArticleEditor
       expect(exportedHtml).toContain("<pre");
       expect(exportedHtml).toContain("<code");
       expect(exportedHtml).not.toContain('data-type="inkadeRaggedTable"');
+    }
+  });
+
+  it("sanitizes raw HTML and javascript image URLs in template/init Markdown while preserving GFM table escaping (F-P2-04)", () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    try {
+      const dangerousTemplate = [
+        "# Template",
+        "",
+        '<img src=x onerror="window.__xss=9">',
+        "",
+        "![bad](javascript:window.__xss=4)",
+        "",
+        "| XSS | Desc |",
+        "| --- | --- |",
+        "| <img src=x onerror=alert(1)> | literal |",
+        "",
+        "<!-- inkade:image width=md align=left -->",
+        "![ok](https://example.com/pic.png)",
+      ].join("\n");
+
+      const sanitized = sanitizeMarkdownRawHtml(dangerousTemplate);
+      expect(sanitized).toContain("| <img src=x onerror=alert(1)> | literal |");
+      expect(sanitized).toContain("<!-- inkade:image width=md align=left -->");
+      expect(sanitized).not.toContain('onerror="window.__xss=9"');
+
+      const element = document.createElement("div");
+      document.body.appendChild(element);
+      const editor = new Editor({
+        element,
+        content: sanitized,
+        contentType: "markdown",
+        extensions: createArticleEditorExtensions({
+          emptyDocPlaceholder: "",
+          focusedLinePlaceholder: "",
+          getBindingById: () => undefined,
+        }),
+      });
+      try {
+        const html = editor.getHTML();
+        expect(html).not.toContain("window.__xss");
+        expect(html).not.toContain("javascript:");
+        expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+        expect(html).toContain("https://example.com/pic.png");
+      } finally {
+        editor.destroy();
+      }
+    } finally {
+      env.cleanup();
     }
   });
 });

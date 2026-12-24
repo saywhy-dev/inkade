@@ -3,6 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+  white-space: pre-wrap;
 }
 
 /* The outline gutter packs 16px controls 2px apart, so the generic 44px touch overlay stole every

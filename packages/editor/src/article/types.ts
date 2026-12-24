@@ -215,6 +215,7 @@ export interface ArticleEditorProps {
     readonly onDelta: (chunk: string, accumulated: string) => void;
     readonly signal: AbortSignal;
   }) => Promise<string>) | undefined;
+  readonly onAiMenuActiveChange?: ((active: boolean) => void) | undefined;
   readonly personalPrompts?: readonly PersonalPromptTemplate[] | undefined;
   readonly workspaceId?: string | undefined;
   readonly showAiShortcuts?: boolean | undefined;

@@ -122,9 +122,9 @@ function AppearanceReadingSampleCard(): React.ReactElement {
         </span>
       </div>
       <div className={cn("space-y-1.5", SAMPLE_FONT_CLASS[readerFont], SAMPLE_MEASURE_CLASS[readerMeasure])}>
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
+        <p className="text-base font-semibold tracking-tight text-foreground">
           {t("settings.appearanceSampleHeading")}
-        </h3>
+        </p>
         <p className={cn("text-foreground/90", SAMPLE_SIZE_CLASS[fontSize])}>
           {t("settings.appearanceSampleBody")}
         </p>

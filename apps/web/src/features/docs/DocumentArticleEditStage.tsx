@@ -86,6 +86,7 @@ export interface DocumentArticleWorkspaceProps {
 export interface DocumentArticleEditActions {
   readonly onAiRewriteStream: NonNullable<React.ComponentProps<typeof ArticleEditor>["onAiRewriteStream"]>;
   readonly onAiLookupStream?: React.ComponentProps<typeof ArticleEditor>["onAiLookupStream"];
+  readonly onAiMenuActiveChange?: React.ComponentProps<typeof ArticleEditor>["onAiMenuActiveChange"];
   readonly onAskAgent: (anchor: SelectionAnchor) => void;
   readonly onAskFromComment: (comment: EntityCommentRecord) => void;
   readonly onBindAdeThread: (query: string) => void;
@@ -243,7 +244,7 @@ function EditArticleEditorSurface({
       editorSessionKey={session.editorSessionKey} findOpen={session.findOpen}
       fontSize={session.typographyPrefs.fontSize} hasVersionConflict={session.hasConflict}
       hideTopChrome isDirty={session.isDirty} mentionDocuments={workspace.workspaceDocs}
-      mode={session.editorMode} onAiLookupStream={actions.onAiLookupStream} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
+      mode={session.editorMode} onAiLookupStream={actions.onAiLookupStream} onAiMenuActiveChange={actions.onAiMenuActiveChange} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
       onBindAdeThread={actions.onBindAdeThread} onChangeMarkdown={actions.onChangeMarkdown}
       onCreateComment={actions.onCreateComment} onCreateLinkedDocument={actions.onCreateLinkedDocument}
       onCreateMissingDoc={actions.onCreateMissingDoc} onDirtyChange={actions.onDirtyChange}

@@ -39,6 +39,7 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
+  makeTestBinding,
   makeTestComment,
   makeTestDoc,
   makeTestSpace,
@@ -57,6 +58,10 @@ import {
   DocumentAnnotationUiProvider,
   useDocumentAnnotationUiState,
 } from "../shared/document-annotation-ui-context.tsx";
+import {
+  filterBindingsForDocument,
+  filterBindingsForDocumentOutline,
+} from "./document-marginalia-bridge.ts";
 import { DocumentTasksPopover } from "./DocumentTasksPopover.tsx";
 import { InspectorAnnotationsTab } from "./inspector/InspectorAnnotationsTab.tsx";
 import { useInspectorAnnotationsData } from "./inspector/useInspectorAnnotationsData.ts";
@@ -525,6 +530,116 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
       anchorKind: "entity",
       bodyMarkdown: "Follow up note",
     });
+  });
+
+  it("queries and merges outline_node bindings for outline docs while isolating document-only filters (F-P2-01)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_outline_bnd"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "outline",
+    });
+    const node = {
+      id: asOutlineNodeId("nod_match_1"),
+      documentId: doc.id,
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: "Node one",
+      contentText: "Node one",
+      noteMarkdown: "",
+      noteText: "",
+      checked: null,
+      collapsed: false,
+      authorType: "human" as const,
+      authorId: null,
+      sourceBindingId: null,
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      embeddedEntity: null,
+      rolledOverToDocId: null,
+      deletedAt: null,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    const docBinding = makeTestBinding({
+      id: asThreadBindingId("thr_doc_only"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: doc.spaceId,
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "ext_doc_only",
+      title: "Doc Binding",
+      status: "running",
+    });
+    const matchNodeBinding = makeTestBinding({
+      ...docBinding,
+      id: asThreadBindingId("thr_node_match"),
+      target: { entityType: "outline_node", entityId: node.id },
+      externalThreadId: "ext_node_match",
+      title: "Matched Node Binding",
+    });
+    const foreignNodeBinding = makeTestBinding({
+      ...docBinding,
+      id: asThreadBindingId("thr_node_foreign"),
+      target: { entityType: "outline_node", entityId: asOutlineNodeId("nod_foreign_doc") },
+      externalThreadId: "ext_node_foreign",
+      title: "Foreign Node Binding",
+    });
+
+    const requestedTargetTypes: string[] = [];
+    const client = createTestInkadeClient();
+    client.threadBindings.list = (params) => {
+      if (params?.targetType) requestedTargetTypes.push(params.targetType);
+      if (params?.targetType === "outline_node") {
+        return Promise.resolve([matchNodeBinding, foreignNodeBinding]);
+      }
+      return Promise.resolve([docBinding]);
+    };
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: doc.spaceId })]);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), [doc]);
+    queryClient.setQueryData(inkadeQueryKeys.outlineNodes(doc.id), [node]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document", scopeType: "space", scopeId: doc.spaceId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.entityComments({ targetType: "document", targetId: doc.id, limit: 200 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.attachments({ entityType: "document", entityId: doc.id }), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.revisions(doc.id), []);
+    queryClient.setQueryData(inkadeQueryKeys.templates(undefined), []);
+
+    let secondaryRes!: ReturnType<typeof useDocumentSecondaryQueries>;
+    function Probe() {
+      secondaryRes = useDocumentSecondaryQueries({
+        documentId: doc.id,
+        today: "2026-12-01",
+        isReadOnly: false,
+        viewModeOverride: "edit",
+        shareOpen: false,
+      });
+      return null;
+    }
+
+    rendered = await renderWithApp(<Probe />, { container: harness.container, client, queryClient });
+    await waitForCondition(
+      () => (secondaryRes.bindingsQuery.data?.length ?? 0) === 2,
+      { label: "merged document and outline_node bindings loaded" },
+    );
+    expect(requestedTargetTypes).toContain("document");
+    expect(requestedTargetTypes).toContain("outline_node");
+    const ids = (secondaryRes.bindingsQuery.data ?? []).map((b) => b.id);
+    expect(ids).toContain(docBinding.id);
+    expect(ids).toContain(matchNodeBinding.id);
+    expect(ids).not.toContain(foreignNodeBinding.id);
+    expect(filterBindingsForDocument(secondaryRes.bindingsQuery, doc.id).map((b) => b.id)).toEqual([
+      docBinding.id,
+    ]);
+    expect(
+      filterBindingsForDocumentOutline(secondaryRes.bindingsQuery, doc.id, new Set([node.id])).map((b) => b.id),
+    ).toEqual([docBinding.id, matchNodeBinding.id]);
   });
 
   it("shares one editing surface, preserves drafts across comments/tab unmount, and unifies filter counts", async () => {

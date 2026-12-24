@@ -170,6 +170,7 @@ export interface ContextualCommandActionParams {
   readonly navigate: CommandNavigateFn;
   readonly todoQuickAddText: string | null;
   readonly detectedClipUrl: string | null;
+  readonly isCommandMode?: boolean | undefined;
   readonly parsedLive: ParsedSuperCommandQuery;
   readonly defaultArticleSpace: Space | null;
   readonly todayDate: string;
@@ -186,6 +187,7 @@ export function buildContextualCommandActions(params: ContextualCommandActionPar
     navigate,
     todoQuickAddText,
     detectedClipUrl,
+    isCommandMode = false,
     parsedLive,
     defaultArticleSpace,
     todayDate,
@@ -246,6 +248,7 @@ export function buildContextualCommandActions(params: ContextualCommandActionPar
   }
 
   const canCreateArticle =
+    !isCommandMode &&
     !todoQuickAddText &&
     parsedLive.textQuery.length > 0 &&
     !detectedClipUrl &&

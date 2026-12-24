@@ -749,4 +749,52 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
     expect(applyBtn).toBeUndefined();
     expect(patchBodies).toHaveLength(0);
   });
+
+  it("closes on Escape when no overlay or IME composition is active (F-P3-01)", async () => {
+    let closeCount = 0;
+    const doc = makeTestDoc({
+      version: 7,
+      contentMarkdown: "# Title\n\nOriginal body.",
+    });
+    const mounted = await mount(doc, [], () => {
+      closeCount += 1;
+    });
+    await waitForCondition(
+      () => mounted.container.querySelector('[data-slot="document-history-review"]') !== null,
+      { label: "history review mounted for Escape test" },
+    );
+
+    const prevented = new harness!.window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    prevented.preventDefault();
+    act(() => {
+      harness!.window.dispatchEvent(prevented);
+    });
+    expect(closeCount).toBe(0);
+
+    const composing = new harness!.window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    act(() => {
+      harness!.window.dispatchEvent(composing);
+    });
+    expect(closeCount).toBe(0);
+
+    act(() => {
+      harness!.window.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(closeCount).toBe(1);
+  });
 });

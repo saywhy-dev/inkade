@@ -15,6 +15,11 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { makeTestDoc } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import {
+  openRightRailWithMutualExclusion,
+  useWorkspaceShellStore,
+} from "../../features/shell/workspace-shell-store.ts";
+import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import { WorkspaceLayout } from "./WorkspaceLayout.tsx";
 
 function createLayoutRouter(ui: React.ReactElement) {
@@ -90,6 +95,42 @@ describe("WorkspaceLayout", () => {
       expect(harness.container.querySelector("main")).not.toBeNull();
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("closes split pane when opening a right rail below 1440px and keeps split open at >=1440px (F-P2-14)", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const origMatchMedia = harness.window.matchMedia;
+    let matches1440 = false;
+    harness.window.matchMedia = (query: string) => ({
+      matches: query.includes("1440px") ? matches1440 : false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    });
+    try {
+      useWorkspaceShellStore.setState({ activeRightRail: null });
+      useWorkspaceTabsStore.getState().openSplitDoc(asDocumentId("doc_split_1440"));
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(true);
+
+      openRightRailWithMutualExclusion("focus");
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
+      expect(useWorkspaceShellStore.getState().activeRightRail).toBe("focus");
+
+      matches1440 = true;
+      useWorkspaceShellStore.setState({ activeRightRail: null });
+      useWorkspaceTabsStore.getState().openSplitDoc(asDocumentId("doc_split_1440"));
+      openRightRailWithMutualExclusion("focus");
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(true);
+      expect(useWorkspaceShellStore.getState().activeRightRail).toBe("focus");
+    } finally {
+      harness.window.matchMedia = origMatchMedia;
+      useWorkspaceShellStore.setState({ activeRightRail: null });
+      useWorkspaceTabsStore.getState().closeSplit();
     }
   });
 });

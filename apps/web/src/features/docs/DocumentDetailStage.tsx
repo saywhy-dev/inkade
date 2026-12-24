@@ -30,7 +30,7 @@ import { useWorkspaceTagColorResolver } from "./DocumentTagComboPicker.tsx";
 import {
   buildMarginaliaSharedUiProps,
   buildSharedCommentContext,
-  filterBindingsForDocument,
+  filterBindingsForDocumentOutline,
   type LinkedCommentTaskSummary,
 } from "./document-marginalia-bridge.ts";
 import { useOptionalDocumentAnnotationUi } from "../shared/document-annotation-ui-context.tsx";
@@ -80,6 +80,7 @@ export interface DocumentDetailStageProps {
   readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
   readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
   readonly onOpenSecuritySettings: () => void;
+  readonly taskEmbed?: ReturnType<typeof useDocumentTaskEmbedHandlers> | undefined;
 }
 
 function handleDocStageWikilinkClick(
@@ -111,6 +112,7 @@ function buildArticleEditBridgeActions({
   offlineEngine,
   taskEmbed,
   includeAiContext,
+  onAiMenuActiveChange,
   onQueryInkadeView,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
@@ -120,6 +122,7 @@ function buildArticleEditBridgeActions({
   readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
   readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
   readonly includeAiContext: boolean;
+  readonly onAiMenuActiveChange: (active: boolean) => void;
   readonly annotationUi?: ReturnType<typeof useOptionalDocumentAnnotationUi>;
 }): React.ComponentProps<typeof DocumentArticleEditStage>["actions"] {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
@@ -196,6 +199,7 @@ function buildArticleEditBridgeActions({
         { onDelta, signal },
       );
     },
+    onAiMenuActiveChange,
     onAskAgent: ctx.askForAnchor,
     onAskFromComment: (comment) => ctx.askForAnchor({ quote: comment.anchor?.quote ?? "" }),
     onBatchSendComments: review.handleBatchSendComments,
@@ -287,9 +291,15 @@ function DocumentArticleEditBridge(
   const { draft, stage, review, t } = state;
   const { preferences } = useUserPreferences();
   const [includeAiContext, setIncludeAiContext] = useState(false);
+  const [aiMenuActive, setAiMenuActive] = useState(false);
   const annotationUi = useOptionalDocumentAnnotationUi();
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
-  const actions = buildArticleEditBridgeActions({ ...props, includeAiContext, annotationUi });
+  const actions = buildArticleEditBridgeActions({
+    ...props,
+    includeAiContext,
+    onAiMenuActiveChange: setAiMenuActive,
+    annotationUi,
+  });
   const marginaliaUi = buildMarginaliaSharedUiProps(annotationUi);
 
   return (
@@ -338,32 +348,43 @@ function DocumentArticleEditBridge(
           workspaceDocs: state.workspaceDocs,
         }}
       />
-      <div
-        className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"
-        data-testid="ai-outbound-scope-notice"
-      >
-        <span>
-          {includeAiContext
-            ? t("outboundScope.withContext", { chars: AI_REWRITE_CONTEXT_EXCERPT_CHARS })
-            : t("outboundScope.selectionOnly")}
-        </span>
-        <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
-          <Checkbox
-            checked={includeAiContext}
-            data-testid="ai-outbound-include-context-toggle"
-            onCheckedChange={(checked) => setIncludeAiContext(checked === true)}
-          />
-          <span>{t("outboundScope.includeContextToggle")}</span>
-        </label>
-      </div>
+      {(aiMenuActive || includeAiContext) && (
+        <div
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"
+          data-testid="ai-outbound-scope-notice"
+        >
+          <span>
+            {includeAiContext
+              ? t("outboundScope.withContext", { chars: AI_REWRITE_CONTEXT_EXCERPT_CHARS })
+              : t("outboundScope.selectionOnly")}
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+            <Checkbox
+              checked={includeAiContext}
+              data-testid="ai-outbound-include-context-toggle"
+              onCheckedChange={(checked) => setIncludeAiContext(checked === true)}
+            />
+            <span>{t("outboundScope.includeContextToggle")}</span>
+          </label>
+        </div>
+      )}
     </>
   );
 }
 
-export function DocumentDetailStage(props: DocumentDetailStageProps): React.ReactElement {
+function DocumentDetailStageBody(
+  props: DocumentDetailStageProps & {
+    readonly displayDoc: DocumentRecord;
+    readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
+    readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
+  },
+): React.ReactElement {
   const {
     state,
     doc,
+    displayDoc,
+    offlineEngine,
+    taskEmbed,
     hoveredCommentId,
     onHoverComment,
     onReaderAnchorPositionsChange,
@@ -372,29 +393,25 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
     onSubmitArtifactComment,
     onOpenSecuritySettings,
   } = props;
-  const { client, draft, navigation, stage, review } = state;
+  const { draft, navigation, stage, review } = state;
   const annotationUi = useOptionalDocumentAnnotationUi();
   const resolveTagColor = useWorkspaceTagColorResolver();
   const marginaliaUi = useMemo(() => buildMarginaliaSharedUiProps(annotationUi), [annotationUi]);
-  const webSync = useWebSyncActions();
-  const offlineEngine =
-    webSync && !webSync.isLocalStorageDegraded ? webSync.runtime.engine : null;
-  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
-  const displayDoc = useMemo<DocumentRecord>(() => {
-    const restored = state.documentId
-      ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
-      : null;
-    if (!restored || doc.kind !== DOCUMENT_KINDS.byKey.Article) return doc;
-    return { ...doc, contentMarkdown: restored.contentMarkdown };
-  }, [doc, state.documentId, workspaceScope]);
-  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, displayDoc.contentMarkdown);
-  const taskEmbed = useDocumentTaskEmbedHandlers(state, displayDoc);
+  const outlineNodeIds = useMemo(
+    () =>
+      new Set(
+        (stage.primaryOutlineNodesQuery.data ?? [])
+          .filter((node) => node.deletedAt === null)
+          .map((node) => String(node.id)),
+      ),
+    [stage.primaryOutlineNodesQuery.data],
+  );
 
   if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
     return (
       <DocumentOutlineStage
         activePdfAnnotationId={stage.activePdfAnnotationId} activePdfPage={stage.activePdfPage}
-        bindings={filterBindingsForDocument(review.bindingsQuery, doc.id)} distillingPdfPage={stage.distillingPdfPage} doc={doc}
+        bindings={filterBindingsForDocumentOutline(review.bindingsQuery, doc.id, outlineNodeIds)} distillingPdfPage={stage.distillingPdfPage} doc={doc}
         editorSessionKey={stage.editorSessionKey} fetchPdfBytes={stage.fetchPdfBytes} findOpen={stage.findOpen}
         highlightedNodeId={stage.highlightedNodeId} isPending={Boolean(state.documentId && stage.primaryOutlineNodesQuery.isPending)}
         isReadOnly={state.isReadOnly} nodes={state.documentId ? (stage.primaryOutlineNodesQuery.data ?? []) : []}
@@ -432,7 +449,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   }
 
   if (stage.editing) {
-    return <DocumentArticleEditBridge key={doc.id} {...props} doc={displayDoc} offlineEngine={offlineEngine} resolveTagColor={resolveTagColor} taskEmbed={taskEmbed} />;
+    return <DocumentArticleEditBridge key={stage.editorSessionKey} {...props} doc={displayDoc} offlineEngine={offlineEngine} resolveTagColor={resolveTagColor} taskEmbed={taskEmbed} />;
   }
 
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
@@ -503,6 +520,50 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onOpenTask: taskEmbed.onOpenTask,
       }}
       theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
+    />
+  );
+}
+
+function DocumentDetailStageWithOwnTaskEmbed(
+  props: DocumentDetailStageProps & {
+    readonly displayDoc: DocumentRecord;
+    readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
+  },
+): React.ReactElement {
+  const taskEmbed = useDocumentTaskEmbedHandlers(props.state, props.displayDoc);
+  return <DocumentDetailStageBody {...props} taskEmbed={taskEmbed} />;
+}
+
+export function DocumentDetailStage(props: DocumentDetailStageProps): React.ReactElement {
+  const { state, doc } = props;
+  const webSync = useWebSyncActions();
+  const offlineEngine =
+    webSync && !webSync.isLocalStorageDegraded ? webSync.runtime.engine : null;
+  const workspaceScope = resolveNewDocWorkspaceScope(state.client.getConnectionConfig().baseUrl);
+  const displayDoc = useMemo<DocumentRecord>(() => {
+    const restored = state.documentId
+      ? readRestorableConflictEmergencyDraft(workspaceScope, asDocumentId(state.documentId))
+      : null;
+    if (!restored || doc.kind !== DOCUMENT_KINDS.byKey.Article) return doc;
+    return { ...doc, contentMarkdown: restored.contentMarkdown };
+  }, [doc, state.documentId, workspaceScope]);
+  useResolveDomAttachmentImages(state.stage.primaryContentRef, webSync?.attachmentResolver, displayDoc.contentMarkdown);
+
+  if (props.taskEmbed) {
+    return (
+      <DocumentDetailStageBody
+        {...props}
+        displayDoc={displayDoc}
+        offlineEngine={offlineEngine}
+        taskEmbed={props.taskEmbed}
+      />
+    );
+  }
+  return (
+    <DocumentDetailStageWithOwnTaskEmbed
+      {...props}
+      displayDoc={displayDoc}
+      offlineEngine={offlineEngine}
     />
   );
 }

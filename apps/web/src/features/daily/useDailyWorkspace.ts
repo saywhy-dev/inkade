@@ -58,10 +58,50 @@ function useDailyWorkspaceQueries(
     [outlineDocsQuery.data, activeDate],
   );
   const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDocId ?? undefined);
-  const bindingsQuery = useWorkspaceThreadBindings(
+  const docBindingsQuery = useWorkspaceThreadBindings(
     dailyDoc?.id ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: dailyDoc.id } : {},
     { enabled: Boolean(dailyDoc?.id) },
   );
+  const outlineBindingsQuery = useWorkspaceThreadBindings(
+    { targetType: CORE_ENTITY_TYPES.byKey.OutlineNode },
+    { enabled: Boolean(dailyDoc?.id) },
+  );
+  const bindingsQuery = useMemo(() => {
+    const activeNodeIds = new Set(
+      nodes.filter((node) => node.deletedAt === null).map((node) => String(node.id)),
+    );
+    const hasDocData = !docBindingsQuery.isPlaceholderData && docBindingsQuery.data !== undefined;
+    const hasOutlineData = !outlineBindingsQuery.isPlaceholderData && outlineBindingsQuery.data !== undefined;
+    if (!hasDocData && !hasOutlineData) {
+      return docBindingsQuery;
+    }
+    const merged: AdeThreadBinding[] = [];
+    const seenIds = new Set<string>();
+    if (hasDocData && docBindingsQuery.data) {
+      for (const b of docBindingsQuery.data) {
+        if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Document && b.target.entityId === dailyDoc?.id && !seenIds.has(b.id)) {
+          seenIds.add(b.id);
+          merged.push(b);
+        }
+      }
+    }
+    if (hasOutlineData && outlineBindingsQuery.data) {
+      for (const b of outlineBindingsQuery.data) {
+        if (b.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && activeNodeIds.has(b.target.entityId) && !seenIds.has(b.id)) {
+          seenIds.add(b.id);
+          merged.push(b);
+        }
+      }
+    }
+    return {
+      ...docBindingsQuery,
+      data: merged,
+      isPending: docBindingsQuery.isPending && outlineBindingsQuery.isPending,
+      isFetching: docBindingsQuery.isFetching || outlineBindingsQuery.isFetching,
+      isError: docBindingsQuery.isError && outlineBindingsQuery.isError,
+      error: docBindingsQuery.error ?? outlineBindingsQuery.error,
+    };
+  }, [dailyDoc?.id, docBindingsQuery, nodes, outlineBindingsQuery]);
   const focusCommentQuery = useInkadeEntityComments(
     dailyDoc?.id && focusCommentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: dailyDoc.id, limit: 200 } : {},
     { enabled: Boolean(dailyDoc?.id && focusCommentId) },

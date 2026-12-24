@@ -2,6 +2,7 @@ import { READER_PAPER_MODES, THEME_PREFERENCES, type EffectiveTheme } from "@ink
 import createDOMPurify, { type DOMPurify, type WindowLike } from "dompurify";
 import type { MermaidConfig } from "mermaid";
 import { BoundedLruCache } from "./editor-formatters.ts";
+import { sanitizeMermaidChart } from "./html-sanitize.ts";
 
 let renderChain: Promise<void> = Promise.resolve();
 let mermaidPromise: Promise<typeof import("mermaid").default> | null = null;
@@ -399,7 +400,7 @@ const MERMAID_FORBIDDEN_TAGS = [
   "canvas",
 ];
 
-const MERMAID_FORBIDDEN_ATTRS = ["srcdoc"];
+const MERMAID_FORBIDDEN_ATTRS = ["srcdoc", "formaction"];
 
 /**
  * Sanitizes Mermaid-generated SVG markup with DOMPurify's SVG profile while preserving
@@ -420,6 +421,7 @@ export function sanitizeMermaidSvg(rawSvg: string, win?: WindowLike): string {
 
   return purify.sanitize(rawSvg, {
     USE_PROFILES: { svg: true, svgFilters: true, html: true },
+    ALLOW_UNKNOWN_PROTOCOLS: false,
     ADD_TAGS: ["foreignObject"],
     HTML_INTEGRATION_POINTS: { foreignobject: true },
     FORBID_TAGS: MERMAID_FORBIDDEN_TAGS,
@@ -684,7 +686,8 @@ export function renderMermaidDiagram(
     const mermaid = await loadMermaid();
     const baseConfig = getMermaidThemeConfig(theme, options);
     mermaid.initialize({ ...baseConfig, securityLevel: "strict", htmlLabels: false });
-    const result = await mermaid.render(renderId, chart);
+    const sanitizedChart = sanitizeMermaidChart(chart);
+    const result = await mermaid.render(renderId, sanitizedChart);
     return normalizeMermaidSvgIntrinsicSize(sanitizeMermaidSvg(result.svg));
   });
   renderChain = task.then(

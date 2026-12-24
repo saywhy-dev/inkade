@@ -5,7 +5,11 @@ import {
   withWorkspaceOverlaySearch,
   type WorkspaceOverlaySearchParams,
 } from "../features/shell/route-search.ts";
-import { isValidOrAliasedSettingsSection, resolveSettingsSection } from "../pages/settings/types.ts";
+import {
+  isValidOrAliasedSettingsSection,
+  resolveLegacySettingsSectionTarget,
+  resolveSettingsSection,
+} from "../pages/settings/types.ts";
 import { lazyRouteNamed } from "./lazy-route-named.ts";
 import { rootRoute } from "./root-route.tsx";
 import { LazySettingsPage, withRoutePreload } from "./route-views.tsx";
@@ -63,6 +67,18 @@ const settingsSectionRoute = createRoute({
   component: withRoutePreload(
     function SettingsSectionRouteComponent() {
       const { section } = settingsSectionRoute.useParams();
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const legacyTarget = resolveLegacySettingsSectionTarget(section, hash);
+      if (legacyTarget) {
+        return (
+          <Navigate
+            params={{ section: legacyTarget }}
+            replace
+            search={(prev) => prev}
+            to="/settings/$section"
+          />
+        );
+      }
       if (!isValidOrAliasedSettingsSection(section)) {
         return <LazySettingsPage section={section} />;
       }

@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, asTaskId } from "@inkade/core";
 import { buildStandaloneDocumentHtml, renderExportMarkdownToHtml } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
@@ -415,5 +415,62 @@ describe("PresentationModal & speaker notes isolation", () => {
     expect(scrollCalls).toEqual([[0, 240]]);
     expect(harness.document.activeElement).toBe(triggerBtn);
     triggerBtn.remove();
+  });
+
+  it("renders resolved ```inkade-task``` embeds when resolveTask is provided and keeps missing fallback otherwise (F-P2-03)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const markdown = [
+      "# Sprint Demo",
+      "",
+      "```inkade-task",
+      "title: Live Task",
+      "id: tsk_pres_1",
+      "```",
+    ].join("\n");
+
+    const resolvedHandle = await renderWithApp(
+      <PresentationStage
+        active
+        markdown={markdown}
+        onRequestClose={() => {}}
+        resolveTask={(id) =>
+          id === "tsk_pres_1"
+            ? {
+                id: asTaskId("tsk_pres_1"),
+                taskKey: "INK-9",
+                title: "Live Task Inline",
+                priority: "p1",
+                statusName: "Doing",
+                statusCategory: "started",
+                completed: false,
+              }
+            : null
+        }
+        title="Sprint Demo"
+      />,
+      { container: harness.container },
+    );
+    try {
+      expect(harness.container.textContent).toContain("Live Task Inline");
+      expect(harness.container.textContent).toContain("INK-9");
+      expect(harness.container.textContent).not.toContain("Task not found or unavailable");
+    } finally {
+      await resolvedHandle.unmount();
+    }
+
+    const fallbackHandle = await renderWithApp(
+      <PresentationStage
+        active
+        markdown={markdown}
+        onRequestClose={() => {}}
+        title="Sprint Demo"
+      />,
+      { container: harness.container },
+    );
+    try {
+      expect(fallbackHandle.container.textContent).toContain("Task not found or no access");
+    } finally {
+      await fallbackHandle.unmount();
+    }
   });
 });

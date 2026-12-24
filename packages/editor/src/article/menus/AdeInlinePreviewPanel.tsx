@@ -13,6 +13,7 @@ import {
   resolveEditorError,
   TechnicalErrorDetails,
 } from "../../core/UserFacingErrorNotice.tsx";
+import { sanitizeMarkdownRawHtml } from "../../core/html-sanitize.ts";
 import {
   applyInlineRewriteSingleTransaction,
   revertInlineRewriteTransaction,
@@ -472,6 +473,31 @@ function ConflictRewriteNotice({
   );
 }
 
+function insertMarkdownPreviewBelow(
+  editor: Editor,
+  selectionRange: { readonly from: number; readonly to: number },
+  previewText: string,
+  onClose: () => void,
+): void {
+  const maxPos = editor.state.doc.content.size;
+  const clampedTo = Math.min(Math.max(0, selectionRange.to), maxPos);
+  let insertPos = clampedTo;
+  try {
+    const $to = editor.state.doc.resolve(clampedTo);
+    insertPos = $to.depth >= 1 ? Math.min($to.after(1), maxPos) : clampedTo;
+  } catch {
+    insertPos = clampedTo;
+  }
+  editor
+    .chain()
+    .focus()
+    .insertContentAt(insertPos, sanitizeMarkdownRawHtml(`\n\n${previewText}`), {
+      contentType: "markdown",
+    })
+    .run();
+  onClose();
+}
+
 export function AdeInlineResultBody({
   editor,
   selectionRange,
@@ -626,21 +652,7 @@ export function AdeInlineResultBody({
   const previewText = requestState.preview;
 
   const insertPreviewBelow = (): void => {
-    const maxPos = editor.state.doc.content.size;
-    const clampedTo = Math.min(Math.max(0, selectionRange.to), maxPos);
-    let insertPos = clampedTo;
-    try {
-      const $to = editor.state.doc.resolve(clampedTo);
-      insertPos = $to.depth >= 1 ? Math.min($to.after(1), maxPos) : clampedTo;
-    } catch {
-      insertPos = clampedTo;
-    }
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(insertPos, `\n\n${previewText}`, { contentType: "markdown" })
-      .run();
-    onClose();
+    insertMarkdownPreviewBelow(editor, selectionRange, previewText, onClose);
   };
 
   const acceptReplacePreview = (): void => {

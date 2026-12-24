@@ -57,6 +57,9 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     await page.keyboard.press("Enter");
     const articlePm = page.locator(".ProseMirror").first();
     await expect(articlePm).toBeFocused();
+    await articlePm.evaluate((el) => {
+      (el as HTMLElement & { __inkadeDraftPmToken?: string }).__inkadeDraftPmToken = "stable-pm-node";
+    });
     await page.keyboard.insertText(articleBody);
     await expect(page.getByTestId("new-doc-starter-strip")).toHaveCount(0);
 
@@ -65,6 +68,11 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
     expect(articleId).toMatch(/^doc_/);
     seeder.trackDocument(articleId);
     await expect(articlePm).toContainText(articleBody);
+    const samePmNode = await page
+      .locator(".ProseMirror")
+      .first()
+      .evaluate((el) => (el as HTMLElement & { __inkadeDraftPmToken?: string }).__inkadeDraftPmToken === "stable-pm-node");
+    expect(samePmNode).toBe(true);
 
     // Reload confirms title & body persisted on server
     await expect

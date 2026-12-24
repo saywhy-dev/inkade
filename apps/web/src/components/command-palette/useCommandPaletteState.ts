@@ -132,7 +132,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   });
 
   return {
-    t, navigate, pathname, query, setQuery, clearQueryAndFilters, searchMode, setSearchMode, semanticFallbackError,
+    t, navigate, pathname, query, setQuery, clearQueryAndFilters, isCommandMode, searchMode, setSearchMode, semanticFallbackError,
     lockedSpace, lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter, availableQuickTags,
     todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, activeProjects, parsedLive, detectedClipUrl,
     defaultArticleSpace, searchQuery, ...mutations, handleExportZip, docById, waitingBindings, filteredRecentDocs,

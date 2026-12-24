@@ -238,7 +238,7 @@ function InvitePreviewCard(props: InvitePreviewCardProps): React.ReactElement {
               <span>{t("invite.expiresLabel")}</span>
             </span>
             <span className="tabular-nums text-foreground">
-              {formatTimestamp(preview.expiresAt, { variant: "short" })}
+              {formatTimestamp(preview.expiresAt, { variant: "local-full" })}
             </span>
           </div>
           {props.isSignedIn && props.signedInLabel ? (

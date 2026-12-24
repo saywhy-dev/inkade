@@ -1,7 +1,10 @@
 import type { EntityCommentId, OutlineNodeId } from "@inkade/core";
 import { useCallback, useEffect, useState } from "react";
 import { useUserPreferences } from "../shell/preferences-store.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import {
+  openRightRailWithMutualExclusion,
+  useWorkspaceShellStore,
+} from "../shell/workspace-shell-store.ts";
 import type { DailyOutlineViewProps, DailyViewMode } from "./types.ts";
 
 interface ScopedState<T> {
@@ -59,9 +62,13 @@ export function useDailyPreferencesAndUi({
       const shellStore = useWorkspaceShellStore.getState();
       const next = typeof updater === "function" ? updater(shellStore.activeRightRail === "focus") : updater;
       updatePreferences({ daily: { focusRailOpen: next } });
-      shellStore.setActiveRightRail(
-        next ? "focus" : shellStore.activeRightRail === "focus" ? null : shellStore.activeRightRail,
-      );
+      if (next) {
+        openRightRailWithMutualExclusion("focus");
+      } else {
+        shellStore.setActiveRightRail(
+          shellStore.activeRightRail === "focus" ? null : shellStore.activeRightRail,
+        );
+      }
     },
     [updatePreferences],
   );

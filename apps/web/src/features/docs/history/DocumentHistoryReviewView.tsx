@@ -16,6 +16,7 @@ import {
 import { ChevronDownIcon, ClockIcon, GitDiffIcon, ListTreeIcon, LockIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hasActiveOverlayInDom, isImeEvent } from "../../../lib/shortcuts.ts";
 import { HistoryReviewCanvasBody } from "./HistoryReviewCanvasBody.tsx";
 import { useHistoryReviewMutations } from "./useHistoryReviewMutations.ts";
 import { useHistoryReviewState } from "./useHistoryReviewState.ts";
@@ -57,6 +58,26 @@ export function DocumentHistoryReviewView({
   );
   const [timelineDrawerOpen, setTimelineDrawerOpen] = useState(false);
   const [sectionsDrawerOpen, setSectionsDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        isImeEvent(event) ||
+        pendingHistoricalApply !== null ||
+        hasActiveOverlayInDom()
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, pendingHistoricalApply]);
 
   useEffect(() => {
     const syncViewport = (): void => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { installEditorDomEnv } from "../test-utils/dom-env.ts";
+import { sanitizeMermaidChart } from "./html-sanitize.ts";
 import {
   buildMermaidCacheKey,
   fitMountedMermaidSvgViewBox,
@@ -55,6 +56,16 @@ describe("sanitizeMermaidSvg", () => {
 
     // Fails closed when no DOM window is present
     expect(sanitizeMermaidSvg(dirtySvg)).toBe("");
+  });
+
+  test("sanitizes untrusted Mermaid chart DSL before invoking mermaid.render (F-P2-04)", () => {
+    const dirtyChart =
+      'flowchart LR\n  X["<img src=x onerror=window.__xss=8>"] --> Y\n  click X "javascript:alert(1)"\n  Z["<b>Safe</b><br/>Line 2"]';
+    const cleaned = sanitizeMermaidChart(dirtyChart);
+    expect(cleaned).not.toContain("onerror");
+    expect(cleaned).not.toContain("javascript:");
+    expect(cleaned).not.toContain("<img");
+    expect(cleaned).toContain("<b>Safe</b><br />Line 2");
   });
 });
 

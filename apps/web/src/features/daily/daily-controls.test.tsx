@@ -36,6 +36,7 @@ import {
   makeTestProject,
   makeTestSpace,
   makeTestTask,
+  WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
@@ -1190,6 +1191,125 @@ describe("useThreadBindingControlMutations", () => {
       }
     } finally {
       clearRouteContextSnapshots();
+      await queryClient.cancelQueries();
+      if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
+      else Reflect.deleteProperty(globalThis, "scrollTo");
+    }
+  });
+
+  it("loads outline_node bindings in DailyWorkspace and filters to current day's nodes (F-P2-01)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevScrollToDescriptor = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    const space = makeTestSpace({ id: asSpaceId("spc_daily_bnd"), name: "Daily" });
+    const node = makeTestNode({
+      id: asOutlineNodeId("nod_daily_bnd_1"),
+      documentId: asDocumentId("doc_daily_bnd_1"),
+      contentMarkdown: "Investigate Daily Binding",
+    });
+    const dailyDoc = makeTestDoc({
+      id: asDocumentId("doc_daily_bnd_1"),
+      spaceId: space.id,
+      kind: "outline",
+      dailyDate: "2026-12-12",
+    });
+    const bindingQueries: string[] = [];
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      let payload: unknown = [];
+      if (url.includes("/whoami")) {
+        payload = { principalId: "usr_daily_bnd", workspaceId: "ws_default", scope: { permission: "admin", spaceIds: "*" } };
+      } else if (url.includes("/api/v1/documents/daily/")) {
+        payload = { document: dailyDoc, nodes: [node], created: false };
+      } else if (url.includes("/api/v1/spaces")) payload = { spaces: [space] };
+      else if (url.includes("/api/v1/projects")) payload = { projects: [] };
+      else if (url.includes("/api/v1/tasks")) payload = { tasks: [], total: 0, hasMore: false };
+      else if (url.includes("/api/v1/workspaces/summary")) payload = { docCount: 1, taskCount: 0, inboxCount: 0 };
+      else if (url.includes("/api/v1/templates")) payload = { templates: [] };
+      else if (url.includes("/api/v1/workflow-states")) payload = { states: [] };
+      else if (url.includes("/api/v1/briefings/runs")) payload = { runs: [] };
+      else if (url.includes("/thread-bindings")) {
+        bindingQueries.push(url);
+        if (url.includes("targetType=outline_node")) {
+          payload = {
+            bindings: [
+              {
+                id: "thr_daily_node_match",
+                workspaceId: "ws_default",
+                target: { entityType: "outline_node", entityId: node.id },
+                adeKind: "codex",
+                externalThreadId: "ext_daily_node_match",
+                title: "Daily Node Chip",
+                status: "running",
+                workspacePath: null,
+                deepLinkUrl: null,
+                anchor: null,
+                lastSummary: null,
+                lastSyncedAt: WEB_TEST_ISO,
+                unreadResult: false,
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+              {
+                id: "thr_daily_node_other",
+                workspaceId: "ws_default",
+                target: { entityType: "outline_node", entityId: "nod_other_doc" },
+                adeKind: "claude_code",
+                externalThreadId: "ext_daily_node_other",
+                title: "Foreign Node Chip",
+                status: "waiting_input",
+                workspacePath: null,
+                deepLinkUrl: null,
+                anchor: null,
+                lastSummary: null,
+                lastSyncedAt: WEB_TEST_ISO,
+                unreadResult: false,
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+            ],
+          };
+        } else {
+          payload = { bindings: [] };
+        }
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const dailyRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/daily/$date",
+      component: () => <DailyOutlineView date="2026-12-12" />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([dailyRoute]),
+      history: createMemoryHistory({ initialEntries: ["/daily/2026-12-12"] }),
+    });
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      const chips = await waitForCondition(
+        () => {
+          const found = harness!.container.querySelectorAll<HTMLElement>('[data-slot="ade-thread-chip"]');
+          return found.length > 0 ? found : null;
+        },
+        { label: "daily outline node binding chip rendered" },
+      );
+      expect(bindingQueries.some((u) => u.includes("targetType=document"))).toBe(true);
+      expect(bindingQueries.some((u) => u.includes("targetType=outline_node"))).toBe(true);
+      expect(chips.length).toBe(1);
+      expect(chips[0]?.getAttribute("data-ade-kind")).toBe("codex");
+      expect(harness.container.querySelector('[data-ade-kind="claude_code"]')).toBeNull();
+    } finally {
+      await handle.unmount();
       await queryClient.cancelQueries();
       if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
       else Reflect.deleteProperty(globalThis, "scrollTo");

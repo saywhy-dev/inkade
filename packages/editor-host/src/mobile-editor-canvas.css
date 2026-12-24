@@ -736,7 +736,7 @@ html.dark [data-paper="sepia"] {
 .inkade-prose mark:not(.inkade-search-match, .inkade-search-match-active),
 .inkade-highlight,
 .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id]):not(.inkade-search-match, .inkade-search-match-active) {
-  padding-inline: 0.25em;
+  padding-inline: 0;
   padding-block: 0.06em;
   border: none;
   border-bottom: none;

@@ -10,6 +10,7 @@ import {
   DEFAULT_WORKSPACE_SECTION,
   isPersonalSettingsSection,
   isValidOrAliasedSettingsSection,
+  resolveLegacySettingsSectionTarget,
   resolveSettingsSection,
   SETTINGS_SCOPE_LABEL_KEYS,
   type SettingsSectionId,
@@ -66,9 +67,7 @@ export function resolveLegacyMirrorRedirect(
   rawSection: string | undefined,
 ): SettingsSectionId | null {
   if (typeof window === "undefined") return null;
-  if ((rawSection ?? "").trim().toLowerCase() !== "backup") return null;
-  const hash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
-  return hash === "mirror" ? "sync" : null;
+  return resolveLegacySettingsSectionTarget(rawSection, window.location.hash);
 }
 
 function UnknownSettingsSectionNotice({

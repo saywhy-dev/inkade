@@ -2,6 +2,7 @@ import type { AdeThreadBinding, DocumentId } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useMemo } from "react";
+import { sanitizeMarkdownRawHtml } from "../../core/html-sanitize.ts";
 import type { MentionDocumentCandidate } from "../types.ts";
 import type { ArticleMarkdownEmitter, useArticleEditorSync } from "./use-article-editor-sync.ts";
 
@@ -54,7 +55,10 @@ export function useArticleEditorActions({
         setSourceDraft(sync.flushMarkdown());
       } else if (nextMode === "rich" && editor) {
         lastEmittedMarkdownRef.current = sourceDraft;
-        editor.commands.setContent(sourceDraft, { contentType: "markdown", emitUpdate: false });
+        editor.commands.setContent(sanitizeMarkdownRawHtml(sourceDraft), {
+          contentType: "markdown",
+          emitUpdate: false,
+        });
       }
       setMode(nextMode);
     },

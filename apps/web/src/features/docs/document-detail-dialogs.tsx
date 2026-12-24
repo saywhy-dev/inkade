@@ -6,8 +6,8 @@ import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
-import { PresentationModal } from "./PresentationModal.tsx";
-import { EMPTY_BINDINGS } from "./types.ts";
+import { filterBindingsForDocument } from "./document-marginalia-bridge.ts";
+import { PresentationModal, type PresentationModalProps } from "./PresentationModal.tsx";
 import { PUBLIC_SITE_SOURCE_TYPES } from "@inkade/core";
 
 export interface DetailClientCallbacks {
@@ -21,8 +21,9 @@ export function renderDetailDialogs(params: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: NonNullable<DocumentDetailState["doc"]>;
   readonly supportsDirectMarkdown: boolean;
+  readonly resolveTask?: PresentationModalProps["resolveTask"];
 }): React.ReactElement {
-  const { state, doc, supportsDirectMarkdown, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = params;
+  const { state, doc, supportsDirectMarkdown, resolveTask, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = params;
   const { navigation, draft, stage, review, dialogs } = state;
   const internalUrl = buildAbsoluteAppUrl(`/docs/${encodeURIComponent(doc.id)}`);
   return (
@@ -73,7 +74,7 @@ export function renderDetailDialogs(params: DetailClientCallbacks & {
         title={state.t("document.deleteHighlightConfirmTitle")}
       />
       {supportsDirectMarkdown && (
-        <PresentationModal bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} markdown={stage.editing ? draft.markdown || doc.contentMarkdown : doc.contentMarkdown} onIssueArtifactTicket={onIssueArtifactTicket} onOpenChange={dialogs.setPresentationOpen} onOpenDocument={(targetId) => { dialogs.setPresentationOpen(false); navigation.openDocument(targetId); }} onOpenSecuritySettings={onOpenSecuritySettings} onOpenWikilink={(targetSlugOrTitle, event) => { dialogs.setPresentationOpen(false); stage.handleOpenWikilink(targetSlugOrTitle, event); }} onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment} open={dialogs.presentationOpen} spaces={state.spaces} theme={stage.effectiveTheme} title={doc.title} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs} />
+        <PresentationModal bindings={filterBindingsForDocument(review.bindingsQuery, doc.id)} markdown={stage.editing ? draft.markdown || doc.contentMarkdown : doc.contentMarkdown} onIssueArtifactTicket={onIssueArtifactTicket} onOpenChange={dialogs.setPresentationOpen} onOpenDocument={(targetId) => { dialogs.setPresentationOpen(false); navigation.openDocument(targetId); }} onOpenSecuritySettings={onOpenSecuritySettings} onOpenWikilink={(targetSlugOrTitle, event) => { dialogs.setPresentationOpen(false); stage.handleOpenWikilink(targetSlugOrTitle, event); }} onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment} open={dialogs.presentationOpen} resolveTask={resolveTask} spaces={state.spaces} theme={stage.effectiveTheme} title={doc.title} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs} />
       )}
     </>
   );

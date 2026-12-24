@@ -247,6 +247,10 @@ export function isNavigationExcludedPath(pathname: string, scopePrefix: string):
     stripped.startsWith("/mcp/") ||
     stripped === "/sandbox" ||
     stripped.startsWith("/sandbox/") ||
+    stripped === "/share" ||
+    stripped.startsWith("/share/") ||
+    stripped === "/site" ||
+    stripped.startsWith("/site/") ||
     NAV_FEED_PATH_RE.test(stripped)
   );
 }

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import postcss from "postcss";
 import {
   asDocumentId,
   asOutlineNodeId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  type AdeThreadBinding,
   type BatchOutlineNodesResult,
   type OutlineBatchOperation,
   type OutlineNode,
@@ -953,6 +958,83 @@ describe("Outline editor regression guards", () => {
       initInkadeI18n("en-US");
       act(() => {
         root.unmount();
+      });
+    }
+  });
+
+  it("declares white-space: pre-wrap on .inkade-pm-outliner .ProseMirror (F-P2-05)", async () => {
+    const cssText = await Bun.file(new URL("./outline-editor.css", import.meta.url)).text();
+    const rootAst = postcss.parse(cssText);
+    let found = false;
+    rootAst.walkRules(".inkade-pm-outliner .ProseMirror", (rule) => {
+      rule.walkDecls("white-space", (decl) => {
+        if (decl.value === "pre-wrap") found = true;
+      });
+    });
+    expect(found).toBe(true);
+  });
+
+  it("renders AdeThreadChip metadata for outline_node bindings (F-P2-01)", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const node = makeOutlineNode({
+      id: "nod_bound_chip_1",
+      contentMarkdown: "Investigate sync drift",
+    });
+    const binding: AdeThreadBinding = {
+      id: asThreadBindingId("thr_outline_chip_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_default"),
+      target: { entityType: "outline_node", entityId: node.id },
+      targetTitle: "Investigate sync drift",
+      anchor: null,
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "ext_outline_chip_1",
+      deepLink: null,
+      title: "Fix node binding",
+      status: "running",
+      unreadResult: false,
+      lastSummary: null,
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      lastSyncedAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      createdByTokenId: null,
+      tokenScopeSummary: null,
+      runningSince: null,
+      parentBindingId: null,
+      progressSteps: [],
+      pendingApproval: null,
+      steeringQueue: [],
+    };
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            bindings={[binding]}
+            documentId={asDocumentId("doc_reg_1")}
+            nodes={[node]}
+            onBatchMutate={() => Promise.resolve()}
+            syncDebounceMs={60_000}
+          />,
+        );
+        await Promise.resolve();
+      });
+      const chip = await waitForCondition(
+        () => container.querySelector<HTMLElement>('[data-slot="ade-thread-chip"]'),
+        { label: "outline node ADE thread chip rendered" },
+      );
+      expect(chip.getAttribute("data-ade-kind")).toBe("codex");
+      expect(chip.getAttribute("data-ade-status")).toBe("running");
+    } finally {
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
       });
     }
   });

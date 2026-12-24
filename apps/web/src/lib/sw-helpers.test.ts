@@ -20,6 +20,7 @@ import { purgeSwAttachmentCache } from "./pwa-update.ts";
 import {
   createSwNamespaceController,
   handleSwAttachmentDownload,
+  isNavigationExcludedPath,
   LAZY_ASSET_PATH_RE,
   type SwGlobalScope,
   type SwMessageEvent,
@@ -408,6 +409,22 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
     expect(LAZY_ASSET_PATH_RE.test("/assets/pdf.worker.min-xyz789.mjs")).toBe(true);
     expect(LAZY_ASSET_PATH_RE.test("/assets/vendor-mermaid-123.js")).toBe(true);
     expect(LAZY_ASSET_PATH_RE.test("/api/v1/attachments/att_1/download")).toBe(false);
+  });
+
+  it("isNavigationExcludedPath excludes /share/* and /site/* SSR routes including basePath prefixes (F-P3-07)", () => {
+    expect(isNavigationExcludedPath("/share", "")).toBe(true);
+    expect(isNavigationExcludedPath("/share/tok_abc", "")).toBe(true);
+    expect(isNavigationExcludedPath("/site", "")).toBe(true);
+    expect(isNavigationExcludedPath("/site/garden", "")).toBe(true);
+    expect(isNavigationExcludedPath("/site/garden/launch-notes", "")).toBe(true);
+    expect(isNavigationExcludedPath("/site/demo/feed.xml", "")).toBe(true);
+    expect(isNavigationExcludedPath("/notes/share/tok_abc", "/notes")).toBe(true);
+    expect(isNavigationExcludedPath("/notes/site/demo/doc", "/notes")).toBe(true);
+    expect(isNavigationExcludedPath("/api/v1/documents", "")).toBe(true);
+    expect(isNavigationExcludedPath("/mcp", "")).toBe(true);
+    expect(isNavigationExcludedPath("/sandbox/art_1", "")).toBe(true);
+    expect(isNavigationExcludedPath("/docs/doc_123", "")).toBe(false);
+    expect(isNavigationExcludedPath("/", "")).toBe(false);
   });
 
   it("[P1-4] purgeNamespaceBucket rejects on caches.delete errors and purgeSwAttachmentCache fails-loud in strict mode", async () => {

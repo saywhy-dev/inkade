@@ -1,6 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Extension } from "@tiptap/react";
+import { sanitizeExternalHtml, sanitizeMarkdownRawHtml } from "../html-sanitize.ts";
 import { normalizeExternalUrl } from "../url-utils.ts";
 
 const SMART_PASTE_PLUGIN_KEY = new PluginKey("inkadeSmartPaste");
@@ -105,6 +106,9 @@ export function createInkadeSmartPasteExtension(config?: {
         new Plugin({
           key: SMART_PASTE_PLUGIN_KEY,
           props: {
+            transformPastedHTML(html) {
+              return sanitizeExternalHtml(html);
+            },
             handlePaste(view, event) {
               const opts = config?.getOptions?.();
               if (!view.editable || opts?.readOnly || !editor.markdown) {
@@ -177,9 +181,12 @@ export function createInkadeSmartPasteExtension(config?: {
 
               const normalized = plain.replace(/\r\n?/g, "\n");
               try {
-                const inserted = editor.commands.insertContent(normalized, {
-                  contentType: "markdown",
-                });
+                const inserted = editor.commands.insertContent(
+                  sanitizeMarkdownRawHtml(normalized),
+                  {
+                    contentType: "markdown",
+                  },
+                );
                 if (inserted) {
                   event.preventDefault();
                   return true;

@@ -184,6 +184,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     ctrl.measureMaxWidthClass,
                   )}
                   data-font={readerFont}
+                  data-large-doc={ctrl.isLargeDoc ? "true" : undefined}
                   data-measure={readerMeasure}
                   data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
                   data-size={fontSize}

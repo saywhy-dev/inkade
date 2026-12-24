@@ -82,6 +82,7 @@ import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_COMMENTS } from "./
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
 import { useDocumentAnnotationProviderValue } from "./useDocumentAnnotationProviderValue.ts";
 import { hasInkadeViewFence } from "./useDocumentSecondaryQueries.ts";
+import { useDocumentTaskEmbedHandlers } from "./useDocumentTaskEmbedHandlers.ts";
 
 const REPLICA_PRIME_TIMEOUT_MS = 150;
 
@@ -120,7 +121,7 @@ function buildDetailCanvasHeader(params: {
 }
 
 function DetailScrollCanvas({
-  state, doc, supportsDirectMarkdown, marginRailNode, canvasHeader,
+  state, doc, taskEmbed, supportsDirectMarkdown, marginRailNode, canvasHeader,
   hoveredCommentId, linkedTasksByCommentId, setHoveredCommentId, setReaderAnchorPositions,
   onMarginRailFitChange, marginRailActive, canShowMarginRail, shouldSubmitReplyOnKeyDown,
   onIssueArtifactTicket, onOpenSecuritySettings, onQueryInkadeView, onSubmitArtifactComment,
@@ -130,6 +131,7 @@ function DetailScrollCanvas({
 }: DetailClientCallbacks & {
   readonly state: DocumentDetailState;
   readonly doc: DocumentRecord;
+  readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
   readonly supportsDirectMarkdown: boolean;
   readonly marginRailNode: React.ReactElement | undefined;
   readonly canvasHeader: React.ReactElement;
@@ -208,6 +210,7 @@ function DetailScrollCanvas({
               onSubmitArtifactComment={onSubmitArtifactComment}
               shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
               state={state}
+              taskEmbed={taskEmbed}
             />
             {Boolean(state.documentId) && !stage.pdfAsset && (
               <EmbeddedDocumentBacklinks
@@ -329,6 +332,7 @@ function DocumentDetailBodyContent({
     [sendMessageKey],
   );
   const linkedTasksByCommentId = useLinkedTasksByCommentId(doc, Boolean(state.documentId && !stage.pdfAsset), t("common.untitled"));
+  const taskEmbed = useDocumentTaskEmbedHandlers(state, doc);
   const sharedComments = review.activeComments ?? EMPTY_COMMENTS;
   const sharedBindings = useMemo(
     () => filterBindingsForDocument(review.bindingsQuery, doc.id),
@@ -391,7 +395,7 @@ function DocumentDetailBodyContent({
           reviewRequest={historyReviewRequest}
         />
         {renderDetailDialogs({
-          state, doc, supportsDirectMarkdown,
+          state, doc, supportsDirectMarkdown, resolveTask: taskEmbed.resolveTask,
           onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings,
         })}
       </div>
@@ -423,12 +427,14 @@ function DocumentDetailBodyContent({
           shouldSubmitReplyOnKeyDown={shouldSubmitReplyOnKeyDown}
           state={state}
           supportsDirectMarkdown={supportsDirectMarkdown}
+          taskEmbed={taskEmbed}
         />
       </div>
       {renderDetailDialogs({
         state,
         doc,
         supportsDirectMarkdown,
+        resolveTask: taskEmbed.resolveTask,
         onQueryInkadeView,
         onIssueArtifactTicket,
         onSubmitArtifactComment,

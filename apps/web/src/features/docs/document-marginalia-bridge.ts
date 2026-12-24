@@ -45,6 +45,25 @@ export function filterBindingsForDocument(
   );
 }
 
+/** Filters bindings for an outline editor: document bindings for this doc plus outline_node bindings belonging to its active nodes. */
+export function filterBindingsForDocumentOutline(
+  bindingsQuery: {
+    readonly data?: readonly AdeThreadBinding[] | undefined;
+    readonly isPlaceholderData?: boolean | undefined;
+  },
+  documentId: DocumentId,
+  outlineNodeIds: ReadonlySet<string>,
+): readonly AdeThreadBinding[] {
+  if (bindingsQuery.isPlaceholderData) return EMPTY_BINDINGS;
+  const items = bindingsQuery.data;
+  if (!items || items.length === 0) return EMPTY_BINDINGS;
+  return items.filter(
+    (b) =>
+      (b.target.entityType === CORE_ENTITY_TYPES.byKey.Document && b.target.entityId === documentId) ||
+      (b.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && outlineNodeIds.has(b.target.entityId)),
+  );
+}
+
 export function buildSharedCommentContext(
   state: DocumentDetailState,
   doc: DocumentRecord,

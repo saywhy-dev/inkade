@@ -251,10 +251,69 @@ export function useDocumentSecondaryQueries({
   const spaces = spacesProp ?? spacesQuery.data ?? EMPTY_SPACES;
   const workspaceDocs = workspaceDocsProp ?? allDocsQuery.data ?? EMPTY_DOCS;
 
-  const targetFilter = documentId ? { targetType: "document" as const, targetId: documentId } : {};
-  const commentsFilter = documentId ? { targetType: "document" as const, targetId: documentId, limit: 200 } : {};
+  const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
+    documentId,
+    doc,
+    isReadOnly,
+    shareOpen,
+    revisionsEnabled: Boolean(revisionsEnabled || doc?.unreadAgentUpdate),
+    pendingCreate,
+  });
+
+  const isOutlineDoc = doc?.kind === DOCUMENT_KINDS.byKey.Outline;
+  const targetFilter = documentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: documentId } : {};
+  const commentsFilter = documentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: documentId, limit: 200 } : {};
   const targetEnabled = Boolean(documentId) && !pendingCreate;
-  const bindingsQuery = useWorkspaceThreadBindings(targetFilter, { enabled: targetEnabled });
+  const docBindingsQuery = useWorkspaceThreadBindings(targetFilter, { enabled: targetEnabled });
+  const outlineBindingsQuery = useWorkspaceThreadBindings(
+    { targetType: CORE_ENTITY_TYPES.byKey.OutlineNode },
+    { enabled: targetEnabled && isOutlineDoc },
+  );
+  const bindingsQuery = useMemo(() => {
+    if (!isOutlineDoc) return docBindingsQuery;
+    const nodeIds = new Set(
+      (outlineAndRevisions.primaryOutlineNodesQuery.data ?? [])
+        .filter((node) => node.deletedAt === null)
+        .map((node) => String(node.id)),
+    );
+    const hasDocData = !docBindingsQuery.isPlaceholderData && docBindingsQuery.data !== undefined;
+    const hasOutlineData = !outlineBindingsQuery.isPlaceholderData && outlineBindingsQuery.data !== undefined;
+    if (!hasDocData && !hasOutlineData) {
+      return docBindingsQuery;
+    }
+    const merged: NonNullable<typeof docBindingsQuery.data>[number][] = [];
+    const seenIds = new Set<string>();
+    if (hasDocData && docBindingsQuery.data) {
+      for (const b of docBindingsQuery.data) {
+        if (b.target.entityType === CORE_ENTITY_TYPES.byKey.Document && b.target.entityId === documentId && !seenIds.has(b.id)) {
+          seenIds.add(b.id);
+          merged.push(b);
+        }
+      }
+    }
+    if (hasOutlineData && outlineBindingsQuery.data) {
+      for (const b of outlineBindingsQuery.data) {
+        if (b.target.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode && nodeIds.has(b.target.entityId) && !seenIds.has(b.id)) {
+          seenIds.add(b.id);
+          merged.push(b);
+        }
+      }
+    }
+    return {
+      ...docBindingsQuery,
+      data: merged,
+      isPending: docBindingsQuery.isPending && outlineBindingsQuery.isPending,
+      isFetching: docBindingsQuery.isFetching || outlineBindingsQuery.isFetching,
+      isError: docBindingsQuery.isError && outlineBindingsQuery.isError,
+      error: docBindingsQuery.error ?? outlineBindingsQuery.error,
+    };
+  }, [
+    docBindingsQuery,
+    documentId,
+    isOutlineDoc,
+    outlineAndRevisions.primaryOutlineNodesQuery.data,
+    outlineBindingsQuery,
+  ]);
   const commentsQuery = useInkadeEntityComments(commentsFilter, { enabled: targetEnabled });
 
   const { activeComments, repliesByCommentId } = useMemo(
@@ -279,14 +338,6 @@ export function useDocumentSecondaryQueries({
     () => ({ ...allTemplatesQuery, data: (allTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === DOCUMENT_KINDS.byKey.Article) }),
     [allTemplatesQuery],
   );
-  const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
-    documentId,
-    doc,
-    isReadOnly,
-    shareOpen,
-    revisionsEnabled: Boolean(revisionsEnabled || doc?.unreadAgentUpdate),
-    pendingCreate,
-  });
 
   const spaceObj = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;
   const secondaryDocs = doc

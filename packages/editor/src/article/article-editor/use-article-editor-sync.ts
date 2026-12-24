@@ -3,6 +3,7 @@ import { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback } from "usehooks-ts";
+import { sanitizeMarkdownRawHtml } from "../../core/html-sanitize.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
 import type { TriggerMatch } from "../types.ts";
 
@@ -199,9 +200,13 @@ export function useArticleEditorSync({
             const snippet = `[${uploaded.filename}](${uploaded.url})`;
             const chain = editor.chain().focus();
             if (typeof clampedPos === "number") {
-              chain.insertContentAt(clampedPos, snippet, { contentType: "markdown" }).run();
+              chain
+                .insertContentAt(clampedPos, sanitizeMarkdownRawHtml(snippet), {
+                  contentType: "markdown",
+                })
+                .run();
             } else {
-              chain.insertContent(snippet, { contentType: "markdown" }).run();
+              chain.insertContent(sanitizeMarkdownRawHtml(snippet), { contentType: "markdown" }).run();
             }
           }
         } else if (file.type.startsWith("image/")) {
@@ -289,7 +294,7 @@ export function useArticleEditorSync({
       setAiSelectionRange(null);
       setLookupSelectionRange(null);
       if (editor && !editor.isDestroyed) {
-        editor.commands.setContent(incomingMarkdown, {
+        editor.commands.setContent(sanitizeMarkdownRawHtml(incomingMarkdown), {
           contentType: "markdown",
           emitUpdate: false,
         });
@@ -349,7 +354,7 @@ export function useArticleEditorSync({
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       setSourceDraft(incomingMarkdown);
-      editor.commands.setContent(incomingMarkdown, {
+      editor.commands.setContent(sanitizeMarkdownRawHtml(incomingMarkdown), {
         contentType: "markdown",
         emitUpdate: false,
       });

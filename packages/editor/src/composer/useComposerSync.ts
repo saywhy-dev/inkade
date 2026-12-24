@@ -5,6 +5,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import type React from "react";
 import { useEffect, useImperativeHandle, useRef } from "react";
 import type { BareUrlPastePayload } from "../core/extensions/index.ts";
+import { sanitizeMarkdownRawHtml } from "../core/html-sanitize.ts";
 import { extractMentionedDocIds } from "./DocMentionNode.tsx";
 import type {
   RichMarkdownComposerHandle,
@@ -117,7 +118,10 @@ export function useComposerInstanceSync(params: {
       return;
     }
     lastEmittedRef.current = normalizedProp;
-    editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
+    editor.commands.setContent(sanitizeMarkdownRawHtml(value), {
+      contentType: "markdown",
+      emitUpdate: false,
+    });
     callbacksRef.current.onMentionedDocsChange?.(
       extractMentionedDocIds(editor, callbacksRef.current.workspaceDocs),
     );
@@ -150,7 +154,10 @@ export function useComposerInstanceSync(params: {
           markdown,
           callbacksRef.current.preserveTemplateMustaches,
         );
-        editor.commands.setContent(markdown, { contentType: "markdown", emitUpdate: false });
+        editor.commands.setContent(sanitizeMarkdownRawHtml(markdown), {
+          contentType: "markdown",
+          emitUpdate: false,
+        });
         callbacksRef.current.onMentionedDocsChange?.(
           extractMentionedDocIds(editor, callbacksRef.current.workspaceDocs),
         );

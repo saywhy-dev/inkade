@@ -1,7 +1,8 @@
 import type { DocumentId } from "@inkade/core";
+import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { create } from "zustand";
 import { DEFAULT_SETTINGS_SECTION } from "../../pages/settings/types.ts";
-import { mapInspectorOpenTarget } from "./route-meta.ts";
+import { mapInspectorOpenTarget, type WorkspaceRightRailKind } from "./route-meta.ts";
 import type {
   ResolvedUnsavedBlocker,
   SidePeekAnchor,
@@ -154,6 +155,27 @@ export function allowNextDraftMaterializationNavigation(docId: DocumentId): void
 
 export function consumeDraftMaterializationBypass(nextPathname: string): boolean {
   return useWorkspaceShellStore.getState().consumePendingDraftMaterializePath(nextPathname);
+}
+
+/**
+ * Opens a right rail while enforcing `<1440px` split-pane mutual exclusion across layout,
+ * Daily Focus rail toggles, and command palette shortcuts.
+ */
+export function openRightRailWithMutualExclusion(
+  kind: WorkspaceRightRailKind,
+  options?: { readonly isAtLeast1440?: boolean | undefined },
+): void {
+  const tabs = useWorkspaceTabsStore.getState();
+  const isBelow1440 =
+    options?.isAtLeast1440 !== undefined
+      ? !options.isAtLeast1440
+      : typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia(INKADE_MEDIA_QUERIES.min1440).matches === false;
+  if (tabs.splitOpen && isBelow1440) {
+    tabs.closeSplit();
+  }
+  useWorkspaceShellStore.getState().setActiveRightRail(kind);
 }
 
 export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) => ({

@@ -26,6 +26,7 @@ import { makeTestSpace } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import {
   buildCommandNavAction,
+  buildContextualCommandActions,
   buildPersonalPreferenceCommandActions,
 } from "./command-action-builders.tsx";
 import type { CommandPaletteAction } from "./CommandPalette.tsx";
@@ -203,5 +204,47 @@ describe("command palette settings, preferences & language actions", () => {
     } finally {
       await handle.unmount();
     }
+  });
+
+  it("never builds a create-article fallback action when isCommandMode is true for '/' or '/foo' (F-P2-15)", () => {
+    initInkadeI18n("en-US");
+    const t = inkadeI18n.getFixedT("en-US");
+    const navFn = (() => Promise.resolve()) as Parameters<typeof buildContextualCommandActions>[0]["navigate"];
+
+    for (const query of ["/", "/foo"]) {
+      const cmdActions = buildContextualCommandActions({
+        t,
+        navigate: navFn,
+        todoQuickAddText: null,
+        detectedClipUrl: null,
+        isCommandMode: true,
+        parsedLive: parseSuperCommandQuery(query, "2026-12-06"),
+        defaultArticleSpace: makeTestSpace({ id: asSpaceId("spc_default"), name: "Default" }),
+        todayDate: "2026-12-06",
+        searchIsFetching: false,
+        filteredSearchHitsCount: 0,
+        filteredRecentDocsCount: 0,
+        onCreateTodo: () => {},
+        onCreateArticle: () => {},
+      });
+      expect(cmdActions.some((a) => a.id.startsWith("create-article:"))).toBe(false);
+    }
+
+    const normalActions = buildContextualCommandActions({
+      t,
+      navigate: navFn,
+      todoQuickAddText: null,
+      detectedClipUrl: null,
+      isCommandMode: false,
+      parsedLive: parseSuperCommandQuery("My New Note", "2026-12-06"),
+      defaultArticleSpace: makeTestSpace({ id: asSpaceId("spc_default"), name: "Default" }),
+      todayDate: "2026-12-06",
+      searchIsFetching: false,
+      filteredSearchHitsCount: 0,
+      filteredRecentDocsCount: 0,
+      onCreateTodo: () => {},
+      onCreateArticle: () => {},
+    });
+    expect(normalActions.some((a) => a.id === "create-article:My New Note")).toBe(true);
   });
 });

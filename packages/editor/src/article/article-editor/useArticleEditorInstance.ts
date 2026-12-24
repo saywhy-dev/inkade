@@ -4,6 +4,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import { sanitizeMarkdownRawHtml } from "../../core/html-sanitize.ts";
 import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
@@ -20,6 +21,12 @@ import {
   subscribeArticleEditorSelection,
 } from "./article-selection-state.ts";
 import type { ArticleMarkdownEmitter } from "./use-article-editor-sync.ts";
+
+export const LARGE_ARTICLE_DOC_CHAR_THRESHOLD = 20_000;
+
+export function isLargeArticleDocument(charCount: number): boolean {
+  return charCount > LARGE_ARTICLE_DOC_CHAR_THRESHOLD;
+}
 
 export interface LatestArticleEditorPropsSnapshot {
   onChangeMarkdown: ((markdown: string) => void) | undefined;
@@ -65,6 +72,7 @@ export interface UseArticleEditorInstanceOptions {
   readonly setShowToolbar: (next: boolean | ((prev: boolean) => boolean)) => void;
   readonly setAiSelectionRange: (next: AdeInlineActionSelection | null) => void;
   readonly setLookupSelectionRange: (next: AdeInlineActionSelection | null) => void;
+  readonly onLargeDocChange?: ((isLarge: boolean) => void) | undefined;
   readonly onSwitchMode: (nextMode: "rich" | "source") => void;
   readonly flushMarkdownRef: React.RefObject<() => string>;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
@@ -99,6 +107,7 @@ export function useArticleEditorInstance({
   setShowToolbar,
   setAiSelectionRange,
   setLookupSelectionRange,
+  onLargeDocChange,
   onSwitchMode,
   flushMarkdownRef,
   onChangeMarkdown,
@@ -149,6 +158,7 @@ export function useArticleEditorInstance({
   });
 
   const onChangeMarkdownRef = useRef(onChangeMarkdown);
+  const onLargeDocChangeRef = useRef(onLargeDocChange);
   const editorRef = useRef<Editor | null>(null);
   const imeSuppressionRef = useRef<{
     suppressed: boolean;
@@ -158,6 +168,7 @@ export function useArticleEditorInstance({
 
   useEffect(() => {
     onChangeMarkdownRef.current = onChangeMarkdown;
+    onLargeDocChangeRef.current = onLargeDocChange;
   });
 
   const openAiMenuAtSelection = useCallback((activeEditor: Editor): void => {
@@ -197,7 +208,7 @@ export function useArticleEditorInstance({
         }),
         InkadeSearchReplaceExtension,
       ],
-      content: incomingMarkdown,
+      content: sanitizeMarkdownRawHtml(incomingMarkdown),
       contentType: "markdown" as const,
       onBeforeCreate({ editor: activeEditor }) {
         editorRef.current = activeEditor;
@@ -283,6 +294,7 @@ export function useArticleEditorInstance({
       onUpdate({ editor: activeEditor, transaction }) {
         syncTriggerFromEditor(activeEditor);
         if (!transaction.docChanged) return;
+        onLargeDocChangeRef.current?.(isLargeArticleDocument(activeEditor.state.doc.content.size));
         latestPropsRef.current.onDirtyChange?.();
         markdownEmitterRef.current?.emitDebounced(activeEditor);
       },

@@ -108,6 +108,7 @@ export function GlobalCommandPalette({
     onNewDocument, onQuickCapture, onExportContextPack,
     onRequestDailySerendipity: handleRequestDailySerendipity,
     todoQuickAddText: state.todoQuickAddText, detectedClipUrl: state.detectedClipUrl,
+    isCommandMode: state.isCommandMode,
     parsedLive: state.parsedLive, defaultArticleSpace: state.defaultArticleSpace,
     activeSpaces: state.activeSpaces, activeProjects: state.activeProjects, waitingBindings: state.waitingBindings, docById: state.docById,
     searchIsFetching: state.searchQuery.isFetching,

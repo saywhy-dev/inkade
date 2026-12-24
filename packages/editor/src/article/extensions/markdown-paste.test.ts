@@ -163,4 +163,32 @@ describe("InkadeMarkdownPasteExtension", () => {
       editor.destroy();
     }
   });
+
+  test("sanitizes pasted plain Markdown raw HTML, javascript images, and rich text/html payloads (F-P2-04)", () => {
+    const editor = createTestEditor("");
+    try {
+      const dangerousMd =
+        '# Title\n\n<img src=x onerror=window.__xss=1>\n\n![bad](javascript:window.__xss=2)\n\n```html\n<img src=x onerror=literal()>\n```';
+      expect(dispatchPaste(editor, { plain: dangerousMd })).toBe(true);
+      const html = editor.getHTML();
+      const jsonText = JSON.stringify(editor.getJSON());
+      expect(html).not.toContain("onerror=window.__xss");
+      expect(html).not.toContain("javascript:");
+      expect(jsonText).not.toContain("javascript:");
+      expect(jsonText).toContain("onerror=literal()");
+
+      let transformed =
+        '<p>Hi</p><img src="x" onerror="window.__xss=3" /><a href="javascript:alert(4)">bad</a><script>alert(5)</script>';
+      editor.view.someProp("transformPastedHTML", (fn) => {
+        transformed = fn(transformed, editor.view);
+        return false;
+      });
+      expect(transformed).toContain("Hi");
+      expect(transformed).not.toContain("onerror");
+      expect(transformed).not.toContain("javascript:");
+      expect(transformed).not.toContain("<script");
+    } finally {
+      editor.destroy();
+    }
+  });
 });

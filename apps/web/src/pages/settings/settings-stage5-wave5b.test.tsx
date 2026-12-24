@@ -74,7 +74,10 @@ describe("Stage 5 Wave 5B settings contracts (S00-S03, S06, S07)", () => {
     mounted = null;
 
     mounted = await renderWithApp(<AppearanceSettings />, { container: harness!.container, client });
-    expect(harness!.container.querySelector('[data-testid="appearance-reading-sample"]')).not.toBeNull();
+    const sample = harness!.container.querySelector('[data-testid="appearance-reading-sample"]');
+    expect(sample).not.toBeNull();
+    expect(sample?.querySelector("h3")).toBeNull();
+    expect(harness!.container.querySelector("h3")).toBeNull();
     expect(harness!.container.querySelector('[data-testid="appearance-reset-defaults-btn"]')).not.toBeNull();
     const customize = harness!.container.querySelector('[data-setting-id="appearance-customize"]');
     expect(customize?.getAttribute("data-open")).toBe("false");

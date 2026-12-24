@@ -15,7 +15,10 @@ import {
 } from "./use-article-editor-sync.ts";
 import { useArticleTriggers } from "./use-article-triggers.ts";
 import { useArticleEditorActions } from "./useArticleEditorActions.ts";
-import { useArticleEditorInstance } from "./useArticleEditorInstance.ts";
+import {
+  isLargeArticleDocument,
+  useArticleEditorInstance,
+} from "./useArticleEditorInstance.ts";
 import { useArticleEditorUiState } from "./useArticleEditorUiState.ts";
 import { resolveArticleMeasureClass, useArticleSurfaceEvents } from "./useArticleSurfaceEvents.ts";
 
@@ -73,6 +76,26 @@ export function useArticleEditorController(
   const [aiSelectionRange, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
   const [lookupSelectionRange, setLookupSelectionRange] =
     useState<AdeInlineActionSelection | null>(null);
+  const [isLargeDoc, setIsLargeDoc] = useState<boolean>(() =>
+    isLargeArticleDocument(incomingMarkdown.length),
+  );
+  const aiMenuActive = aiSelectionRange !== null || lookupSelectionRange !== null;
+  const onAiMenuActiveChangeRef = useRef(rawProps.onAiMenuActiveChange);
+  useEffect(() => {
+    onAiMenuActiveChangeRef.current = rawProps.onAiMenuActiveChange;
+  });
+  useEffect(() => {
+    onAiMenuActiveChangeRef.current?.(aiMenuActive);
+  }, [aiMenuActive]);
+  useEffect(() => () => {
+    onAiMenuActiveChangeRef.current?.(false);
+  }, []);
+  useEffect(() => {
+    setIsLargeDoc((prev) => {
+      const next = isLargeArticleDocument(incomingMarkdown.length);
+      return prev === next ? prev : next;
+    });
+  }, [incomingMarkdown.length]);
   const editorSurfaceRef = useRef<HTMLDivElement | null>(null);
   const sourceTextareaRef = useRef<HTMLTextAreaElement>(null);
   const lastEmittedMarkdownRef = useRef<string>(incomingMarkdown);
@@ -140,6 +163,7 @@ export function useArticleEditorController(
       setShowToolbar: ui.setShowToolbar,
       setAiSelectionRange,
       setLookupSelectionRange,
+      onLargeDocChange: setIsLargeDoc,
       onSwitchMode: (next) => modeSwitchRef.current(next),
       flushMarkdownRef,
       onChangeMarkdown: props.onChangeMarkdown,
@@ -250,6 +274,7 @@ export function useArticleEditorController(
     setAiSelectionRange,
     lookupSelectionRange,
     setLookupSelectionRange,
+    isLargeDoc,
     openLookupAtSelection,
     editorSurfaceRef,
     sourceTextareaRef,

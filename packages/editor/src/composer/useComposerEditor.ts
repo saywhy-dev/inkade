@@ -8,7 +8,8 @@ import { type Editor, type Extensions, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useMemo } from "react";
 import { createInkadeBaseExtensions } from "../core/extensions/create-base-extensions.ts";
-import { normalizeExternalUrl } from "../core/url-utils.ts";
+import { sanitizeMarkdownRawHtml } from "../core/html-sanitize.ts";
+import { normalizeExternalUrl, normalizeImageUrl } from "../core/url-utils.ts";
 import {
   extractMentionedDocIds,
   InkadeDocMentionExtension,
@@ -72,7 +73,7 @@ function buildComposerEditorConfig(params: BuildEditorConfigParams) {
     editable: !readOnly,
     autofocus,
     extensions,
-    content: value,
+    content: sanitizeMarkdownRawHtml(value),
     contentType: "markdown" as const,
     editorProps: {
       attributes: {
@@ -255,7 +256,25 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
         }),
         onOpenWikilink: (target, event) => callbacksRef.current.onOpenWikilink?.(target, event),
         extraExtensions: [
-          ...(isInline ? [] : [Image.configure({ inline: true, allowBase64: true })]),
+          ...(isInline
+            ? []
+            : [
+                Image.extend({
+                  addAttributes() {
+                    return {
+                      ...this.parent?.(),
+                      src: {
+                        default: "",
+                        parseHTML: (el) => normalizeImageUrl(el.getAttribute("src") ?? "") ?? "",
+                        renderHTML: (attrs) => {
+                          const safe = normalizeImageUrl(String(attrs.src ?? ""));
+                          return safe ? { src: safe } : {};
+                        },
+                      },
+                    };
+                  },
+                }).configure({ inline: true, allowBase64: true }),
+              ]),
           InkadeDocMentionExtension.configure({
             onOpenDocument: (targetDocId: DocumentId) =>
               callbacksRef.current.onOpenDocument?.(targetDocId),

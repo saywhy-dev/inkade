@@ -130,6 +130,19 @@ export function isValidOrAliasedSettingsSection(value?: string | null): boolean 
 }
 
 /**
+ * Resolves pre-rebuild hash-qualified legacy section deep links (such as `/settings/backup#mirror`)
+ * before generic alias redirection can drop the hash segment.
+ */
+export function resolveLegacySettingsSectionTarget(
+  rawSection: string | undefined,
+  rawHash?: string,
+): SettingsSectionId | null {
+  if ((rawSection ?? "").trim().toLowerCase() !== "backup") return null;
+  const hash = (rawHash ?? "").trim().replace(/^#/, "").trim().toLowerCase();
+  return hash === "mirror" ? "sync" : null;
+}
+
+/**
  * Resolves a URL section slug into a canonical `SettingsSectionId` with full backward-compatible
  * alias redirection from pre-rebuild routes.
  */
