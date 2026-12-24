@@ -1198,6 +1198,33 @@ describe("SqliteReplicaStore boundary branches", () => {
           "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH 'hidden_canary_token'",
         ),
       ).toBeNull();
+
+      // data_json.visibility = null with SQL column visibility = 'system_hidden' must also be excluded
+      await executor.run(
+        `INSERT INTO local_replica_entities (
+           entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+           sync_seq, version, updated_at, title, kind, visibility, trashed_at, data_json
+         ) VALUES ('document:doc_hidden_null_json', 'document', 'doc_hidden_null_json', ?, 'document', 'doc_hidden_null_json', 24, 1, '2026-12-06T06:00:00.000Z', 'HiddenNullJson', 'article', 'system_hidden', NULL, ?)`,
+        [spcA, JSON.stringify({ id: "doc_hidden_null_json", spaceId: spcA, title: "HiddenNullJson", contentText: "HIDDEN_NULL_JSON_CANARY", visibility: null, tags: [] })],
+      );
+      await executor.run("DELETE FROM local_replica_meta WHERE key = 'fts_tokenizer_version'");
+      await ensureReplicaFtsTokenizerVersion(executor);
+      expect(
+        await executor.get("SELECT doc_id FROM local_replica_fts WHERE doc_id = 'doc_hidden_null_json'"),
+      ).toBeNull();
+
+      // When !hasDocs && hasFts, orphan FTS rows are cleared and tokenizer version is stamped
+      await executor.run("DELETE FROM local_replica_entities");
+      await executor.run(
+        "INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body) VALUES ('doc_orphan_fts', ?, '2026-12-06T07:00:00.000Z', 'orphan', '', 'orphan_fts_canary')",
+        [spcA],
+      );
+      await executor.run("DELETE FROM local_replica_meta WHERE key = 'fts_tokenizer_version'");
+      expect(await ensureReplicaFtsTokenizerVersion(executor)).toBe(0);
+      expect(await executor.get("SELECT doc_id FROM local_replica_fts LIMIT 1")).toBeNull();
+      expect(
+        await executor.get("SELECT meta_json FROM local_replica_meta WHERE key = 'fts_tokenizer_version'"),
+      ).not.toBeNull();
     } finally {
       db.close();
     }

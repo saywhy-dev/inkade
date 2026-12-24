@@ -340,7 +340,7 @@ const LARGE_STRUCTURED_MARKDOWN_MIN_CHARS = 128 * 1024;
 const HEADING_SPLIT_TARGET_CHARS = 64 * 1024;
 const PLAIN_PROSE_FORBIDDEN_RE =
   /[\r\t\u000b\u000c#$`~*_<>[\]\\|&!+=@]|^[ ]{0,3}(?:-|\d+[.)](?:[ \t]|$))|^[ ]{4}|[ ]{2,}\n|:\/\/|www\.|mailto:|xmpp:/im;
-const LINK_REF_DEF_RE = /^(?:[ ]{0,3}> ?)*[ ]{0,3}\[[^\]]+\]:/m;
+const LINK_REF_DEF_RE = /^(?:[ ]{0,3}>[ \t]?|[ ]{0,3}(?:[-+*]|\d+[.)])[ \t]+)*[ ]{0,3}\[[^\]]+\]:/m;
 const MULTILINE_HTML_BLOCK_RE =
   /<!--|<!\[CDATA\[|<\?|<(?:pre|script|style|textarea)(?:[\s>/]|$)/i;
 const FRONTMATTER_START_RE = /^---(?:\r?\n|$)/;

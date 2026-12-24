@@ -789,6 +789,13 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
         INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body)
         VALUES ('doc_legacy', 'spc_1', '2026-12-01T00:00:00.000Z', 'legacy_title', '', 'legacy_body');
       `);
+      await executor.run(
+        `INSERT INTO local_replica_entities (
+           entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+           sync_seq, version, updated_at, data_json
+         ) VALUES ('document:doc_legacy', 'document', 'doc_legacy', 'spc_1', 'document', 'doc_legacy', 1, 1, '2026-12-01T00:00:00.000Z', ?)`,
+        [JSON.stringify({ id: "doc_legacy", spaceId: "spc_1", title: "legacy_title", contentText: "legacy_body", tags: [] })],
+      );
 
       await initializeSqliteSyncSchema(executor);
       const colRows = await executor.all<{ readonly name: string }>(
@@ -800,13 +807,6 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
       }
 
       // Legacy FTS row backfilled into rowid map -> clean deletion works without doc_id scan
-      await executor.run(
-        `INSERT INTO local_replica_entities (
-           entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
-           sync_seq, version, updated_at, data_json
-         ) VALUES ('document:doc_legacy', 'document', 'doc_legacy', 'spc_1', 'document', 'doc_legacy', 1, 1, '2026-12-01T00:00:00.000Z', ?)`,
-        [JSON.stringify({ id: "doc_legacy", spaceId: "spc_1", title: "legacy_title", contentText: "legacy_body", tags: [] })],
-      );
       const search = new SqliteFtsSearchIndex(executor);
       expect((await search.searchEnriched("legacy_title")).map((h) => h.id)).toEqual([
         asDocumentId("doc_legacy"),

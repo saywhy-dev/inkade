@@ -243,8 +243,12 @@ function isPrecededByOddBackslashes(text: string, idx: number): boolean {
 function findHtmlCommentEnd(text: string, openIdx: number): number {
   if (text.startsWith("<!-->", openIdx)) return openIdx + 5;
   if (text.startsWith("<!--->", openIdx)) return openIdx + 6;
-  const endIdx = text.indexOf("-->", openIdx + 4);
-  return endIdx >= 0 ? endIdx + 3 : -1;
+  const standardEnd = text.indexOf("-->", openIdx + 4);
+  const bangEnd = text.indexOf("--!>", openIdx + 4);
+  if (standardEnd >= 0 && (bangEnd < 0 || standardEnd < bangEnd)) {
+    return standardEnd + 3;
+  }
+  return bangEnd >= 0 ? bangEnd + 4 : -1;
 }
 
 /**

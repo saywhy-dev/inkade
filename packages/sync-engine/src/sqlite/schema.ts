@@ -557,7 +557,19 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
     "SELECT 1 AS ok FROM local_replica_fts LIMIT 1",
   );
   if (!hasDocs) {
-    if (!hasFts) {
+    if (hasFts) {
+      await runInSqliteTransaction(executor, async (tx) => {
+        const clearStmts: SqliteBatchStatement[] = [
+          { kind: "run", sql: "DELETE FROM local_replica_fts" },
+          { kind: "run", sql: "DELETE FROM local_replica_fts_rowid_map" },
+        ];
+        await runSqliteBatchInTx(tx, clearStmts);
+        await tx.run(
+          `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
+          [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
+        );
+      });
+    } else {
       await executor.run(
         `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
         [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
@@ -599,7 +611,7 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
         const docData: Record<string, unknown> = parsed
           ? {
               ...parsed,
-              ...(parsed.visibility === undefined && row.visibility !== null
+              ...(parsed.visibility == null && row.visibility !== null
                 ? { visibility: row.visibility }
                 : {}),
             }
@@ -607,7 +619,12 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
               ...(row.visibility !== null ? { visibility: row.visibility } : {}),
               ...(row.kind !== null ? { kind: row.kind } : {}),
             };
-        if (isReplicaDocHiddenFromSearch(docData)) continue;
+        if (
+          row.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ||
+          isReplicaDocHiddenFromSearch(docData)
+        ) {
+          continue;
+        }
         const kind = readOptionalString(docData, "kind") ?? row.kind;
         visibleDocs.push({ row, data: docData, kind });
         if (kind === DOCUMENT_KINDS.byKey.Outline) {
