@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ATTACHMENT_EXTRACTION_STATUSES } from "@inkade/core";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import {
-  BlobProcessorError,
   createAudioProcessor,
   extractPdfDerivatives,
 } from "../blob/processor-types.ts";

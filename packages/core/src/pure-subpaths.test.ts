@@ -41,8 +41,54 @@ const FORBIDDEN_BUNDLE_MARKERS = [
   "unified",
 ] as const;
 
+const COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS = [
+  "zod",
+  "unpdf",
+  "gpt-tokenizer",
+  "chrono-node",
+  "rrule-temporal",
+  "temporal-polyfill",
+  "index.dom.js",
+] as const;
+
+const COMPUTE_LITE_FORBIDDEN_CODE_MARKERS = [
+  "ZodError",
+  "zod/v4",
+  "safeParseAsync",
+  "unpdf",
+  "gpt-tokenizer",
+  "chrono-node",
+  "rrule-temporal",
+  "temporal-polyfill",
+  "document.createElement",
+] as const;
+
+const DEFAULT_HEAVY_IMPORTS = [
+  "zod",
+  "unpdf",
+  "chrono-node",
+  "rrule-temporal",
+  "temporal-polyfill",
+  "gpt-tokenizer",
+  "remark-parse",
+  "remark-gfm",
+  "remark-frontmatter",
+  "unified",
+  "yaml",
+] as const;
+
+const COMPUTE_LITE_HEAVY_IMPORTS = [
+  "zod",
+  "unpdf",
+  "chrono-node",
+  "rrule-temporal",
+  "temporal-polyfill",
+  "gpt-tokenizer",
+] as const;
+
 async function findTransitiveHeavyImportChain(
   entryPath: string,
+  heavyPackages: readonly string[] = DEFAULT_HEAVY_IMPORTS,
 ): Promise<string[] | null> {
   const script = `
 import ts from "typescript";
@@ -51,7 +97,7 @@ import { dirname, relative, resolve } from "node:path";
 
 const CORE_SRC_DIR = ${JSON.stringify(CORE_SRC_DIR)};
 const ENTRY_PATH = ${JSON.stringify(entryPath)};
-const HEAVY = new Set(["zod", "chrono-node", "rrule-temporal", "temporal-polyfill", "gpt-tokenizer", "remark-parse", "remark-gfm", "remark-frontmatter", "unified", "yaml"]);
+const HEAVY = new Set(${JSON.stringify(heavyPackages)});
 
 function collect(filePath) {
   const src = readFileSync(filePath, "utf8");
@@ -75,7 +121,7 @@ function walk(filePath, visited = new Set()) {
   if (visited.has(filePath) || !existsSync(filePath)) return null;
   visited.add(filePath);
   for (const spec of collect(filePath)) {
-    if (HEAVY.has(spec) || spec.startsWith("zod/")) return [relative(CORE_SRC_DIR, filePath), spec];
+    if (HEAVY.has(spec) || spec.startsWith("zod/") || spec.startsWith("gpt-tokenizer/")) return [relative(CORE_SRC_DIR, filePath), spec];
     if (spec.startsWith(".")) {
       const chain = walk(resolve(dirname(filePath), spec), visited);
       if (chain) return [relative(CORE_SRC_DIR, filePath), ...chain];
@@ -126,6 +172,76 @@ process.stdout.write(code);`,
   const rawBytes = Buffer.byteLength(code, "utf8");
   const gzipBytes = gzipSync(Buffer.from(code, "utf8")).byteLength;
   return { code, rawBytes, gzipBytes };
+}
+
+interface SubpathMetafileProbe {
+  readonly inputCount: number;
+  readonly rawBytes: number;
+  readonly forbiddenInputHits: readonly string[];
+  readonly forbiddenCodeHits: readonly string[];
+  readonly domInputHits: readonly string[];
+}
+
+async function bundleEntryMetafileProbe(
+  entryPath: string,
+  target: "browser" | "bun",
+  forbiddenInputPatterns: readonly string[],
+  forbiddenCodeMarkers: readonly string[],
+): Promise<SubpathMetafileProbe> {
+  const script = `
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const outdir = mkdtempSync(join(tmpdir(), "inkade-subpath-meta-"));
+try {
+  // Bundle through a namespace consumer so package "sideEffects": false never turns a
+  // pure re-export entrypoint into a stub when measuring metafile.inputs.
+  const consumerPath = join(outdir, "consumer.ts");
+  writeFileSync(
+    consumerPath,
+    \`import * as mod from \${JSON.stringify(${JSON.stringify(entryPath)})}; export const all = mod;\\n\`,
+    "utf8",
+  );
+  const r = await Bun.build({
+    entrypoints: [consumerPath],
+    outdir,
+    target: ${JSON.stringify(target)},
+    format: "esm",
+    metafile: true,
+  });
+  if (!r.success) {
+    console.error(JSON.stringify(r.logs));
+    process.exit(1);
+  }
+  const code = await r.outputs[0].text();
+  const inputs = Object.keys(r.metafile.inputs);
+  const inputPatterns = ${JSON.stringify(forbiddenInputPatterns)};
+  const codeMarkers = ${JSON.stringify(forbiddenCodeMarkers)};
+  const forbiddenInputHits = inputPatterns.filter((p) => inputs.some((input) => input.includes(p)));
+  const forbiddenCodeHits = codeMarkers.filter((m) => code.includes(m));
+  const domInputHits = inputs.filter((input) => input.endsWith("index.dom.js") || input.includes("decode-named-character-reference/index.dom"));
+  process.stdout.write(JSON.stringify({
+    inputCount: inputs.length,
+    rawBytes: Buffer.byteLength(code, "utf8"),
+    forbiddenInputHits,
+    forbiddenCodeHits,
+    domInputHits,
+  }));
+} finally {
+  rmSync(outdir, { recursive: true, force: true });
+}
+`;
+  const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`Metafile Bun.build failed for ${entryPath} (${target}): ${stderr}`);
+  }
+  return JSON.parse(stdout) as SubpathMetafileProbe;
 }
 
 describe("@inkade/core zero-zod pure subpaths", () => {
@@ -680,5 +796,72 @@ describe("@inkade/core zero-zod pure subpaths", () => {
     expect(stripMarkdownToPlainText("")).toBe("");
     expect(stripMarkdownToPlainText("   \n\t ")).toBe("");
     expect(stripMarkdownToPlainText("```ts\nconst unclosed = 1;")).toBe("const unclosed = 1;");
+  });
+
+  test("worker-safe.ts and compute-lite.ts stay free of zod, unpdf, gpt-tokenizer, schedule parsers, and DOM modules", async () => {
+    expect(await findTransitiveHeavyImportChain(resolve(CORE_SRC_DIR, "worker-safe.ts"))).toBeNull();
+    expect(
+      await findTransitiveHeavyImportChain(
+        resolve(CORE_SRC_DIR, "compute-lite.ts"),
+        COMPUTE_LITE_HEAVY_IMPORTS,
+      ),
+    ).toBeNull();
+    expect(
+      await findTransitiveHeavyImportChain(
+        resolve(CORE_SRC_DIR, "chunking.ts"),
+        COMPUTE_LITE_HEAVY_IMPORTS,
+      ),
+    ).toBeNull();
+
+    const workerSafeBrowser = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "worker-safe.ts"),
+      "browser",
+      [...COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS, "decode-named-character-reference", "remark-", "unified", "yaml"],
+      [...FORBIDDEN_BUNDLE_MARKERS, "unpdf", "document.createElement"],
+    );
+    expect(workerSafeBrowser.forbiddenInputHits).toEqual([]);
+    expect(workerSafeBrowser.forbiddenCodeHits).toEqual([]);
+    expect(workerSafeBrowser.domInputHits).toEqual([]);
+
+    const workerSafeBun = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "worker-safe.ts"),
+      "bun",
+      [...COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS, "decode-named-character-reference", "remark-", "unified", "yaml"],
+      [...FORBIDDEN_BUNDLE_MARKERS, "unpdf", "document.createElement"],
+    );
+    expect(workerSafeBun.forbiddenInputHits).toEqual([]);
+    expect(workerSafeBun.forbiddenCodeHits).toEqual([]);
+    expect(workerSafeBun.domInputHits).toEqual([]);
+
+    const computeLiteBun = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "compute-lite.ts"),
+      "bun",
+      COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS,
+      COMPUTE_LITE_FORBIDDEN_CODE_MARKERS,
+    );
+    console.log(
+      `[core-subpath-metafile] worker-safe/bun: inputs=${workerSafeBun.inputCount} bytes=${workerSafeBun.rawBytes}B | compute-lite/bun: inputs=${computeLiteBun.inputCount} bytes=${computeLiteBun.rawBytes}B`,
+    );
+    expect(workerSafeBrowser.inputCount).toBeGreaterThan(5);
+    expect(workerSafeBun.inputCount).toBeGreaterThan(5);
+    expect(computeLiteBun.inputCount).toBeGreaterThan(50);
+    expect(computeLiteBun.forbiddenInputHits).toEqual([]);
+    expect(computeLiteBun.forbiddenCodeHits).toEqual([]);
+    expect(computeLiteBun.domInputHits).toEqual([]);
+  });
+
+  test("worker-safe.ts and compute-lite.ts expose working pure runtime helpers", async () => {
+    const workerSafe = await import("./worker-safe.ts");
+    const computeLite = await import("./compute-lite.ts");
+
+    expect(workerSafe.computeUtf8ByteLength("hello 中文 🚀")).toBe(
+      computeLite.computeUtf8ByteLength("hello 中文 🚀"),
+    );
+    expect(computeLite.computeUtf8ByteLength("\ud800")).toBe(3);
+    expect(computeLite.isPlainProseWithoutMarkdownSyntax("plain prose")).toBe(false);
+    const parsed = computeLite.parseDocumentOnce("# Title\n\nBody with #tag and [[Target]].");
+    expect(parsed.inlineTags).toContain("tag");
+    expect(parsed.wikilinks.map((link) => link.targetSlugOrTitle)).toEqual(["Target"]);
+    expect(computeLite.tokenizeForFtsIndex("helloWorld 中文搜索")).toContain("hello");
   });
 });

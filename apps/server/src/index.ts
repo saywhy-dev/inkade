@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import { ignoreExpectedError } from "@inkade/core";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { resolveMemoryProfile, type ResolvedMemoryProfile } from "./lib/memory-profile.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
 import {
   acquireSidecarLock,
@@ -133,16 +134,47 @@ export function resolveStandardServerAppOptions(
     webDistDir: env.INKADE_WEB_DIST_DIR,
     enableBriefingScheduler: true,
     enableCalendarRefreshScheduler: true,
+    useInlineMigrations: true,
     backupBeforeMigration: true,
   };
+}
+
+function logResolvedMemoryProfile(
+  instance: InkadeAppInstance,
+  memoryProfile: ResolvedMemoryProfile,
+): void {
+  const hasSmolFlag = process.execArgv.includes("--smol");
+  instance.logger.info(
+    {
+      memoryProfile: memoryProfile.profile,
+      source: memoryProfile.source,
+      detectedBytes: memoryProfile.detectedBytes,
+      useSmol: memoryProfile.useSmol,
+      hasSmolFlag,
+      maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
+      vectorIndexBudgetBytes: memoryProfile.vectorIndexBudgetBytes,
+    },
+    "Resolved server memory profile",
+  );
+  if (memoryProfile.useSmol && !hasSmolFlag) {
+    instance.logger.warn(
+      {
+        memoryProfile: memoryProfile.profile,
+        recommendedBunFlags: memoryProfile.recommendedBunFlags,
+      },
+      "Running micro memory profile without recommended --smol flag",
+    );
+  }
 }
 
 async function runStandardServer(): Promise<void> {
   const port = Number(process.env.PORT ?? 3456);
   const host = process.env.HOST ?? "0.0.0.0";
+  const memoryProfile = resolveMemoryProfile({ env: process.env });
   const instance = createInkadeApp(resolveStandardServerAppOptions(process.env));
 
   await instance.ready;
+  logResolvedMemoryProfile(instance, memoryProfile);
 
   const server = Bun.serve({
     port,
@@ -273,6 +305,7 @@ async function runSidecarServer(): Promise<void> {
   };
 
   try {
+    const memoryProfile = resolveMemoryProfile({ env: process.env });
     instance = createInkadeApp({
       dbPath,
       dataDir,
@@ -299,6 +332,7 @@ async function runSidecarServer(): Promise<void> {
     });
 
     await instance.ready;
+    logResolvedMemoryProfile(instance, memoryProfile);
     runStartupHotBackup(instance.sqlite, dataDir);
 
     const preferredPort = parsePreferredSidecarPort(

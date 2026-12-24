@@ -25,6 +25,7 @@ describe("standard server entry wiring", () => {
       webDistDir: "/tmp/web-dist",
       enableBriefingScheduler: true,
       enableCalendarRefreshScheduler: true,
+      useInlineMigrations: true,
       backupBeforeMigration: true,
     });
 
@@ -35,6 +36,7 @@ describe("standard server entry wiring", () => {
       webDistDir: undefined,
       enableBriefingScheduler: true,
       enableCalendarRefreshScheduler: true,
+      useInlineMigrations: true,
       backupBeforeMigration: true,
     });
   });

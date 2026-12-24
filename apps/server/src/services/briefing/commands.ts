@@ -16,7 +16,7 @@ import {
   DOCUMENT_KINDS,
   EXECUTION_MODES,
 } from "@inkade/core";
-import { generateText } from "ai";
+import { loadAiModule } from "../../lib/ai-runtime.ts";
 import { defineCommand } from "../../application/command-contract.ts";
 import {
   withSuppressedAudit,
@@ -138,6 +138,7 @@ async function synthesizeBriefingMarkdown(
 
   const prompts = buildBriefingPrompts({ job, renderedPrompt, evidence });
 
+  const { generateText } = await loadAiModule();
   const result = await generateText({
     model,
     ...prompts,

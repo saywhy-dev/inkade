@@ -1,4 +1,4 @@
-import { generateText } from "ai";
+import { loadAiModule } from "../../lib/ai-runtime.ts";
 import {
   AI_PROVIDER_PRESETS,
   asWorkspaceId,
@@ -23,8 +23,8 @@ import {
   validateAiEndpointUrl,
 } from "../ai-provider-factory.ts";
 import { decodeExtractedTextPayload } from "./derivative-commands.ts";
+import { BlobProcessorError } from "./processor-errors.ts";
 import {
-  BlobProcessorError,
   isAutoImageOcrMime,
   type BlobProcessorContext,
   type ImageDimensions,
@@ -168,11 +168,10 @@ export function createWorkspaceImageOcrExtractor(
       }),
     });
 
-    const imageBytes = new Uint8Array(ctx.bytes.byteLength);
-    imageBytes.set(ctx.bytes);
     const mediaType = IMAGE_FORMAT_TO_MEDIA_TYPE[metadata.format];
 
     try {
+      const { generateText } = await loadAiModule();
       const result = await generateText({
         model,
         maxRetries: 0,
@@ -188,7 +187,7 @@ export function createWorkspaceImageOcrExtractor(
             role: "user",
             content: [
               { type: "text", text: "Extract all visible text from this image." },
-              { type: "file", data: imageBytes, mediaType },
+              { type: "file", data: ctx.bytes, mediaType },
             ],
           },
         ],

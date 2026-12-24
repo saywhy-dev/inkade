@@ -1,7 +1,7 @@
 import { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode, ATTACHMENT_EXTRACTION_STATUSES } from "@inkade/core";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import {
-  BlobProcessorError,
   extractPdfDerivatives,
   type ExtractedPdfDerivatives,
   type PdfTextExtraction,

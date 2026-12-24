@@ -9,7 +9,8 @@ import {
   type TestEmbeddingResult,
   type WorkspaceId,
 } from "@inkade/core";
-import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
+import type { EmbeddingModel } from "ai";
+import { loadAiModule } from "../../lib/ai-runtime.ts";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
 import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
 import { redactErrorForLogging, redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
@@ -83,6 +84,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
   }
 
   async embed(text: string): Promise<readonly number[]> {
+    const { embed: aiEmbed } = await loadAiModule();
     const res = await aiEmbed({
       model: this.sdkModel,
       value: text,
@@ -98,6 +100,7 @@ class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
 
   async embedMany(texts: readonly string[]): Promise<readonly (readonly number[])[]> {
     if (texts.length === 0) return [];
+    const { embedMany: aiEmbedMany } = await loadAiModule();
     const res = await aiEmbedMany({
       model: this.sdkModel,
       values: [...texts],
@@ -333,6 +336,7 @@ export async function testEmbeddingConnectionConfig(params: {
   });
 
   try {
+    const { embed: aiEmbed } = await loadAiModule();
     const res = await aiEmbed({
       model: sdkModel,
       value: "inkade connectivity check",

@@ -1,6 +1,6 @@
-import { tokenizeForFtsIndex } from "@inkade/core";
+import { tokenizeForFtsIndex } from "@inkade/core/worker-safe";
 import { createServerLogger } from "./logger.ts";
-import { WORKER_TASK_KINDS, type WorkerJobType } from "./services/worker/task-specs.ts";
+import { WORKER_TASK_KINDS, type WorkerJobType } from "./services/worker/task-kinds-pure.ts";
 import { MIN_WORKER_SECRET_LENGTH } from "./services/worker/worker-mode.ts";
 import { RemoteWorkerClient } from "./services/worker/remote-worker-client.ts";
 import { normalizeWorkerApiBaseUrl } from "./services/worker/worker-api-url.ts";

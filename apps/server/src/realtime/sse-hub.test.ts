@@ -228,6 +228,148 @@ describe("SseHub replay windows & per-workspace ring buffers", () => {
       reopened.close();
     }
   });
+
+  test("evicts oldest idle workspaces using per-workspace tombstones without triggering gaps on healthy workspaces", () => {
+    const wsC = asWorkspaceId("ws_sse_hub_gamma_0000000");
+    const wsD = asWorkspaceId("ws_sse_hub_delta_0000000");
+    const wsE = asWorkspaceId("ws_sse_hub_eps_000000000");
+    const hub = new SseHub({ spaces: EMPTY_SPACES, maxWorkspaces: 2, maxTombstones: 2 });
+
+    hub.publish(poke(WS_A, 1)); // seq 1
+    hub.publish(poke(WS_B, 2)); // seq 2
+    // Publishing to WS_C evicts WS_A (oldest idle) and records tombstone seq=1 for WS_A only.
+    hub.publish(poke(wsC, 3)); // seq 3
+
+    expect(hub.getStats()).toEqual({ workspaces: 2, subscribers: 0, tombstones: 1 });
+
+    // WS_B and wsC stay completely healthy with zero false sync.gap.
+    const betaWin = hub.openReplayWindow(0, WS_B);
+    try {
+      expect(betaWin.gapFromSeq).toBeNull();
+      expect(betaWin.events.map((evt) => evt.seq)).toEqual([2]);
+    } finally {
+      betaWin.close();
+    }
+
+    // Evicted WS_A accurately reports gapFromSeq when lastSeq < tombstone and null when caught up.
+    const alphaStale = hub.openReplayWindow(0, WS_A);
+    try {
+      expect(alphaStale.gapFromSeq).toBe(1);
+      expect(alphaStale.events).toEqual([]);
+    } finally {
+      alphaStale.close();
+    }
+    const alphaCaughtUp = hub.openReplayWindow(1, WS_A);
+    try {
+      expect(alphaCaughtUp.gapFromSeq).toBeNull();
+      expect(alphaCaughtUp.events).toEqual([]);
+    } finally {
+      alphaCaughtUp.close();
+    }
+    expect(hub.getEventsSince(0, WS_A)).toEqual([]);
+
+    // Active subscriber protects WS_B; open replay window protects wsC.
+    const unsubB = hub.subscribe({
+      id: "sub_protect_b",
+      workspaceId: WS_B,
+      userId: asUserId("usr_protect_b"),
+      resolveScope: () => Promise.resolve(OWNER_SCOPE),
+      send: () => undefined,
+    });
+    const winC = hub.openReplayWindow(0, wsC);
+    hub.publish(poke(wsD, 4)); // seq 4 (keeps wsD alongside protected WS_B & wsC)
+    expect(hub.getStats().workspaces).toBe(3);
+
+    // Releasing protection triggers idle eviction down to maxWorkspaces (evicts oldest idle first).
+    winC.close();
+    expect(hub.getStats().workspaces).toBe(2);
+    expect(hub.getStats().tombstones).toBe(2);
+    unsubB();
+
+    // Tombstone table stays strictly capped at maxTombstones=2 across more evictions.
+    hub.publish(poke(wsE, 5));
+    expect(hub.getStats().tombstones).toBeLessThanOrEqual(2);
+
+    // Recreating WS_A after eviction preserves its tombstone seq=1 until revokeWorkspaceSubscribers.
+    hub.publish(poke(WS_A, 6)); // seq 6 (after tombstone may have been evicted if >2)
+    hub.publish(poke(WS_B, 7)); // seq 7
+    hub.publish(poke(wsD, 8)); // evicts oldest idle
+    expect(hub.getStats().tombstones).toBeLessThanOrEqual(2);
+
+    // Verify revokeWorkspaceSubscribers clears tombstone explicitly.
+    const hub2 = new SseHub({ spaces: EMPTY_SPACES, maxWorkspaces: 1, maxTombstones: 4 });
+    hub2.publish(poke(WS_A, 1)); // seq 1
+    hub2.publish(poke(WS_B, 2)); // evicts WS_A -> tombstone=1
+    expect(hub2.getStats()).toEqual({ workspaces: 1, subscribers: 0, tombstones: 1 });
+    hub2.revokeWorkspaceSubscribers(WS_A);
+    expect(hub2.getStats()).toEqual({ workspaces: 1, subscribers: 0, tombstones: 0 });
+    const afterRevoke = hub2.openReplayWindow(0, WS_A);
+    try {
+      expect(afterRevoke.gapFromSeq).toBeNull();
+    } finally {
+      afterRevoke.close();
+    }
+
+    // Overflowing maxTombstones records droppedTombstoneWatermark so a stale reconnect still emits sync.gap
+    // while healthy buffered workspaces remain unaffected.
+    const hub3 = new SseHub({ spaces: EMPTY_SPACES, maxWorkspaces: 1, maxTombstones: 1 });
+    hub3.publish(poke(WS_A, 1)); // seq 1
+    hub3.publish(poke(WS_A, 2)); // seq 2
+    hub3.publish(poke(WS_B, 3)); // seq 3 (evicts WS_A -> tombstone[WS_A]=2)
+    hub3.publish(poke(wsC, 4)); // seq 4 (evicts WS_B -> tombstone[WS_B]=3, drops WS_A tombstone=2 into floor)
+    const droppedWsAReconnect = hub3.openReplayWindow(1, WS_A);
+    try {
+      expect(droppedWsAReconnect.gapFromSeq).toBe(2);
+      expect(droppedWsAReconnect.events).toEqual([]);
+    } finally {
+      droppedWsAReconnect.close();
+    }
+    const droppedWsAZero = hub3.openReplayWindow(0, WS_A);
+    try {
+      expect(droppedWsAZero.gapFromSeq).toBe(1);
+      expect(droppedWsAZero.events).toEqual([]);
+    } finally {
+      droppedWsAZero.close();
+    }
+    const healthyWsC = hub3.openReplayWindow(0, wsC);
+    try {
+      expect(healthyWsC.gapFromSeq).toBeNull();
+      expect(healthyWsC.events.map((evt) => evt.seq)).toEqual([4]);
+    } finally {
+      healthyWsC.close();
+    }
+    // Republishing to a workspace whose tombstone overflowed preserves droppedTombstoneWatermark.
+    hub3.publish(poke(WS_A, 5)); // seq 5 (evicts wsC)
+    const droppedWsARepublished = hub3.openReplayWindow(1, WS_A);
+    try {
+      expect(droppedWsARepublished.gapFromSeq).toBe(2);
+      expect(droppedWsARepublished.events.map((evt) => evt.seq)).toEqual([5]);
+    } finally {
+      droppedWsARepublished.close();
+    }
+    // maxTombstones=0 still raises droppedTombstoneWatermark instead of silently losing sync.gap.
+    const hubZeroTomb = new SseHub({ spaces: EMPTY_SPACES, maxWorkspaces: 1, maxTombstones: 0 });
+    hubZeroTomb.publish(poke(WS_A, 1)); // seq 1
+    hubZeroTomb.publish(poke(WS_B, 2)); // seq 2 (evicts WS_A -> watermark=1)
+    expect(hubZeroTomb.getStats().tombstones).toBe(0);
+    const zeroTombReconnect = hubZeroTomb.openReplayWindow(0, WS_A);
+    try {
+      expect(zeroTombReconnect.gapFromSeq).toBe(1);
+      expect(zeroTombReconnect.events).toEqual([]);
+    } finally {
+      zeroTombReconnect.close();
+    }
+    // Re-evict check: WS_A published after tombstone keeps evictedThroughSeq inside buffer.
+    hub2.publish(poke(WS_A, 3)); // evicts WS_B (tombstone=2)
+    hub2.publish(poke(WS_B, 4)); // evicts WS_A (tombstone=2), WS_B buffer starts with evictedThroughSeq=2
+    const betaReborn = hub2.openReplayWindow(1, WS_B);
+    try {
+      expect(betaReborn.gapFromSeq).toBe(2);
+      expect(betaReborn.events.map((evt) => evt.seq)).toEqual([4]);
+    } finally {
+      betaReborn.close();
+    }
+  });
 });
 
 describe("/events route replay ordering", () => {

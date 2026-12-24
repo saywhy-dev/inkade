@@ -35,6 +35,7 @@ import type {
   SyncClientIdAliasKey,
   SyncClientIdAliasRecord,
 } from "@inkade/db";
+import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -78,6 +79,7 @@ import type { SyncBlobGenerationReceipt } from "./types.ts";
 
 export interface SyncPushServiceDeps extends BaseSyncPushServiceDeps {
   readonly logger?: ServerLogger | undefined;
+  readonly maxTrackedPruneWorkspaces?: number | undefined;
 }
 
 type WorkspaceSyncState = Awaited<
@@ -86,6 +88,7 @@ type WorkspaceSyncState = Awaited<
 
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_TRACKED_PRUNE_WORKSPACES = 1024;
 const MAX_INLINE_RESULT_ENTITY_BYTES = 65_536;
 const FAST_OVERSIZED_ENTITY_CHARS = 65_536;
 const SLIM_STORED_RESULT_FORMAT = "slim_v1";
@@ -182,10 +185,14 @@ export class SyncPushService {
     SyncMutationCommandPrepared,
     SyncPushMutationOutcome
   >;
-  private readonly lastPrunedAtByWorkspace = new Map<string, number>();
+  private readonly lastPrunedAtByWorkspace: BoundedLruCache<string, number>;
 
   constructor(deps: SyncPushServiceDeps) {
     this.deps = deps;
+    this.lastPrunedAtByWorkspace = new BoundedLruCache<string, number>({
+      maxEntries: deps.maxTrackedPruneWorkspaces ?? DEFAULT_MAX_TRACKED_PRUNE_WORKSPACES,
+      ttlMs: APPLIED_MUTATION_PRUNE_INTERVAL_MS,
+    });
     this.commandPipeline =
       deps.commandPipeline ??
       createCommandPipeline({
@@ -210,8 +217,10 @@ export class SyncPushService {
 
   private async maybePruneExpiredAppliedMutations(workspaceId: string): Promise<void> {
     const now = Date.now();
-    const lastPrunedAt = this.lastPrunedAtByWorkspace.get(workspaceId) ?? 0;
-    if (now - lastPrunedAt < APPLIED_MUTATION_PRUNE_INTERVAL_MS) return;
+    const lastPrunedAt = this.lastPrunedAtByWorkspace.get(workspaceId, { touchLru: false });
+    if (lastPrunedAt !== undefined && now - lastPrunedAt < APPLIED_MUTATION_PRUNE_INTERVAL_MS) {
+      return;
+    }
     this.lastPrunedAtByWorkspace.set(workspaceId, now);
     const cutoffIso = new Date(now - APPLIED_MUTATION_RETENTION_MS).toISOString();
     await this.deps.kernel.syncAudit.pruneAppliedMutationsOlderThan(asWorkspaceId(workspaceId), cutoffIso);

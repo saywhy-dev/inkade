@@ -1,4 +1,4 @@
-import type { Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { InkadeAuth } from "./auth/better-auth.ts";
 import type { EmbedTicketManager } from "./auth/embed-ticket.ts";
@@ -16,9 +16,9 @@ import {
   SlidingWindowRateLimiter,
 } from "./lib/rate-limiter.ts";
 import type { ServerLogger } from "./logger.ts";
-import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import type { SseHub } from "./realtime/sse-hub.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import { createCachedModuleLoader } from "./lib/ai-runtime.ts";
 import { shouldCloseConnectionAfterError } from "./lib/http-connection-close.ts";
 import {
   MCP_JSON_BODY_MAX_BYTES,
@@ -187,19 +187,28 @@ export function registerAppRoutes(app: Hono<InkadeAppEnv>, deps: AppRoutesDeps):
     configuredBasePath,
   });
 
-  // Mount native Streamable HTTP MCP server sharing the exact same principal & domain services.
-  const handleMcpRequest = createInkadeMcpHttpHandler({
-    kernel,
-    services,
-    sseHub,
-    embedTickets,
-    configuredBasePath,
-    logger,
-    readRequestBody: readRequestBytesWithLimit,
-    shouldCloseConnectionAfterError,
-    maxJsonBodyBytes: MCP_JSON_BODY_MAX_BYTES,
-    trustProxy,
+  // Lazily load and initialize the native Streamable HTTP MCP handler on first `/mcp` request.
+  // Concurrent first requests share one promise so initialization runs exactly once.
+  type McpHttpHandler = (c: Context<InkadeAppEnv>) => Promise<Response>;
+  const loadMcpHandler = createCachedModuleLoader<McpHttpHandler>(async () => {
+    const { createInkadeMcpHttpHandler } = await import("./mcp/http-handler.ts");
+    return createInkadeMcpHttpHandler({
+      kernel,
+      services,
+      sseHub,
+      embedTickets,
+      configuredBasePath,
+      logger,
+      readRequestBody: readRequestBytesWithLimit,
+      shouldCloseConnectionAfterError,
+      maxJsonBodyBytes: MCP_JSON_BODY_MAX_BYTES,
+      trustProxy,
+    });
   });
+  const handleMcpRequest: McpHttpHandler = async (c) => {
+    const handler = await loadMcpHandler();
+    return handler(c);
+  };
 
   // Mount every canonical API surface at both `/` and the configured `INKADE_BASE_PATH` prefix.
   for (const mountPrefix of mountPrefixes) {

@@ -292,16 +292,18 @@ async function selectGardenDocsOp(
     workspaceDocsDigest.toString(36),
   ].join(":");
 
+  const wikilinkKeySet = buildPublicWikilinkKeySet(matchingDocs, allWorkspaceDocs);
+  let wikilinkKeySetBytes = 64;
+  for (const key of wikilinkKeySet.publicDocKeys) wikilinkKeySetBytes += 32 + key.length * 2;
+  for (const key of wikilinkKeySet.privateDocKeys) wikilinkKeySetBytes += 32 + key.length * 2;
   const selection: GardenDocsSelection = {
     activeSpaces,
     schemas,
     matchingDocs,
     docsWatermark,
+    wikilinkKeySetBytes,
   };
-  wikilinkKeySetBySelection.set(
-    selection,
-    buildPublicWikilinkKeySet(matchingDocs, allWorkspaceDocs),
-  );
+  wikilinkKeySetBySelection.set(selection, wikilinkKeySet);
   return selection;
 }
 

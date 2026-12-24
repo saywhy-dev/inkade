@@ -14,6 +14,7 @@ import {
   SYNC_BLOB_MAX_TOTAL_BYTES,
   type SyncBlobChunkUploadResult,
 } from "@inkade/core";
+import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import {
   assertDirectoryEmptyOrAbsent,
   assertNoSymlinkSegments,
@@ -35,6 +36,8 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_SYNC_BLOB_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_CACHED_PRINCIPALS = 1024;
+const DEFAULT_PRINCIPAL_USAGE_TTL_MS = 60 * 60 * 1000;
 const LEGACY_STAGING_DIRNAME = "sync-blobs";
 const NEW_STAGING_DIRNAME = "sync-staging";
 
@@ -46,6 +49,9 @@ const CHUNK_FILENAME_RE = /^chunk-(0|[1-9][0-9]*)\.bin$/;
 export interface SyncBlobStoreOptions {
   readonly maxBlobsPerPrincipal?: number | undefined;
   readonly maxBytesPerPrincipal?: number | undefined;
+  readonly maxCachedPrincipals?: number | undefined;
+  readonly usageCacheTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export interface SyncBlobStoreDataDirOptions {
@@ -314,7 +320,7 @@ export class SyncBlobStore implements SyncBlobStager {
   private readonly maxBlobsPerPrincipal: number;
   private readonly maxBytesPerPrincipal: number;
   private readonly actorLockTails = new Map<string, Promise<void>>();
-  private readonly principalUsage = new Map<string, Map<string, number>>();
+  private readonly principalUsage: BoundedLruCache<string, Map<string, number>>;
 
   constructor(
     dataDirOrOptions: string | SyncBlobStoreDataDirOptions,
@@ -330,6 +336,11 @@ export class SyncBlobStore implements SyncBlobStager {
       options?.maxBlobsPerPrincipal ?? SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL;
     this.maxBytesPerPrincipal =
       options?.maxBytesPerPrincipal ?? SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL;
+    this.principalUsage = new BoundedLruCache<string, Map<string, number>>({
+      maxEntries: options?.maxCachedPrincipals ?? DEFAULT_MAX_CACHED_PRINCIPALS,
+      ttlMs: options?.usageCacheTtlMs ?? DEFAULT_PRINCIPAL_USAGE_TTL_MS,
+      ...(options?.now !== undefined ? { now: options.now } : {}),
+    });
   }
 
   private async runWithActorLock<T>(usageKey: string, fn: () => Promise<T>): Promise<T> {
@@ -716,7 +727,7 @@ export class SyncBlobStore implements SyncBlobStager {
         this.principalUsage.delete(target.usageKey);
         throw err;
       }
-      this.principalUsage.get(target.usageKey)?.delete(target.coords.sha256);
+      this.principalUsage.get(target.usageKey, { touchLru: false })?.delete(target.coords.sha256);
       return true;
     });
   }
@@ -800,7 +811,7 @@ export class SyncBlobStore implements SyncBlobStager {
           this.principalUsage.delete(usageKey);
           throw err;
         }
-        this.principalUsage.get(usageKey)?.delete(blobEntry.name);
+        this.principalUsage.get(usageKey, { touchLru: false })?.delete(blobEntry.name);
         prunedCount += 1;
       }
       return prunedCount;

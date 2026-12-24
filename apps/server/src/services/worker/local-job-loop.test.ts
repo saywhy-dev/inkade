@@ -8,7 +8,7 @@ import {
   createTestApp,
   makeOwnerPrincipal,
 } from "../../test/harness.ts";
-import { BlobProcessorError } from "../blob/processor-types.ts";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import { createJobActivityNotifier } from "./job-notifier.ts";
 import { LocalJobLoop, type LocalJobLoopOptions } from "./local-job-loop.ts";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";

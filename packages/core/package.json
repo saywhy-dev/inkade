@@ -11,6 +11,7 @@
     "./pure": "./src/pure.ts",
     "./validators": "./src/validators/index.ts",
     "./clipper-lite": "./src/clipper-lite.ts",
+    "./compute-lite": "./src/compute-lite.ts",
     "./editor-lite": "./src/editor-lite.ts",
     "./protocol-lite": "./src/protocol-lite.ts",
     "./worker-safe": "./src/worker-safe.ts",

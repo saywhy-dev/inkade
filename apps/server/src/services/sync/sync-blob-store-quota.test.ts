@@ -638,4 +638,50 @@ describe("sync blob staging quota tracking (S07-P2-10)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("bounds principalUsage cache by capacity and TTL and rescans disk after eviction or expiry", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "inkade-blob-lru-"));
+    let nowMs = 1_000;
+    const store = new SyncBlobStore(dataDir, {
+      maxBlobsPerPrincipal: 1,
+      maxCachedPrincipals: 1,
+      usageCacheTtlMs: 100,
+      now: () => nowMs,
+    });
+    try {
+      // Stage blob A for PRINCIPAL and delete meta.json: cache hit still blocks a 2nd blob.
+      const first = await stageBlob(store, "lru-a", PRINCIPAL);
+      rmSync(stagingMetaPath(dataDir, first.sha256, PRINCIPAL), { force: true });
+      await expectInkadeError(stageBlob(store, "lru-a-2", PRINCIPAL), {
+        code: "RATE_LIMITED",
+        status: 429,
+      });
+
+      // Uploading for OTHER_PRINCIPAL evicts PRINCIPAL (maxCachedPrincipals=1), forcing a clean rescan.
+      const other = await stageBlob(store, "lru-b", OTHER_PRINCIPAL);
+      expect(other.complete).toBe(true);
+      rmSync(join(actorDir(dataDir, PRINCIPAL), first.sha256), { recursive: true, force: true });
+      expect((await stageBlob(store, "lru-a-rescan", PRINCIPAL)).complete).toBe(true);
+
+      // TTL expiry forces a disk rescan even without capacity pressure.
+      rmSync(join(actorDir(dataDir, OTHER_PRINCIPAL), other.sha256), {
+        recursive: true,
+        force: true,
+      });
+      const second = await stageBlob(store, "ttl-b", OTHER_PRINCIPAL);
+      expect(second.complete).toBe(true);
+      rmSync(join(actorDir(dataDir, OTHER_PRINCIPAL), second.sha256), {
+        recursive: true,
+        force: true,
+      });
+      await expectInkadeError(stageBlob(store, "ttl-b-2", OTHER_PRINCIPAL), {
+        code: "RATE_LIMITED",
+        status: 429,
+      });
+      nowMs = 1_200;
+      expect((await stageBlob(store, "ttl-b-after-expiry", OTHER_PRINCIPAL)).complete).toBe(true);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

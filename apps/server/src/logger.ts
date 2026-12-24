@@ -1,7 +1,5 @@
-import { isTestRuntime } from "@inkade/db";
-import { createMiddleware } from "hono/factory";
 import pino, { type DestinationStream, type Logger } from "pino";
-import type { InkadeAppEnv } from "./types.ts";
+import { isTestRuntime } from "./lib/runtime-env.ts";
 
 export type ServerLogger = Logger;
 
@@ -25,7 +23,7 @@ const SECRET_PATH_SEGMENT_RES: readonly { readonly pattern: RegExp; readonly kee
   { pattern: /(\/ingest\/)(?!audio(?:[/?#]|$))([^/?#]+)/, keep: "$1" },
 ];
 
-function sanitizeLogPath(rawPath: string): string {
+export function sanitizeLogPath(rawPath: string): string {
   const queryIdx = rawPath.indexOf("?");
   const pathname = queryIdx >= 0 ? rawPath.slice(0, queryIdx) : rawPath;
   let sanitized = pathname;
@@ -110,34 +108,4 @@ export function createServerLogger(options?: CreateServerLoggerOptions): ServerL
     },
   };
   return options?.destination ? pino(pinoOptions, options.destination) : pino(pinoOptions);
-}
-
-/**
- * Attaches a per-request correlation ID (`X-Request-Id`) and logs structured request metrics.
- */
-export function createRequestLoggerMiddleware(logger: ServerLogger) {
-  return createMiddleware<InkadeAppEnv>(async (c, next) => {
-    const incomingId = c.req.header("x-request-id")?.trim();
-    const requestId = incomingId && incomingId.length > 0 ? incomingId : crypto.randomUUID();
-    const startMs = performance.now();
-    c.header("X-Request-Id", requestId);
-
-    try {
-      await next();
-    } finally {
-      const durationMs = Number((performance.now() - startMs).toFixed(2));
-      const principal = c.get("principal");
-      logger.info(
-        {
-          requestId,
-          method: c.req.method,
-          path: sanitizeLogPath(c.req.path),
-          status: c.res.status,
-          durationMs,
-          ...(principal ? { principalKind: principal.kind } : {}),
-        },
-        "http request",
-      );
-    }
-  });
 }

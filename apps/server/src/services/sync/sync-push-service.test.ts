@@ -600,4 +600,61 @@ describe("SyncPushService project space resolution & logger fault handling", () 
       replicaDb.close();
     }
   });
+
+  test("bounds lastPrunedAtByWorkspace LRU cache so evicted workspaces re-run pruning while retained workspaces stay throttled", async () => {
+    const harness = await createTestApp({ prefix: "inkade-sync-prune-lru-", inMemory: true });
+    const { kernel, services, sseHub } = harness.instance;
+    const prunedWorkspaces: string[] = [];
+    const origPrune = kernel.syncAudit.pruneAppliedMutationsOlderThan.bind(kernel.syncAudit);
+    const origEnsureState = kernel.syncAudit.ensureWorkspaceState.bind(kernel.syncAudit);
+    kernel.syncAudit.pruneAppliedMutationsOlderThan = (workspaceId, cutoffIso) => {
+      prunedWorkspaces.push(workspaceId);
+      return Promise.resolve(workspaceId.startsWith("ws_prune_") ? 0 : origPrune(workspaceId, cutoffIso));
+    };
+    kernel.syncAudit.ensureWorkspaceState = (workspaceId) =>
+      workspaceId.startsWith("ws_prune_")
+        ? Promise.resolve({
+            workspaceId,
+            syncEpoch: "ep_prune",
+            currentSeq: 0,
+            minRetainedSeq: 0,
+            schemaVersion: 1,
+            updatedAt: new Date().toISOString(),
+          })
+        : origEnsureState(workspaceId);
+
+    const service = new SyncPushService({
+      kernel,
+      sseHub,
+      documentService: services.document,
+      outlineService: services.outline,
+      maxTrackedPruneWorkspaces: 2,
+    });
+
+    const pushEmpty = (workspaceId: string) =>
+      service.push(
+        { ...makeOwnerPrincipal(), workspaceId: workspaceId as Principal["workspaceId"] },
+        {
+          clientId: "cli_prune_lru",
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          mutations: [],
+        },
+      );
+
+    await pushEmpty("ws_prune_1");
+    await pushEmpty("ws_prune_2");
+    await pushEmpty("ws_prune_1"); // throttled
+    expect(prunedWorkspaces).toEqual(["ws_prune_1", "ws_prune_2"]);
+
+    // Pushing ws_prune_3 evicts LRU ws_prune_2 (since ws_prune_1 was inserted first, then read with touchLru:false -> ws_prune_1 is evicted).
+    await pushEmpty("ws_prune_3");
+    await pushEmpty("ws_prune_2"); // still retained, stays throttled
+    await pushEmpty("ws_prune_1"); // evicted, prunes again
+    expect(prunedWorkspaces).toEqual([
+      "ws_prune_1",
+      "ws_prune_2",
+      "ws_prune_3",
+      "ws_prune_1",
+    ]);
+  });
 });

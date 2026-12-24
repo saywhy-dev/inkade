@@ -1,6 +1,6 @@
 import { extname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { generateText } from "ai";
+import { loadAiModule } from "../lib/ai-runtime.ts";
 import {
   AI_PROVIDER_PRESETS,
   ASSET_KINDS,
@@ -590,6 +590,7 @@ export class PdfService {
             allowPrivateLoopback,
           }),
         });
+        const { generateText } = await loadAiModule();
         const result = await generateText({
           model,
           system: `Distill key insights from PDF page ${input.page} into one concise paragraph or bullet summary. ${languageHint}`,

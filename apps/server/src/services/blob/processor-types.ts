@@ -12,21 +12,17 @@ import {
   MAX_AUDIO_PROCESSOR_BYTES,
   MAX_PDF_BYTES,
 } from "./blob-limits.ts";
+import { BlobProcessorError } from "./processor-errors.ts";
 import {
   PDF_PAGES_PAYLOAD_MAX_BYTES,
   WORKER_TASK_RESULT_MAX_BYTES,
-} from "../worker/task-specs.ts";
-
-/** Closed, redacted failure surface: no path, stack, secret or third-party message escapes. */
-export class BlobProcessorError extends Error {
-  constructor(readonly code: BlobExtractionErrorCode) {
-    super(code);
-    this.name = "BlobProcessorError";
-  }
-}
+} from "../worker/task-kinds-pure.ts";
 
 export function isClosedExtractionCode(value: unknown): value is BlobExtractionErrorCode {
-  return typeof value === "string" && (BLOB_EXTRACTION_ERROR_CODES.values as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (BLOB_EXTRACTION_ERROR_CODES.values as readonly string[]).includes(value)
+  );
 }
 
 export type WorkspaceImageOcrSettings = Pick<

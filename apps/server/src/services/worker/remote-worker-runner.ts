@@ -6,7 +6,7 @@ import {
 import { createConcurrencyGate, type ConcurrencyGate } from "../../lib/concurrency-gate.ts";
 import { redactErrorForLogging } from "../../lib/redact-secrets.ts";
 import type { ServerLogger } from "../../logger.ts";
-import { BlobProcessorError } from "../blob/processor-types.ts";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import { RemoteWorkerHttpError, type RemoteWorkerClient } from "./remote-worker-client.ts";
 import {
   WORKER_EXECUTORS,
@@ -18,10 +18,10 @@ import {
 } from "./task-executors.ts";
 import {
   WORKER_TASK_KINDS,
-  WORKER_TASK_SPECS,
   type WorkerClaimedJob,
   type WorkerJobType,
-} from "./task-specs.ts";
+} from "./task-kinds-pure.ts";
+import { WORKER_TASK_SPECS } from "./task-specs.ts";
 
 /**
  * Generic stateless executor for `INKADE_WORKER_MODE=remote`.

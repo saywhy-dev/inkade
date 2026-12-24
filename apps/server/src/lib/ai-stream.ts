@@ -1,4 +1,5 @@
-import { streamText, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
+import { loadAiModule } from "./ai-runtime.ts";
 import type { FetchFn } from "./ssrf-fetch.ts";
 import {
   extractUpstreamErrorMessage,
@@ -205,6 +206,15 @@ export async function* streamAiModelText(params: {
   };
 
   try {
+    const { streamText } = await loadAiModule();
+    if (signal?.aborted) {
+      yield { type: "aborted" };
+      return;
+    }
+    if (timeoutKind !== null) {
+      yield makeTimeoutErrorOutcome();
+      return;
+    }
     const result = streamText({
       model: params.model,
       system: params.system,

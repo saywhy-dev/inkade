@@ -20,7 +20,7 @@ import {
   type RemoteWorkerClientPort,
   type RemoteWorkerRunner,
 } from "./remote-worker-runner.ts";
-import { BlobProcessorError } from "../blob/processor-types.ts";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import type {
   RemoteWorkerBlobRequest,
   RemoteWorkerClaimRequest,

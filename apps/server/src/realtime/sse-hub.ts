@@ -32,6 +32,8 @@ export interface SseSubscriber extends SseSubscriberIdentity {
 }
 
 const DEFAULT_MAX_BUFFER_SIZE = 500;
+const DEFAULT_MAX_WORKSPACES = 256;
+const DEFAULT_MAX_TOMBSTONES = 1024;
 const MAX_TRACKED_REPLAY_WINDOWS = 64;
 export const DEFAULT_SSE_SUBSCRIBER_SEND_TIMEOUT_MS = 5_000;
 
@@ -96,31 +98,55 @@ export type SseHubSpacesSource =
   | Pick<InkadeDbKernel, "getCachedWorkspaceSpaces">
   | Pick<WorkspaceAuthStore, "listSpaces">;
 
+export interface SseHubStats {
+  readonly workspaces: number;
+  readonly subscribers: number;
+  readonly tombstones: number;
+}
+
 export interface SseHubDeps {
   /** Concrete kernel (cached space tree) or the workspace-auth store. */
   readonly spaces: SseHubSpacesSource;
   readonly maxBufferSize?: number | undefined;
+  readonly maxWorkspaces?: number | undefined;
+  readonly maxTombstones?: number | undefined;
   readonly sendTimeoutMs?: number | undefined;
 }
 
 export class SseHub {
   private seq = 0;
   private readonly buffers = new Map<WorkspaceId, WorkspaceReplayBuffer>();
+  /** Bounded per-workspace eviction watermarks; never shared globally across healthy workspaces. */
+  private readonly tombstones = new Map<WorkspaceId, number>();
+  /** Monotonic floor for tombstones evicted from `this.tombstones` so reconnects never silently lose `sync.gap`. */
+  private droppedTombstoneWatermark = 0;
   private readonly replayWindows = new Set<OpenReplayWindow>();
   private readonly subscribers = new Map<string, SseSubscriber>();
   private readonly publishListeners = new Set<(envelope: InkadeEvent) => void>();
   private readonly spaces: SseHubSpacesSource;
   private readonly maxBufferSize: number;
+  private readonly maxWorkspaces: number;
+  private readonly maxTombstones: number;
   private readonly sendTimeoutMs: number;
 
   constructor(deps: SseHubDeps) {
     this.spaces = deps.spaces;
-    this.maxBufferSize = deps.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE;
+    this.maxBufferSize = Math.max(1, deps.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE);
+    this.maxWorkspaces = Math.max(1, deps.maxWorkspaces ?? DEFAULT_MAX_WORKSPACES);
+    this.maxTombstones = Math.max(0, deps.maxTombstones ?? DEFAULT_MAX_TOMBSTONES);
     this.sendTimeoutMs = deps.sendTimeoutMs ?? DEFAULT_SSE_SUBSCRIBER_SEND_TIMEOUT_MS;
   }
 
   get currentSeq(): number {
     return this.seq;
+  }
+
+  getStats(): SseHubStats {
+    return {
+      workspaces: this.buffers.size,
+      subscribers: this.subscribers.size,
+      tombstones: this.tombstones.size,
+    };
   }
 
   hasActiveListeners(): boolean {
@@ -138,6 +164,7 @@ export class SseHub {
     this.subscribers.set(subscriber.id, subscriber);
     return () => {
       this.subscribers.delete(subscriber.id);
+      this.evictIdleWorkspaces();
     };
   }
 
@@ -151,6 +178,7 @@ export class SseHub {
         sub.onRevoked?.();
       }
     }
+    this.evictIdleWorkspaces();
   }
 
   /**
@@ -164,6 +192,7 @@ export class SseHub {
       }
     }
     this.buffers.delete(workspaceId);
+    this.tombstones.delete(workspaceId);
     for (const window of [...this.replayWindows]) {
       if (window.workspaceId === workspaceId) {
         this.replayWindows.delete(window);
@@ -171,13 +200,70 @@ export class SseHub {
     }
   }
 
-  private getWorkspaceBuffer(workspaceId: WorkspaceId): WorkspaceReplayBuffer {
-    let buffer = this.buffers.get(workspaceId);
-    if (!buffer) {
-      buffer = { events: [], evictedThroughSeq: 0 };
-      this.buffers.set(workspaceId, buffer);
+  private setTombstone(workspaceId: WorkspaceId, evictedThroughSeq: number): void {
+    if (evictedThroughSeq <= 0) return;
+    if (this.maxTombstones <= 0) {
+      if (evictedThroughSeq > this.droppedTombstoneWatermark) {
+        this.droppedTombstoneWatermark = evictedThroughSeq;
+      }
+      return;
     }
-    return buffer;
+    const prev = this.tombstones.get(workspaceId) ?? 0;
+    const next = Math.max(prev, evictedThroughSeq);
+    this.tombstones.delete(workspaceId);
+    this.tombstones.set(workspaceId, next);
+    while (this.tombstones.size > this.maxTombstones) {
+      const oldestKey = this.tombstones.keys().next().value;
+      if (oldestKey === undefined) break;
+      const evictedSeq = this.tombstones.get(oldestKey) ?? 0;
+      if (evictedSeq > this.droppedTombstoneWatermark) {
+        this.droppedTombstoneWatermark = evictedSeq;
+      }
+      this.tombstones.delete(oldestKey);
+    }
+  }
+
+  private evictIdleWorkspaces(keepWorkspaceId?: WorkspaceId): void {
+    if (this.buffers.size <= this.maxWorkspaces) return;
+    const protectedWorkspaces = new Set<WorkspaceId>();
+    if (keepWorkspaceId !== undefined) {
+      protectedWorkspaces.add(keepWorkspaceId);
+    }
+    for (const sub of this.subscribers.values()) {
+      protectedWorkspaces.add(sub.workspaceId);
+    }
+    for (const window of this.replayWindows) {
+      protectedWorkspaces.add(window.workspaceId);
+    }
+    for (const [workspaceId, buffer] of this.buffers) {
+      if (this.buffers.size <= this.maxWorkspaces) break;
+      if (protectedWorkspaces.has(workspaceId)) continue;
+      let evictedThroughSeq = buffer.evictedThroughSeq;
+      for (const evt of buffer.events) {
+        if (evt.seq > evictedThroughSeq) {
+          evictedThroughSeq = evt.seq;
+        }
+      }
+      this.buffers.delete(workspaceId);
+      if (evictedThroughSeq > 0) {
+        this.setTombstone(workspaceId, evictedThroughSeq);
+      }
+    }
+  }
+
+  private getOrCreateWorkspaceBuffer(workspaceId: WorkspaceId): WorkspaceReplayBuffer {
+    const existing = this.buffers.get(workspaceId);
+    if (existing) {
+      // Maintain insertion order as least-recently-published -> most-recently-published.
+      this.buffers.delete(workspaceId);
+      this.buffers.set(workspaceId, existing);
+      return existing;
+    }
+    const tombstoneSeq = this.tombstones.get(workspaceId) ?? this.droppedTombstoneWatermark;
+    this.tombstones.delete(workspaceId);
+    const created: WorkspaceReplayBuffer = { events: [], evictedThroughSeq: tombstoneSeq };
+    this.buffers.set(workspaceId, created);
+    return created;
   }
 
   /**
@@ -196,11 +282,16 @@ export class SseHub {
     workspaceId: WorkspaceId,
     evictable: boolean,
   ): SseReplayWindow {
-    const buffer = this.getWorkspaceBuffer(workspaceId);
+    const buffer = this.buffers.get(workspaceId);
+    const liveTombstone = this.tombstones.get(workspaceId);
+    const evictedThroughSeq =
+      buffer?.evictedThroughSeq ??
+      liveTombstone ??
+      this.droppedTombstoneWatermark;
     const window: OpenReplayWindow = {
       workspaceId,
-      events: buffer.events.filter((evt) => evt.seq > lastSeq),
-      gapFromSeq: lastSeq < buffer.evictedThroughSeq ? lastSeq + 1 : null,
+      events: buffer ? buffer.events.filter((evt) => evt.seq > lastSeq) : [],
+      gapFromSeq: lastSeq < evictedThroughSeq ? lastSeq + 1 : null,
       evictable,
     };
     this.replayWindows.add(window);
@@ -213,6 +304,7 @@ export class SseHub {
           break;
         }
       }
+      this.evictIdleWorkspaces();
     }
     return {
       events: window.events,
@@ -221,6 +313,7 @@ export class SseHub {
       },
       close: () => {
         this.replayWindows.delete(window);
+        this.evictIdleWorkspaces();
       },
     };
   }
@@ -273,7 +366,7 @@ export class SseHub {
     };
 
     if (!transient) {
-      const buffer = this.getWorkspaceBuffer(input.workspaceId);
+      const buffer = this.getOrCreateWorkspaceBuffer(input.workspaceId);
       buffer.events.push(envelope);
       while (buffer.events.length > this.maxBufferSize) {
         const dropped = buffer.events.shift();
@@ -281,6 +374,7 @@ export class SseHub {
           buffer.evictedThroughSeq = dropped.seq;
         }
       }
+      this.evictIdleWorkspaces(input.workspaceId);
       for (const window of this.replayWindows) {
         if (window.workspaceId !== input.workspaceId) continue;
         window.events.push(envelope);

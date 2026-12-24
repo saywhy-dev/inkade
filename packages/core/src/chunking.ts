@@ -23,7 +23,10 @@ import type {
 } from "./types/index.ts";
 import type { OpenEntityType } from "./open-objects/types.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
-import { DOCUMENT_KINDS } from "./types/common.ts";
+import { DOCUMENT_KINDS } from "./domain-constants-pure.ts";
+import { computeUtf8ByteLength } from "./utf8-pure.ts";
+
+export { computeUtf8ByteLength };
 
 interface BpeCodecApi {
   readonly countTokens: typeof Cl100kCountTokens;
@@ -63,33 +66,6 @@ function resolveBpeCodec(): BpeCodecApi | null {
   }
   cachedBpeCodec = null;
   return null;
-}
-
-/**
- * Counts the exact UTF-8 encoded byte length of a UTF-16 string without allocating a `Uint8Array`.
- * Matches `TextEncoder.encode(text).byteLength` identically, including lone surrogates (U+FFFD = 3 bytes).
- */
-export function computeUtf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
 }
 
 function estimateFallbackTokens(text: string): number {

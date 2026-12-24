@@ -33,8 +33,8 @@ import {
   isWorkspaceImageOcrConfigured,
   type ImageOcrHook,
 } from "./image-ocr.ts";
+import { BlobProcessorError } from "./processor-errors.ts";
 import {
-  BlobProcessorError,
   createAudioProcessor,
   createImageProcessor,
   createPdfProcessor,

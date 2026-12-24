@@ -37,6 +37,74 @@ interface PublicSiteRenderOptions {
   readonly basePath?: string | null | undefined;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasPublicSiteEnvelope(value: unknown): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    isRecord(value.site) &&
+    typeof value.site.id === "string" &&
+    Array.isArray(value.spaces) &&
+    Array.isArray(value.schemaFields) &&
+    Array.isArray(value.documents)
+  );
+}
+
+function isPublicSitePayload(value: unknown): value is PublicSitePayload {
+  return hasPublicSiteEnvelope(value);
+}
+
+function isPublicSiteDocumentPayload(value: unknown): value is PublicSiteDocumentPayload {
+  return (
+    hasPublicSiteEnvelope(value) &&
+    isRecord(value.document) &&
+    typeof value.document.id === "string"
+  );
+}
+
+function parseCachedPublicSitePayload(jsonBody: string): PublicSitePayload {
+  const parsed: unknown = JSON.parse(jsonBody);
+  if (!isPublicSitePayload(parsed)) {
+    throw new InkadeError("INTERNAL_ERROR", "Corrupt cached public site payload");
+  }
+  return parsed;
+}
+
+function parseCachedPublicSiteDocumentPayload(jsonBody: string): PublicSiteDocumentPayload {
+  const parsed: unknown = JSON.parse(jsonBody);
+  if (!isPublicSiteDocumentPayload(parsed)) {
+    throw new InkadeError("INTERNAL_ERROR", "Corrupt cached public site document payload");
+  }
+  return parsed;
+}
+
+/**
+ * Wraps a cached serialized JSON body with a lazy `payload` getter so HTTP cache hits stream
+ * `jsonBody` directly without holding a duplicate object graph or running `JSON.parse`.
+ */
+function createCachedJsonResponse<T>(
+  jsonBody: string,
+  etag: string,
+  cacheHit: boolean,
+  decodePayload: (rawJson: string) => T,
+  precomputedPayload?: T,
+): CachedPublicJsonResponse<T> {
+  let parsed = precomputedPayload;
+  return {
+    jsonBody,
+    etag,
+    cacheHit,
+    get payload(): T {
+      if (parsed === undefined) {
+        parsed = decodePayload(jsonBody);
+      }
+      return parsed;
+    },
+  };
+}
+
 async function requireEnabledSiteBySlugOp(
   kernel: PublicSiteServiceKernel,
   slug: string,
@@ -63,12 +131,12 @@ export async function getPublicSiteCachedOp(
 
   const cached = caches.siteIndexCache.get(cacheKey)?.value;
   if (cached) {
-    return {
-      payload: cached.payload,
-      jsonBody: cached.jsonBody,
-      etag: cached.etag,
-      cacheHit: true,
-    };
+    return createCachedJsonResponse(
+      cached.jsonBody,
+      cached.etag,
+      true,
+      parseCachedPublicSitePayload,
+    );
   }
 
   const ctx = await resolveGardenContextOp(kernel, site, selection);
@@ -84,14 +152,9 @@ export async function getPublicSiteCachedOp(
   };
   const jsonBody = JSON.stringify(payload);
   const etag = buildStrongEtag(jsonBody);
-  caches.siteIndexCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
+  caches.siteIndexCache.set(cacheKey, { siteId: site.id, value: { jsonBody, etag } });
 
-  return {
-    payload,
-    jsonBody,
-    etag,
-    cacheHit: false,
-  };
+  return createCachedJsonResponse(jsonBody, etag, false, parseCachedPublicSitePayload, payload);
 }
 
 export async function getPublicSiteDocumentCachedOp(
@@ -112,12 +175,12 @@ export async function getPublicSiteDocumentCachedOp(
   const cacheKey = `doc:${site.id}:${site.slug}:${site.updatedAt}:${doc.id}:${doc.version}:${basePath}:${selection.docsWatermark}`;
   const cached = caches.siteDocCache.get(cacheKey)?.value;
   if (cached) {
-    return {
-      payload: cached.payload,
-      jsonBody: cached.jsonBody,
-      etag: cached.etag,
-      cacheHit: true,
-    };
+    return createCachedJsonResponse(
+      cached.jsonBody,
+      cached.etag,
+      true,
+      parseCachedPublicSiteDocumentPayload,
+    );
   }
 
   const ctx = await resolveGardenContextOp(kernel, site, selection);
@@ -131,14 +194,15 @@ export async function getPublicSiteDocumentCachedOp(
   };
   const jsonBody = JSON.stringify(payload);
   const etag = buildStrongEtag(jsonBody);
-  caches.siteDocCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
+  caches.siteDocCache.set(cacheKey, { siteId: site.id, value: { jsonBody, etag } });
 
-  return {
-    payload,
+  return createCachedJsonResponse(
     jsonBody,
     etag,
-    cacheHit: false,
-  };
+    false,
+    parseCachedPublicSiteDocumentPayload,
+    payload,
+  );
 }
 
 async function buildFeedXmlFromContextOp(

@@ -36,31 +36,112 @@ import {
   getPublicSiteDocumentCachedOp,
 } from "./public-site/feeds.ts";
 import {
+  estimateCachedFeedBytes,
+  estimateCachedJsonBytes,
+  estimateGardenSelectionBytes,
   PUBLIC_SITE_CACHE_MAX_ENTRIES,
+  PUBLIC_SITE_DOC_CACHE_MAX_BYTES,
+  PUBLIC_SITE_FEED_CACHE_MAX_BYTES,
+  PUBLIC_SITE_INDEX_CACHE_MAX_BYTES,
+  PUBLIC_SITE_SELECTION_CACHE_MAX_BYTES,
   sanitizeExposedFieldKeys,
   type CachedPublicFeedResponse,
   type CachedPublicJsonResponse,
   type CachedSiteValue,
   type PublicSiteCacheSet,
+  type PublicSiteCacheStats,
   type PublicSiteServiceKernel,
+  type PublicSiteServiceOptions,
 } from "./public-site/types.ts";
 
 export type {
   CachedPublicFeedResponse,
   CachedPublicJsonResponse,
+  PublicSiteCacheStats,
   PublicSiteScopePreview,
   PublicSiteServiceKernel,
+  PublicSiteServiceOptions,
 };
 
 export class PublicSiteService {
-  private readonly caches: PublicSiteCacheSet = {
-    selectionCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
-    siteIndexCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
-    siteDocCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
-    feedCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
-  };
+  private readonly cacheMaxEntries: number;
+  private readonly selectionCacheMaxBytes: number;
+  private readonly siteIndexCacheMaxBytes: number;
+  private readonly siteDocCacheMaxBytes: number;
+  private readonly feedCacheMaxBytes: number;
+  private readonly caches: PublicSiteCacheSet;
 
-  constructor(private readonly kernel: PublicSiteServiceKernel) {}
+  constructor(
+    private readonly kernel: PublicSiteServiceKernel,
+    options?: PublicSiteServiceOptions,
+  ) {
+    this.cacheMaxEntries = Math.max(1, options?.cacheMaxEntries ?? PUBLIC_SITE_CACHE_MAX_ENTRIES);
+    this.selectionCacheMaxBytes =
+      options?.selectionCacheMaxBytes ?? PUBLIC_SITE_SELECTION_CACHE_MAX_BYTES;
+    this.siteIndexCacheMaxBytes =
+      options?.siteIndexCacheMaxBytes ?? PUBLIC_SITE_INDEX_CACHE_MAX_BYTES;
+    this.siteDocCacheMaxBytes =
+      options?.siteDocCacheMaxBytes ?? PUBLIC_SITE_DOC_CACHE_MAX_BYTES;
+    this.feedCacheMaxBytes = options?.feedCacheMaxBytes ?? PUBLIC_SITE_FEED_CACHE_MAX_BYTES;
+
+    this.caches = {
+      selectionCache: new BoundedLruCache({
+        maxEntries: this.cacheMaxEntries,
+        maxTotalWeight: this.selectionCacheMaxBytes,
+        measureWeight: estimateGardenSelectionBytes,
+      }),
+      siteIndexCache: new BoundedLruCache({
+        maxEntries: this.cacheMaxEntries,
+        maxTotalWeight: this.siteIndexCacheMaxBytes,
+        measureWeight: estimateCachedJsonBytes,
+      }),
+      siteDocCache: new BoundedLruCache({
+        maxEntries: this.cacheMaxEntries,
+        maxTotalWeight: this.siteDocCacheMaxBytes,
+        measureWeight: estimateCachedJsonBytes,
+      }),
+      feedCache: new BoundedLruCache({
+        maxEntries: this.cacheMaxEntries,
+        maxTotalWeight: this.feedCacheMaxBytes,
+        measureWeight: estimateCachedFeedBytes,
+      }),
+    };
+  }
+
+  getCacheStats(): PublicSiteCacheStats {
+    const selection = {
+      entries: this.caches.selectionCache.size,
+      totalBytes: this.caches.selectionCache.totalWeight,
+      maxEntries: this.cacheMaxEntries,
+      maxBytes: this.selectionCacheMaxBytes,
+    };
+    const siteIndex = {
+      entries: this.caches.siteIndexCache.size,
+      totalBytes: this.caches.siteIndexCache.totalWeight,
+      maxEntries: this.cacheMaxEntries,
+      maxBytes: this.siteIndexCacheMaxBytes,
+    };
+    const siteDoc = {
+      entries: this.caches.siteDocCache.size,
+      totalBytes: this.caches.siteDocCache.totalWeight,
+      maxEntries: this.cacheMaxEntries,
+      maxBytes: this.siteDocCacheMaxBytes,
+    };
+    const feed = {
+      entries: this.caches.feedCache.size,
+      totalBytes: this.caches.feedCache.totalWeight,
+      maxEntries: this.cacheMaxEntries,
+      maxBytes: this.feedCacheMaxBytes,
+    };
+    return {
+      selection,
+      siteIndex,
+      siteDoc,
+      feed,
+      totalBytes:
+        selection.totalBytes + siteIndex.totalBytes + siteDoc.totalBytes + feed.totalBytes,
+    };
+  }
 
   private invalidateSiteCaches(siteId: string): void {
     const isTargetSite = (_k: string, entry: CachedSiteValue<unknown>) => entry.siteId === siteId;

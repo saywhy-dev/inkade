@@ -16,7 +16,8 @@ import {
 } from "./auth/principal.ts";
 import { createBunCompressMiddleware } from "./lib/compress-middleware.ts";
 import { crossOriginMutationForbidden, isCrossSiteFetchMetadata } from "./lib/host-guards.ts";
-import { createRequestLoggerMiddleware, type ServerLogger } from "./logger.ts";
+import { createRequestLoggerMiddleware } from "./http-logger-middleware.ts";
+import type { ServerLogger } from "./logger.ts";
 import {
   scheduleConnectionCloseIfNeeded,
   shouldCloseConnectionAfterError,
