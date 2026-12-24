@@ -445,6 +445,62 @@ describe("document-presenters & useLibraryFilters", () => {
     }
   });
 
+  it("omits dangling separators in ViewDisplayPopover when only footer, cardOpenMode, or desktop-only width renders", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const footerOnly = await renderWithApp(
+      <ViewDisplayPopover
+        footerActions={[{ key: "save", label: "Save view", onClick: () => undefined }]}
+        onOpenChange={() => undefined}
+        open
+        widthControl={{ kind: "none" }}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const popup = harness.document.body.querySelector<HTMLElement>('[data-popup-kind="popover"]');
+      expect(popup).not.toBeNull();
+      expect(popup!.querySelector('[role="separator"]')).toBeNull();
+    } finally {
+      await footerOnly.unmount();
+    }
+
+    const widthPlusFooter = await renderWithApp(
+      <ViewDisplayPopover
+        footerActions={[{ key: "save", label: "Save view", onClick: () => undefined }]}
+        onOpenChange={() => undefined}
+        open
+        widthControl={{ kind: "canvas", value: "fluid", onChange: () => undefined }}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const sep = harness.document.body.querySelector<HTMLElement>('[data-popup-kind="popover"] [role="separator"]');
+      expect(sep).not.toBeNull();
+      expect(sep!.className).toContain("hidden");
+      expect(sep!.className).toContain("sm:block");
+    } finally {
+      await widthPlusFooter.unmount();
+    }
+
+    const cardOnly = await renderWithApp(
+      <ViewDisplayPopover
+        cardOpenModeControl={{ value: "full", onChange: () => undefined }}
+        onOpenChange={() => undefined}
+        open
+        widthControl={{ kind: "none" }}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const cardSection = harness.document.body
+        .querySelector('[data-testid="view-display-card-open-mode"]')
+        ?.parentElement;
+      expect(cardSection?.className ?? "").not.toContain("border-t");
+    } finally {
+      await cardOnly.unmount();
+    }
+  });
+
   it("preserves multi-select and is_not rules across router-style URL echo and restores cold-start ?filter=", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dimensions: readonly FilterDimensionDefinition[] = [

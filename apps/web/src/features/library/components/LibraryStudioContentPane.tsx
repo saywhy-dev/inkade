@@ -1,7 +1,7 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { BookmarkCheckIcon, DatabaseIcon } from "@inkade/ui/icons";
+import { DatabaseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { useOverflowFadeX } from "../../../lib/use-overflow-fade-x.ts";
@@ -30,48 +30,23 @@ function LibraryStudioToolbarActions({
 }: {
   readonly state: LibraryWorkspaceState;
   readonly onOpenSchemaDialog: () => void;
-}): React.ReactElement {
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const {
-    isReadOnly,
-    activeSavedView,
-    activeSpace,
-    hasExtraFilters,
-    isSavedViewModified,
-    handleResetFilters,
-    saveViewLayoutMutation,
-  } = state;
+  const { isReadOnly, activeSpace } = state;
+  if (!activeSpace || isReadOnly) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {activeSpace && !isReadOnly && (
-        <Button
-          aria-label={t("library.schemaSettingsButton")}
-          onClick={onOpenSchemaDialog}
-          size="sm"
-          title={t("library.schemaSettingsButton")}
-          variant="outline"
-        >
-          <DatabaseIcon className="size-3.5" />
-          <span className="hidden lg:inline">{t("library.schemaSettingsButton")}</span>
-        </Button>
-      )}
-      {activeSavedView && isSavedViewModified && (
-        <Button
-          loading={saveViewLayoutMutation.isPending}
-          onClick={() => saveViewLayoutMutation.mutate()}
-          size="xs"
-          variant="secondary"
-        >
-          <BookmarkCheckIcon />
-          <span>{t("library.saveViewLayout")}</span>
-        </Button>
-      )}
-      {hasExtraFilters && (
-        <Button onClick={handleResetFilters} size="xs" variant="ghost">
-          {t("library.clearFilters")}
-        </Button>
-      )}
+      <Button
+        aria-label={t("library.schemaSettingsButton")}
+        onClick={onOpenSchemaDialog}
+        size="sm"
+        title={t("library.schemaSettingsButton")}
+        variant="outline"
+      >
+        <DatabaseIcon className="size-3.5" />
+        <span className="hidden lg:inline">{t("library.schemaSettingsButton")}</span>
+      </Button>
     </div>
   );
 }

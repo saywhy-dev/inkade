@@ -675,15 +675,15 @@ describe("Phase 4 settings panel error shells, capability gates, and IA polish",
     expect(harness!.container.textContent).toContain("Workspace Built-in");
 
     // Size="sm" alignment (sm:h-7 instead of standalone h-8 override on member/invitation SelectTriggers)
-    // and connected agent kill switch tucked inside row overflow menu instead of a red-shield wall.
+    // and connected agent kill switch rendered as a direct subtle ghost icon button (no single-item ⋯ menu).
     await waitForCondition(
       () =>
-        Boolean(harness!.container.querySelector('[data-testid="agent-actions-menu-tok_live_1"]')) &&
+        Boolean(harness!.container.querySelector('[data-testid="agent-kill-switch-tok_live_1"]')) &&
         Boolean(harness!.container.querySelector('button[role="combobox"][aria-label="Role"]')) &&
         Boolean(
           harness!.container.querySelector('button[role="combobox"][aria-label="Expires in (days)"]'),
         ),
-      { label: "connected agent overflow menu and size=sm selects" },
+      { label: "connected agent kill-switch button and size=sm selects" },
     );
     const roleSelect = harness!.container.querySelector<HTMLElement>(
       'button[role="combobox"][aria-label="Role"]',
@@ -693,19 +693,12 @@ describe("Phase 4 settings panel error shells, capability gates, and IA polish",
     );
     expect(roleSelect?.className).toContain("sm:h-7");
     expect(expirySelect?.className).toContain("sm:h-7");
-    expect(harness!.container.querySelector('[data-testid="agent-kill-switch-tok_live_1"]')).toBeNull();
+    expect(harness!.container.querySelector('[data-testid="agent-actions-menu-tok_live_1"]')).toBeNull();
 
-    // Open row overflow menu -> Trigger Agent Kill Switch confirmation -> revoke
-    const menuTrigger = harness!.container.querySelector<HTMLButtonElement>(
-      '[data-testid="agent-actions-menu-tok_live_1"]',
+    // Direct ghost button -> Trigger Agent Kill Switch confirmation -> revoke
+    const killBtn = harness!.container.querySelector<HTMLButtonElement>(
+      '[data-testid="agent-kill-switch-tok_live_1"]',
     )!;
-    act(() => {
-      menuTrigger.click();
-    });
-    const killBtn = await waitForCondition(
-      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="agent-kill-switch-tok_live_1"]'),
-      { label: "kill switch menu item visible" },
-    );
     act(() => {
       killBtn.click();
     });

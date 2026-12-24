@@ -286,43 +286,14 @@ describe("Loop 2A D4 settings polish regressions", () => {
     const rowMenus = container.querySelectorAll<HTMLButtonElement>(
       'button[aria-label="More actions"], button[aria-label="更多操作"]',
     );
-    expect(rowMenus).toHaveLength(2);
+    expect(rowMenus).toHaveLength(0);
 
-    // Outline template exposes single inline Set default action and omits duplicate item in ⋯ menu
+    // Outline template exposes single inline Set default action and direct delete icon buttons (no single-item ⋯ menu)
     expect(container.textContent).toContain("Set default");
-    await act(async () => {
-      rowMenus[0]!.click();
-      await Promise.resolve();
-    });
-    await flushUi(4);
-    const firstMenus = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menu"]'));
-    const firstMenuItems = Array.from((firstMenus.at(-1))!.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
-      (node) => node.textContent ?? "",
+    const deleteButtons = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="Delete"], button[aria-label="删除"]',
     );
-    expect(firstMenuItems.some((txt) => txt.includes("Set Default Daily"))).toBe(false);
-    expect(firstMenuItems.some((txt) => txt.includes("Delete"))).toBe(true);
-
-    // Close first menu before opening second menu
-    await act(async () => {
-      rowMenus[0]!.click();
-      await Promise.resolve();
-    });
-    await flushUi(4);
-
-    // Article template menu omits Set Default Daily
-    await act(async () => {
-      rowMenus[1]!.click();
-      await Promise.resolve();
-    });
-    await flushUi(4);
-    const activeMenus = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menu"]'));
-    const secondMenu = activeMenus.at(-1);
-    expect(secondMenu).toBeDefined();
-    const secondMenuItems = Array.from(secondMenu!.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
-      (node) => node.textContent ?? "",
-    );
-    expect(secondMenuItems.some((txt) => txt.includes("Set Default Daily"))).toBe(false);
-    expect(secondMenuItems.some((txt) => txt.includes("Delete"))).toBe(true);
+    expect(deleteButtons).toHaveLength(2);
   });
 
   it("AccountSettings keeps a single DangerZone sign-out button and SettingsRailFooter avoids bright green dot", async () => {

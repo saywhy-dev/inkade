@@ -15,10 +15,6 @@ import {
   Badge,
   Button,
   ConfirmActionDialog,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
   Select,
   SelectItem,
   SelectPopup,
@@ -27,7 +23,7 @@ import {
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { KeyIcon, MoreHorizontalIcon, ShieldWarningIcon } from "@inkade/ui/icons";
+import { KeyIcon, ShieldWarningIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
@@ -239,33 +235,19 @@ export function ConnectedAgentsAndGuardrailsSection({
                   </p>
                 </div>
                 {canAdminTokens ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          aria-label={t("common.moreActions")}
-                          data-testid={`agent-actions-menu-${tok.id}`}
-                          disabled={revokeMutation.isPending}
-                          size="icon-xs"
-                          title={t("common.moreActions")}
-                          variant="ghost"
-                        />
-                      }
-                    >
-                      <MoreHorizontalIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      <MenuItem
-                        data-testid={`agent-kill-switch-${tok.id}`}
-                        disabled={revokeMutation.isPending}
-                        onClick={() => setKillTarget(tok)}
-                        variant="destructive"
-                      >
-                        <ShieldWarningIcon />
-                        <span>{t("settings.killSwitchAction")}</span>
-                      </MenuItem>
-                    </MenuPopup>
-                  </Menu>
+                  <Button
+                    aria-label={t("settings.killSwitchAction")}
+                    className="text-muted-foreground hover:text-destructive-text"
+                    data-testid={`agent-kill-switch-${tok.id}`}
+                    disabled={revokeMutation.isPending}
+                    onClick={() => setKillTarget(tok)}
+                    size="icon-xs"
+                    title={t("settings.killSwitchAction")}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <ShieldWarningIcon />
+                  </Button>
                 ) : null}
               </div>
             );

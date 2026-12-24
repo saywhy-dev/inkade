@@ -25,7 +25,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
-import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
   UnifiedFilterChipsBar,
@@ -125,28 +124,26 @@ function InboxHeaderActions({
 }): React.ReactElement | null {
   const { t } = triage;
   if (triage.isReadOnly) return null;
+  const clearReadDisabled =
+    triage.isEmptyInboxZero ||
+    hasEmptyQueueError ||
+    readFilteredDocCount === 0 ||
+    triage.clearReadMutation.isPending;
   return (
     <div className="flex items-center gap-1">
-      <EntityMoreActionsMenu
-        items={[
-          {
-            kind: "item",
-            id: "clear-read",
-            testId: "inbox-clear-read-menu-item",
-            label: t("inbox.clearRead"),
-            icon: <TrashIcon className="size-3.5" />,
-            shortcutId: "inbox-clear-read",
-            disabled:
-              triage.isEmptyInboxZero ||
-              hasEmptyQueueError ||
-              readFilteredDocCount === 0 ||
-              triage.clearReadMutation.isPending,
-            onSelect: onRequestClearReadPreview,
-          },
-        ]}
-        label={t("common.moreActions")}
+      <Button
+        aria-label={t("inbox.clearRead")}
+        data-testid="inbox-clear-read-menu-item"
+        data-touch-expand="true"
+        disabled={clearReadDisabled}
+        onClick={onRequestClearReadPreview}
         size="icon-sm"
-      />
+        title={t("inbox.clearRead")}
+        type="button"
+        variant="ghost"
+      >
+        <TrashIcon className="size-3.5" />
+      </Button>
     </div>
   );
 }

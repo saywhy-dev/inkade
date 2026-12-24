@@ -222,12 +222,20 @@ function ViewDisplayLayoutSection({
 
 function ViewDisplayCardOpenModeSection({
   control,
+  separatorMode,
 }: {
   readonly control: NonNullable<ViewDisplayPopoverProps["cardOpenModeControl"]>;
+  readonly separatorMode: "none" | "always" | "sm";
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
+    <div
+      className={cn(
+        "flex flex-col gap-1.5",
+        separatorMode === "always" && "border-t border-border/60 pt-2.5",
+        separatorMode === "sm" && "sm:border-t sm:border-border/60 sm:pt-2.5",
+      )}
+    >
       <span className="text-[11px] font-medium text-muted-foreground">
         {control.label ?? t("library.cardOpenModeLabel")}
       </span>
@@ -463,12 +471,15 @@ function ViewDisplayTogglesAndDensity({
 
 function ViewDisplayFooterActions({
   footerActions,
+  separatorMode,
 }: {
   readonly footerActions: readonly ViewDisplayActionItem[];
+  readonly separatorMode: "none" | "always" | "sm";
 }): React.ReactElement {
   return (
     <>
-      <Separator />
+      {separatorMode === "always" ? <Separator /> : null}
+      {separatorMode === "sm" ? <Separator className="hidden sm:block" /> : null}
       <div className="flex flex-col gap-1">
         {footerActions.map((action) => (
           <button
@@ -525,15 +536,29 @@ export function ViewDisplayPopover({
   const hasDensity = Boolean(densityValue && onDensityChange);
   const resolvedAriaLabel = triggerAriaLabel ?? t("display.triggerAria");
   const hasAboveWidth = hasLayout || hasGroupBy || hasSort || hasToggles || hasDensity;
+  const hasWidth = widthControl.kind !== "none";
+  const hasExtraContent = Boolean(extraContent);
   const hasFooterActions = Boolean(footerActions && footerActions.length > 0);
   if (
     !hasAboveWidth &&
-    widthControl.kind === "none" &&
+    !hasWidth &&
     !cardOpenModeControl &&
-    !extraContent &&
+    !hasExtraContent &&
     !hasFooterActions
   ) {
     return null;
+  }
+  let cardOpenModeSeparatorMode: "none" | "always" | "sm" = "none";
+  if (hasAboveWidth) {
+    cardOpenModeSeparatorMode = "always";
+  } else if (hasWidth) {
+    cardOpenModeSeparatorMode = "sm";
+  }
+  let footerSeparatorMode: "none" | "always" | "sm" = "none";
+  if (hasAboveWidth || cardOpenModeControl || hasExtraContent) {
+    footerSeparatorMode = "always";
+  } else if (hasWidth) {
+    footerSeparatorMode = "sm";
   }
 
   return (
@@ -592,11 +617,17 @@ export function ViewDisplayPopover({
           />
           <ViewDisplayWidthSection hasAboveWidth={hasAboveWidth} widthControl={widthControl} />
           {cardOpenModeControl ? (
-            <ViewDisplayCardOpenModeSection control={cardOpenModeControl} />
+            <ViewDisplayCardOpenModeSection
+              control={cardOpenModeControl}
+              separatorMode={cardOpenModeSeparatorMode}
+            />
           ) : null}
           {extraContent}
           {footerActions && footerActions.length > 0 ? (
-            <ViewDisplayFooterActions footerActions={footerActions} />
+            <ViewDisplayFooterActions
+              footerActions={footerActions}
+              separatorMode={footerSeparatorMode}
+            />
           ) : null}
         </div>
       </PopoverPopup>

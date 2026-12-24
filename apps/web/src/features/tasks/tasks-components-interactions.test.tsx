@@ -633,6 +633,37 @@ describe("tasks UI components interactive rendering", () => {
       );
       expect(body.querySelector(`[role="group"][aria-label="${translate("tasks.groupAll")}"]`)).toBeNull();
       expect(body.querySelector('[data-testid="view-display-trigger"]')).toBeNull();
+
+      // 6) Writable board and agenda with 0 saved views hide the shell display popover while exposing the first-view save action
+      for (const writableMode of ["board", "agenda"] as const) {
+        await handle.rerender(
+          <TasksHeaderBar
+            activeSavedViewId={null}
+            boardGroupBy="schedule"
+            canvasWidth="fluid"
+            groupFilter="all"
+            isReadOnly={false}
+            kpiGroups={[{ key: "all", label: "All", count: 3 }]}
+            onApplySavedView={() => undefined}
+            onBoardGroupByChange={() => undefined}
+            onCanvasWidthChange={() => undefined}
+            onCreateSavedView={() => undefined}
+            onDeleteSavedView={() => undefined}
+            onGroupFilterChange={() => undefined}
+            onOpenQuickAdd={() => undefined}
+            onShowCardDetailsChange={() => undefined}
+            onShowCompletedInAllChange={() => undefined}
+            onViewModeChange={() => undefined}
+            savedViewDeletePending={false}
+            showCardDetails={false}
+            showCompletedInAll={false}
+            taskSavedViews={[]}
+            viewMode={writableMode}
+          />,
+        );
+        expect(body.querySelector('[data-testid="view-display-trigger"]')).toBeNull();
+        expect(body.querySelector('[data-testid="tasks-save-first-view-trigger"]')).not.toBeNull();
+      }
     } finally {
       await handle.unmount();
     }

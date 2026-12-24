@@ -8,7 +8,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { BookmarkIcon, CalendarMarkIcon, Columns3Icon, ListIcon, PlusIcon } from "@inkade/ui/icons";
+import { BookmarkPlusIcon, CalendarMarkIcon, Columns3Icon, ListIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
@@ -164,6 +164,20 @@ function TasksHeaderActions({
         updatePending={savedViewUpdatePending}
       />
 
+      {!isReadOnly && taskSavedViews.length === 0 ? (
+        <Button
+          aria-label={t("common.filterSaveAsView")}
+          data-testid="tasks-save-first-view-trigger"
+          data-touch-expand="true"
+          onClick={onCreateSavedView}
+          size="icon-sm"
+          title={t("common.filterSaveAsView")}
+          variant="ghost"
+        >
+          <BookmarkPlusIcon className="size-3.5" />
+        </Button>
+      ) : null}
+
       <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
         <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange(TASKS_VIEW_MODES.byKey.List)} pressed={viewMode === TASKS_VIEW_MODES.byKey.List} title={t("tasks.viewList")}>
           <ListIcon className="size-3.5" />
@@ -181,18 +195,6 @@ function TasksHeaderActions({
 
       <ViewDisplayPopover
         compact
-        footerActions={
-          isReadOnly
-            ? undefined
-            : [
-                {
-                  key: "save-task-view",
-                  label: t("common.filterSaveAsView"),
-                  icon: <BookmarkIcon className="size-3.5" />,
-                  onClick: onCreateSavedView,
-                },
-              ]
-        }
         toggles={displayToggles}
         widthControl={
           viewMode === TASKS_VIEW_MODES.byKey.List

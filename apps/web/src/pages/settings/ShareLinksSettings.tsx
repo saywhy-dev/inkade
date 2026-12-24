@@ -187,7 +187,20 @@ function ShareLinksListGroup({
                       variant="outline"
                     />
                   ) : null}
-                  {canManage ? (
+                  {canManage && expired ? (
+                    <Button
+                      aria-label={t("settings.revoke")}
+                      className="text-muted-foreground hover:text-destructive-text"
+                      onClick={() => onRequestRevoke(link)}
+                      size="icon-xs"
+                      title={t("settings.revoke")}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <TrashIcon />
+                    </Button>
+                  ) : null}
+                  {canManage && !expired ? (
                     <Menu>
                       <MenuTrigger
                         render={
@@ -202,15 +215,11 @@ function ShareLinksListGroup({
                         <MoreHorizontalIcon />
                       </MenuTrigger>
                       <MenuPopup align="end">
-                        {!expired ? (
-                          <>
-                            <MenuItem onClick={() => openExternalUrlWithHostFallback(shareUrl)}>
-                              <ExternalLinkIcon />
-                              <span>{t("inspector.openSharePage")}</span>
-                            </MenuItem>
-                            <MenuSeparator />
-                          </>
-                        ) : null}
+                        <MenuItem onClick={() => openExternalUrlWithHostFallback(shareUrl)}>
+                          <ExternalLinkIcon />
+                          <span>{t("inspector.openSharePage")}</span>
+                        </MenuItem>
+                        <MenuSeparator />
                         <MenuItem onClick={() => onRequestRevoke(link)} variant="destructive">
                           <TrashIcon />
                           <span>{t("settings.revoke")}</span>

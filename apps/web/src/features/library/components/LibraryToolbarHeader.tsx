@@ -507,7 +507,7 @@ function LibraryHeaderMoreMenu({
                 <span>{t("pdfStudy.uploadPdfBtn")}</span>
               </MenuItem>
             )}
-            {activeSpace && !isReadOnly && (
+            {activeSpace && !isReadOnly && state.viewMode === LIBRARY_VIEW_MODES.byKey.List && (
               <MenuItem onClick={onOpenSchemaDialog}>
                 <DatabaseIcon />
                 <span>{t("library.schemaSettingsButton")}</span>

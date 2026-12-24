@@ -381,38 +381,48 @@ function SyncSummaryRow({
             </Button>
           ) : null}
 
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("common.moreActions")}
-                  size="icon-sm"
-                  title={t("common.moreActions")}
-                  variant="outline"
-                />
-              }
+          {syncProps?.onExportEscapeZip ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("common.moreActions")}
+                    size="icon-sm"
+                    title={t("common.moreActions")}
+                    variant="outline"
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem disabled={syncProps.verifying || verifyPending} onClick={onVerify}>
+                  <ShieldCheckIcon />
+                  <span>{t("sync.settingsVerifyRepairAction")}</span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  disabled={syncProps.exportingEscape}
+                  onClick={() => runSyncCallback(syncProps.onExportEscapeZip, t("common.unknownError"))}
+                >
+                  <DownloadIcon />
+                  <span>{t("sync.actionExportEscapeZip")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : (
+            <Button
+              aria-label={t("sync.settingsVerifyRepairAction")}
+              disabled={syncProps?.verifying || verifyPending}
+              onClick={onVerify}
+              size="icon-sm"
+              title={t("sync.settingsVerifyRepairAction")}
+              type="button"
+              variant="outline"
             >
-              <MoreHorizontalIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem disabled={syncProps?.verifying || verifyPending} onClick={onVerify}>
-                <ShieldCheckIcon />
-                <span>{t("sync.settingsVerifyRepairAction")}</span>
-              </MenuItem>
-              {syncProps?.onExportEscapeZip ? (
-                <>
-                  <MenuSeparator />
-                  <MenuItem
-                    disabled={syncProps.exportingEscape}
-                    onClick={() => runSyncCallback(syncProps.onExportEscapeZip, t("common.unknownError"))}
-                  >
-                    <DownloadIcon />
-                    <span>{t("sync.actionExportEscapeZip")}</span>
-                  </MenuItem>
-                </>
-              ) : null}
-            </MenuPopup>
-          </Menu>
+              <ShieldCheckIcon />
+            </Button>
+          )}
         </div>
       </SettingRow>
       {technicalNode}

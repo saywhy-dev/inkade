@@ -172,13 +172,29 @@ function SubtaskListRow({
           >
             <PencilIcon className="size-3" />
           </Button>
-          <EntityMoreActionsMenu
-            items={moreItems}
-            label={t("tasks.subtaskMoreActionsAria")}
-            size="icon-xs"
-            stopPropagation
-            testId={`task-subtask-more-${subtask.id}`}
-          />
+          {totalCount > 1 ? (
+            <EntityMoreActionsMenu
+              items={moreItems}
+              label={t("tasks.subtaskMoreActionsAria")}
+              size="icon-xs"
+              stopPropagation
+              testId={`task-subtask-more-${subtask.id}`}
+            />
+          ) : (
+            <Button
+              aria-label={t("tasks.subtaskDelete")}
+              className="text-muted-foreground hover:text-destructive-text"
+              data-testid={`task-subtask-delete-${subtask.id}`}
+              disabled={deleting}
+              onClick={() => onDelete(subtask)}
+              size="icon-xs"
+              title={t("tasks.subtaskDelete")}
+              type="button"
+              variant="ghost"
+            >
+              <TrashIcon className="size-3" />
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

@@ -138,9 +138,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     const boardBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
     expect(boardBodyBox).not.toBeNull();
     expect(boardBodyBox!.width).toBeGreaterThanOrEqual(fluidListBox!.width - 4);
-    await page.getByTestId("view-display-trigger").click();
-    await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("view-display-trigger")).toHaveCount(0);
 
     // Confirm debounced Layer 3 server sync completes
     await expect

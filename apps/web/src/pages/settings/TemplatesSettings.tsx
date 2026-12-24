@@ -13,17 +13,12 @@ import {
   ConfirmActionDialog,
   DocumentKindIcon,
   InlineCallout,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
 import {
   CodeFileIcon,
-  MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
   SparklesIcon,
@@ -171,26 +166,17 @@ function TemplatesListGroup({
                       <PencilIcon />
                       <span>{t("common.edit")}</span>
                     </Button>
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            aria-label={t("common.moreActions")}
-                            size="icon-xs"
-                            title={t("common.moreActions")}
-                            variant="ghost"
-                          />
-                        }
-                      >
-                        <MoreHorizontalIcon />
-                      </MenuTrigger>
-                      <MenuPopup align="end">
-                        <MenuItem onClick={() => onRequestDelete(tpl)} variant="destructive">
-                          <TrashIcon />
-                          <span>{t("common.delete")}</span>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
+                    <Button
+                      aria-label={t("common.delete")}
+                      className="text-muted-foreground hover:text-destructive-text"
+                      onClick={() => onRequestDelete(tpl)}
+                      size="icon-xs"
+                      title={t("common.delete")}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <TrashIcon />
+                    </Button>
                   </div>
                 ) : null}
               </SettingRow>
