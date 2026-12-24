@@ -76,6 +76,50 @@ describe("SecretInput and HostKindPicker interactions", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("prefills HostKindPicker custom input and renders active-dependent icons", () => {
+    const submitted: string[] = [];
+    const { container } = mount(
+      <HostKindPicker
+        allowCustom
+        customLabel="Custom host ID"
+        customPrefillValue="cursor"
+        onChange={() => {}}
+        onSubmitCustom={(value) => submitted.push(value)}
+        options={[
+          {
+            value: "codex",
+            label: "Codex",
+            renderIcon: (active) => <span data-icon-active={active ? "on" : "off"} />,
+          },
+          {
+            value: "cursor",
+            label: "Cursor",
+            renderIcon: (active) => <span data-icon-active={active ? "on" : "off"} />,
+          },
+        ]}
+        value="codex"
+        variant="chips"
+      />,
+    );
+    const icons = [...container.querySelectorAll("[data-icon-active]")];
+    expect(icons.map((icon) => icon.getAttribute("data-icon-active"))).toEqual(["on", "off"]);
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Custom host ID"]',
+    )!;
+    act(() => {
+      toggle.click();
+    });
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Custom host ID"]')!;
+    expect(input.value).toBe("cursor");
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(submitted).toEqual(["cursor"]);
+  });
+
   it("opens the HostKindPicker chips custom input and submits a trimmed value", () => {
     const submitted: string[] = [];
     const { dom, container } = mount(

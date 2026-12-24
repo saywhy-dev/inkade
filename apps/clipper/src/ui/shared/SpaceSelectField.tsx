@@ -101,7 +101,6 @@ export function SpaceSelectField({
 
   const trigger = (
     <Button
-      aria-label={label}
       className="w-full min-w-0 justify-between font-normal"
       id={id}
       size="sm"
@@ -131,6 +130,7 @@ export function SpaceSelectField({
       <EntityPickerPopover<string>
         align="start"
         emptyLabel={t("common.pickerEmpty")}
+        listAriaLabel={label}
         onChange={(next) => onChange(next ? asSpaceId(next) : "")}
         options={spaceOptions}
         searchMode="auto"

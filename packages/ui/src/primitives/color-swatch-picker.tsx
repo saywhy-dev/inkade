@@ -6,6 +6,7 @@ import { cn } from "../lib/utils.ts";
 
 export type ColorSwatchSize = "sm" | "md";
 export type ColorSwatchLayout = "dots" | "labeled";
+export type ColorSwatchSelectionMode = "radio" | "toggle" | "action";
 
 export interface ColorSwatchOption<T extends string = string> {
   readonly value: T;
@@ -20,6 +21,7 @@ export interface ColorSwatchPickerProps<T extends string = string> {
   readonly onChange: (value: T) => void;
   readonly size?: ColorSwatchSize | undefined;
   readonly layout?: ColorSwatchLayout | undefined;
+  readonly selectionMode?: ColorSwatchSelectionMode | undefined;
   readonly allowDeselect?: boolean | undefined;
   readonly onDeselect?: (() => void) | undefined;
   readonly ariaLabel?: string | undefined;
@@ -44,10 +46,10 @@ const SIZE_CLASSES: Readonly<
 };
 
 /**
- * Shared accessible color swatch radiogroup. Selected swatches show a centered checkmark
- * with a tight hairline border instead of an expanding `ring-2 ring-offset-2` halo so
- * adjacent dots never collide inside compact gaps. `layout="labeled"` renders a compact
- * labeled swatch grid while preserving the same radiogroup keyboard contract.
+ * Shared accessible color swatch picker. `selectionMode="radio"` keeps the radiogroup
+ * keyboard contract; `"toggle"` renders a pressed-state group for deselectable filters;
+ * `"action"` renders a plain button group for immediate actions. `layout="labeled"` renders
+ * a compact labeled swatch grid while preserving the same roving tabindex behavior.
  */
 export function ColorSwatchPicker<T extends string = string>({
   options,
@@ -55,6 +57,7 @@ export function ColorSwatchPicker<T extends string = string>({
   onChange,
   size = "md",
   layout = "dots",
+  selectionMode = "radio",
   allowDeselect = false,
   onDeselect,
   ariaLabel,
@@ -71,32 +74,40 @@ export function ColorSwatchPicker<T extends string = string>({
   const itemRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const sizing = SIZE_CLASSES[size];
   const selectedIndex = options.findIndex((option) => option.value === value);
-  const tabbableIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  const [focusedIndex, setFocusedIndex] = React.useState(() => (selectedIndex >= 0 ? selectedIndex : 0));
+  const safeFocusedIndex =
+    options.length === 0 ? 0 : Math.min(Math.max(focusedIndex, 0), options.length - 1);
+  const isRadio = selectionMode === "radio";
+  const trackFocusIndex = !isRadio || !selectOnKeyboardNav || value === null || value === undefined;
+  let tabbableIndex = safeFocusedIndex;
+  if (!trackFocusIndex && selectedIndex >= 0) tabbableIndex = selectedIndex;
 
-  const moveFocusAndSelect = (nextIndex: number): void => {
+  const moveFocus = (nextIndex: number, select: boolean): void => {
     const nextOption = options[nextIndex];
     if (!nextOption || disabled) return;
-    if (selectOnKeyboardNav) onChange(nextOption.value);
+    setFocusedIndex(nextIndex);
+    if (select) onChange(nextOption.value);
     itemRefs.current[nextIndex]?.focus();
   };
 
-  const handleRadioKeyDown = (
+  const handleItemKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
     index: number,
   ): void => {
     if (disabled || options.length === 0) return;
+    const shouldSelect = isRadio && selectOnKeyboardNav;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
-      moveFocusAndSelect((index + 1) % options.length);
+      moveFocus((index + 1) % options.length, shouldSelect);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
       event.preventDefault();
-      moveFocusAndSelect((index - 1 + options.length) % options.length);
+      moveFocus((index - 1 + options.length) % options.length, shouldSelect);
     } else if (event.key === "Home") {
       event.preventDefault();
-      moveFocusAndSelect(0);
+      moveFocus(0, shouldSelect);
     } else if (event.key === "End") {
       event.preventDefault();
-      moveFocusAndSelect(options.length - 1);
+      moveFocus(options.length - 1, shouldSelect);
     }
   };
 
@@ -120,10 +131,11 @@ export function ColorSwatchPicker<T extends string = string>({
         className,
       )}
       data-layout={layout}
+      data-selection-mode={selectionMode}
       data-size={size}
       data-slot="color-swatch-picker"
       data-testid={testId}
-      role="radiogroup"
+      role={isRadio ? "radiogroup" : "group"}
     >
       {options.map((option, index) => {
         const selected = option.value === value;
@@ -157,10 +169,12 @@ export function ColorSwatchPicker<T extends string = string>({
         }
         return (
           <button
-            aria-checked={selected}
+            aria-checked={isRadio ? selected : undefined}
             aria-label={option.label}
+            aria-pressed={selectionMode === "toggle" ? selected : undefined}
             className={cn(
-              "relative inline-flex shrink-0 cursor-pointer items-center justify-center border transition-[transform,border-color,box-shadow,background-color,color] duration-[var(--duration-quick)] hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-not-allowed disabled:opacity-50",
+              "relative inline-flex shrink-0 cursor-pointer items-center justify-center border transition-[transform,border-color,box-shadow,background-color,color] duration-[var(--duration-quick)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-not-allowed disabled:opacity-50",
+              layout === "dots" && "hover:scale-105",
               layout === "labeled"
                 ? cn(
                     "h-7 min-w-0 gap-1.5 rounded-[var(--radius-control)] px-2 text-[11.5px]",
@@ -185,18 +199,20 @@ export function ColorSwatchPicker<T extends string = string>({
             key={option.value}
             onClick={() => {
               if (disabled) return;
-              if (selected && allowDeselect) {
+              setFocusedIndex(index);
+              if (selectionMode !== "action" && selected && allowDeselect) {
                 onDeselect?.();
                 return;
               }
               onChange(option.value);
             }}
-            onKeyDown={(event) => handleRadioKeyDown(event, index)}
+            onFocus={() => setFocusedIndex(index)}
+            onKeyDown={(event) => handleItemKeyDown(event, index)}
             onMouseDown={(event) => handleItemMouseDown(event, option)}
             ref={(el) => {
               itemRefs.current[index] = el;
             }}
-            role="radio"
+            role={isRadio ? "radio" : undefined}
             tabIndex={tabIndex}
             title={option.label}
             type="button"

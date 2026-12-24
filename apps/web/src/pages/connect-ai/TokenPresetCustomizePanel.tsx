@@ -28,12 +28,22 @@ export function ConnectHostSelector({
 }: ConnectHostSelectorProps): React.ReactElement {
   return (
     <HostKindPicker
+      activeChipClassName="border-foreground! bg-foreground! text-background! shadow-2xs"
+      chipClassName="h-8! rounded-lg! border-border/80! bg-background/70! px-2.5"
+      chipShape="rounded"
+      chipVariant="solid"
       className="gap-1.5"
       onChange={(next) => onSelectHost(next as ConnectHostKind)}
       options={hostKinds.map((host) => ({
         value: host,
         label: hostLabelMap[host],
-        icon: <HostBrandIcon className="size-3.5 shrink-0" kind={host} variant="color" />,
+        renderIcon: (active) => (
+          <HostBrandIcon
+            className="size-3.5 shrink-0"
+            kind={host}
+            variant={active ? "mono" : "color"}
+          />
+        ),
       }))}
       size="sm"
       value={selectedHost}

@@ -76,7 +76,7 @@ export function shouldShowReaderDeck(article: ExtractedArticle): boolean {
     (article.markdown || article.cleanHtml.replace(/<[^>]+>/g, " ")).slice(0, 2400),
   );
   if (!bodyNorm) return true;
-  if (bodyNorm.includes(descNorm)) return false;
+  if (descNorm.length >= 18 && bodyNorm.includes(descNorm)) return false;
   const probeLen = Math.min(descNorm.length, 48);
   if (probeLen >= 18 && bodyNorm.includes(descNorm.slice(0, probeLen))) return false;
   return true;

@@ -92,6 +92,7 @@ export function HighlightsToolbar({
           swatchClassName: spec.swatchClass,
           dataColor: spec.color,
         }))}
+        selectionMode="toggle"
         size="sm"
         value={colorFilter}
       />

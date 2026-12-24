@@ -354,6 +354,52 @@ describe("Article editor Linear-parity menus & table edge geometry", () => {
     expect(strikeSvg?.querySelectorAll("line")).toHaveLength(1);
   });
 
+  it("keeps BubbleHighlightPanel color swatches from submitting on ArrowRight when submitOnColorClick is true", async () => {
+    const ed = createTableEditor();
+    root = createRoot(domEnv!.container);
+    const applied: string[] = [];
+
+    await act(async () => {
+      root!.render(
+        <BubbleHighlightPanel
+          color="amber"
+          onApply={(color) => {
+            applied.push(color);
+          }}
+          onColorChange={() => undefined}
+          onClose={() => undefined}
+          submitOnColorClick
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const panel = domEnv!.container.querySelector('[data-slot="editor-bubble-highlight-panel"]')!;
+    const radios = [...panel.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios).toHaveLength(6);
+    expect(radios[0]?.getAttribute("aria-checked")).toBe("true");
+
+    act(() => {
+      radios[0]?.dispatchEvent(
+        new domEnv!.window.KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(applied).toEqual([]);
+    expect(domEnv!.document.activeElement).toBe(radios[1] ?? null);
+    expect(radios[1]?.tabIndex).toBe(0);
+    expect(radios[0]?.tabIndex).toBe(-1);
+
+    act(() => {
+      radios[1]?.click();
+    });
+    expect(applied).toEqual(["rose"]);
+    expect(ed).toBeTruthy();
+  });
+
   it("renders Linear compact single-line Slash rows without descriptions or heavy legend footer", async () => {
     const ed = createTableEditor();
     const commands = buildArticleSlashCommands({

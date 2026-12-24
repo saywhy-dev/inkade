@@ -20,6 +20,7 @@ import {
   StatusDot,
 } from "@inkade/ui/primitives";
 import { useMemo, useState } from "react";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 import {
   BUILTIN_TEMPLATE_IDS,
   TEMPLATE_STARTER_BLUEPRINTS,
@@ -54,13 +55,15 @@ export function TemplateDirectory({
       if (filterMode === "enabled" && !tpl.enabled) return false;
       if (filterMode === "custom" && BUILTIN_TEMPLATE_IDS.has(tpl.id)) return false;
       if (!q) return true;
+      const localizedName = localizeBuiltinTemplateName(tpl.name, t);
       return (
         tpl.name.toLowerCase().includes(q) ||
+        localizedName.toLowerCase().includes(q) ||
         (tpl.description ?? "").toLowerCase().includes(q) ||
         tpl.triggers.some((tr) => tr.pattern.toLowerCase().includes(q))
       );
     });
-  }, [filterMode, query, templates]);
+  }, [filterMode, query, t, templates]);
 
   return (
     <aside
@@ -152,7 +155,7 @@ export function TemplateDirectory({
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="truncate text-[12.5px] font-semibold leading-tight text-foreground">
-                        {tpl.name}
+                        {localizeBuiltinTemplateName(tpl.name, t)}
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         {active && isDirty ? (

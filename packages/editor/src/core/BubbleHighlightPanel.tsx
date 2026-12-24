@@ -121,6 +121,7 @@ export function BubbleHighlightPanel({
             swatchClassName: spec.swatchClass,
             dataColor: spec.color,
           }))}
+          selectOnKeyboardNav={!submitOnColorClick}
           size="sm"
           value={color}
         />

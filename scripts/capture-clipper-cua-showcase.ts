@@ -289,16 +289,17 @@ async function enableIncognitoAndConfigureOptions(params: {
   runCua("click", { pid, window_id: mainWid, element_token: capBtn.element_token, delivery_mode: "foreground", session });
   await Bun.sleep(500);
 
-  if (spec.locale === "en-US") {
-    const sLang = queryWindow(pid, mainWid, "简体中文|English", session);
-    const langBox = findElement(sLang, (e) => e.role === "AXComboBox", "Language select");
-    if ((langBox.value ?? langBox.label) !== "English") {
-      runCua("click", { pid, window_id: mainWid, element_token: langBox.element_token, delivery_mode: "foreground", session });
-      await Bun.sleep(350);
-      runCua("press_key", { pid, window_id: mainWid, key: "down", delivery_mode: "foreground", session });
-      runCua("press_key", { pid, window_id: mainWid, key: "return", delivery_mode: "foreground", session });
-      await Bun.sleep(500);
-    }
+  const sLang = queryWindow(pid, mainWid, "简体中文|English", session);
+  const langBox = findElement(sLang, (e) => e.role === "AXComboBox", "Language select");
+  const currentLang = `${langBox.value ?? ""} ${langBox.label ?? ""}`;
+  const targetLang = spec.locale === "en-US" ? "English" : "简体中文";
+  if (!currentLang.includes(targetLang)) {
+    runCua("click", { pid, window_id: mainWid, element_token: langBox.element_token, delivery_mode: "foreground", session });
+    await Bun.sleep(350);
+    const direction = currentLang.includes("English") ? "up" : "down";
+    runCua("press_key", { pid, window_id: mainWid, key: direction, delivery_mode: "foreground", session });
+    runCua("press_key", { pid, window_id: mainWid, key: "return", delivery_mode: "foreground", session });
+    await Bun.sleep(500);
   }
 
   const sSp = queryWindow(pid, mainWid, "Unspecified|不指定", session);
@@ -465,23 +466,26 @@ async function captureLocaleViaRealChrome(spec: LocaleShowcaseSpec): Promise<voi
   const session = `inkade-clipper-${spec.locale}`;
 
   log(`[${spec.locale}] starting isolated seeded Inkade server`);
-  const server = await startEphemeralClipperServer(REPO_ROOT, spec.locale);
-  runCua("start_session", { session, cursor_badge: { show_session_label: false } });
-  runCua("set_agent_cursor_enabled", { enabled: false, session });
-
-  const chromeProc = spawn(
-    DEFAULT_CHROME_BIN,
-    [`--user-data-dir=${profileDir}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
-    { detached: true, stdio: "ignore" },
-  );
-  chromeProc.unref();
-  const pid = chromeProc.pid;
-  if (!pid) {
-    await server.stop();
-    throw new Error("Failed to launch Google Chrome process");
-  }
+  let server: Awaited<ReturnType<typeof startEphemeralClipperServer>> | null = null;
+  let sessionStarted = false;
+  let chromePid: number | null = null;
 
   try {
+    server = await startEphemeralClipperServer(REPO_ROOT, spec.locale);
+    runCua("start_session", { session, cursor_badge: { show_session_label: false } });
+    sessionStarted = true;
+    runCua("set_agent_cursor_enabled", { enabled: false, session });
+
+    const chromeProc = spawn(
+      DEFAULT_CHROME_BIN,
+      [`--user-data-dir=${profileDir}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
+      { detached: true, stdio: "ignore" },
+    );
+    chromeProc.unref();
+    const pid = chromeProc.pid;
+    if (!pid) throw new Error("Failed to launch Google Chrome process");
+    chromePid = pid;
+
     await Bun.sleep(2500);
     const mainWin = listChromeWindows(pid).find((w) => w.layer === 0 && w.bounds.width > 400);
     if (!mainWin) throw new Error("Google Chrome main window did not appear");
@@ -523,14 +527,17 @@ async function captureLocaleViaRealChrome(spec: LocaleShowcaseSpec): Promise<voi
       session,
     });
   } finally {
-    terminatePidGracefully(pid);
-    await server.stop();
-    const endRes = Bun.spawnSync(["cua-driver", "call", "end_session", JSON.stringify({ session })], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (endRes.exitCode !== 0) {
-      log(`end_session warning: ${endRes.stderr.toString().trim()}`);
+    if (chromePid !== null) await terminatePidGracefully(chromePid);
+    if (server) await server.stop();
+    if (sessionStarted) {
+      const endRes = Bun.spawnSync(["cua-driver", "call", "end_session", JSON.stringify({ session })], {
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 30_000,
+      });
+      if (endRes.exitCode !== 0) {
+        log(`end_session warning: ${endRes.stderr.toString().trim()}`);
+      }
     }
     rmSync(scratchDir, { recursive: true, force: true });
   }

@@ -4,6 +4,7 @@ import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GlobeIcon, SiteBrandIcon } from "@inkade/ui/icons";
 import { Badge, Button, FilterChip, GridDisclosure, Input, ScrollArea } from "@inkade/ui/primitives";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 import type { SampleUrlChip } from "./template-blueprints.ts";
 
 export interface TemplateDryRunPreview {
@@ -128,7 +129,7 @@ export function TemplateDryRunTester({
               >
                 {preview.matched?.template
                   ? t("clipper.templateTesterMatchedLabel", {
-                      name: preview.matched.template.name,
+                      name: localizeBuiltinTemplateName(preview.matched.template.name, t),
                     })
                   : t("clipper.templateTesterNoMatch")}
               </Badge>

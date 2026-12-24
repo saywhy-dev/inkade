@@ -15,7 +15,11 @@ import {
 import { CheckIcon, PlusIcon } from "../icons/index.ts";
 import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 import { cn } from "../lib/utils.ts";
-import { FilterChip } from "../primitives/filter-chip.tsx";
+import {
+  FilterChip,
+  type FilterChipShape,
+  type FilterChipVariant,
+} from "../primitives/filter-chip.tsx";
 import { GridDisclosure } from "../primitives/grid-disclosure.tsx";
 import { StatusDot, type StatusDotTone } from "../primitives/status-dot.tsx";
 
@@ -23,6 +27,8 @@ export interface HostKindOption {
   readonly value: string;
   readonly label: string;
   readonly icon?: React.ReactNode | undefined;
+  readonly activeIcon?: React.ReactNode | undefined;
+  readonly renderIcon?: ((active: boolean) => React.ReactNode) | undefined;
   readonly badge?: React.ReactNode | undefined;
   readonly dotTone?: StatusDotTone | undefined;
   readonly dataAttributes?: Readonly<Record<string, string>> | undefined;
@@ -35,6 +41,7 @@ export interface HostKindPickerProps {
   readonly onChange: (value: string) => void;
   readonly allowCustom?: boolean | undefined;
   readonly customValue?: string | undefined;
+  readonly customPrefillValue?: string | undefined;
   readonly onCustomValueChange?: ((value: string) => void) | undefined;
   readonly customPlaceholder?: string | undefined;
   readonly customLabel?: string | undefined;
@@ -50,9 +57,19 @@ export interface HostKindPickerProps {
   readonly ariaLabel?: string | undefined;
   readonly leading?: React.ReactNode | undefined;
   readonly customSentinelValue?: string | undefined;
+  readonly chipVariant?: FilterChipVariant | undefined;
+  readonly chipShape?: FilterChipShape | undefined;
+  readonly chipClassName?: string | undefined;
+  readonly activeChipClassName?: string | undefined;
 }
 
 const DEFAULT_CUSTOM_SENTINEL = "__custom__";
+
+function resolveOptionIcon(option: HostKindOption, active: boolean): React.ReactNode {
+  if (option.renderIcon) return option.renderIcon(active);
+  if (active && option.activeIcon !== undefined) return option.activeIcon;
+  return option.icon;
+}
 
 function renderOptionContent(option: HostKindOption): React.ReactNode {
   return (
@@ -76,6 +93,7 @@ export function HostKindPicker({
   onChange,
   allowCustom = false,
   customValue,
+  customPrefillValue,
   onCustomValueChange,
   customPlaceholder,
   customLabel,
@@ -91,6 +109,10 @@ export function HostKindPicker({
   ariaLabel,
   leading,
   customSentinelValue = DEFAULT_CUSTOM_SENTINEL,
+  chipVariant = "neutral",
+  chipShape = "rounded",
+  chipClassName,
+  activeChipClassName,
 }: HostKindPickerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [customOpen, setCustomOpen] = useState(false);
@@ -163,7 +185,10 @@ export function HostKindPicker({
         <Button
           aria-label={resolvedToggleLabel}
           disabled={disabled}
-          onClick={() => setCustomOpen(true)}
+          onClick={() => {
+            setDraft(customPrefillValue ?? "");
+            setCustomOpen(true);
+          }}
           size="icon-xs"
           title={resolvedToggleLabel}
           type="button"
@@ -180,25 +205,30 @@ export function HostKindPicker({
         role="group"
       >
         {leading}
-        {options.map((option) => (
-          <FilterChip
-            active={value === option.value}
-            disabled={disabled}
-            key={option.value}
-            leading={
-              option.icon ??
-              (option.dotTone ? <StatusDot size="xs" tone={option.dotTone} /> : undefined)
-            }
-            onClick={() => onChange(option.value)}
-            shape="rounded"
-            size={size === "sm" ? "sm" : "xs"}
-            trailing={option.badge}
-            variant="neutral"
-            {...option.dataAttributes}
-          >
-            {option.label}
-          </FilterChip>
-        ))}
+        {options.map((option) => {
+          const active = value === option.value;
+          const iconNode = resolveOptionIcon(option, active);
+          return (
+            <FilterChip
+              active={active}
+              className={cn(chipClassName, active && activeChipClassName)}
+              disabled={disabled}
+              key={option.value}
+              leading={
+                iconNode ??
+                (option.dotTone ? <StatusDot size="xs" tone={option.dotTone} /> : undefined)
+              }
+              onClick={() => onChange(option.value)}
+              shape={chipShape}
+              size={size === "sm" ? "sm" : "xs"}
+              trailing={option.badge}
+              variant={chipVariant}
+              {...option.dataAttributes}
+            >
+              {option.label}
+            </FilterChip>
+          );
+        })}
         {customControl}
       </div>
     );
@@ -211,7 +241,7 @@ export function HostKindPicker({
         onValueChange={(raw) => {
           if (raw === null) return;
           if (allowCustom && raw === customSentinelValue) {
-            setDraft("");
+            setDraft(customPrefillValue ?? "");
             setCustomOpen(true);
             return;
           }

@@ -14,6 +14,7 @@ import {
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
 import React, { type RefObject } from "react";
+import { localizeBuiltinTemplateName } from "../shared/template-display.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 
 export interface PopupClipMetaFieldsProps {
@@ -74,13 +75,16 @@ export function PopupClipMetaFields({
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {templates.map((tpl) => (
-              <SelectItem key={tpl.id} value={tpl.id}>
-                {autoMatchedTemplateId === tpl.id
-                  ? t("clipper.templateAutoMatched", { name: tpl.name })
-                  : tpl.name}
-              </SelectItem>
-            ))}
+            {templates.map((tpl) => {
+              const localizedName = localizeBuiltinTemplateName(tpl.name, t);
+              return (
+                <SelectItem key={tpl.id} value={tpl.id}>
+                  {autoMatchedTemplateId === tpl.id
+                    ? t("clipper.templateAutoMatched", { name: localizedName })
+                    : localizedName}
+                </SelectItem>
+              );
+            })}
           </SelectPopup>
         </Select>
       </Field>

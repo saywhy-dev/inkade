@@ -410,6 +410,7 @@ export function EntityPickerPopover<T extends string = string>(
           aria-label={t("common.clear")}
           className="size-4 shrink-0"
           onClick={() => {
+            containerRef.current?.focus();
             s.setQuery("");
             s.setActiveIndex(0);
           }}

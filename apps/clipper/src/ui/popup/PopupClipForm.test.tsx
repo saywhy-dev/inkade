@@ -400,5 +400,45 @@ describe("@inkade/clipper PopupClipForm 1-key default state", () => {
       t,
     );
     expect(multiImgVm.metaSummary).toContain("2 images");
+
+    const cjkVm = derivePopupClipViewModel(
+      {
+        clipMode: "client-dom",
+        extracted: {
+          ...SAMPLE_ARTICLE,
+          markdown: "中文测试内容",
+          meta: { ...SAMPLE_ARTICLE.meta, wordCount: 999 },
+        },
+        templates: BUILTIN_CLIPPER_TEMPLATES,
+        selectedTemplateId: "tpl_default_article",
+        autoMatchedTemplateId: "",
+        mirrorImages: false,
+        saveSnapshot: false,
+        appendToDaily: false,
+      },
+      t,
+    );
+    expect(cjkVm.metaSummary).toContain("6 words");
+    expect(cjkVm.metaSummary).toContain("1 min");
+
+    const emptyMarkdownVm = derivePopupClipViewModel(
+      {
+        clipMode: "client-dom",
+        extracted: {
+          ...SAMPLE_ARTICLE,
+          markdown: "",
+          meta: { ...SAMPLE_ARTICLE.meta, wordCount: 520 },
+        },
+        templates: BUILTIN_CLIPPER_TEMPLATES,
+        selectedTemplateId: "tpl_default_article",
+        autoMatchedTemplateId: "",
+        mirrorImages: false,
+        saveSnapshot: false,
+        appendToDaily: false,
+      },
+      t,
+    );
+    expect(emptyMarkdownVm.metaSummary).toContain("520 words");
+    expect(emptyMarkdownVm.metaSummary).toContain("2 min");
   });
 });

@@ -191,6 +191,7 @@ export function ReaderSelectionToolbar({
               }))}
               preventFocusOnPointerDown
               selectOnKeyboardNav={false}
+              selectionMode="action"
               size="sm"
               value={null}
             />

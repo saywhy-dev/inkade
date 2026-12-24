@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/utils";
-import type { ClipperTemplate } from "@inkade/core";
+import { computeReadingStats, type ClipperTemplate } from "@inkade/core/clipper-lite";
 import { findCatalogOption, CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { ClipperTranslateFn } from "../shared/clipper-ui-helpers.ts";
@@ -62,9 +62,15 @@ export function derivePopupClipViewModel(
     .filter(Boolean)
     .join(" · ");
 
-  const wordCount = input.extracted.meta.wordCount;
-  const readMinutes =
-    typeof wordCount === "number" && wordCount > 0 ? Math.max(1, Math.round(wordCount / 220)) : null;
+  const stats = computeReadingStats(input.extracted.markdown ?? "");
+  const hasMarkdownStats = stats.words > 0;
+  const wordCount = hasMarkdownStats ? stats.words : input.extracted.meta.wordCount;
+  let readMinutes: number | null = null;
+  if (hasMarkdownStats) {
+    readMinutes = Math.max(1, stats.readingMinutes);
+  } else if (typeof wordCount === "number" && wordCount > 0) {
+    readMinutes = Math.max(1, Math.ceil(wordCount / 260));
+  }
 
   const metaParts = [
     input.extracted.meta.domain,

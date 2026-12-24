@@ -1,7 +1,7 @@
 import type React from "react";
 
 export interface InkTextareaProps
-  extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "className"> {
+  extends Omit<React.ComponentProps<"textarea">, "className"> {
   readonly className?: string | undefined;
   readonly onSubmit?: (() => void) | undefined;
   readonly onCancel?: (() => void) | undefined;

@@ -95,6 +95,16 @@ describe("ReaderOverlayUtils printSanitizedReaderArticle metadata escaping", () 
       },
     });
     expect(shouldShowReaderDeck(distinctDeck)).toBe(true);
+
+    const shortDescription = makeSampleArticle({
+      title: "Web Locks API",
+      markdown: "The API allows scripts to acquire locks across tabs.",
+      meta: {
+        domain: "example.com",
+        description: "API",
+      },
+    });
+    expect(shouldShowReaderDeck(shortDescription)).toBe(true);
   });
 
   test("computes CJK-aware word counts and reading minutes for Chinese and mixed text", () => {

@@ -154,6 +154,104 @@ describe("ColorSwatchPicker", () => {
     expect(deselected).toBe(1);
   });
 
+  it("tracks roving tabindex with focusedIndex when keyboard selection is disabled or value is null", () => {
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+    activeDom = dom;
+    const entries: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.window.document,
+      HTMLElement: dom.window.HTMLElement,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      Event: dom.window.Event,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    for (const [k, v] of Object.entries(entries)) {
+      prevGlobals.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+    const root = createRoot(dom.window.document.getElementById("root")!);
+    activeRoot = root;
+    const changes: string[] = [];
+    act(() => {
+      root.render(
+        React.createElement(ColorSwatchPicker, {
+          onChange: (next: string) => changes.push(next),
+          options: OPTIONS,
+          selectOnKeyboardNav: false,
+          value: "indigo",
+        }),
+      );
+    });
+    const getRadios = () =>
+      Array.from(dom.window.document.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    act(() => {
+      getRadios()[0]?.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(changes).toEqual([]);
+    expect(getRadios()[1]?.tabIndex).toBe(0);
+    expect(getRadios()[0]?.tabIndex).toBe(-1);
+    act(() => {
+      getRadios()[1]?.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(getRadios()[2]?.tabIndex).toBe(0);
+    expect(getRadios()[1]?.tabIndex).toBe(-1);
+
+    act(() => {
+      root.render(
+        React.createElement(ColorSwatchPicker, {
+          onChange: (next: string) => changes.push(next),
+          options: OPTIONS,
+          value: null,
+        }),
+      );
+    });
+    act(() => {
+      getRadios()[0]?.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    expect(changes.at(-1)).toBe("emerald");
+    expect(getRadios()[1]?.tabIndex).toBe(0);
+    expect(getRadios()[0]?.tabIndex).toBe(-1);
+  });
+
+  it("renders toggle and action selection modes with group semantics", () => {
+    const toggleHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        allowDeselect: true,
+        onChange: () => {},
+        onDeselect: () => {},
+        options: OPTIONS,
+        selectionMode: "toggle",
+        value: "emerald",
+      }),
+    );
+    expect(toggleHtml).toContain('role="group"');
+    expect(toggleHtml).toContain('aria-pressed="true"');
+    expect(toggleHtml).toContain('aria-pressed="false"');
+    expect(toggleHtml).not.toContain('role="radio"');
+    expect(toggleHtml).not.toContain("aria-checked");
+
+    const actionHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        onChange: () => {},
+        options: OPTIONS,
+        selectionMode: "action",
+        value: null,
+      }),
+    );
+    expect(actionHtml).toContain('role="group"');
+    expect(actionHtml).not.toContain('role="radio"');
+    expect(actionHtml).not.toContain("aria-pressed");
+    expect(actionHtml).not.toContain("aria-checked");
+    expect(actionHtml).toContain('data-color="indigo"');
+    expect(actionHtml).toContain('data-slot="color-swatch-item"');
+  });
+
   it("navigates and selects options via Arrow keys, Home, and End", () => {
     const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
     activeDom = dom;

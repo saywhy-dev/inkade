@@ -163,6 +163,7 @@ export {
   type ColorSwatchLayout,
   type ColorSwatchOption,
   type ColorSwatchPickerProps,
+  type ColorSwatchSelectionMode,
   type ColorSwatchSize,
 } from "./primitives/color-swatch-picker.tsx";
 export { CopyButton, type CopyButtonProps } from "./primitives/copy-button.tsx";

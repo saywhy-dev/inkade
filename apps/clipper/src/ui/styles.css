@@ -5,6 +5,7 @@
 
 /* Explicit minimal @source closure for popup, sidepanel, and options (skins stay static via all-skins.css). */
 @source "../../../../packages/ui/src/primitives/{color-swatch-picker,copy-button,domain-badges,filter-chip,form,glide-highlight,grid-disclosure,hold-confirm-button,segmented-control,space-icon,status-dot,tag-pill,thinking-indicator}.tsx";
+@source "../../../../packages/ui/src/icons/{SiteBrandIcons,host-registry}.tsx";
 @source "../../../../packages/ui/src/theme/semantic-palette.ts";
 @source "../../../../packages/ui/src/control-ui/adapters/inkade-{badge,button,card,command,dialog,empty,input,menu,popover,scroll-area,select,tabs,textarea,toast}.tsx";
 @source "../../../../packages/ui/src/control-ui/{popup-surface.ts,skin.tsx}";

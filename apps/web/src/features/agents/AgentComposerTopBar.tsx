@@ -100,6 +100,7 @@ export function AgentComposerTopBar({
               label: formatAdeKindLabel(kind, t),
               dataAttributes: { "data-ade-kind": kind },
             }))}
+            size="xs"
             value={adeKind}
             variant="chips"
           />

@@ -49,6 +49,7 @@ export function runCua<T = Record<string, unknown>>(tool: string, args: unknown)
   const proc = Bun.spawnSync(["cua-driver", "call", tool, JSON.stringify(args)], {
     stdout: "pipe",
     stderr: "pipe",
+    timeout: 30_000,
   });
   const stdout = proc.stdout.toString();
   if (proc.exitCode !== 0) {
@@ -152,51 +153,71 @@ export interface EphemeralClipperServer {
   stop(): Promise<void>;
 }
 
+function waitForChildExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(true);
+  return new Promise((resolveExit) => {
+    let settled = false;
+    const onExit = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      proc.off("exit", onExit);
+      resolveExit(true);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      proc.off("exit", onExit);
+      resolveExit(false);
+    }, timeoutMs);
+    timer.unref?.();
+    proc.once("exit", onExit);
+  });
+}
+
+async function terminateChildProcess(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+  proc.kill("SIGTERM");
+  const graceful = await waitForChildExit(proc, 4000);
+  if (!graceful && proc.exitCode === null) {
+    proc.kill("SIGKILL");
+    await waitForChildExit(proc, 2000);
+  }
+}
+
 export async function startEphemeralClipperServer(
   repoRoot: string,
   locale: "en-US" | "zh-CN",
 ): Promise<EphemeralClipperServer> {
   const tempDir = mkdtempSync(join(tmpdir(), `inkade-clipper-cua-${locale}-`));
-  const port = await allocateFreePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const proc: ChildProcess = spawn(
-    process.execPath,
-    ["run", resolve(repoRoot, "apps/server/src/index.ts")],
-    {
-      cwd: repoRoot,
-      stdio: ["ignore", "ignore", "pipe"],
-      env: {
-        ...process.env,
-        HOST: "127.0.0.1",
-        PORT: String(port),
-        INKADE_DB_PATH: join(tempDir, "inkade.db"),
-        INKADE_DATA_DIR: join(tempDir, "data"),
-        INKADE_LOCAL_AUTO_AUTH: "true",
-        INKADE_ALLOW_SIGNUP: "false",
-        INKADE_AUTH_SECRET: randomBytes(24).toString("hex"),
-      },
-    },
-  );
-
-  const stop = async (): Promise<void> => {
-    if (proc.exitCode === null) {
-      if (!proc.killed) proc.kill("SIGTERM");
-      await new Promise<void>((resolveExit) => {
-        const timer = setTimeout(() => {
-          if (proc.exitCode === null && !proc.killed) proc.kill("SIGKILL");
-          resolveExit();
-        }, 4000);
-        timer.unref();
-        proc.once("exit", () => {
-          clearTimeout(timer);
-          resolveExit();
-        });
-      });
-    }
+  let proc: ChildProcess | null = null;
+  const cleanup = async (): Promise<void> => {
+    if (proc) await terminateChildProcess(proc);
     rmSync(tempDir, { recursive: true, force: true });
   };
 
   try {
+    const port = await allocateFreePort();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    proc = spawn(
+      process.execPath,
+      ["run", resolve(repoRoot, "apps/server/src/index.ts")],
+      {
+        cwd: repoRoot,
+        stdio: ["ignore", "ignore", "pipe"],
+        env: {
+          ...process.env,
+          HOST: "127.0.0.1",
+          PORT: String(port),
+          INKADE_DB_PATH: join(tempDir, "inkade.db"),
+          INKADE_DATA_DIR: join(tempDir, "data"),
+          INKADE_LOCAL_AUTO_AUTH: "true",
+          INKADE_ALLOW_SIGNUP: "false",
+          INKADE_AUTH_SECRET: randomBytes(24).toString("hex"),
+        },
+      },
+    );
+
     await waitForServerHealth(baseUrl);
     await seedShowcase({ baseUrl, workspacePath: repoRoot, locale });
     const tokRes = await fetch(`${baseUrl}/api/v1/tokens`, {
@@ -227,10 +248,10 @@ export async function startEphemeralClipperServer(
       baseUrl,
       rawToken: tokJson.rawToken,
       preferredSpaceName: matched?.name ?? "",
-      stop,
+      stop: cleanup,
     };
   } catch (err) {
-    await stop();
+    await cleanup();
     throw err;
   }
 }
@@ -285,6 +306,18 @@ export function listChromeWindows(pid: number): readonly CuaWindowInfo[] {
   return res.windows ?? [];
 }
 
-export function terminatePidGracefully(pid: number): void {
+export async function terminatePidGracefully(pid: number): Promise<void> {
+  const isAlive = (): boolean =>
+    Bun.spawnSync(["kill", "-0", String(pid)], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  if (!isAlive()) return;
   Bun.spawnSync(["kill", "-TERM", String(pid)], { stdout: "ignore", stderr: "ignore" });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (!isAlive()) return;
+    await Bun.sleep(100);
+  }
+  Bun.spawnSync(["kill", "-KILL", String(pid)], { stdout: "ignore", stderr: "ignore" });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (!isAlive()) return;
+    await Bun.sleep(100);
+  }
 }

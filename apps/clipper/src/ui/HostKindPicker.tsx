@@ -70,6 +70,7 @@ export function HostKindPicker({
       customInputId={customInputId}
       customLabel={t("common.customHostLabel")}
       customPlaceholder={t("clipper.adeCustomPlaceholder")}
+      customPrefillValue={isNeutralHostKind(normalizedValue) ? "" : normalizedValue}
       customSubmitLabel={t("common.confirm")}
       id={id}
       onChange={(next) => onChange(normalizeHostKind(next))}

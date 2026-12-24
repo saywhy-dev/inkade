@@ -376,6 +376,7 @@ describe("Clipper input endAddon and horizontal overflow craft", () => {
     );
     const trigger = container.querySelector<HTMLButtonElement>("#sp-space-test");
     expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("aria-label")).toBeNull();
     expect(trigger?.textContent).toContain("AI");
     await act(async () => {
       trigger?.click();
@@ -394,6 +395,9 @@ describe("Clipper input endAddon and horizontal overflow craft", () => {
         'input[placeholder="Filter…"]',
       ),
     ).not.toBeNull();
+    expect(
+      env!.container.ownerDocument.querySelector('[role="listbox"]')?.getAttribute("aria-label"),
+    ).toBe("Space");
     act(() => {
       root?.unmount();
     });

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { computeTemplateDiff } from "../../core/templates/diff.ts";
 import { TEMPLATE_STARTER_BLUEPRINTS } from "./template-blueprints.ts";
 import { TemplateDiffDialog } from "./TemplateDiffDialog.tsx";
+import { TemplateDirectory } from "./TemplateDirectory.tsx";
 import { TemplateDryRunTester } from "./TemplateDryRunTester.tsx";
 import { useTemplateManagerState } from "./useTemplateManagerState.ts";
 
@@ -168,6 +169,41 @@ describe("Stage 5.4 C19 template diff preview & dry-run error display", () => {
     });
     expect(canceled).toBe(1);
     expect(confirmed).toBe(0);
+  });
+
+  test("TemplateDirectory localizes built-in template names and matches English search", () => {
+    initInkadeI18n("en-US");
+    act(() => {
+      root?.render(
+        <TemplateDirectory
+          isDirty={false}
+          onCreateFromBlueprint={() => undefined}
+          onSelectTemplate={() => undefined}
+          selectedId={BUILTIN_CLIPPER_TEMPLATES[0]!.id}
+          templates={BUILTIN_CLIPPER_TEMPLATES}
+        />,
+      );
+    });
+    const text = dom!.container.textContent ?? "";
+    expect(text).toContain("General Web Article");
+    expect(text).not.toContain("通用网页文章");
+
+    const search = dom!.container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        dom!.doc.defaultView!.HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(search, "General Web Article");
+      search.dispatchEvent(new dom!.doc.defaultView!.Event("input", { bubbles: true }));
+    });
+    const templateButtons = [
+      ...dom!.container.querySelectorAll<HTMLButtonElement>("[data-template-id]"),
+    ];
+    expect(templateButtons).toHaveLength(1);
+    expect(templateButtons[0]?.getAttribute("data-template-id")).toBe(
+      BUILTIN_CLIPPER_TEMPLATES[0]!.id,
+    );
+    expect(templateButtons[0]?.textContent).toContain("General Web Article");
   });
 
   test("TemplateDryRunTester surfaces syntax error line and column prominently", () => {

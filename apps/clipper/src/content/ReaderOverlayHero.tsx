@@ -22,6 +22,15 @@ export function ReaderOverlayHero({
 }: ReaderOverlayHeroProps) {
   const { t } = useInkadeTranslation();
   const stats = computeReadingStats(article.markdown);
+  const metaWordCount =
+    typeof article.meta.wordCount === "number" && article.meta.wordCount > 0
+      ? article.meta.wordCount
+      : 0;
+  const wordCount = stats.words > 0 ? stats.words : metaWordCount;
+  let readMinutes = 0;
+  if (wordCount > 0) {
+    readMinutes = Math.max(1, stats.words > 0 ? stats.readingMinutes : Math.ceil(wordCount / 260));
+  }
   const publishedStr = formatPublishedDate(article.meta.published);
   const siteLabel = (article.meta.site || article.meta.domain || "").trim();
   const authorLabel = (article.meta.author || "").trim();
@@ -42,9 +51,11 @@ export function ReaderOverlayHero({
         <span>{siteLabel}</span>
         {showAuthor ? <span>{`· ${authorLabel}`}</span> : null}
         {publishedStr ? <span>{`· ${publishedStr}`}</span> : null}
-        <span>
-          {`· ${t("clipper.popupMetaReadMinutes", { minutes: stats.readingMinutes })} · ${t("clipper.readerWordsMeta", { count: stats.words })}`}
-        </span>
+        {wordCount > 0 ? (
+          <span>
+            {`· ${t("clipper.popupMetaReadMinutes", { minutes: readMinutes })} · ${t("clipper.readerWordsMeta", { count: wordCount })}`}
+          </span>
+        ) : null}
         <a
           className="ink-reader-source-link"
           href={article.url}

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Field, Separator, Textarea } from "@inkade/ui/primitives";
+import { Separator, Textarea } from "@inkade/ui/primitives";
 import React from "react";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { usePopupStore } from "../stores/popup-store.ts";
@@ -34,18 +34,16 @@ export function PopupClipCoreFields({
 
       <Separator />
 
-      <Field className="w-full min-w-0">
-        <SpaceSelectField
-          id="clip-space"
-          label={t("clipper.spaceLabel")}
-          onChange={(nextSpaceId) => {
-            onMarkEdited();
-            setField("spaceId", nextSpaceId);
-          }}
-          spaces={spaces}
-          value={spaceId}
-        />
-      </Field>
+      <SpaceSelectField
+        id="clip-space"
+        label={t("clipper.spaceLabel")}
+        onChange={(nextSpaceId) => {
+          onMarkEdited();
+          setField("spaceId", nextSpaceId);
+        }}
+        spaces={spaces}
+        value={spaceId}
+      />
 
       <Textarea
         aria-label={t("clipper.popupNoteTab")}

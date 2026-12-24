@@ -258,6 +258,44 @@ describe("Wave 0 shared UX primitives", () => {
     act(() => root.unmount());
   });
 
+  it("returns focus to the picker container when clearing the type-to-filter query", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <EntityPickerPopover
+            onChange={() => undefined}
+            open
+            options={PICKER_OPTIONS}
+            searchMode="auto"
+            searchThreshold={5}
+            testId="type-filter-picker"
+            trigger={<Button type="button">Pick</Button>}
+            value={null}
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const container = harness.document.querySelector<HTMLElement>(
+      '[data-testid="type-filter-picker"]',
+    )!;
+    expect(container).not.toBeNull();
+    pressKey(container, "g");
+    const clear = harness.document.querySelector<HTMLButtonElement>(
+      '[data-testid="type-filter-picker-type-filter"] button',
+    )!;
+    expect(clear).not.toBeNull();
+    act(() => {
+      clear.click();
+    });
+    expect(harness.document.activeElement).toBe(container);
+
+    act(() => root.unmount());
+  });
+
   it("selects an option with the 1..9 digit quick-pick affordance", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const root = createRoot(harness.container);

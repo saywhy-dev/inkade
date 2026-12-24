@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { InkButton } from "./InkButton.tsx";
 import { InkTag } from "./InkTag.tsx";
@@ -118,6 +118,7 @@ describe("@inkade/clipper Shadow DOM UI primitives", () => {
     root = createRoot(container);
     let submitted = 0;
     let cancelled = 0;
+    const textareaRef = createRef<HTMLTextAreaElement>();
     try {
       act(() => {
         root?.render(
@@ -129,12 +130,14 @@ describe("@inkade/clipper Shadow DOM UI primitives", () => {
               submitted += 1;
             }}
             placeholder="Note"
+            ref={textareaRef}
             value="draft"
           />,
         );
       });
       const textarea = container.querySelector<HTMLTextAreaElement>("textarea.ink-popover-textarea");
       expect(textarea).toBeTruthy();
+      expect(textareaRef.current).toBe(textarea);
       act(() => {
         textarea?.dispatchEvent(
           new dom!.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
