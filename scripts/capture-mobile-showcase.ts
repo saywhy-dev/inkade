@@ -367,7 +367,18 @@ async function connectAppToServer(
   );
   if (!ready) throw new Error("Timed out waiting for initial Inkade screen");
 
-  if (hasNodeId(ready, "connect-auth-mode-segmented")) {
+  if (!hasNodeId(ready, "connect-auth-mode-segmented")) {
+    // S4.3b defaults fresh installs to local_only mode on Daily; open /connect explicitly
+    // so showcase captures bind to the isolated seeded server instead of an empty local vault.
+    actions.openDeepLink("inkade://connect");
+    const connectReady = await actions.waitForNode(
+      (n) => hasNodeId(n, "connect-auth-mode-segmented"),
+      { timeoutMs: STEP_TIMEOUT_MS, label: "connect screen after local_only launch" },
+    );
+    if (!connectReady) throw new Error("Timed out opening inkade://connect from local_only launch");
+  }
+
+  {
     const initialNodes = actions.dumpUiNodes();
     const urlInput =
       initialNodes.find((n) => hasNodeId(n, "connect-server-url-input")) ??
@@ -413,11 +424,41 @@ async function connectAppToServer(
     actions.tapNode(submitBtn);
   }
 
+  let tappedLoginOnly = false;
   const connected = await actions.waitForCondition(() => {
     const current = actions.dumpUiNodes();
     dismissAutofillIfPresent(actions, current);
-    return current.some(
-      (n) => hasNodeId(n, "tab-btn-daily") || hasNodeId(n, "daily-header") || hasNodeId(n, "tasks-header"),
+    const loginOnlyBtn = current.find(
+      (n) =>
+        hasNodeId(n, "connect-non-empty-login-only-btn") ||
+        hasNodeId(n, "connect-empty-login-only-btn"),
+    );
+    if (!tappedLoginOnly && loginOnlyBtn) {
+      if (loginOnlyBtn.bounds.bottom > 2240 || loginOnlyBtn.bounds.bottom <= loginOnlyBtn.bounds.top) {
+        actions.swipe({ x: 540, y: 1850 }, { x: 540, y: 900 }, 260);
+        return false;
+      }
+      tappedLoginOnly = true;
+      actions.tapNode(loginOnlyBtn);
+      return false;
+    }
+    if (
+      !tappedLoginOnly &&
+      current.some(
+        (n) =>
+          hasNodeId(n, "connect-non-empty-target-panel") ||
+          hasNodeId(n, "connect-empty-target-panel"),
+      )
+    ) {
+      actions.swipe({ x: 540, y: 1850 }, { x: 540, y: 900 }, 260);
+      return false;
+    }
+    const stillOnConnect = current.some((n) => hasNodeId(n, "connect-auth-mode-segmented"));
+    return (
+      !stillOnConnect &&
+      current.some(
+        (n) => hasNodeId(n, "tab-btn-daily") || hasNodeId(n, "daily-header") || hasNodeId(n, "tasks-header"),
+      )
     );
   }, STEP_TIMEOUT_MS);
   if (!connected) throw new Error(`Failed to connect app to ${baseUrl} (${locale})`);

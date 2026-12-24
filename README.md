@@ -157,17 +157,17 @@ Plan daily work on a node-stable tree (`fractional-indexing` + IME-safe keyboard
     </td>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/tasks-kanban.png"><img alt="Unified Tasks Kanban and Agenda" src="./docs/assets/showcase/tasks-kanban.png" width="100%" /></a>
-      <br /><strong>First-Class Tasks, Kanban &amp; Agenda</strong> — List, Board &amp; FullCalendar Agenda with ICS subscriptions, monotonic <code>KEY-123</code> keys, live <code>```inkade-task</code> embeds, and human/AI dual accountability (<code>assignee_id</code> + <code>delegated_binding_id</code>).
+      <br /><strong>First-Class Tasks, Kanban &amp; Agenda</strong> — List, Board (project-scoped status columns) &amp; FullCalendar Agenda with ICS subscriptions, monotonic <code>KEY-123</code> keys on list &amp; board cards, server-side KPI stats, live <code>```inkade-task</code> embeds, and human/AI dual accountability (<code>assignee_id</code> + <code>delegated_binding_id</code>).
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/library-powertable.png"><img alt="Structured Library PowerTable" src="./docs/assets/showcase/library-powertable.png" width="100%" /></a>
-      <br /><strong>Structured Library &amp; PowerTable</strong> — List (split preview), PowerTable, Grid, Board &amp; Highlights Feed backed by typed <code>entity_property_schemas</code>, live <code>inkade-view</code> blocks, and the 4-tab Document Inspector.
+      <br /><strong>Structured Library &amp; PowerTable</strong> — List (split preview), PowerTable, Grid, Board &amp; Highlights Feed backed by typed <code>entity_property_schemas</code>, <code>custom:*</code> open-object Saved Views (with offline SQLite fallback), SQL-pushed global sorting, live <code>inkade-view</code> blocks, and the 4-tab Document Inspector.
     </td>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/knowledge-graph.png"><img alt="WebGL Knowledge Graph" src="./docs/assets/showcase/knowledge-graph.png" width="100%" /></a>
-      <br /><strong>WebGL Knowledge Graph</strong> — ForceAtlas2 visualization of typed <code>entity_links</code> (<code>wikilink</code>, <code>embeds</code>, <code>blocks</code>, <code>relates_to</code>, <code>governs</code>) and cross-outline mirrors across Spaces and tags.
+      <br /><strong>WebGL Knowledge Graph</strong> — ForceAtlas2 visualization of typed <code>entity_links</code> (<code>wikilink</code>, <code>embeds</code>, <code>blocks</code>, <code>relates_to</code>, <code>governs</code>) and cross-outline mirrors across Spaces and tags, with bounded bidirectional Top-K degree &amp; edge budgets for large workspaces.
     </td>
   </tr>
 </table>
@@ -187,7 +187,7 @@ Switch visual identity live with zero page reloads and strict L1 layout invarian
 
 <img alt="Inkade 2x2 Multi-Skin and Auto Icon Pack Showcase" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
 
-<img alt="Inkade 5 Switchable Semantic Icon Packs and Live Hover Preview Showcase" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
+<img alt="Inkade 4 Switchable Semantic Icon Packs and Live Hover Preview Showcase" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
 
 <details>
 <summary>View Dark Mode 3-Pane Hero Screenshot</summary>
@@ -212,7 +212,7 @@ Switch visual identity live with zero page reloads and strict L1 layout invarian
 </p>
 
 - **Native-First shell, zero desktop-wrapper compromise**: Built with **Expo 58 / React Native 0.88 (Fabric) / Expo Router** across **4 native tabs** (`Daily`, `Tasks`, `Inbox`, `Library`) plus a thumb-zone `+` Quick Capture button (`formSheet`), `0ms` local SQLite FTS5 Search, and modular Settings (`appearance`, `reading`, `sync`, `conflicts`, `workspace`). Legacy standalone `threads` navigation is retired and unified directly into `Inbox` triage & document collaboration.
-- **Standalone offline editor canvas (App Store 2.5.2 / 4.7.2 safe)**: Rich-text reading and dual-engine `Article` / `Outline` editing run inside a dedicated zero-route static bundle (`packages/editor-host/dist` → `apps/mobile/assets/web-dist`, currently **`7.20 MiB` / `75` files** against a `7.00 MiB` advisory / `8.50 MiB` hard ceiling). Zero remote HTML/JS hot-updates, zero PWA service workers, and zero desktop-heavy chunks (`pdf`, `graph`, `calendar`, `datepicker`, `temporal`).
+- **Standalone offline editor canvas (App Store 2.5.2 / 4.7.2 safe)**: Rich-text reading and dual-engine `Article` / `Outline` editing run inside a dedicated zero-route static bundle (`packages/editor-host/dist` → `apps/mobile/assets/web-dist`, currently **`7.24 MiB` / `75` files** against a `7.00 MiB` advisory / `8.50 MiB` hard ceiling). Zero remote HTML/JS hot-updates, zero PWA service workers, and zero desktop-heavy chunks (`pdf`, `graph`, `calendar`, `datepicker`, `temporal`).
 - **Local-First `expo-sqlite` Sync V4 & standalone `local_only` vault**: Shares `@inkade/sync-engine/sqlite-adapter` with the Web app (`local_outbox_*` + `local_replica_*` + `local_replica_fts` FTS5). Fresh installs can run offline in `local_only` mode with an explicit **7-capability remote guard matrix** (`cloud_transcription`, `web_clip_ingest`, `share_links`, `remote_permissions`, `remote_ai_briefing`, `realtime_sse`, `workspace_switch`) that guides users to the in-app `/connect` setup instead of throwing 401 errors — plus lossless bidirectional `UserPreferences` sync for reader font, size, and paper mode.
 - **Defense-in-depth mobile security & physical wipe**: Scoped tokens are stored exclusively in **Keychain / Keystore** (`expo-secure-store`, refusing plaintext SQLite KV fallback). **Bridge v2** enforces exact same-origin `event.origin` validation, unconditional per-session `sessionToken` checks, and `rotate_session_token` on document reuse. Sign-out/revocation runs a **5-step physical wipe** via `InkadeOfflineShellModule.releaseSqliteDbPath()` and verifies `.db` / `.db-wal` / `.db-shm` removal before updating the namespace registry. Expo config plugins are **fail-closed** (`GradleException` on missing release upload keystore, HTTPS-only `network_security_config.xml` with `allowBackup="false"`, and `SYSTEM_ALERT_WINDOW` stripped).
 - **OS-native integrations & tactile materiality**: Ships **Android staged `ACTION_SEND` sharing** (private cache staging, 24h TTL, 64 files / 10 MiB cap, never leaking body text in deep-link queries), **Android `InkadeTodayWidgetProvider`**, **iOS `InkadeShareExtension` + `InkadeTodayWidget` WidgetKit** (App Group `group.app.inkade.mobile`), native glass materiality (**iOS 26+ `expo-glass-effect`**, **iOS `< 26` `expo-blur`**, **Android 12+ local `modules/inkade-glass` GPU `RenderEffect`**), haptics, Dynamic Type / safe-area adaptation, and 100% `en-US` / `zh-CN` parity.
@@ -272,7 +272,7 @@ flowchart LR
 | **Unified Object Root & Cascade Integrity** | `objects(type_id, id)` root unifies **27 built-in `CORE_ENTITY_TYPES`** (**18 Class A + 8 Class B + 1 Derived**) plus zero-DDL `custom:*` open objects and **49 `ID_PREFIXES`**. **11 polymorphic tables** enforce composite FK `ON DELETE CASCADE` (`PRAGMA foreign_key_check = 0`, verified by `check:orphans`). |
 | **Single Kernel & Write Pipeline** | Concrete `InkadeDbKernel` (`packages/db`) exposes `sqlite` / `db` / `tx` and **8 domain Stores** (`object`, `work`, `proseTree`, `blob`, `searchRag`, `workerJobs`, `syncAudit`, `workspaceAuth`). All REST, `/mcp`, Import Hub, Sync V4 Push, and background writes converge through `CommandPipeline` (lock-free `prepare` + short `commit` + `PostCommitQueue`). |
 | **Unified Query Compiler** | `ObjectQueryAST -> SQLite SQL` compiles queries identically for server tables and local SQLite replicas — mandatory `scopeFilter`, `?` parameter binding, keyset cursors (zero `OFFSET`), and `[custom:, custom;)` B-tree range scans. |
-| **Web Surfaces (Router SSOT)** | `/daily`, `/daily/$date`, `/tasks`, `/projects`, `/projects/$projectId`, `/inbox` (4-bucket triage queue), `/library`, `/spaces/$spaceId`, `/docs/new`, `/docs/$docId`, `/graph`, `/trash`, `/settings/$section` (15 canonical sections), `/share/$token`, `/site/$slug`, `/clipper/pair`, `/quick-capture`, `/invite/$token`. Legacy `/search` redirects `inkade://ask` deep links to `/library`. |
+| **Web Surfaces (Router SSOT)** | `/daily`, `/daily/$date`, `/tasks`, `/projects`, `/projects/$projectId`, `/inbox` (4-bucket triage queue), `/library`, `/spaces/$spaceId`, `/docs/new`, `/docs/$docId`, `/graph`, `/trash` (unified Documents &amp; Tasks recovery + bulk empty), `/settings/$section` (15 canonical sections), `/share/$token`, `/site/$slug`, `/clipper/pair`, `/quick-capture`, `/invite/$token`. Legacy `/search` redirects `inkade://ask` deep links to `/library`. |
 
 ---
 
@@ -298,7 +298,7 @@ System prompts are not a security boundary. Inkade enforces isolation at the SQL
 Inkade's offline engine runs the **same dual-zone SQLite adapter** (`@inkade/sync-engine/sqlite-adapter`) across Web and Mobile — a single SQLite + FTS5 model with zero duplicate client databases:
 
 - **Zero COOP/COEP browser storage**: Web loads synchronous `wa-sqlite.wasm` (`OPFSCoopSyncVFS`) inside a Dedicated Worker — no `SharedArrayBuffer` required, keeping cross-origin embeds frictionless. Under private browsing or restricted OPFS, it lazily falls back to `wa-sqlite-async.wasm` (`IDBBatchAtomicVFS`).
-- **Dual-zone isolation**: **Outbox Zone** (`local_outbox_mutations`, `local_dead_letters`, `local_pending_blobs`, `local_rpc_dedup`) survives replica resets untouched; **Replica Zone** (`local_replica_entities`, `local_replica_fts`, `local_replica_property_index`, `local_replica_tags`) rebuilds cleanly on schema/scope/epoch shifts.
+- **Dual-zone isolation**: **Outbox Zone** (`local_outbox_mutations`, `local_dead_letters`, `local_pending_blobs`, `local_rpc_dedup`) survives replica resets untouched; **Replica Zone** (`local_replica_entities`, `local_replica_fts` with CJK + Emoji tokenizer auto-backfill, `local_replica_property_index`, `local_replica_tags`) rebuilds cleanly on schema/scope/epoch shifts.
 - **`>1 MiB` blob spillover & SW attachment cache**: Pending attachments over 1 MiB spill out of SQLite into OPFS (`inkade-blobs/${ns}/`) or IDB sidecar storage, with namespace-isolated Service Worker `CacheStorage("inkade-att-${ns}")`.
 - **Multi-tab Leader RPC & idempotency**: Web Locks leader election + `local_rpc_dedup` prevents duplicate mutations across browser tabs and reconnect replays; `pagehide`/`pageshow` cleanly handles `bfcache`.
 - **Wire contract & D5 fail-closed guardrails**: `protocolVersion = 4`, `LOCAL_SYNC_STORAGE_VERSION = 4` (`[N-1, N]` post-GA window), **7 discriminated op families** (`object.upsert`, `object.patch`, `object.lifecycle`, `relation.mutate`, `prose.patch`, `outline.batch`, `daily.append`), **23 protected server fields**, 6-column `sync_client_id_aliases` isolation, Mode C CVR scope reconciliation (`space`, `project`, `document`, `task`, `custom:*`), and permanent D5 fail-closed protocol-mismatch guards with escape-bundle export and `_inkade/backup-manifest.json` ZIP verification.

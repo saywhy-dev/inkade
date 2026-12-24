@@ -157,17 +157,17 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
     </td>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/zh-CN/tasks-kanban.png"><img alt="一等任务看板与日程轴" src="./docs/assets/showcase/zh-CN/tasks-kanban.png" width="100%" /></a>
-      <br /><strong>一等任务、看板与日程轴</strong> — 列表、看板与接入 ICS 订阅的 FullCalendar 日程视图，自带 <code>KEY-123</code> 单调编号、正文内嵌 <code>```inkade-task</code> 与人机双轨责任（<code>assignee_id</code> + <code>delegated_binding_id</code>）。
+      <br /><strong>一等任务、看板与日程轴</strong> — 列表、看板（带项目作用域标识列）与接入 ICS 订阅的 FullCalendar 日程视图，列表与看板卡片均展示 <code>KEY-123</code> 单调编号，支持服务端 KPI 统计、正文内嵌 <code>```inkade-task</code> 与人机双轨责任（<code>assignee_id</code> + <code>delegated_binding_id</code>）。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/zh-CN/library-powertable.png"><img alt="结构化文档库 PowerTable" src="./docs/assets/showcase/zh-CN/library-powertable.png" width="100%" /></a>
-      <br /><strong>结构化文档库与 PowerTable</strong> — 列表（默认分栏预览）、强类型表格、网格、看板与全局批注流 5 视图，基于 <code>entity_property_schemas</code>、实时 <code>inkade-view</code> 查询块与 4 标签检查器。
+      <br /><strong>结构化文档库与 PowerTable</strong> — 列表（默认分栏预览）、强类型表格、网格、看板与全局批注流 5 视图，基于 <code>entity_property_schemas</code>、支持 <code>custom:*</code> 开放对象保存视图（含离线 SQLite 回退）、SQL 全局排序下推、实时 <code>inkade-view</code> 查询块与 4 标签检查器。
     </td>
     <td width="50%" valign="top">
       <a href="./docs/assets/showcase/zh-CN/knowledge-graph.png"><img alt="WebGL 知识图谱" src="./docs/assets/showcase/zh-CN/knowledge-graph.png" width="100%" /></a>
-      <br /><strong>WebGL 知识图谱</strong> — ForceAtlas2 布局呈现有向 <code>entity_links</code>（<code>wikilink</code>、<code>embeds</code>、<code>blocks</code>、<code>relates_to</code>、<code>governs</code>）与跨大纲镜像关联，支持按空间与标签秒级过滤。
+      <br /><strong>WebGL 知识图谱</strong> — ForceAtlas2 布局呈现有向 <code>entity_links</code>（<code>wikilink</code>、<code>embeds</code>、<code>blocks</code>、<code>relates_to</code>、<code>governs</code>）与跨大纲镜像关联，支持按空间与标签秒级过滤，并内置面向大规模工作区的双向 Top-K 度数与边数预算保护。
     </td>
   </tr>
 </table>
@@ -212,7 +212,7 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
 </p>
 
 - **Native-First 原生壳，告别桌面缩微套壳**：基于 **Expo 58 / React Native 0.88 (Fabric) / Expo Router** 构建 **4 个原生主 Tab**（`今日`、`待办`、`收件箱`、`资料库`）+ 拇指区全局 `+` 速记入口（`formSheet`）、`0ms` 本地 SQLite FTS5 全文检索与模块化设置（外观、阅读、同步、冲突、工作区）。原独立 `threads` Tab 已正式退役，统一收敛至 `收件箱` 审批/异常分拣与文档协同入口。
-- **独立离线编辑画布（严守 App Store 2.5.2 / 4.7.2 合规）**：富文本阅读与双引擎 `Article` / `Outline` 编辑下沉至零路由静态产物（`packages/editor-host/dist` → `apps/mobile/assets/web-dist`，当前实测 **`7.20 MiB` / `75` 文件**，`7.00 MiB` 软基线 / `8.50 MiB` 硬天花板）。零远程 HTML/JS 热更新、零 PWA Service Worker，并彻底剥离 `pdf` / `graph` / `calendar` / `datepicker` / `temporal` 等桌面重包。
+- **独立离线编辑画布（严守 App Store 2.5.2 / 4.7.2 合规）**：富文本阅读与双引擎 `Article` / `Outline` 编辑下沉至零路由静态产物（`packages/editor-host/dist` → `apps/mobile/assets/web-dist`，当前实测 **`7.24 MiB` / `75` 文件**，`7.00 MiB` 软基线 / `8.50 MiB` 硬天花板）。零远程 HTML/JS 热更新、零 PWA Service Worker，并彻底剥离 `pdf` / `graph` / `calendar` / `datepicker` / `temporal` 等桌面重包。
 - **Local-First `expo-sqlite` Sync V4 与纯离线 `local_only` 本地库**：与 Web 端共享 `@inkade/sync-engine/sqlite-adapter` 双区模型（`local_outbox_*` + `local_replica_*` + `local_replica_fts` FTS5）。新装支持直接进入纯离线 `local_only` 模式，内建 **7 项远程受限能力矩阵**（`cloud_transcription`、`web_clip_ingest`、`share_links`、`remote_permissions`、`remote_ai_briefing`、`realtime_sse`、`workspace_switch`）遇限弹出友好引导前往应用内 `/connect` 连接页，绝不抛出 401；同时支持阅读字体、字号与纸张模式的无损双向 `UserPreferences` 同步。
 - **移动端纵深安全与物理擦除**：Scoped Token 仅存 **Keychain / Keystore**（`expo-secure-store`，拒绝明文 SQLite KV 回退）；**Bridge v2** 强制同源 `event.origin` 校验、无条件 `sessionToken` 验证与切文档 `rotate_session_token` 轮换；登出或吊销时调用原生 `InkadeOfflineShellModule.releaseSqliteDbPath()` 执行 **5 步物理擦除**并核验 `.db` / `.db-wal` / `.db-shm` 彻底清除；Expo 原生插件默认 **fail-closed**（缺正式 upload keystore 抛 `GradleException` 拒绝签名、`network_security_config.xml` 默认 HTTPS-only 且禁通配明文与 `allowBackup="false"`、剥离 `SYSTEM_ALERT_WINDOW` 权限）。
 - **原生系统集成与当代玻璃质感**：内置 **Android `ACTION_SEND` v2 暂存分享**（私密缓存目录、24 小时 TTL、上限 64 文件 / 10 MiB，正文绝不进入 URL query）、**Android `InkadeTodayWidgetProvider` 桌面小组件**、**iOS `InkadeShareExtension` + `InkadeTodayWidget` WidgetKit**（App Group `group.app.inkade.mobile`），按平台自动启用原生玻璃材质（**iOS 26+ `expo-glass-effect`**、**iOS `< 26` `expo-blur`**、**Android 12+ 自研 `modules/inkade-glass` GPU `RenderEffect`**），完整适配触感反馈、大字体、横竖屏 Safe Area 与 `en-US` / `zh-CN` 双语对称。
@@ -272,7 +272,7 @@ flowchart LR
 | **统一对象根与零孤儿级联** | `objects(type_id, id)` 统一 **27 类内置 `CORE_ENTITY_TYPES`**（**18 Class A + 8 Class B + 1 Derived**）、零 DDL `custom:*` 开放对象与 **49 个 `ID_PREFIXES`**。**11 张多态表**声明复合外键 `ON DELETE CASCADE`（`PRAGMA foreign_key_check = 0`，由 `check:orphans` 实测校验）。 |
 | **单一内核与写管线** | 具体内核 `InkadeDbKernel`（`packages/db`）暴露 `sqlite` / `db` / `tx` 与 **8 个领域 Stores**（`object`、`work`、`proseTree`、`blob`、`searchRag`、`workerJobs`、`syncAudit`、`workspaceAuth`）。REST、`/mcp`、Import Hub、Sync V4 Push 与后台任务全量收敛至 `CommandPipeline`（无锁 `prepare` + 短事务 `commit` + `PostCommitQueue`）。 |
 | **统一查询编译器** | `ObjectQueryAST -> SQLite SQL` 同时服务服务端主库与客户端 SQLite 副本——强制必填 `scopeFilter`、全量 `?` 参数绑定、keyset 游标（禁 `OFFSET`）与 `[custom:, custom;)` 半开区间 B-Tree 扫描。 |
-| **Web 路由全景（以 `router.tsx` 为准）** | `/daily`、`/daily/$date`、`/tasks`、`/projects`、`/projects/$projectId`、`/inbox`（4 桶队列）、`/library`、`/spaces/$spaceId`、`/docs/new`、`/docs/$docId`、`/graph`、`/trash`、`/settings/$section`（15 个规范分区）、`/share/$token`、`/site/$slug`、`/clipper/pair`、`/quick-capture`、`/invite/$token`。遗留 `/search` 仅承接 `inkade://ask` 深链重定向至 `/library`。 |
+| **Web 路由全景（以 `router.tsx` 为准）** | `/daily`、`/daily/$date`、`/tasks`、`/projects`、`/projects/$projectId`、`/inbox`（4 桶队列）、`/library`、`/spaces/$spaceId`、`/docs/new`、`/docs/$docId`、`/graph`、`/trash`（统一文档与待办恢复 + 批量清空）、`/settings/$section`（15 个规范分区）、`/share/$token`、`/site/$slug`、`/clipper/pair`、`/quick-capture`、`/invite/$token`。遗留 `/search` 仅承接 `inkade://ask` 深链重定向至 `/library`。 |
 
 ---
 
@@ -298,7 +298,7 @@ flowchart LR
 Inkade 的离线同步引擎通过 `@inkade/sync-engine/sqlite-adapter` 在 Web 与 Mobile 复用同一套 SQLite 双区 Schema 与 FTS5 全文索引，无需维护两套割裂的客户端数据库：
 
 - **零 COOP/COEP 浏览器持久化**：Web 默认在 Dedicated Worker 内加载同步 `wa-sqlite.wasm`（`OPFSCoopSyncVFS`），不依赖 `SharedArrayBuffer`，免除跨源嵌入响应头负担；隐私模式或 OPFS 受限时按需懒加载异步 `wa-sqlite-async.wasm`（`IDBBatchAtomicVFS`）。
-- **双区故障隔离**：**Outbox Zone**（`local_outbox_mutations`、`local_dead_letters`、`local_pending_blobs`、`local_rpc_dedup`）在副本重建时原封保留；**Replica Zone**（`local_replica_entities`、`local_replica_fts`、`local_replica_property_index`、`local_replica_tags`）可在 Schema/Scope/Epoch 变化时干净重建。
+- **双区故障隔离**：**Outbox Zone**（`local_outbox_mutations`、`local_dead_letters`、`local_pending_blobs`、`local_rpc_dedup`）在副本重建时原封保留；**Replica Zone**（`local_replica_entities`、支持 CJK + Emoji 分词自动回填的 `local_replica_fts`、`local_replica_property_index`、`local_replica_tags`）可在 Schema/Scope/Epoch 变化时干净重建。
 - **`>1 MiB` 外部 Blob 侧车与 SW 附件缓存**：大于 1 MiB 的待传附件自动溢出至 OPFS（`inkade-blobs/${ns}/`）或 IDB 侧车库，配合按命名空间隔离的 Service Worker `CacheStorage("inkade-att-${ns}")`。
 - **多标签 Leader RPC 幂等去重**：Web Locks 选主 + `local_rpc_dedup` 消除标签切换与重连重放带来的重复提交；`pagehide`/`pageshow` 自动释放与重开句柄以兼容 `bfcache`。
 - **协议契约与 D5 逃生护栏**：`protocolVersion = 4`、`LOCAL_SYNC_STORAGE_VERSION = 4`（GA 后维持 `[N-1, N]` 窗口）、**7 大判别操作家族**（`object.upsert`、`object.patch`、`object.lifecycle`、`relation.mutate`、`prose.patch`、`outline.batch`、`daily.append`）、**23 个服务端主权受保护字段**、6 列 `sync_client_id_aliases` 别名隔离、Mode C CVR 根范围对账（`space`、`project`、`document`、`task`、`custom:*`），以及 D5 永久 fail-closed 协议失配护栏与逃生包导出（全量 ZIP 强制携带 `_inkade/backup-manifest.json` 校验）。

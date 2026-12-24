@@ -275,7 +275,7 @@ export async function captureMultiSkinShowcase(params: {
       </head>
       <body>
         <div class="hdr">
-          <h1>${isZh ? "Inkade 多皮肤与自动图标包引擎 · 10 套纯 CSS 皮肤 × 5 套开源图标包" : "Inkade Multi-Skin &amp; Auto Icon Pack Engine · 10 Pure-CSS Skins × 5 Open-Licensed Icon Packs"}</h1>
+          <h1>${isZh ? "Inkade 多皮肤与自动图标包引擎 · 3 套纯 CSS 皮肤 × 4 套开源图标包" : "Inkade Multi-Skin &amp; Auto Icon Pack Engine · 3 Pure-CSS Skins × 4 Open-Licensed Icon Packs"}</h1>
           <span class="meta">${isZh ? "零页面刷新 · 严格 L1 布局不变量 · 实时悬停预览" : "Zero Page Reload · Strict L1 Layout Invariants · Live Hover Preview"}</span>
         </div>
         <div class="grid">
@@ -512,13 +512,13 @@ export async function captureIconPacksShowcase(params: {
       </head>
       <body>
         <div class="hdr">
-          <h1>${isZh ? "Inkade 可切换图标包引擎 · 5 套开源图标包 × 242 个语义图标" : "Inkade Switchable Icon Pack Engine · 5 Open-Licensed Packs × 242 Semantic Glyphs"}</h1>
+          <h1>${isZh ? "Inkade 可切换图标包引擎 · 4 套开源图标包 × 242 个语义图标" : "Inkade Switchable Icon Pack Engine · 4 Open-Licensed Packs × 242 Semantic Glyphs"}</h1>
           <span class="meta">${isZh ? "按皮肤自动匹配 · 实时悬停预览 · 零首包膨胀" : "Auto Skin-Linked Defaults · Live Hover Preview · Zero Initial-Bundle Bloat"}</span>
         </div>
         <div class="grid">
           <div class="left-card">
             <div class="card-bar">
-              <span>${isZh ? "设置 → 外观 · 实时悬停预览（Pixelart）" : "Settings → Appearance · Live Hover Preview (Pixelart)"}</span>
+              <span>${isZh ? "设置 → 外观 · 实时悬停预览（Lucide）" : "Settings → Appearance · Live Hover Preview (Lucide)"}</span>
               <span class="pill">${isZh ? "14 个侧边栏图标 + 控件实时替换" : "14 Sidebar Icons + Controls Live-Swapped"}</span>
             </div>
             <div class="left-img-wrap">
