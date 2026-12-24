@@ -104,11 +104,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/daily/DailyOutlineView.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/daily/DailyReviewCard.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -315,11 +310,6 @@
   },
   "apps/web/src/features/inbox/InboxHandoffMenu.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/inbox/InboxQueuePane.tsx": {
-    "no-nested-ternary": {
       "count": 1
     }
   },
