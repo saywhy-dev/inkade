@@ -203,12 +203,18 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.getByText("Orama 混合检索引擎")).toBeVisible();
     await expect(page.getByText(/\d+ 篇文档 · \d+ 个空间 · \d+ 个标签/)).toBeVisible();
 
-    // Trigger POST /api/v1/search/reindex
+    // Trigger POST /api/v1/search/reindex (button is surfaced directly when unindexed docs exist,
+    // or tucked behind the manual-maintenance disclosure when the index is already up to date).
+    const reindexButton = page.getByRole("button", { name: "立即重建索引" });
+    const manualToggle = page.getByRole("button", { name: "手动维护与重建索引" });
+    await expect(reindexButton.or(manualToggle)).toBeVisible();
+    if (!(await reindexButton.isVisible())) {
+      await manualToggle.click();
+    }
     const reindexPromise = page.waitForResponse(
       (res) => res.url().includes("/api/v1/search/reindex") && res.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "手动维护与重建索引" }).click();
-    await page.getByRole("button", { name: "立即重建索引" }).click();
+    await reindexButton.click();
     const reindexResponse = await reindexPromise;
     expect(reindexResponse.status()).toBe(200);
     await expect(page.locator('[role="status"]', { hasText: "已完成索引：写入" })).toBeVisible();
