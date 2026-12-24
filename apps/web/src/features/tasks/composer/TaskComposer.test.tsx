@@ -163,6 +163,9 @@ describe("TaskComposer", () => {
       );
       expect(notesComposer).not.toBeNull();
       expect(notesComposer?.getAttribute("data-composer-preset")).toBe("composer");
+      // Regression: opening notes must not stack a title `border-b` on top of notes `border-t`.
+      const titleField = harness.container.querySelector('[data-slot="task-composer-title-field"]');
+      expect(titleField?.className).not.toContain("border-b");
       const notesSurface = notesComposer?.querySelector<HTMLElement>(
         '[data-slot="inkade-rich-composer-surface"]',
       );

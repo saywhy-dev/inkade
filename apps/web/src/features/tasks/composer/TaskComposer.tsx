@@ -137,7 +137,7 @@ function TaskComposerNotesField({
   readonly composer: ReturnType<typeof useTaskComposerState>;
 }): React.ReactElement {
   return (
-    <div className="border-t border-border/40 pt-1.5">
+    <div className="border-t border-border/40 pt-2">
       <RichMarkdownComposer
         ariaLabel={placeholder}
         autoFocus
@@ -150,6 +150,7 @@ function TaskComposerNotesField({
         preset="composer"
         readOnly={disabled}
         ref={composer.notesComposerRef}
+        surfaceClassName="text-[12.5px] leading-[1.55]"
         testId="task-composer-notes"
         value={composer.description}
         variant="borderless"
@@ -164,6 +165,8 @@ function TaskComposerTitleField({
   titleHint,
   autoFocus,
   disabled,
+  showFocusUnderline,
+  prominent,
   inputTestId,
   value,
   inputRef,
@@ -175,6 +178,8 @@ function TaskComposerTitleField({
   readonly titleHint: string;
   readonly autoFocus: boolean;
   readonly disabled: boolean;
+  readonly showFocusUnderline: boolean;
+  readonly prominent: boolean;
   readonly inputTestId?: string | undefined;
   readonly value: string;
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
@@ -185,12 +190,13 @@ function TaskComposerTitleField({
   if (inputSize === "xs") {
     titleHeightClass = "h-6 text-xs";
   } else if (inputSize === "sm") {
-    titleHeightClass = "h-7 text-[13px]";
+    titleHeightClass = prominent ? "h-7 text-sm" : "h-7 text-[13px]";
   }
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-1.5 border-b border-transparent px-1 transition-colors focus-within:border-[var(--border-focus)]",
+        "flex min-w-0 flex-1 items-center gap-1.5 px-1 transition-colors",
+        showFocusUnderline && "border-b border-transparent focus-within:border-[var(--border-focus)]",
         titleHeightClass,
       )}
       data-size={inputSize}
@@ -200,7 +206,10 @@ function TaskComposerTitleField({
       <Input
         aria-label={placeholder}
         autoFocus={autoFocus}
-        className="flex-1 text-foreground placeholder:text-muted-foreground/75 disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(
+          "flex-1 text-foreground placeholder:text-muted-foreground/75 disabled:cursor-not-allowed disabled:opacity-50",
+          prominent && "font-medium placeholder:font-normal",
+        )}
         data-testid={inputTestId}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
@@ -382,6 +391,8 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
       onChange={composer.setRawText}
       onKeyDown={composer.handleTitleKeyDown}
       placeholder={resolvedPlaceholder}
+      prominent={variant !== "inline"}
+      showFocusUnderline={variant === "inline" && !composer.notesOpen}
       titleHint={t("tasks.quickSyntaxHint")}
       value={composer.rawText}
     />
