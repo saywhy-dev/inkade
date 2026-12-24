@@ -1685,10 +1685,24 @@ app.get(v1Subpath(GET_FOO_ENDPOINT), (c: any) => c.text("ok"));\n`,
 
     const badTextDestructive = await lintSnippet(
       "inkade-arch/no-unsafe-text-destructive",
-      `export function BadErr() { return <p className="text-xs text-destructive hover:text-destructive">Err</p>; }\n`,
+      `export function BadErr() { return <p className="text-xs text-destructive hover:text-destructive !text-destructive text-destructive/[0.8]">Err</p>; }\n`,
       "apps/web/src/features/inbox/BadErr.tsx",
     );
     expect(badTextDestructive).toHaveLength(1);
+
+    const badImportantDestructive = await lintSnippet(
+      "inkade-arch/no-unsafe-text-destructive",
+      `export function BadImp() { return <p className="!text-destructive">Err</p>; }\n`,
+      "apps/web/src/features/inbox/BadImp.tsx",
+    );
+    expect(badImportantDestructive).toHaveLength(1);
+
+    const badBracketOpacityDestructive = await lintSnippet(
+      "inkade-arch/no-unsafe-text-destructive",
+      `export function BadBracket() { return <p className="text-destructive/[0.8]">Err</p>; }\n`,
+      "apps/web/src/features/inbox/BadBracket.tsx",
+    );
+    expect(badBracketOpacityDestructive).toHaveLength(1);
 
     const goodTextDestructive = await lintSnippet(
       "inkade-arch/no-unsafe-text-destructive",

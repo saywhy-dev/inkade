@@ -246,28 +246,37 @@ describe("check-i18n copy-style rules", () => {
         nav: {
           badCmd: "按 ⌘K 打开",
           badRoute: "前往 /threads 查看",
+          badRoutePunct: "请前往 /threads。",
+          badDeepLink: "打开 inkade://threads 查看",
           badScope: "受 TokenScope 约束",
           badBridge: "推送给在线 Bridge",
           goodCmd: "按 {{modKey}}+K 打开",
+          goodApi: "调用 /api/threads 获取列表",
         },
       },
       {
         nav: {
           badCmd: "Press ⌘K to open",
           badRoute: "Open /threads view",
+          badRoutePunct: "Go to /threads.",
+          badDeepLink: "Open inkade://threads now",
           badScope: "Constrained by scope",
           badBridge: "Sent to agent",
           goodCmd: "Press {{modKey}}+K to open",
+          goodApi: "Fetch /api/threads list",
         },
       },
     );
     expect(violations.some((v) => v.includes("no-hardcoded-mac-command-symbol") && v.includes("[zh-CN]"))).toBe(true);
     expect(violations.some((v) => v.includes("no-hardcoded-mac-command-symbol") && v.includes("[en-US]"))).toBe(true);
-    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("[zh-CN]"))).toBe(true);
-    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("[en-US]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("nav.badRoute") && v.includes("[zh-CN]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("nav.badRoutePunct") && v.includes("[zh-CN]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("nav.badRoutePunct") && v.includes("[en-US]"))).toBe(true);
+    expect(violations.some((v) => v.includes("no-deprecated-threads-route") && v.includes("nav.badDeepLink"))).toBe(true);
     expect(violations.some((v) => v.includes("zh-jargon-token-scope"))).toBe(true);
     expect(violations.some((v) => v.includes("zh-jargon-bridge"))).toBe(true);
     expect(violations.some((v) => v.includes("nav.goodCmd"))).toBe(false);
+    expect(violations.some((v) => v.includes("nav.goodApi"))).toBe(false);
 
     const invertedResult = checkCatalogs(
       { reader: { collapseResolved: "展开讨论", expandResolved: "收起讨论" } },

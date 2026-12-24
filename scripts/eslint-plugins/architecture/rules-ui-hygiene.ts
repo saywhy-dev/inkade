@@ -13,7 +13,7 @@ const UI_SURFACE_SCOPE_RE =
 const TASKS_FEATURE_SCOPE_RE = /(?:^|\/)apps\/web\/src\/features\/tasks\//;
 
 const BARE_TEXT_DESTRUCTIVE_RE =
-  /(?:^|[\s:])text-destructive(?:\/[0-9]+)?(?=$|\s)/;
+  /(?:^|[\s:!])text-destructive(?:\/(?:[0-9]+|\[[^\]]+\]))?(?=$|\s)/;
 
 const RAW_TAILWIND_PALETTE_RE =
   /(?:^|[\s:!])(?:bg|text|border|ring)-(?:red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange|slate|gray|zinc|neutral|stone)-[0-9]{2,3}(?:\/[0-9]+)?(?=$|\s)/;

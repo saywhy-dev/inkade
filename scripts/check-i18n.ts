@@ -93,7 +93,8 @@ export const LOCALE_STYLE_RULES: readonly LocaleStyleRule[] = [
     message:
       'do not reference retired "/threads" route in user-facing copy; use Inbox / exceptions deep links instead (W6-02)',
     locales: ["zh-CN", "en-US"],
-    pattern: /(?:^|[\s"'`(（\[])\/threads(?:[/?#]|$|\s|[)'"）\]])/i,
+    pattern:
+      /(?:^|[\s"'`(（\[]|inkade:\/)\/threads(?:[/?#]|$|\s|[)'"）\].,;:!?。，；：！？])/i,
   },
 ];
 
@@ -425,6 +426,10 @@ export function checkCatalogs(
 
   for (const key of en.keys()) {
     if (!zh.has(key)) {
+      const invertedReason = FORBIDDEN_INVERTED_I18N_KEYS[key];
+      if (invertedReason) {
+        errors.push(`[key-hygiene] Forbidden inverted key "${key}": ${invertedReason}`);
+      }
       errors.push(`[zh-CN] Missing key "${key}" (present in en-US)`);
     }
   }

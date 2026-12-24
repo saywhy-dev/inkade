@@ -894,6 +894,12 @@ export default [
           message:
             "Do not call raw decodeURIComponent; use safeDecodeUriComponent from @inkade/core instead.",
         },
+        {
+          selector:
+            "CallExpression[callee.object.name=/^(?:window|globalThis)$/][callee.property.name='confirm']",
+          message:
+            "Do not call window.confirm() in production UI; use ConfirmActionDialog or AlertDialog from @inkade/ui instead (W4-05 / W6-01).",
+        },
       ],
     },
   },
