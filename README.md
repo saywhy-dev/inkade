@@ -133,30 +133,29 @@ Work in a keyboard-first outline tree with fractional indexing and IME-safe shor
 
 <img alt="Inkade Daily Outliner with live Claude Code and Codex thread bindings and Focus Rail" src="./docs/assets/showcase/daily-outline-threads.png" width="100%" />
 
-### Projects, tasks, structured library, and graph
+### Projects and milestones
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/projects-overview.png"><img alt="Projects and milestones overview" src="./docs/assets/showcase/projects-overview.png" width="100%" /></a>
-      <br /><strong>Projects and milestones.</strong> Immutable project key prefixes (such as <code>INK</code>), milestone progress, linked spec docs, and owner-signed project guidance exposed at <code>inkade://projects/{id}/context</code>.
-    </td>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/tasks-kanban.png"><img alt="Tasks Kanban board with project columns and task keys" src="./docs/assets/showcase/tasks-kanban.png" width="100%" /></a>
-      <br /><strong>Tasks, board, and agenda.</strong> List, project-scoped Board, and FullCalendar Agenda with ICS feeds, monotonic <code>KEY-123</code> identifiers, live <code>```inkade-task</code> embeds inside docs, and separate human assignee and AI delegate fields.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/library-powertable.png"><img alt="Structured Library PowerTable view" src="./docs/assets/showcase/library-powertable.png" width="100%" /></a>
-      <br /><strong>Structured library.</strong> List with split preview, typed PowerTable, Grid, Board, and Highlights feed. Supports custom object schemas, saved views (including offline SQLite fallback), and SQL-pushed global sorting.
-    </td>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/knowledge-graph.png"><img alt="WebGL Knowledge Graph" src="./docs/assets/showcase/knowledge-graph.png" width="100%" /></a>
-      <br /><strong>Knowledge graph.</strong> WebGL ForceAtlas2 graph over typed links (<code>wikilink</code>, <code>embeds</code>, <code>blocks</code>, <code>relates_to</code>, <code>governs</code>) and cross-outline mirrors, with degree and edge budgets for large workspaces.
-    </td>
-  </tr>
-</table>
+Track work with immutable project prefixes (such as `INK`), milestone progress, linked spec docs, and owner-signed project guidance exposed to agents at `inkade://projects/{id}/context`.
+
+<img alt="Projects and milestones overview" src="./docs/assets/showcase/projects-overview.png" width="100%" />
+
+### Tasks, board, and agenda
+
+Switch between List, project-scoped Board columns, and FullCalendar Agenda with ICS feeds. List and board cards display monotonic `KEY-123` identifiers, docs embed live `inkade-task` blocks, and tasks separate the human assignee from an AI delegate thread.
+
+<img alt="Tasks Kanban board with project columns and task keys" src="./docs/assets/showcase/tasks-kanban.png" width="100%" />
+
+### Structured library
+
+Browse documents in split-preview List, typed PowerTable, Grid, Board, and Highlights views. Supports custom object schemas, saved views (including offline SQLite fallback), and SQL-pushed global sorting.
+
+<img alt="Structured Library PowerTable view" src="./docs/assets/showcase/library-powertable.png" width="100%" />
+
+### Knowledge graph
+
+Explore typed links (`wikilink`, `embeds`, `blocks`, `relates_to`, `governs`) and cross-outline mirrors in a WebGL ForceAtlas2 graph with degree and edge budgets for large workspaces.
+
+<img alt="WebGL Knowledge Graph" src="./docs/assets/showcase/knowledge-graph.png" width="100%" />
 
 ### Scoped tokens and Context Packs
 

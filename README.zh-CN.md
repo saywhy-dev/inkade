@@ -26,13 +26,13 @@
   &nbsp;·&nbsp;
   <a href="#移动端应用">移动端</a>
   &nbsp;·&nbsp;
-  <a href="#安全边界与离线同步">安全与同步</a>
+  <a href="#安全边界与离线同步">安全</a>
   &nbsp;·&nbsp;
   <a href="#mcp-与开放集成">MCP</a>
   &nbsp;·&nbsp;
   <a href="#多端客户端与仓库结构">多端</a>
   &nbsp;·&nbsp;
-  <a href="#项目现状与取舍">项目现状</a>
+  <a href="#项目现状与取舍">现状</a>
 </p>
 
 <br />
@@ -133,30 +133,29 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
 
 <img alt="Inkade 每日大纲、实时 Claude Code 与 Codex 线程绑定及右侧 Focus 栏" src="./docs/assets/showcase/zh-CN/daily-outline-threads.png" width="100%" />
 
-### 项目、任务、结构化资料库与知识图谱
+### 项目与里程碑
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/zh-CN/projects-overview.png"><img alt="项目与里程碑总览" src="./docs/assets/showcase/zh-CN/projects-overview.png" width="100%" /></a>
-      <br /><strong>项目与里程碑。</strong> 固定项目前缀（如 <code>INK</code>）、里程碑进度追踪、关联规范文档，以及通过 <code>inkade://projects/{id}/context</code> 暴露给 Agent 的所有者签署指导文档。
-    </td>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/zh-CN/tasks-kanban.png"><img alt="带项目标识列与编号的任务看板" src="./docs/assets/showcase/zh-CN/tasks-kanban.png" width="100%" /></a>
-      <br /><strong>任务、看板与日程轴。</strong> 列表、带项目作用域列的看板与接入 ICS 订阅的日程视图；列表与看板卡片均展示 <code>KEY-123</code> 编号，支持正文内嵌 <code>```inkade-task</code> 卡片并区分人类负责人与 AI 委派线程。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/zh-CN/library-powertable.png"><img alt="结构化资料库 PowerTable" src="./docs/assets/showcase/zh-CN/library-powertable.png" width="100%" /></a>
-      <br /><strong>结构化资料库。</strong> 列表分栏预览、强类型 PowerTable、网格、看板与高亮批注流五种视图，支持自定义对象 Schema、保存视图（含离线 SQLite 回退）与 SQL 全局排序下推。
-    </td>
-    <td width="50%" valign="top">
-      <a href="./docs/assets/showcase/zh-CN/knowledge-graph.png"><img alt="WebGL 知识图谱" src="./docs/assets/showcase/zh-CN/knowledge-graph.png" width="100%" /></a>
-      <br /><strong>知识图谱。</strong> 基于 WebGL ForceAtlas2 呈现有向链接（<code>wikilink</code>、<code>embeds</code>、<code>blocks</code>、<code>relates_to</code>、<code>governs</code>）与跨大纲镜像，针对大规模工作区内置度数与边数预算保护。
-    </td>
-  </tr>
-</table>
+使用固定项目前缀（如 `INK`）、里程碑进度追踪与关联规范文档管理交付，并通过 `inkade://projects/{id}/context` 向 Agent 暴露经所有者签署的项目指导文档。
+
+<img alt="项目与里程碑总览" src="./docs/assets/showcase/zh-CN/projects-overview.png" width="100%" />
+
+### 任务、看板与日程轴
+
+在列表、带项目作用域列的看板与接入 ICS 订阅的日程视图之间自由切换。列表与看板卡片均展示 `KEY-123` 编号，正文支持内嵌实时 `inkade-task` 卡片，并严格区分人类负责人与 AI 委派线程。
+
+<img alt="带项目标识列与编号的任务看板" src="./docs/assets/showcase/zh-CN/tasks-kanban.png" width="100%" />
+
+### 结构化资料库
+
+提供列表分栏预览、强类型 PowerTable、网格、看板与高亮批注流五种视图，支持自定义对象 Schema、保存视图（含离线 SQLite 回退）与 SQL 全局排序下推。
+
+<img alt="结构化资料库 PowerTable" src="./docs/assets/showcase/zh-CN/library-powertable.png" width="100%" />
+
+### 知识图谱
+
+基于 WebGL ForceAtlas2 呈现有向链接（`wikilink`、`embeds`、`blocks`、`relates_to`、`governs`）与跨大纲镜像，针对大规模工作区内置度数与边数预算保护。
+
+<img alt="WebGL 知识图谱" src="./docs/assets/showcase/zh-CN/knowledge-graph.png" width="100%" />
 
 ### 受限令牌与 Context Packs
 
