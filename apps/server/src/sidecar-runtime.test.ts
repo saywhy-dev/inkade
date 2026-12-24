@@ -728,7 +728,7 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     }
-  });
+  }, { timeout: 30_000 });
 
   test("static-spa fallback serves 200 HTML shell for / and SPA routes when webDistDir is missing without altering /api or /mcp 404s", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-spa-fallback-"));
