@@ -219,6 +219,7 @@ function ArchivedSpacesGroup({
   readonly unarchivePendingSpaceId: SpaceId | null;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
   const [open, setOpen] = useState(false);
   const handleAutoExpand = useCallback(() => setOpen(true), []);
 
@@ -226,17 +227,23 @@ function ArchivedSpacesGroup({
 
   if (archivedSpaces.length === 0) return null;
   return (
-    <SettingsDisclosure
-      badge={
-        <Badge className="tabular-nums" size="sm" variant="secondary">
-          {archivedSpaces.length}
-        </Badge>
-      }
-      onOpenChange={setOpen}
-      open={open}
-      settingId="archive-space"
-      title={t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}
+    <div
+      className="rounded-[var(--radius-panel)]"
+      data-setting-id="archive-space"
+      ref={(el) => {
+        registry?.registerSettingAnchor("archive-space", el);
+      }}
     >
+      <SettingsDisclosure
+        badge={
+          <Badge className="tabular-nums" size="sm" variant="secondary">
+            {archivedSpaces.length}
+          </Badge>
+        }
+        onOpenChange={setOpen}
+        open={open}
+        title={t("settings.archivedSpacesTitle", { count: archivedSpaces.length })}
+      >
       {archivedSpaces.map((space) => (
         <div
           className="flex items-center justify-between gap-3 px-4 py-2.5 opacity-75 sm:px-5"
@@ -278,7 +285,8 @@ function ArchivedSpacesGroup({
           ) : null}
         </div>
       ))}
-    </SettingsDisclosure>
+      </SettingsDisclosure>
+    </div>
   );
 }
 
@@ -395,9 +403,11 @@ export function SpacesSettings(): React.ReactElement {
 
       <div
         className="rounded-[var(--radius-panel)]"
-        data-setting-id={archivedSpaces.length === 0 ? "archive-space" : undefined}
+        data-setting-id={
+          !spacesQuery.isPending && archivedSpaces.length === 0 ? "archive-space" : undefined
+        }
         ref={(el) => {
-          if (archivedSpaces.length === 0) {
+          if (!spacesQuery.isPending && archivedSpaces.length === 0) {
             registry?.registerSettingAnchor("archive-space", el);
           }
         }}
