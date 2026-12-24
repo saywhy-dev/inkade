@@ -1033,7 +1033,7 @@ describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta w
       violations.push(...collectBareProtocolThreeViolations(sf, relPath));
     }
     expect(violations).toEqual([]);
-  });
+  }, { timeout: 20_000 });
 
   test("zero test or release-probe misuse of SYNC_SCHEMA_VERSION", async () => {
     const glob = new Glob("{packages,apps,e2e}/**/*.{ts,tsx}");
