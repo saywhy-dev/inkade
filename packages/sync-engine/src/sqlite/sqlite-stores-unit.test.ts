@@ -1096,6 +1096,108 @@ describe("SqliteReplicaStore boundary branches", () => {
         ),
       ).toEqual({ doc_id: "doc_emoji_backfill" });
       expect(await ensureReplicaFtsTokenizerVersion(executor)).toBe(0);
+
+      // Tokenizer upgrade aggregates active outline_node children (including Emoji) and excludes system_hidden docs
+      await replica.applyEntriesMonotonic([
+        {
+          key: `document:${asDocumentId("doc_outline_upgrade")}`,
+          entityType: "document",
+          entityId: asDocumentId("doc_outline_upgrade"),
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_outline_upgrade",
+          syncSeq: 21,
+          version: 1,
+          updatedAt: "2026-12-06T05:00:00.000Z",
+          data: {
+            id: "doc_outline_upgrade",
+            spaceId: spcA,
+            kind: "outline",
+            title: "Outline Upgrade",
+            contentText: "",
+            tags: [],
+            visibility: "user",
+            trashedAt: null,
+          },
+        },
+        {
+          key: "outline_node:nod_outline_upgrade_1",
+          entityType: "outline_node",
+          entityId: "nod_outline_upgrade_1",
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_outline_upgrade",
+          syncSeq: 22,
+          version: 1,
+          updatedAt: "2026-12-06T05:00:00.000Z",
+          data: {
+            id: "nod_outline_upgrade_1",
+            documentId: "doc_outline_upgrade",
+            orderKey: "a0",
+            contentText: "ChildNodeAlpha 🚀 launch",
+            noteText: "NodeNoteBeta",
+            deletedAt: null,
+          },
+        },
+        {
+          key: `document:${asDocumentId("doc_hidden_upgrade")}`,
+          entityType: "document",
+          entityId: asDocumentId("doc_hidden_upgrade"),
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_hidden_upgrade",
+          syncSeq: 23,
+          version: 1,
+          updatedAt: "2026-12-06T05:00:00.000Z",
+          data: {
+            id: "doc_hidden_upgrade",
+            spaceId: spcA,
+            kind: "article",
+            title: "HiddenSystemDoc",
+            contentText: "HIDDEN_CANARY_TOKEN",
+            tags: [],
+            visibility: "system_hidden",
+            trashedAt: null,
+          },
+        },
+      ]);
+      // Simulate pre-upgrade stale FTS rows and missing tokenizer version
+      await executor.run(
+        "UPDATE local_replica_fts SET body = 'stale' WHERE doc_id = 'doc_outline_upgrade'",
+      );
+      await executor.run(
+        "INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body) VALUES ('doc_hidden_upgrade', ?, '2026-12-06T05:00:00.000Z', 'hiddensystemdoc', '', 'hidden_canary_token')",
+        [spcA],
+      );
+      await executor.run("DELETE FROM local_replica_meta WHERE key = 'fts_tokenizer_version'");
+
+      const upgraded = await ensureReplicaFtsTokenizerVersion(executor);
+      expect(upgraded).toBeGreaterThanOrEqual(2);
+      expect(
+        await executor.get<{ doc_id: string }>(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH 'childnodealpha'",
+        ),
+      ).toEqual({ doc_id: "doc_outline_upgrade" });
+      expect(
+        await executor.get<{ doc_id: string }>(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH '\"emoji1f680\"' AND doc_id = 'doc_outline_upgrade'",
+        ),
+      ).toEqual({ doc_id: "doc_outline_upgrade" });
+      expect(
+        await executor.get<{ doc_id: string }>(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH 'nodenotebeta'",
+        ),
+      ).toEqual({ doc_id: "doc_outline_upgrade" });
+      expect(
+        await executor.get(
+          "SELECT doc_id FROM local_replica_fts WHERE doc_id = 'doc_hidden_upgrade'",
+        ),
+      ).toBeNull();
+      expect(
+        await executor.get(
+          "SELECT doc_id FROM local_replica_fts WHERE local_replica_fts MATCH 'hidden_canary_token'",
+        ),
+      ).toBeNull();
     } finally {
       db.close();
     }

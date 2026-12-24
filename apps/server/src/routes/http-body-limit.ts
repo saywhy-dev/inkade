@@ -18,11 +18,11 @@ export const UPLOAD_BODY_MAX_BYTES = 128 * 1024 * 1024;
 const MAX_ABORT_DRAIN_BYTES = 512 * 1024;
 const MAX_ABORT_DRAIN_MS = 50;
 
-function payloadTooLargeError(maxBytes: number): InkadeError {
+function payloadTooLargeError(maxBytes: number, closeIdle = true): InkadeError {
   const err = new InkadeError("PAYLOAD_TOO_LARGE", `Request body exceeds maximum ${maxBytes} bytes`, {
     maxBytes,
   });
-  markConnectionCloseRequired(err);
+  markConnectionCloseRequired(err, closeIdle);
   return err;
 }
 
@@ -65,13 +65,14 @@ export async function readRequestBytesWithLimit(
   const declaredLength = Number(req.headers.get("content-length") ?? "");
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     const body = req.body;
+    let drained = true;
     if (body) {
       const reader = body.getReader();
       const nearLimit = declaredLength <= maxBytes + 4 * 1024 * 1024;
       const drainBudget = nearLimit
         ? declaredLength
         : Math.min(maxBytes, MAX_ABORT_DRAIN_BYTES);
-      const drained = await drainBoundedExcess(reader, drainBudget).then(
+      drained = await drainBoundedExcess(reader, drainBudget).then(
         (ok) => ok,
         () => false,
       );
@@ -83,7 +84,7 @@ export async function readRequestBytesWithLimit(
         });
       }
     }
-    throw payloadTooLargeError(maxBytes);
+    throw payloadTooLargeError(maxBytes, !drained);
   }
   const body = req.body;
   if (!body) return new Uint8Array();
@@ -115,7 +116,7 @@ export async function readRequestBytesWithLimit(
         reader,
         Math.min(maxBytes, MAX_ABORT_DRAIN_BYTES),
       );
-      throw payloadTooLargeError(maxBytes);
+      throw payloadTooLargeError(maxBytes, !reachedEof);
     }
   } finally {
     if (!reachedEof) {

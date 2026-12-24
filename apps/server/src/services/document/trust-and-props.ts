@@ -232,14 +232,19 @@ async function prepareListDocumentOptions(
   }
 
   let allowedTrustTiers = scopeFilter.allowedTrustTiers;
-  const requestedTrustTiers = new Set<ContentTrustTier>([
-    ...(options?.allowedTrustTiers ?? []),
-    ...(options?.trustTier !== undefined ? [options.trustTier] : []),
-  ]);
-  if (options?.allowedTrustTiers !== undefined || options?.trustTier !== undefined) {
-    allowedTrustTiers = (allowedTrustTiers ?? [...requestedTrustTiers]).filter((tier) =>
-      requestedTrustTiers.has(tier),
-    );
+  if (options?.allowedTrustTiers !== undefined) {
+    const requested = new Set<ContentTrustTier>(options.allowedTrustTiers);
+    allowedTrustTiers =
+      allowedTrustTiers !== undefined
+        ? allowedTrustTiers.filter((tier) => requested.has(tier))
+        : [...requested];
+    if (allowedTrustTiers.length === 0) isEmpty = true;
+  }
+  if (options?.trustTier !== undefined) {
+    allowedTrustTiers =
+      allowedTrustTiers !== undefined
+        ? allowedTrustTiers.filter((tier) => tier === options.trustTier)
+        : [options.trustTier];
     if (allowedTrustTiers.length === 0) isEmpty = true;
   }
 

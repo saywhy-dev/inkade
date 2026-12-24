@@ -1,10 +1,18 @@
 import { InkadeError } from "@inkade/core";
 
 const CLOSE_CONNECTION_ERRORS = new WeakSet<InkadeError>();
+const CLOSE_IDLE_CONNECTION_ERRORS = new WeakSet<InkadeError>();
 
-/** Marks an early-aborted body-limit error as requiring `Connection: close` on the response. */
-export function markConnectionCloseRequired(err: InkadeError): void {
+/**
+ * Marks a body-limit error as requiring `Connection: close` on the response.
+ * When `closeIdle` is true (the request stream could not be drained to EOF), also schedules
+ * `server.closeIdleConnections()` so Bun emits a real FIN instead of leaving a desynced socket.
+ */
+export function markConnectionCloseRequired(err: InkadeError, closeIdle = true): void {
   CLOSE_CONNECTION_ERRORS.add(err);
+  if (closeIdle) {
+    CLOSE_IDLE_CONNECTION_ERRORS.add(err);
+  }
 }
 
 /**
@@ -32,10 +40,10 @@ export function bindRequestServerHandle(req: Request, server: unknown): void {
 /**
  * Schedules idle keep-alive socket closure after an early-abort response is written.
  * Bun.serve does not emit FIN for `Connection: close` alone; `closeIdleConnections` affects all
- * idle sockets on this server, which is acceptable only on this exceptional error path.
+ * idle sockets on this server, so it runs only when the incoming stream was not drained to EOF.
  */
 export function scheduleConnectionCloseIfNeeded(err: unknown, req: Request): void {
-  if (!shouldCloseConnectionAfterError(err)) return;
+  if (!(err instanceof InkadeError) || !CLOSE_IDLE_CONNECTION_ERRORS.has(err)) return;
   const handle = REQUEST_SERVER_HANDLES.get(req);
   if (!handle || typeof handle.closeIdleConnections !== "function") return;
   const closeIdleConnections = handle.closeIdleConnections.bind(handle);

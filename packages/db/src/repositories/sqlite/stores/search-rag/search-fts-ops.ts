@@ -338,128 +338,129 @@ function resolveProbeOnlySnippet(
   };
 }
 
-function loadBoundedSnippetWindowForRow(
+function loadBoundedSnippetWindowsBatch(
   ctx: SqliteRepoContext,
   workspaceId: WorkspaceId,
   includeSystemFlag: number,
-  item: PendingFullBodyItem,
+  items: readonly PendingFullBodyItem[],
   terms: readonly string[],
   lowerTerms: readonly string[],
-): string | undefined {
-  const { row, probeText, hitIndex0 } = item;
-  const cteParams: Array<string | number> = [
-    row.fts_rowid,
-    row.entity_key,
-    row.space_id,
-    row.trust_tier,
-  ];
-  const scopeParams: Array<string | number> = [workspaceId, includeSystemFlag];
-  const baseCte = `WITH expected(fts_rowid, entity_key, space_id, trust_tier) AS (VALUES (?, ?, ?, ?))`;
+): Map<number, string> {
+  const result = new Map<number, string>();
+  if (items.length === 0) return result;
 
-  if (hitIndex0 >= 0) {
-    const hitCp1 = countUnicodeCodePoints(probeText.slice(0, hitIndex0)) + 1;
-    const startPos1 = Math.max(1, hitCp1 - SNIPPET_LEADING_CONTEXT_CHARS);
-    const fetched = ctx.sqlite
-      .query<{ body_len: number; window_text: string }, Array<string | number>>(
-        `${baseCte}
-         SELECT length(search_fts.body) AS body_len,
-                substr(search_fts.body, ?, ?) AS window_text
-         FROM expected exp
-         INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(...cteParams, startPos1, SNIPPET_WINDOW_CHARS, ...scopeParams);
-    if (!fetched) return undefined;
-    if (!fetched.window_text) return "";
-    return formatBoundedHighlightedSnippet(
-      fetched.window_text,
-      startPos1 > 1,
-      startPos1 - 1 + SNIPPET_WINDOW_CHARS < fetched.body_len,
-      terms,
+  const valuesPlaceholders = items.map(() => "(?, ?, ?, ?, ?)").join(", ");
+  const params: Array<string | number> = [];
+  for (const item of items) {
+    const knownHitPos =
+      item.hitIndex0 >= 0
+        ? countUnicodeCodePoints(item.probeText.slice(0, item.hitIndex0)) + 1
+        : 0;
+    params.push(
+      item.row.fts_rowid,
+      item.row.entity_key,
+      item.row.space_id,
+      item.row.trust_tier,
+      knownHitPos,
     );
   }
 
   // Locate the first matching term entirely inside SQLite without loading the full 2 MiB body into JS.
-  // Try exact `instr(body, term)` first so lowercase ASCII, CJK, and emoji avoid a full `lower(body)` allocation.
+  // COALESCE short-circuits left-to-right so known probe hits, exact lowercase ASCII, CJK, and emoji
+  // avoid a full `lower(body)` allocation unless strictly required.
+  const hitPosExprs: string[] = ["NULLIF(exp.known_hit_pos, 0)"];
   const sqlTermCount = Math.min(terms.length, lowerTerms.length, MAX_SNIPPET_SQL_TERMS);
-  let located: { readonly body_len: number; readonly hit_pos: number } | null | undefined;
-  let exists = false;
   for (let i = 0; i < sqlTermCount; i += 1) {
     const rawTerm = terms[i] ?? "";
     const term = lowerTerms[i] ?? "";
     if (!term) continue;
-    const exactHit = ctx.sqlite
-      .query<{ body_len: number; hit_pos: number }, Array<string | number>>(
-        `${baseCte}
-         SELECT length(search_fts.body) AS body_len,
-                instr(search_fts.body, ?) AS hit_pos
-         FROM expected exp
-         INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(...cteParams, term, ...scopeParams);
-    if (!exactHit) return undefined;
-    exists = true;
-    if (exactHit.hit_pos > 0) {
-      located = exactHit;
-      break;
-    }
+    hitPosExprs.push("NULLIF(instr(search_fts.body, ?), 0)");
+    params.push(term);
     if (rawTerm && rawTerm !== term) {
-      const rawHit = ctx.sqlite
-        .query<{ body_len: number; hit_pos: number }, Array<string | number>>(
-          `${baseCte}
-           SELECT length(search_fts.body) AS body_len,
-                  instr(search_fts.body, ?) AS hit_pos
-           FROM expected exp
-           INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
-        )
-        .get(...cteParams, rawTerm, ...scopeParams);
-      if (!rawHit) return undefined;
-      if (rawHit.hit_pos > 0) {
-        located = rawHit;
-        break;
-      }
+      hitPosExprs.push("NULLIF(instr(search_fts.body, ?), 0)");
+      params.push(rawTerm);
     }
-    if (!/[a-z]/.test(term)) continue;
-    const ciHit = ctx.sqlite
-      .query<{ body_len: number; hit_pos: number }, Array<string | number>>(
-        `${baseCte}
-         SELECT length(search_fts.body) AS body_len,
-                instr(lower(search_fts.body), ?) AS hit_pos
-         FROM expected exp
-         INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(...cteParams, term, ...scopeParams);
-    if (!ciHit) return undefined;
-    if (ciHit.hit_pos > 0) {
-      located = ciHit;
-      break;
+    if (/[a-z]/.test(term)) {
+      hitPosExprs.push("NULLIF(instr(lower(search_fts.body), ?), 0)");
+      params.push(term);
     }
   }
-  if (!exists) return undefined;
-  if (located && located.hit_pos > 0) {
-    const startPos1 = Math.max(1, located.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS);
-    const winRow = ctx.sqlite
-      .query<{ window_text: string }, Array<string | number>>(
-        `${baseCte}
-         SELECT substr(search_fts.body, ?, ?) AS window_text
+  hitPosExprs.push("0");
+  params.push(workspaceId, includeSystemFlag);
+
+  const fetchedRows = ctx.sqlite
+    .query<
+      {
+        readonly fts_rowid: number;
+        readonly body_len: number;
+        readonly hit_pos: number;
+        readonly window_text: string;
+      },
+      Array<string | number>
+    >(
+      `WITH expected(fts_rowid, entity_key, space_id, trust_tier, known_hit_pos) AS (
+         VALUES ${valuesPlaceholders}
+       ),
+       located AS (
+         SELECT
+           search_fts.rowid AS fts_rowid,
+           length(search_fts.body) AS body_len,
+           COALESCE(${hitPosExprs.join(", ")}) AS hit_pos
          FROM expected exp
-         INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(...cteParams, startPos1, SNIPPET_WINDOW_CHARS, ...scopeParams);
-    if (!winRow) return undefined;
-    return formatBoundedHighlightedSnippet(
-      winRow.window_text,
-      startPos1 > 1,
-      startPos1 - 1 + SNIPPET_WINDOW_CHARS < located.body_len,
-      terms,
+         INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}
+       )
+       SELECT
+         l.fts_rowid AS fts_rowid,
+         l.body_len AS body_len,
+         l.hit_pos AS hit_pos,
+         CASE
+           WHEN l.hit_pos > 0 THEN substr(
+             search_fts.body,
+             MAX(1, l.hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS}),
+             ${SNIPPET_WINDOW_CHARS}
+           )
+           ELSE ''
+         END AS window_text
+       FROM located l
+       INNER JOIN search_fts ON search_fts.rowid = l.fts_rowid`,
+    )
+    .all(...params);
+
+  const itemByRowid = new Map<number, PendingFullBodyItem>();
+  for (const item of items) {
+    itemByRowid.set(item.row.fts_rowid, item);
+  }
+  for (const fetched of fetchedRows) {
+    if (fetched.hit_pos > 0) {
+      if (!fetched.window_text) {
+        result.set(fetched.fts_rowid, "");
+        continue;
+      }
+      const startPos1 = Math.max(1, fetched.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS);
+      result.set(
+        fetched.fts_rowid,
+        formatBoundedHighlightedSnippet(
+          fetched.window_text,
+          startPos1 > 1,
+          startPos1 - 1 + SNIPPET_WINDOW_CHARS < fetched.body_len,
+          terms,
+        ),
+      );
+      continue;
+    }
+    const item = itemByRowid.get(fetched.fts_rowid);
+    if (!item) continue;
+    result.set(
+      fetched.fts_rowid,
+      formatBoundedHighlightedSnippet(
+        item.probeText.slice(0, SNIPPET_WINDOW_CHARS),
+        false,
+        item.probeText.length > SNIPPET_WINDOW_CHARS,
+        terms,
+      ),
     );
   }
-
-  return formatBoundedHighlightedSnippet(
-    probeText.slice(0, SNIPPET_WINDOW_CHARS),
-    false,
-    probeText.length > SNIPPET_WINDOW_CHARS,
-    terms,
-  );
+  return result;
 }
 
 interface PendingFullBodyItem {
@@ -532,19 +533,18 @@ async function loadBoundedSnippetsForRows(
     }
 
     if (pendingFullBody.length === 0) continue;
-    for (const item of pendingFullBody) {
-      const preFullYield = await yieldIfBudgetExceeded(ctx, sliceStart);
-      sliceStart = preFullYield.nextSliceStart;
-      const snippet = loadBoundedSnippetWindowForRow(
-        ctx,
-        workspaceId,
-        includeSystemFlag,
-        item,
-        terms,
-        lowerTerms,
-      );
-      if (snippet === undefined) continue;
-      snippets.set(item.row.fts_rowid, snippet);
+    const preFullYield = await yieldIfBudgetExceeded(ctx, sliceStart);
+    sliceStart = preFullYield.nextSliceStart;
+    const resolvedBatch = loadBoundedSnippetWindowsBatch(
+      ctx,
+      workspaceId,
+      includeSystemFlag,
+      pendingFullBody,
+      terms,
+      lowerTerms,
+    );
+    for (const [ftsRowid, snippet] of resolvedBatch.entries()) {
+      snippets.set(ftsRowid, snippet);
     }
   }
   return snippets;

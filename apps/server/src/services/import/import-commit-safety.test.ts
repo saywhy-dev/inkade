@@ -812,4 +812,84 @@ describe("Cross-workspace import identity collisions", () => {
     expect(new Set(projects.map((project) => project.slug)).size).toBe(2);
     expect(new Set(projects.map((project) => project.keyPrefix)).size).toBe(2);
   });
+
+  test("previewImport never leaks hidden-space project slugs via conflict_resolved while reporting allowed-space conflicts accurately", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-preview-project-oracle-" });
+    const owner = makeOwnerPrincipal();
+    const hiddenSpaceId = asSpaceId(await createSpace(server.baseUrl, "Hidden Project Vault"));
+    await server.instance.services.project.createProject(owner, {
+      spaceId: hiddenSpaceId,
+      name: "Secret Project",
+      slug: "hidden-project-slug",
+      keyPrefix: "HIDD",
+    });
+    await server.instance.services.project.createProject(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Visible Project",
+      slug: "visible-project-slug",
+      keyPrefix: "VISB",
+    });
+    const scoped = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+      includeDescendants: true,
+      allowedEntityTypes: ["document", "space", "project"],
+      denyHardDelete: true,
+    });
+    const files = {
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_probe_hidden",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Probe Hidden",
+              slug: "hidden-project-slug",
+              keyPrefix: "PRBH",
+              status: "active",
+            },
+            {
+              id: "prj_probe_visible",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Probe Visible",
+              slug: "visible-project-slug",
+              keyPrefix: "PRBV",
+              status: "active",
+            },
+          ],
+          tasks: [],
+        }),
+      ),
+    };
+    const previewInput = {
+      format: "obsidian" as const,
+      filename: "project-probe.zip",
+      payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+      targetSpaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      conflictPolicy: "overwrite" as const,
+    };
+
+    const preview = await server.instance.services.importHub.previewImport(scoped, previewInput);
+    const conflictDiags = (preview.manifestDiagnostics ?? []).filter(
+      (diag) => diag.code === "conflict_resolved",
+    );
+    expect(conflictDiags.some((diag) => diag.message.includes("hidden-project-slug"))).toBe(false);
+    expect(conflictDiags.some((diag) => diag.message.includes("visible-project-slug"))).toBe(true);
+    expect(
+      conflictDiags.find((diag) => diag.message.includes("visible-project-slug"))?.message,
+    ).toContain("overwritten in place");
+
+    const skipPreview = await server.instance.services.importHub.previewImport(scoped, {
+      ...previewInput,
+      conflictPolicy: "skip",
+    });
+    const skipConflicts = (skipPreview.manifestDiagnostics ?? []).filter(
+      (diag) => diag.code === "conflict_resolved",
+    );
+    expect(skipConflicts.some((diag) => diag.message.includes("hidden-project-slug"))).toBe(false);
+    expect(
+      skipConflicts.find((diag) => diag.message.includes("visible-project-slug"))?.message,
+    ).toContain("skipped");
+  });
 });

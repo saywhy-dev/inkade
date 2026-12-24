@@ -313,7 +313,8 @@ function registerTaskListAndBatchRoutes(
     const query = c.req.valid("query");
     const stats = await services.task.getTaskStats(c.get("principal"), {
       ...query,
-      includeCompleted: query.includeCompleted ?? false,
+      includeCompleted:
+        query.includeCompleted ?? (query.statusId === undefined && query.statusCategory === undefined),
       includeTrashed: false,
       trashedOnly: false,
     });

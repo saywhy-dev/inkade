@@ -1,5 +1,6 @@
 import {
   ACTOR_TYPES,
+  CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   IMPORT_CONFLICT_POLICIES,
   serializeMarkdownWithFrontmatter,
@@ -11,7 +12,7 @@ import {
   type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
-import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "../scope-guard.ts";
+import { getAllWorkspaceSpaces, hasScopeAccess, listAuthorizedSummaries } from "../scope-guard.ts";
 import { parseImportBundle } from "./bundle.ts";
 import { recordImportDiagnostic, resolveImportCompleteness } from "./diagnostics.ts";
 import { collectPayloadEntries } from "./payload.ts";
@@ -149,15 +150,40 @@ export async function planImportPreview(
       principal.workspaceId,
       project.slug,
     );
-    if (existing || seenProjectSlugs.has(project.slug)) {
+    const isDuplicateInBundle = seenProjectSlugs.has(project.slug);
+    const canReadExisting = existing
+      ? hasScopeAccess(
+          principal.scope,
+          "read",
+          { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: existing.spaceId },
+          allSpaces,
+        )
+      : false;
+    if (canReadExisting || isDuplicateInBundle) {
       let resolution = "renamed with a unique slug";
-      if (policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) resolution = "skipped";
-      else if (policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
-        resolution = "overwritten in place";
+      let severity: "warning" | "error" = "warning";
+      if (policy === IMPORT_CONFLICT_POLICIES.byKey.Skip) {
+        resolution = "skipped";
+      } else if (policy === IMPORT_CONFLICT_POLICIES.byKey.Overwrite) {
+        const canWriteExisting =
+          canReadExisting && existing
+            ? hasScopeAccess(
+                principal.scope,
+                "write",
+                { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: existing.spaceId },
+                allSpaces,
+              )
+            : false;
+        if (canReadExisting && !canWriteExisting) {
+          resolution = "rejected (read-only access to existing project)";
+          severity = "error";
+        } else {
+          resolution = "overwritten in place";
+        }
       }
       recordImportDiagnostic(manifestDiagnostics, warnings, {
         manifestPath: "_inkade/tasks.json",
-        severity: "warning",
+        severity,
         code: "conflict_resolved",
         entryPath: `_inkade/tasks.json#projects[${index}]`,
         message: `Project "${project.name}" conflicts with slug "${project.slug}" and will be ${resolution}.`,

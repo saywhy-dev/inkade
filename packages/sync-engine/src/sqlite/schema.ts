@@ -1,4 +1,10 @@
 import { FTS_TOKENIZER_VERSION } from "@inkade/core/worker-safe";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
+import {
+  aggregateOutlineNodesPlainText,
+  isDocumentHiddenFromSearch,
+  resolveOutlineNodeDocumentId,
+} from "../core/rebase-replica.ts";
 import type {
   SqliteBatchStatement,
   SqliteExecutor,
@@ -341,9 +347,27 @@ interface ReplicaDocForFtsRow {
   readonly space_id: string | null;
   readonly updated_at: string;
   readonly title: string | null;
-  readonly data_title: string | null;
-  readonly data_tags: string | null;
-  readonly data_body: string | null;
+  readonly kind: string | null;
+  readonly visibility: string | null;
+  readonly data_json: string;
+}
+
+interface ReplicaOutlineNodeForFtsRow {
+  readonly entity_id: string;
+  readonly scope_root_type: string | null;
+  readonly scope_root_id: string | null;
+  readonly data_json: string;
+}
+
+function parseReplicaJsonRecord(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 const TOKENIZER_VERSION_META_RE = /^\s*(?:\{\s*"version"\s*:\s*(\d+)\s*\}|(\d+))\s*$/;
@@ -353,6 +377,62 @@ function readStoredTokenizerVersion(metaJson: string | undefined): number {
   const match = TOKENIZER_VERSION_META_RE.exec(metaJson);
   const raw = match?.[1] ?? match?.[2];
   return raw ? Number(raw) : 0;
+}
+
+async function loadActiveOutlineNodesForBatch(
+  tx: SqliteExecutor,
+  outlineDocIds: readonly string[],
+): Promise<Map<string, Map<string, Record<string, unknown>>>> {
+  const nodesByDocId = new Map<string, Map<string, Record<string, unknown>>>();
+  if (outlineDocIds.length === 0) return nodesByDocId;
+  const outlineDocIdSet = new Set(outlineDocIds);
+  const placeholders = outlineDocIds.map(() => "?").join(", ");
+  const nodeRows = await tx.all<ReplicaOutlineNodeForFtsRow>(
+    `SELECT entity_id, scope_root_type, scope_root_id, data_json
+     FROM local_replica_entities
+     WHERE entity_type = 'outline_node'
+       AND trashed_at IS NULL
+       AND (
+         scope_root_id IN (${placeholders})
+         OR (
+           json_valid(data_json)
+           AND json_type(data_json, '$.documentId') = 'text'
+           AND json_extract(data_json, '$.documentId') IN (${placeholders})
+         )
+       )`,
+    [...outlineDocIds, ...outlineDocIds],
+  );
+  for (const nodeRow of nodeRows) {
+    const nodeData = parseReplicaJsonRecord(nodeRow.data_json);
+    if (!nodeData) continue;
+    const docId = resolveOutlineNodeDocumentId(
+      nodeRow.scope_root_type,
+      nodeRow.scope_root_id,
+      nodeData,
+    );
+    if (!docId || !outlineDocIdSet.has(docId)) continue;
+    let docMap = nodesByDocId.get(docId);
+    if (!docMap) {
+      docMap = new Map<string, Record<string, unknown>>();
+      nodesByDocId.set(docId, docMap);
+    }
+    docMap.set(nodeRow.entity_id, nodeData);
+  }
+  return nodesByDocId;
+}
+
+function readOptionalString(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  if (typeof value === "string") return value;
+  return null;
+}
+
+function readReplicaDocBodyFallback(data: Record<string, unknown>): string {
+  const contentText = readOptionalString(data, "contentText");
+  if (contentText !== null) return contentText;
+  const contentMarkdown = readOptionalString(data, "contentMarkdown");
+  if (contentMarkdown !== null) return contentMarkdown;
+  return "";
 }
 
 /**
@@ -368,76 +448,113 @@ export async function ensureReplicaFtsTokenizerVersion(executor: SqliteExecutor)
     return 0;
   }
 
-  let rebuilt = 0;
+  const hasDocs = await executor.get<{ readonly ok: number }>(
+    "SELECT 1 AS ok FROM local_replica_entities WHERE entity_type = 'document' AND trashed_at IS NULL LIMIT 1",
+  );
   const hasFts = await executor.get<{ readonly ok: number }>(
     "SELECT 1 AS ok FROM local_replica_fts LIMIT 1",
   );
-  if (hasFts) {
-    await runInSqliteTransaction(executor, async (tx) => {
-      const clearStmts: SqliteBatchStatement[] = [
-        { kind: "run", sql: "DELETE FROM local_replica_fts" },
-        { kind: "run", sql: "DELETE FROM local_replica_fts_rowid_map" },
-      ];
-      await runSqliteBatchInTx(tx, clearStmts);
-      let lastId = "";
-      for (;;) {
-        const rows = await tx.all<ReplicaDocForFtsRow>(
-          `SELECT entity_id, space_id, updated_at, title,
-                  CASE WHEN json_valid(data_json) AND json_type(data_json, '$.title') = 'text'
-                       THEN json_extract(data_json, '$.title') ELSE NULL END AS data_title,
-                  CASE WHEN json_valid(data_json) AND json_type(data_json, '$.tags') = 'array'
-                       THEN (SELECT group_concat(value, ' ') FROM json_each(data_json, '$.tags') WHERE type = 'text')
-                       ELSE NULL END AS data_tags,
-                  CASE WHEN json_valid(data_json)
-                       THEN COALESCE(
-                         CASE WHEN json_type(data_json, '$.contentText') = 'text' THEN json_extract(data_json, '$.contentText') ELSE NULL END,
-                         CASE WHEN json_type(data_json, '$.contentMarkdown') = 'text' THEN json_extract(data_json, '$.contentMarkdown') ELSE NULL END
-                       ) ELSE NULL END AS data_body
-           FROM local_replica_entities
-           WHERE entity_type = 'document'
-             AND trashed_at IS NULL
-             AND entity_id > ?
-           ORDER BY entity_id ASC
-           LIMIT ?`,
-          [lastId, REPLICA_FTS_BACKFILL_BATCH_SIZE],
-        );
-        if (rows.length === 0) break;
-        lastId = rows[rows.length - 1]?.entity_id ?? lastId;
-        const stmts: SqliteBatchStatement[] = [];
-        for (const row of rows) {
-          const title = row.data_title ?? row.title ?? "";
-          const tags = row.data_tags ?? "";
-          const body = row.data_body ?? "";
-          stmts.push(
-            {
-              kind: "run",
-              sql: `INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body)
-                    VALUES (?, ?, ?, ?, ?, ?)`,
-              params: [
-                row.entity_id,
-                row.space_id ?? "",
-                row.updated_at,
-                augmentTextForSqliteFts(title),
-                augmentTextForSqliteFts(tags),
-                augmentTextForSqliteFts(body),
-              ],
-            },
-            {
-              kind: "run",
-              sql: `INSERT INTO local_replica_fts_rowid_map (doc_id, fts_rowid)
-                    VALUES (?, last_insert_rowid())
-                    ON CONFLICT(doc_id) DO UPDATE SET fts_rowid = excluded.fts_rowid`,
-              params: [row.entity_id],
-            },
-          );
-          rebuilt += 1;
-        }
-        if (stmts.length > 0) {
-          await runSqliteBatchInTx(tx, stmts);
+  if (!hasDocs) {
+    if (!hasFts) {
+      await executor.run(
+        `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,
+        [FTS_TOKENIZER_META_KEY, JSON.stringify({ version: FTS_TOKENIZER_VERSION })],
+      );
+    }
+    return 0;
+  }
+
+  let rebuilt = 0;
+  await runInSqliteTransaction(executor, async (tx) => {
+    const clearStmts: SqliteBatchStatement[] = [
+      { kind: "run", sql: "DELETE FROM local_replica_fts" },
+      { kind: "run", sql: "DELETE FROM local_replica_fts_rowid_map" },
+    ];
+    await runSqliteBatchInTx(tx, clearStmts);
+    let lastId = "";
+    for (;;) {
+      const rows = await tx.all<ReplicaDocForFtsRow>(
+        `SELECT entity_id, space_id, updated_at, title, kind, visibility, data_json
+         FROM local_replica_entities
+         WHERE entity_type = 'document'
+           AND trashed_at IS NULL
+           AND entity_id > ?
+         ORDER BY entity_id ASC
+         LIMIT ?`,
+        [lastId, REPLICA_FTS_BACKFILL_BATCH_SIZE],
+      );
+      if (rows.length === 0) break;
+      lastId = rows[rows.length - 1]?.entity_id ?? lastId;
+
+      const visibleDocs: Array<{
+        readonly row: ReplicaDocForFtsRow;
+        readonly data: Record<string, unknown>;
+        readonly kind: string | null;
+      }> = [];
+      const outlineDocIds: string[] = [];
+      for (const row of rows) {
+        const parsed = parseReplicaJsonRecord(row.data_json);
+        const docData: Record<string, unknown> = parsed
+          ? {
+              ...parsed,
+              ...(parsed.visibility === undefined && row.visibility !== null
+                ? { visibility: row.visibility }
+                : {}),
+            }
+          : {
+              ...(row.visibility !== null ? { visibility: row.visibility } : {}),
+              ...(row.kind !== null ? { kind: row.kind } : {}),
+            };
+        if (isDocumentHiddenFromSearch(docData)) continue;
+        const kind = readOptionalString(docData, "kind") ?? row.kind;
+        visibleDocs.push({ row, data: docData, kind });
+        if (kind === DOCUMENT_KINDS.byKey.Outline) {
+          outlineDocIds.push(row.entity_id);
         }
       }
-    });
-  }
+
+      const nodesByDocId = await loadActiveOutlineNodesForBatch(tx, outlineDocIds);
+      const stmts: SqliteBatchStatement[] = [];
+      for (const { row, data, kind } of visibleDocs) {
+        const title = readOptionalString(data, "title") ?? row.title ?? "";
+        const tags = Array.isArray(data.tags)
+          ? data.tags.filter((t): t is string => typeof t === "string").join(" ")
+          : "";
+        const fallbackBody = readReplicaDocBodyFallback(data);
+        const body =
+          kind === DOCUMENT_KINDS.byKey.Outline
+            ? aggregateOutlineNodesPlainText(nodesByDocId.get(row.entity_id) ?? new Map()) ||
+              fallbackBody
+            : fallbackBody;
+        stmts.push(
+          {
+            kind: "run",
+            sql: `INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body)
+                  VALUES (?, ?, ?, ?, ?, ?)`,
+            params: [
+              row.entity_id,
+              row.space_id ?? "",
+              row.updated_at,
+              augmentTextForSqliteFts(title),
+              augmentTextForSqliteFts(tags),
+              augmentTextForSqliteFts(body),
+            ],
+          },
+          {
+            kind: "run",
+            sql: `INSERT INTO local_replica_fts_rowid_map (doc_id, fts_rowid)
+                  VALUES (?, last_insert_rowid())
+                  ON CONFLICT(doc_id) DO UPDATE SET fts_rowid = excluded.fts_rowid`,
+            params: [row.entity_id],
+          },
+        );
+        rebuilt += 1;
+      }
+      if (stmts.length > 0) {
+        await runSqliteBatchInTx(tx, stmts);
+      }
+    }
+  });
 
   await executor.run(
     `INSERT OR REPLACE INTO local_replica_meta (key, meta_json) VALUES (?, ?)`,

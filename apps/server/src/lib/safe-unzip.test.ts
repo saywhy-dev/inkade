@@ -148,18 +148,18 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(extracted).toHaveLength(1);
     expect(extracted[0]?.bytes.byteLength).toBe(1024);
 
-    // 3. Ratio exemption exact boundary: 1 MiB all-zero entry is exempt even with low maxCompressionRatio
-    const exempt1MiB = zipSync({ "zeros-1mib.bin": new Uint8Array(1024 * 1024) }, { level: 6 });
-    const exemptOut = safeUnzipEntries(exempt1MiB, {
+    // 3. Ratio exemption exact boundary: 256 KiB all-zero entry is exempt even with low maxCompressionRatio
+    const exempt256KiB = zipSync({ "zeros-256kib.bin": new Uint8Array(256 * 1024) }, { level: 6 });
+    const exemptOut = safeUnzipEntries(exempt256KiB, {
       maxEntries: 5,
       maxTotalBytes: 2 * 1024 * 1024,
       maxCompressionRatio: 10,
     });
-    expect(exemptOut[0]?.bytes.byteLength).toBe(1024 * 1024);
+    expect(exemptOut[0]?.bytes.byteLength).toBe(256 * 1024);
 
-    // 1 MiB + 1 byte is NOT exempt and trips maxCompressionRatio
+    // 256 KiB + 1 byte is NOT exempt and trips maxCompressionRatio
     const overExempt = zipSync(
-      { "zeros-over.bin": new Uint8Array(1024 * 1024 + 1) },
+      { "zeros-over.bin": new Uint8Array(256 * 1024 + 1) },
       { level: 6 },
     );
     expect(
@@ -168,6 +168,17 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
           maxEntries: 5,
           maxTotalBytes: 2 * 1024 * 1024,
           maxCompressionRatio: 10,
+        }),
+      ).message,
+    ).toMatch(/maximum compression ratio/i);
+
+    // 1 MiB all-zero bomb is rejected by the default 100:1 compression ratio ceiling.
+    const zero1MiB = zipSync({ "zeros-1mib.bin": new Uint8Array(1024 * 1024) }, { level: 6 });
+    expect(
+      captureSyncError(() =>
+        safeUnzipEntries(zero1MiB, {
+          maxEntries: 5,
+          maxTotalBytes: 2 * 1024 * 1024,
         }),
       ).message,
     ).toMatch(/maximum compression ratio/i);
@@ -230,10 +241,11 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(new TextDecoder().decode(streamedOut[0]?.bytes)).toBe("streaming zip payload");
   });
 
-  test("accepts a 70 KiB highly repetitive Markdown table export within default import budgets", () => {
-    const table = "| val | val | val | ok |\n".repeat(2800);
+  test("accepts a 200 KiB highly repetitive Markdown table export within default import budgets", () => {
+    const table = "| val | val | val | ok |\n".repeat(8200);
     const bytes = new TextEncoder().encode(table);
-    expect(bytes.byteLength).toBeGreaterThan(64 * 1024);
+    expect(bytes.byteLength).toBeGreaterThan(190 * 1024);
+    expect(bytes.byteLength).toBeLessThan(256 * 1024);
     const archive = zipSync({ "table.md": bytes }, { level: 6 });
     const extracted = safeUnzipEntries(archive, {
       maxEntries: 100,

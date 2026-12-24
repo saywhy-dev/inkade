@@ -84,6 +84,7 @@ async function listAllTasksForReindex(
   for (;;) {
     const page = await kernel.work.listTasks(workspaceId, {
       limit: 500,
+      includeCompleted: true,
       ...(cursor ? { cursor } : {}),
     });
     all.push(...page.tasks);

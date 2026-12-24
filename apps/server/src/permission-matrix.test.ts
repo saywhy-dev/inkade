@@ -2498,6 +2498,24 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         },
       },
       {
+        name: "GET /tasks/stats leaks zero secret task counts",
+        method: "GET",
+        path: "/api/v1/tasks/stats",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          const parsed = JSON.parse(raw) as {
+            readonly stats: {
+              readonly open: number;
+              readonly completed: number;
+              readonly total: number;
+            };
+          };
+          expect(parsed.stats.open).toBe(0);
+          expect(parsed.stats.total).toBe(0);
+        },
+      },
+      {
         name: "GET /attachments",
         method: "GET",
         path: "/api/v1/attachments",

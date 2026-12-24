@@ -26,7 +26,7 @@ const DEFAULT_MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
 // High compression ratios above 64 KiB are classic zip bombs; legitimate compressed prose and
 // structured exports stay well below 100:1 while per-entry/total byte caps bound worst-case memory.
 const DEFAULT_MAX_COMPRESSION_RATIO = 100;
-// Small entries are exempt from the ratio ceiling using the shared 1 MiB import threshold.
+// Small entries are exempt from the ratio ceiling using the shared 256 KiB import threshold.
 const RATIO_EXEMPT_BYTES = IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES;
 // DEFLATE cannot beat ~1032:1, so a declared size below `compressedSize / 2048` is forged.
 const IMPOSSIBLE_RATIO_DIVISOR = 2048;

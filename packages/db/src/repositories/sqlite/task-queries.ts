@@ -420,9 +420,9 @@ export function getTaskStatsSync(
   const statsSql = `${ctePrefix}SELECT
     COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} THEN 1 ELSE 0 END), 0) AS open_count,
     COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND ${doneExpr} THEN 1 ELSE 0 END), 0) AS completed_count,
-    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} = ? THEN 1 ELSE 0 END), 0) AS today_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND e.scheduled_date = ? THEN 1 ELSE 0 END), 0) AS today_count,
     COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} IS NOT NULL AND ${effectiveDateExpr} < ? THEN 1 ELSE 0 END), 0) AS overdue_count,
-    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND ${effectiveDateExpr} IS NULL THEN 1 ELSE 0 END), 0) AS anytime_count,
+    COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND NOT ${doneExpr} AND e.scheduled_date IS NULL THEN 1 ELSE 0 END), 0) AS anytime_count,
     COALESCE(SUM(CASE WHEN e.trashed_at IS NULL AND ${adeExpr} THEN 1 ELSE 0 END), 0) AS ade_count
   FROM ${suffixFromWhere} AND e.parent_task_id IS NULL`;
 

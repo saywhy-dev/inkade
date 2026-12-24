@@ -858,4 +858,106 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     expect(stillPresent.id).toBe(createdDocId);
     expect(stillPresent.trashedAt).toBeNull();
   });
+
+  test("single-entry rollback allows tagAllowlist and allowedTrustTiers tokens on in-scope docs and blinds out-of-scope or missing docs", async () => {
+    const { baseUrl, instance } = await startPhase18Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const inScopeDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Scoped Rollback Allowed",
+      contentMarkdown: "Initial body",
+      tags: ["allowed"],
+    });
+    await adminSdk.documents.update(inScopeDoc.id, {
+      contentMarkdown: "Updated body",
+      expectedVersion: inScopeDoc.version,
+      changeSummary: "Scoped edit allowed",
+    });
+
+    const wrongTagDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Scoped Rollback Wrong Tag",
+      contentMarkdown: "Secret tag initial",
+      tags: ["forbidden"],
+    });
+    await adminSdk.documents.update(wrongTagDoc.id, {
+      contentMarkdown: "Secret tag updated",
+      expectedVersion: wrongTagDoc.version,
+      changeSummary: "Scoped edit wrong tag",
+    });
+
+    const clipDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "clip",
+      title: "Scoped Rollback Clip",
+      sourceUrl: "https://example.com/clip-rollback",
+      contentMarkdown: "Clip initial",
+      tags: ["allowed"],
+    });
+    await adminSdk.documents.update(clipDoc.id, {
+      contentMarkdown: "Clip updated",
+      expectedVersion: clipDoc.version,
+      changeSummary: "Scoped edit clip",
+    });
+
+    const logs = await adminSdk.auditLogs.list({ limit: 100 });
+    const inScopeLog = logs.find((l) => l.summary === "Scoped edit allowed");
+    const wrongTagLog = logs.find((l) => l.summary === "Scoped edit wrong tag");
+    const clipLog = logs.find((l) => l.summary === "Scoped edit clip");
+    expect(inScopeLog && wrongTagLog && clipLog).toBeTruthy();
+
+    const { rawToken: trustAndTagToken } = await adminSdk.tokens.create({
+      name: "rollback-trust-and-tag",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        tagAllowlist: ["allowed"],
+        allowedTrustTiers: ["owner_authored"],
+        denyHardDelete: true,
+      },
+    });
+    const scopedSdk = createInkadeClient({ baseUrl, token: trustAndTagToken });
+
+    // Out-of-scope by tag or trustTier is blinded as 404 NOT_FOUND.
+    await expectInkadeError(scopedSdk.auditLogs.rollback(wrongTagLog!.id), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    await expectInkadeError(scopedSdk.auditLogs.rollback(clipLog!.id), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
+
+    // In-scope document is NOT blinded and rolls back cleanly.
+    const rolled = await scopedSdk.auditLogs.rollback(inScopeLog!.id);
+    expect(rolled.restoredRevisionId).toBe(inScopeLog!.beforeRevisionId);
+    expect(rolled.document?.contentMarkdown).toBe("Initial body");
+
+    // Deleted (missing) target document fails closed as 404 NOT_FOUND.
+    const missingDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Deleted Before Rollback",
+      contentMarkdown: "Temp v1",
+      tags: ["allowed"],
+    });
+    await adminSdk.documents.update(missingDoc.id, {
+      contentMarkdown: "Temp v2",
+      expectedVersion: missingDoc.version,
+      changeSummary: "Missing doc edit",
+    });
+    const missingDocLog = (await adminSdk.auditLogs.list({ documentId: missingDoc.id })).find(
+      (l) => l.summary === "Missing doc edit",
+    );
+    expect(missingDocLog).toBeDefined();
+    await instance.kernel.proseTree.hardDeleteDocument(DEFAULT_WORKSPACE_ID, missingDoc.id);
+    await expectInkadeError(scopedSdk.auditLogs.rollback(missingDocLog!.id), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
 });

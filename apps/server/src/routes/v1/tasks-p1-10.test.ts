@@ -195,6 +195,25 @@ describe("P1-10 server query pushdown (207 tasks, unique P1 on last page)", () =
     expect(stats.anytime).toBe(207);
     expect(stats.ade).toBe(1);
 
+    // Default stats call without includeCompleted must still report completed count accurately.
+    const defaultStats = await client.tasks.stats({ projectId, today: todayIso });
+    expect(defaultStats.completed).toBe(1);
+    expect(defaultStats.total).toBe(210);
+
+    // Due-only task (scheduledDate = null, dueDate = today) belongs to anytime (not today) to match Web/core KPI parity.
+    await client.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      projectId,
+      title: "Due Today Unscheduled",
+      dueDate: todayIso,
+      parseQuickSyntax: false,
+    });
+    const dueOnlyStats = await client.tasks.stats({ projectId, today: todayIso });
+    expect(dueOnlyStats.open).toBe(210);
+    expect(dueOnlyStats.today).toBe(1);
+    expect(dueOnlyStats.anytime).toBe(208);
+    expect(dueOnlyStats.overdue).toBe(1);
+
     // Search `q` exercises CTE param ordering in getTaskStatsSync.
     const qStats = await client.tasks.stats({ projectId, includeCompleted: true, today: todayIso, q: p1Key });
     expect(qStats.total).toBe(1);

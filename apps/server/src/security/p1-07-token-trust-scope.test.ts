@@ -229,6 +229,25 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       expect(ownerTierList.map((d) => d.id)).toContain(ownerDoc.id);
       expect(ownerTierList.map((d) => d.id)).not.toContain(clipDoc.id);
 
+      // Disjoint allowedTrustTiers + trustTier must intersect to empty rather than union.
+      const disjointList = await instance.services.document.listDocuments(
+        {
+          kind: "user",
+          userId: asUserId("usr_local_owner"),
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          workspaceRole: "owner",
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          actorType: "human",
+          actorId: asUserId("usr_local_owner"),
+        },
+        {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          allowedTrustTiers: ["owner_authored"],
+          trustTier: "external_clip",
+        },
+      );
+      expect(disjointList).toEqual([]);
+
       // 2. MCP (tool retrieval, get-by-id and search)
       const mcp = await connectMcpClient(baseUrl, { token: created.rawToken });
       try {

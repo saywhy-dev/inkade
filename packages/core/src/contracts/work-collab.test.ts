@@ -138,12 +138,12 @@ type AllContractTypes =
 
 describe("@inkade/core/contracts Slice B (work-collab)", () => {
   test("route contract manifest exhaustively lists every Slice B /api/v1 route", () => {
-    expect(WORK_COLLAB_ROUTE_CONTRACT_MANIFEST).toHaveLength(69);
+    expect(WORK_COLLAB_ROUTE_CONTRACT_MANIFEST).toHaveLength(70);
     expect(
       new Set(
         WORK_COLLAB_ROUTE_CONTRACT_MANIFEST.map((entry) => `${entry.method} ${entry.path}`),
       ).size,
-    ).toBe(69);
+    ).toBe(70);
     for (const entry of WORK_COLLAB_ROUTE_CONTRACT_MANIFEST) {
       expect(entry.path.startsWith("/api/v1/")).toBe(true);
       expect(["json_contract", "stream_with_json_input"]).toContain(entry.category);
@@ -174,6 +174,11 @@ describe("@inkade/core/contracts Slice B (work-collab)", () => {
     expect(WORK_COLLAB_ROUTE_CONTRACT_MANIFEST).toContainEqual({
       method: "POST",
       path: "/api/v1/thread-bindings/:id/cancel",
+      category: "json_contract",
+    });
+    expect(WORK_COLLAB_ROUTE_CONTRACT_MANIFEST).toContainEqual({
+      method: "GET",
+      path: "/api/v1/tasks/stats",
       category: "json_contract",
     });
     expect(WORK_COLLAB_ROUTE_CONTRACT_MANIFEST).toContainEqual({

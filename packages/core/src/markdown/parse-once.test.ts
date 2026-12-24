@@ -11,6 +11,7 @@ import {
   markdownToPlainText,
   parseDocumentOnce,
   splitLargeMarkdownAtTopLevelHeadings,
+  splitOversizedMarkdownForParse,
 } from "./parse-once.ts";
 
 describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => {
@@ -279,5 +280,37 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(parsed.excerpt.length).toBeLessThanOrEqual(200);
     expect(markdownToPlainText(doc)).toBe(parsed.plainText);
     expect(extractExcerpt(doc)).toBe(parsed.excerpt);
+  });
+
+  test("splitOversizedMarkdownForParse preserves fenced code blocks crossing 64 KiB and bails on ref defs / multiline HTML", () => {
+    const fillerPara = "Plain balanced paragraph without top-level headings here.\n\n";
+    const beforeFence = fillerPara.repeat(Math.ceil((60 * 1024) / fillerPara.length));
+    const fenceLines = Array.from(
+      { length: 400 },
+      (_, i) => `const line${i} = "[[phantom-link-${i}]] #phantom-tag-${i}";`,
+    ).join("\n");
+    const fencedBlock = `\`\`\`ts\n${fenceLines}\n\`\`\`\n\n`;
+    const afterFence = fillerPara.repeat(Math.ceil((60 * 1024) / fillerPara.length));
+    const doc = `${beforeFence}${fencedBlock}${afterFence}REAL_TAIL_TOKEN [[real-link]] #real-tag`;
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const splits = splitOversizedMarkdownForParse(doc);
+    expect(splits).not.toBeNull();
+    expect((splits ?? []).length).toBeGreaterThanOrEqual(2);
+    const fenceStart = doc.indexOf("```ts");
+    const fenceEnd = doc.indexOf("\n```\n", fenceStart) + 5;
+    for (const range of splits ?? []) {
+      // No split boundary may land inside the fenced code block.
+      expect(range.end <= fenceStart || range.end >= fenceEnd).toBe(true);
+    }
+
+    const parsed = parseDocumentOnce(doc);
+    expect(parsed.wikilinks.map((w) => w.targetSlugOrTitle)).toEqual(["real-link"]);
+    expect(parsed.inlineTags).toEqual(["real-tag"]);
+    expect(parsed.plainText).toContain("REAL_TAIL_TOKEN");
+
+    // Reference link definitions and multi-line HTML blocks bail out to full parse.
+    expect(splitOversizedMarkdownForParse(`${doc}\n\n[ref]: https://example.com\n`)).toBeNull();
+    expect(splitOversizedMarkdownForParse(`${doc}\n\n<!-- multi\nline comment -->\n`)).toBeNull();
   });
 });

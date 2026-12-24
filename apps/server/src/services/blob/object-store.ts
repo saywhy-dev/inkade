@@ -298,6 +298,9 @@ export function createLocalBlobObjectStore(attachmentsRoot: string): BlobObjectS
             (result) => ({ ok: true as const, result }),
             (err: unknown) => ({ ok: false as const, err }),
           );
+          if (closed) {
+            return;
+          }
           if (!readResult.ok) {
             await closeHandle();
             controller.error(readResult.err);

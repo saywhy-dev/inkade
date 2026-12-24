@@ -6,6 +6,7 @@ import {
   type AuditLogRecord,
   type DocumentId,
   type Space,
+  type TokenScope,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -29,23 +30,40 @@ export function hasEmptyDenyAllConstraint(principal: Principal): boolean {
   return false;
 }
 
-export function canReadEntrySpace(
+function hasTagOrTrustTierConstraint(principal: Principal): boolean {
+  return (
+    principal.scope.tagAllowlist !== undefined ||
+    principal.scope.allowedTrustTiers !== undefined
+  );
+}
+
+function stripTagAndTrustConstraints(scope: TokenScope): TokenScope {
+  return {
+    permission: scope.permission,
+    spaceIds: scope.spaceIds,
+    includeDescendants: scope.includeDescendants,
+    denyHardDelete: scope.denyHardDelete,
+    ...(scope.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: scope.allowedEntityTypes }
+      : {}),
+    ...(scope.allowGovernanceMutation !== undefined
+      ? { allowGovernanceMutation: scope.allowGovernanceMutation }
+      : {}),
+  };
+}
+
+function canReadEntrySpaceWithScope(
   principal: Principal,
+  scope: TokenScope,
   entry: AuditLogRecord,
   allSpaces: readonly Space[],
 ): boolean {
   if (hasEmptyDenyAllConstraint(principal)) {
     return false;
   }
-  const { tagAllowlist, allowedTrustTiers } = principal.scope;
-  // When an entity record is missing/unsupported and cannot have its tags or trustTier inspected,
-  // fail closed for callers constrained by tagAllowlist or allowedTrustTiers.
-  if (tagAllowlist !== undefined || allowedTrustTiers !== undefined) {
-    return false;
-  }
   if (entry.spaceId) {
     const spaceAllowed = hasScopeAccess(
-      principal.scope,
+      scope,
       "read",
       { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: entry.spaceId },
       allSpaces,
@@ -53,7 +71,7 @@ export function canReadEntrySpace(
     if (!spaceAllowed) return false;
     if (entry.entityType && entry.entityType !== CORE_ENTITY_TYPES.byKey.Space) {
       return hasScopeAccess(
-        principal.scope,
+        scope,
         "read",
         { entityType: entry.entityType, spaceId: entry.spaceId },
         allSpaces,
@@ -62,6 +80,22 @@ export function canReadEntrySpace(
     return true;
   }
   return hasUnrestrictedEntityReadScope(principal);
+}
+
+export function canReadEntrySpace(
+  principal: Principal,
+  entry: AuditLogRecord,
+  allSpaces: readonly Space[],
+): boolean {
+  if (hasEmptyDenyAllConstraint(principal)) {
+    return false;
+  }
+  // When an entity record is missing/unsupported and cannot have its tags or trustTier inspected,
+  // fail closed for callers constrained by tagAllowlist or allowedTrustTiers.
+  if (hasTagOrTrustTierConstraint(principal)) {
+    return false;
+  }
+  return canReadEntrySpaceWithScope(principal, principal.scope, entry, allSpaces);
 }
 
 /**
@@ -77,15 +111,31 @@ export async function assertAuditEntryReadableForRollback(
   const blind = (): never => {
     throw new InkadeError("NOT_FOUND", `Audit log "${record.id}" not found`);
   };
+  if (hasEmptyDenyAllConstraint(principal)) blind();
   const target = resolveAuditEntryTarget(record);
-  if (!canReadEntrySpace(principal, record, allSpaces)) blind();
+  const spaceBoundaryScope = hasTagOrTrustTierConstraint(principal)
+    ? stripTagAndTrustConstraints(principal.scope)
+    : principal.scope;
   const targetSpaceId =
     record.spaceId ??
     (target?.entityType === CORE_ENTITY_TYPES.byKey.Space ? asSpaceId(target.entityId) : null);
+  const documentId =
+    record.documentId ??
+    (target?.entityType === CORE_ENTITY_TYPES.byKey.Document
+      ? asDocumentId(target.entityId)
+      : null);
+
+  if (record.spaceId !== null) {
+    if (!canReadEntrySpaceWithScope(principal, spaceBoundaryScope, record, allSpaces)) {
+      blind();
+    }
+  } else if (targetSpaceId === null && documentId === null) {
+    if (!canReadEntrySpace(principal, record, allSpaces)) blind();
+  }
   if (targetSpaceId !== null) {
     if (
       !hasScopeAccess(
-        principal.scope,
+        spaceBoundaryScope,
         "read",
         { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: targetSpaceId },
         allSpaces,
@@ -96,7 +146,7 @@ export async function assertAuditEntryReadableForRollback(
     if (target && target.entityType !== CORE_ENTITY_TYPES.byKey.Space) {
       if (
         !hasScopeAccess(
-          principal.scope,
+          spaceBoundaryScope,
           "read",
           { entityType: target.entityType, spaceId: targetSpaceId },
           allSpaces,
@@ -106,11 +156,6 @@ export async function assertAuditEntryReadableForRollback(
       }
     }
   }
-  const documentId =
-    record.documentId ??
-    (target?.entityType === CORE_ENTITY_TYPES.byKey.Document
-      ? asDocumentId(target.entityId)
-      : null);
   if (documentId !== null) {
     const rawDoc = await proseTree.getDocumentById(principal.workspaceId, documentId);
     if (rawDoc) {
@@ -126,7 +171,15 @@ export async function assertAuditEntryReadableForRollback(
         allSpaces,
       );
       if (!readable) blind();
+      return;
     }
+  }
+  // No document record could be inspected for tags/trustTier: fail closed if constrained.
+  if (hasTagOrTrustTierConstraint(principal)) {
+    blind();
+  }
+  if (record.spaceId === null && targetSpaceId === null && !hasUnrestrictedEntityReadScope(principal)) {
+    blind();
   }
 }
 
