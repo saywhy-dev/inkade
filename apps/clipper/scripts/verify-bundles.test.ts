@@ -163,6 +163,35 @@ describe("clipper verify-bundles closure gates", () => {
     expect(() => verifyTargetBundle("chrome", dir)).toThrow(/exceeds 1024 KB hard ceiling/);
   });
 
+  it("applies two-tier soft warn and hard ceiling budgets to content-loader.js and background.js", () => {
+    const softDir = fixture({
+      "content-loader.js": `(()=>{const p="${"x".repeat(20 * 1024)}"})();`,
+      "background.js": `const p="${"x".repeat(1300 * 1024)}";export {};`,
+    });
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      expect(() => verifyTargetBundle("chrome", softDir)).not.toThrow();
+      expect(warnings.some((line) => /content-loader\.js .* exceeds 15360 B budget/.test(line))).toBe(true);
+      expect(warnings.some((line) => /background\.js .* exceeds 1250 KB budget/.test(line))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+    }
+
+    const hardLoaderDir = fixture({
+      "content-loader.js": `(()=>{const p="${"x".repeat(70 * 1024)}"})();`,
+    });
+    expect(() => verifyTargetBundle("chrome", hardLoaderDir)).toThrow(/content-loader\.js .* exceeds 64 KB hard ceiling/);
+
+    const hardBgDir = fixture({
+      "background.js": `const p="${"x".repeat(2600 * 1024)}";export {};`,
+    });
+    expect(() => verifyTargetBundle("chrome", hardBgDir)).toThrow(/background\.js .* exceeds 2500 KB hard ceiling/);
+  });
+
   it("rejects a zod runtime that returns to the injected page UI", () => {
     const dir = fixture({ "content-page-ui.js": `(()=>{const p="ZodError"})();` });
     expect(() => verifyTargetBundle("chrome", dir)).toThrow(

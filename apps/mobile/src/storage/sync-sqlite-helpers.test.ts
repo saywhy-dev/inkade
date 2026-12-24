@@ -231,13 +231,30 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
         return Promise.resolve();
       },
       runAsync: (sql, params) => {
-        const res = db.query(sql).run(...params);
-        return Promise.resolve({ changes: res.changes, lastInsertRowId: Number(res.lastInsertRowid) });
+        const stmt = db.prepare(sql);
+        try {
+          const res = stmt.run(...params);
+          return Promise.resolve({ changes: res.changes, lastInsertRowId: Number(res.lastInsertRowid) });
+        } finally {
+          stmt.finalize();
+        }
       },
-      getFirstAsync: <T>(sql: string, params: ExpoSqliteBindValue[]) =>
-        Promise.resolve((db.query(sql).get(...params) as T | undefined) ?? null),
-      getAllAsync: <T>(sql: string, params: ExpoSqliteBindValue[]) =>
-        Promise.resolve(db.query(sql).all(...params) as T[]),
+      getFirstAsync: <T>(sql: string, params: ExpoSqliteBindValue[]) => {
+        const stmt = db.prepare(sql);
+        try {
+          return Promise.resolve((stmt.get(...params) as T | undefined) ?? null);
+        } finally {
+          stmt.finalize();
+        }
+      },
+      getAllAsync: <T>(sql: string, params: ExpoSqliteBindValue[]) => {
+        const stmt = db.prepare(sql);
+        try {
+          return Promise.resolve(stmt.all(...params) as T[]);
+        } finally {
+          stmt.finalize();
+        }
+      },
     };
     const expoDb: ExpoSqliteDatabaseLike = {
       ...target,

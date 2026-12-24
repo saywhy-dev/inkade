@@ -1,7 +1,4 @@
-import {
-  mapMarkdownOutsideCode,
-  maskMarkdownNonCodeLines,
-} from "@inkade/core/pure";
+import { maskMarkdownNonCodeLines } from "@inkade/core/pure";
 import createDOMPurify, { type DOMPurify, type WindowLike } from "dompurify";
 import { normalizeExternalUrl, normalizeImageUrl } from "./url-utils.ts";
 
@@ -186,6 +183,111 @@ function detectGfmTableLineIndexes(nonCodeLines: readonly string[]): ReadonlySet
   return tableLines;
 }
 
+const DANGEROUS_PAIRED_TAG_NAMES = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "svg",
+  "math",
+  "form",
+]);
+
+function findClosingBacktickRunOnLine(text: string, from: number, tickLen: number): number {
+  const nlIdx = text.indexOf("\n", from);
+  const lineEnd = nlIdx >= 0 ? nlIdx : text.length;
+  let pos = from;
+  while (pos < lineEnd) {
+    if (text.charCodeAt(pos) === 0x60) {
+      let runEnd = pos + 1;
+      while (runEnd < lineEnd && text.charCodeAt(runEnd) === 0x60) runEnd += 1;
+      if (runEnd - pos === tickLen) return runEnd;
+      pos = runEnd;
+      continue;
+    }
+    pos += 1;
+  }
+  return -1;
+}
+
+function scanHtmlTagEnd(text: string, openIdx: number): number {
+  let quote: number | null = null;
+  for (let i = openIdx + 1; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === 0x22 || ch === 0x27) {
+      quote = ch;
+    } else if (ch === 0x3e) {
+      return i + 1;
+    } else if (ch === 0x3c) {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * CommonMark-precedence raw-HTML sanitizer for a non-code, non-table Markdown segment:
+ * inline code spans outside open tags stay verbatim, HTML comments stay verbatim, and
+ * raw HTML tags (including quoted attributes containing backticks or spanning lines)
+ * are parsed whole before inline code spans can split them.
+ */
+function sanitizeSegmentOutsideInlineCode(segment: string): string {
+  if (!segment.includes("<")) return segment;
+  let out = "";
+  let i = 0;
+  while (i < segment.length) {
+    const ch = segment.charCodeAt(i);
+    if (ch === 0x60) {
+      let runEnd = i + 1;
+      while (runEnd < segment.length && segment.charCodeAt(runEnd) === 0x60) runEnd += 1;
+      const closeEnd = findClosingBacktickRunOnLine(segment, runEnd, runEnd - i);
+      const nextIdx = closeEnd >= 0 ? closeEnd : runEnd;
+      out += segment.slice(i, nextIdx);
+      i = nextIdx;
+      continue;
+    }
+    if (ch === 0x3c && segment.startsWith("<!--", i)) {
+      const commentEnd = segment.indexOf("-->", i + 4);
+      if (commentEnd >= 0) {
+        out += segment.slice(i, commentEnd + 3);
+        i = commentEnd + 3;
+        continue;
+      }
+    }
+    if (ch === 0x3c && i + 1 < segment.length) {
+      const next = segment.charCodeAt(i + 1);
+      const isTagStart =
+        next === 0x2f || (next >= 0x41 && next <= 0x5a) || (next >= 0x61 && next <= 0x7a);
+      if (isTagStart) {
+        const tagEnd = scanHtmlTagEnd(segment, i);
+        if (tagEnd > i) {
+          const rawTag = segment.slice(i, tagEnd);
+          const openNameMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(rawTag);
+          const openTagLower = openNameMatch?.[1]?.toLowerCase() ?? "";
+          if (openTagLower && DANGEROUS_PAIRED_TAG_NAMES.has(openTagLower)) {
+            const closeRe = new RegExp(`</${openTagLower}\\s*>`, "gi");
+            closeRe.lastIndex = tagEnd;
+            const closeMatch = closeRe.exec(segment);
+            i = closeMatch ? closeMatch.index + closeMatch[0].length : tagEnd;
+            continue;
+          }
+          out += stripDangerousRawHtmlFragment(rawTag);
+          i = tagEnd;
+          continue;
+        }
+      }
+    }
+    out += segment[i] ?? "";
+    i += 1;
+  }
+  return out;
+}
+
 /**
  * Strips executable raw HTML tags, inline `on*` event handlers, and dangerous URL schemes
  * from Markdown inputs before handing them to TipTap's Markdown parser, while leaving fenced
@@ -227,14 +329,7 @@ export function sanitizeMarkdownRawHtml(rawMarkdown: string): string {
       continue;
     }
 
-    const sanitizedSegment = mapMarkdownOutsideCode(
-      segmentLines.join("\n"),
-      stripDangerousRawHtmlFragment,
-      {
-        startsAtLineBoundary: true,
-        singleLineInlineCode: true,
-      },
-    );
+    const sanitizedSegment = sanitizeSegmentOutsideInlineCode(segmentLines.join("\n"));
     nextLines.push(...sanitizedSegment.split("\n"));
   }
 

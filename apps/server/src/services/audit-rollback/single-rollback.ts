@@ -202,7 +202,7 @@ export async function resolveSingleRollbackTarget(
     throw new InkadeError("NOT_FOUND", `Audit log "${auditLogId}" not found`);
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  await assertAuditEntryReadableForRollback(deps.kernel.proseTree, principal, record, allSpaces);
+  await assertAuditEntryReadableForRollback(deps.kernel, principal, record, allSpaces);
   if (!record.reversible || record.reversedByAuditId != null) {
     if (record.reversedByAuditId != null) {
       throw new InkadeError("CONFLICT", `Audit log "${auditLogId}" was already reversed`);

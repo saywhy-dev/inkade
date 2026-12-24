@@ -395,11 +395,39 @@ function findSafeLineChunkEnd(markdown: string, start: number, targetChars: numb
 interface FenceState {
   readonly char: string | null;
   readonly len: number;
+  readonly bqDepth: number;
+}
+
+const EMPTY_FENCE_STATE: FenceState = { char: null, len: 0, bqDepth: 0 };
+
+function stripBlockquotePrefix(line: string): { readonly depth: number; readonly content: string } {
+  let depth = 0;
+  let pos = 0;
+  while (pos < line.length) {
+    let spaces = 0;
+    while (spaces < 3 && pos + spaces < line.length && line.charCodeAt(pos + spaces) === 0x20) {
+      spaces += 1;
+    }
+    if (pos + spaces < line.length && line.charCodeAt(pos + spaces) === 0x3e) {
+      depth += 1;
+      pos += spaces + 1;
+      if (pos < line.length && line.charCodeAt(pos) === 0x20) {
+        pos += 1;
+      }
+      continue;
+    }
+    break;
+  }
+  return { depth, content: line.slice(pos) };
 }
 
 function advanceFenceState(line: string, state: FenceState): FenceState {
+  const { depth, content } = stripBlockquotePrefix(line);
   if (state.char !== null) {
-    const trimmedEnd = line.replace(/[ \t]+$/, "");
+    if (state.bqDepth > 0 && depth < state.bqDepth) {
+      return advanceFenceState(line, EMPTY_FENCE_STATE);
+    }
+    const trimmedEnd = content.replace(/[ \t]+$/, "");
     let leadSpaces = 0;
     while (leadSpaces < 3 && trimmedEnd.charCodeAt(leadSpaces) === 0x20) {
       leadSpaces += 1;
@@ -410,17 +438,17 @@ function advanceFenceState(line: string, state: FenceState): FenceState {
       rest[0] === state.char &&
       [...rest].every((ch) => ch === state.char)
     ) {
-      return { char: null, len: 0 };
+      return EMPTY_FENCE_STATE;
     }
     return state;
   }
-  const fenceMatch = FENCE_OPEN_RE.exec(line);
+  const fenceMatch = FENCE_OPEN_RE.exec(content);
   if (fenceMatch && fenceMatch[1] !== undefined) {
     const marker = fenceMatch[1];
     const info = fenceMatch[2] === undefined ? "" : fenceMatch[2];
     const ch = marker[0];
     if (ch !== undefined && (ch !== "`" || !info.includes("`"))) {
-      return { char: ch, len: marker.length };
+      return { char: ch, len: marker.length, bqDepth: depth };
     }
   }
   return state;
@@ -458,7 +486,7 @@ export function splitOversizedMarkdownForParse(markdown: string): MarkdownChunkR
 
   const ranges: MarkdownChunkRange[] = [];
   let chunkStart = 0;
-  let fence: FenceState = { char: null, len: 0 };
+  let fence: FenceState = EMPTY_FENCE_STATE;
   let lastSafeBreak = -1;
   let lastSafeBlankBreak = -1;
   let lineStart = 0;
@@ -533,7 +561,7 @@ export function splitLargeMarkdownAtTopLevelHeadings(
 
   const ranges: MarkdownChunkRange[] = [];
   let chunkStart = 0;
-  let fence: FenceState = { char: null, len: 0 };
+  let fence: FenceState = EMPTY_FENCE_STATE;
   let prevLineBlank = true;
   let lineStart = 0;
 

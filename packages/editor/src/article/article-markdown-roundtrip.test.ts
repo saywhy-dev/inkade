@@ -1185,5 +1185,21 @@ describe("R11 GFM table fidelity & idempotence on production createArticleEditor
     expect(sanitizedSingle).toContain("`<img onerror=keep>`");
     expect(sanitizedSingle).not.toContain("alert(10)");
     expect(sanitizedSingle).toContain('ontoggle="alert(11)"');
+
+    // Backticks inside quoted HTML attributes must not mask event handlers or dangerous tags.
+    const backtickAttrBypass = [
+      "<img",
+      '  src="https://example.com/a.png"',
+      '  data-a="`" onerror="alert(13)" data-b="`"',
+      ">",
+      '<script data-a="`" src="https://evil.example/x.js" data-b="`"></script>',
+      '<a href="javascript:alert(14)" data-a="`" data-b="`">x</a>',
+    ].join("\n");
+    const sanitizedBypass = sanitizeMarkdownRawHtml(backtickAttrBypass);
+    expect(sanitizedBypass).toContain('src="https://example.com/a.png"');
+    expect(sanitizedBypass).not.toContain("onerror");
+    expect(sanitizedBypass).not.toContain("<script");
+    expect(sanitizedBypass).not.toContain("evil.example");
+    expect(sanitizedBypass).not.toContain("javascript:");
   });
 });
