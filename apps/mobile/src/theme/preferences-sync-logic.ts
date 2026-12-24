@@ -1,9 +1,9 @@
+import type { UserPreferencesRecord } from "@inkade/core";
 import {
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
-  type UserPreferencesRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ThemePrefKey, ThemePrefsState } from "./theme-prefs.ts";
 
 export type MutableThemePrefPatch = {

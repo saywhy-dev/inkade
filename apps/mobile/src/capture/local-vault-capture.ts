@@ -10,12 +10,12 @@ import {
   isPlainRecord,
   isValidOrderKey,
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   todayLocalDateString,
   type DocumentId,
   type EntityType,
   type SpaceId,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { LocalVaultSession } from "../api/local-vault-session.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";

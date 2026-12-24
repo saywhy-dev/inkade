@@ -496,7 +496,7 @@ function createPipelineCommands(deps: {
       mutatesSync: true,
       auditTarget: ({ input }) => ({ spaceId: input.input.spaceId }),
       // Lock-free: quick syntax (`!high`, `@tomorrow`, `#tag`, …) resolves before the write lock.
-      prepare: ({ input }) => mergeTaskIntent(input.input, prepareTaskCreateIntent(input.intent)),
+      prepare: async ({ input }) => mergeTaskIntent(input.input, await prepareTaskCreateIntent(input.intent)),
       commit: ({ principal, prepared, execCtx }) =>
         task.createTask(principal, prepared, execCtx),
     }),

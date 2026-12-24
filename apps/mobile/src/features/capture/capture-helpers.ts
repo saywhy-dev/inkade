@@ -1,11 +1,10 @@
+import { detectEditorTrigger, TRIGGER_KINDS } from "@inkade/core";
 import {
-  detectEditorTrigger,
   MOBILE_CANVAS_TRIGGER_KINDS,
   MOBILE_CAPTURE_TARGETS,
-  TRIGGER_KINDS,
   type MobileCanvasTriggerKind,
   type MobileCaptureTarget,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 
 export interface CaptureSelection {
   readonly start: number;

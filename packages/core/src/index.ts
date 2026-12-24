@@ -36,7 +36,6 @@ export * from "./property-validation.ts";
 export * from "./property-index.ts";
 export * from "./view-query.ts";
 export * from "./errors.ts";
-export * from "./embed-bridge.ts";
 export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./open-objects/index.ts";
@@ -202,15 +201,20 @@ export * from "./events.ts";
 export * from "./chunking.ts";
 export * from "./context-packs.ts";
 export * from "./host-connect.ts";
-export * from "./mobile-bridge.ts";
-export * from "./mobile-bridge-runtime.ts";
 export * from "./clipper/index.ts";
 export * from "./agent-control.ts";
 export * from "./guidance.ts";
 export * from "./ai.ts";
-export * from "./schedule.ts";
+export * from "./task-schedule-pure.ts";
 export * from "./task-schemas.ts";
-export * from "./tasks.ts";
+export * from "./task-schedule-span.ts";
+export {
+  analyzeTaskTiming,
+  classifyTaskBucket,
+  isTaskCompleted,
+  resolveEffectiveScheduledDate,
+  type TaskTimingInput,
+} from "./task-timing-pure.ts";
 export * from "./task-query-spec.ts";
 export * from "./preferences.ts";
 export * from "./mcp/index.ts";

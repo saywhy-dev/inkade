@@ -25,7 +25,7 @@ import { MobileEditorKeyboardToolbar } from "./MobileEditorKeyboardToolbar.tsx";
 import type { EditBottomDockState } from "./editor-canvas-protocol.ts";
 import { resolveDocumentSelectionAnchor } from "./useDocumentActions.ts";
 import type { useDocumentDetailController } from "./useDocumentDetailController.ts";
-import { MOBILE_CANVAS_MODES } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 export type DocumentDetailController = ReturnType<typeof useDocumentDetailController>;
 

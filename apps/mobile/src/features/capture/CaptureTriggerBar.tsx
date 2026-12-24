@@ -20,7 +20,7 @@ import {
   type CaptureDocCandidate,
   type CaptureTriggerMatch,
 } from "./capture-helpers.ts";
-import { MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core";
+import { MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
 
 export interface CaptureTriggerBarProps {
   readonly trigger: CaptureTriggerMatch | null;

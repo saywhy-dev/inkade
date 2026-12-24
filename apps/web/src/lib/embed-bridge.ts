@@ -1,14 +1,12 @@
+import type { AdeThreadBinding, InkadeEventPayloadMap } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL, type InkadeToHostMessage } from "@inkade/core/pure";
 import {
   EMBED_HOST_CAPABILITIES,
-  INKADE_EMBED_PROTOCOL,
   parseHostToInkadeMessage,
-  type AdeThreadBinding,
   type EmbedHostCapability,
   type HostGotoAnchorPayload,
   type HostToInkadeMessage,
-  type InkadeEventPayloadMap,
-  type InkadeToHostMessage,
-} from "@inkade/core";
+} from "@inkade/core/embed-bridge";
 import {
   useCallback,
   useEffect,

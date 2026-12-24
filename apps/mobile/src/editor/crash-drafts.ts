@@ -8,9 +8,9 @@ import {
   type DocumentRecord,
   type EntityCommentRecord,
   type LocalFirstMutationSettlementStatus,
-  type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
+import type { MobileHostToCanvasMessage } from "@inkade/core/pure";
 import {
   ignoreExpectedError,
   parseMobileCrashDraftEnvelope,

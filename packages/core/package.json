@@ -15,6 +15,10 @@
     "./editor-lite": "./src/editor-lite.ts",
     "./protocol-lite": "./src/protocol-lite.ts",
     "./worker-safe": "./src/worker-safe.ts",
+    "./schedule-runtime": "./src/schedule-runtime.ts",
+    "./recurrence-runtime": "./src/tasks.ts",
+    "./embed-bridge": "./src/embed-bridge.ts",
+    "./mobile-bridge": "./src/mobile-bridge-entry.ts",
     "./parity": "./src/contracts/parity/entity-field-matrix.ts"
   },
   "dependencies": {

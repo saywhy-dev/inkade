@@ -2,7 +2,6 @@ import {
   DOCUMENT_KINDS,
   InkadeError,
   parseDocumentOnceCached,
-  resolveTaskCreateIntent,
   type ContentTrustTier,
   type DocumentId,
   type DocumentKind,
@@ -358,8 +357,9 @@ export function assertOutlineInlineTagsForWrite(
  * Lock-free task quick-syntax resolution. `WorkStore` receives the already-resolved fields and
  * never re-parses the title inside the write transaction.
  */
-export function prepareTaskCreateIntent(
+export async function prepareTaskCreateIntent(
   input: ResolveTaskCreateIntentInput,
-): ResolvedTaskCreateIntent {
+): Promise<ResolvedTaskCreateIntent> {
+  const { resolveTaskCreateIntent } = await import("@inkade/core/schedule-runtime");
   return resolveTaskCreateIntent(input);
 }

@@ -8,12 +8,14 @@ import {
   inkadeViewSpecSchema,
   isBrandedId,
   isDocumentArtifactId,
+  parseInkadeViewBlock,
+} from "./index.ts";
+import {
   MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   mobileHostToCanvasMessageSchema,
-  parseInkadeViewBlock,
   parseMobileHostMessage,
-} from "./index.ts";
+} from "./mobile-bridge-entry.ts";
 import { parseInkadeViewSpecObject } from "./markdown/view-block.ts";
 import {
   parseMobileHostMessage as parseMobileHostMessagePure,

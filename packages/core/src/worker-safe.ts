@@ -24,7 +24,9 @@ export {
   LOCAL_SYNC_STORAGE_VERSION,
 } from "./protocol-lite.ts";
 export {
+  BLOB_EXTRACTION_ERROR_CODES,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  type BlobExtractionErrorCode,
 } from "./domain-constants-pure.ts";

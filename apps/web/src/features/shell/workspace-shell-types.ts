@@ -4,8 +4,6 @@ import type {
   DocumentKind,
   EntityCommentId,
   EntityRef,
-  InkadePlaceChangedPayload,
-  InkadeSaveStateChangedPayload,
   OutlineNodeId,
   ProjectId,
   PublicSiteSourceType,
@@ -22,6 +20,10 @@ import type {
   TaskScheduleSlot,
   WorkflowStateId,
 } from "@inkade/core";
+import type {
+  InkadePlaceChangedPayload,
+  InkadeSaveStateChangedPayload,
+} from "@inkade/core/embed-bridge";
 
 export interface SidePeekAnchor {
   readonly nodeId?: OutlineNodeId | undefined;

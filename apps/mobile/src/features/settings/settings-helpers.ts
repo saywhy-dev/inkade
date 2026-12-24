@@ -2,22 +2,24 @@ import {
   CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
   CORE_ENTITY_TYPES,
+  SYNC_OP_NAMES,
+  THEME_PREFERENCES,
+  WORKSPACE_ROLES,
+  type InlineTokenDiff,
+  type UserPreferencesPatch,
+  type WorkspaceRole,
+} from "@inkade/core";
+import {
   MOBILE_ACCENT_PRESETS,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
   MOBILE_SURFACE_THEMES,
-  SYNC_OP_NAMES,
-  THEME_PREFERENCES,
-  WORKSPACE_ROLES,
-  type InlineTokenDiff,
   type MobileAccentPreset,
   type MobilePaperMode,
   type MobileReaderFont,
   type MobileReaderFontSize,
-  type UserPreferencesPatch,
-  type WorkspaceRole,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import {
   extractDocumentPatchConflictEntries,

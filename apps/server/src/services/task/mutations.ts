@@ -7,7 +7,6 @@ import {
   InkadeError,
   isInkadeError,
   resolveAllowedSpaceIds,
-  resolveTaskCreateIntent,
   resolveTaskScheduleSpan,
   TASK_PRIORITIES,
   updateTaskInputSchema,
@@ -47,6 +46,7 @@ import { reconcileTaskRecurrenceOnUpdate } from "./recurrence.ts";
 import {
   buildTaskDeleteUndoPayload,
   buildTaskRestoreUndoPayload,
+  canPrepareTaskCreate,
   isWorkflowStateAllowedForTask,
   pickApplicableWorkflowState,
   pickMinimumTrustTier,
@@ -95,16 +95,17 @@ function collectExplicitCreateOverrides(
  * Resolves `parseQuickSyntax: true` through the single core pipeline: every structured field is
  * extracted, consumed tokens are stripped from the title, and the repo re-parses nothing.
  */
-function resolveQuickSyntaxCreateInput(
+async function resolveQuickSyntaxCreateInput(
   rawInput: CreateTaskServiceInput,
   parsed: ParsedCreateTaskInput,
-): { readonly input: CreateTaskInput; readonly tags: readonly string[] } {
+): Promise<{ readonly input: CreateTaskInput; readonly tags: readonly string[] }> {
   if (!parsed.parseQuickSyntax) {
     return {
       input: { ...rawInput, spaceId: parsed.spaceId },
       tags: parsed.tags,
     };
   }
+  const { resolveTaskCreateIntent } = await import("@inkade/core/schedule-runtime");
   const intent = resolveTaskCreateIntent({
     rawText: parsed.title,
     referenceDate: parsed.referenceDate ?? formatLocalIsoDate(new Date()),
@@ -134,6 +135,65 @@ function resolveQuickSyntaxCreateInput(
       recurrenceRule: intent.fields.recurrenceRule,
       tags: [...intent.fields.tags],
     },
+  };
+}
+
+export interface PreparedQuickSyntaxCreate {
+  readonly input: CreateTaskServiceInput;
+  /** Deferred schedule-span `VALIDATION_ERROR` thrown only after `createTaskOp` authorizes scope. */
+  readonly scheduleSpanError?: InkadeError | undefined;
+}
+
+/**
+ * Lock-free quick-syntax pre-resolution for REST/MCP task creation so `openTx: true`
+ * idempotent commits never suspend on dynamic `@inkade/core/schedule-runtime` imports.
+ */
+export async function prepareQuickSyntaxCreateInput(
+  rawInput: CreateTaskServiceInput,
+): Promise<PreparedQuickSyntaxCreate> {
+  if (rawInput.parseQuickSyntax === false) return { input: rawInput };
+  const { resolveTaskCreateIntent } = await import("@inkade/core/schedule-runtime");
+  const intent = resolveTaskCreateIntent({
+    rawText: rawInput.title,
+    referenceDate: rawInput.referenceDate ?? formatLocalIsoDate(new Date()),
+    explicitOverrides: collectExplicitCreateOverrides(rawInput),
+  });
+  let scheduleSpan: ReturnType<typeof resolveTaskScheduleSpan>;
+  let scheduleSpanError: InkadeError | undefined;
+  try {
+    scheduleSpan = resolveTaskScheduleSpan({
+      scheduledDate: intent.fields.scheduledDate,
+      scheduledEndDate: rawInput.scheduledEndDate,
+    });
+  } catch (err) {
+    if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.ValidationError) {
+      // Avoid schema-stage leak before `createTaskOp` enforces space/scope authorization.
+      scheduleSpan = {
+        scheduledDate: null,
+        scheduledEndDate: rawInput.scheduledEndDate ?? null,
+      };
+      scheduleSpanError = err;
+    } else {
+      throw err;
+    }
+  }
+  return {
+    input: {
+      ...rawInput,
+      title: intent.title,
+      parseQuickSyntax: false,
+      priority: intent.fields.priority,
+      scheduledDate: scheduleSpan.scheduledDate,
+      scheduledEndDate: scheduleSpan.scheduledEndDate,
+      scheduledSlot: intent.fields.scheduledSlot,
+      scheduledStartMin: intent.fields.scheduledStartMin,
+      durationMin: intent.fields.durationMin,
+      dueDate: intent.fields.dueDate,
+      dueTimeMin: intent.fields.dueTimeMin,
+      recurrenceRule: intent.fields.recurrenceRule,
+      tags: [...intent.fields.tags],
+    },
+    ...(scheduleSpanError !== undefined ? { scheduleSpanError } : {}),
   };
 }
 
@@ -347,11 +407,16 @@ function parseTaskSchemaOrThrow<T>(
   });
 }
 
+export interface CreateTaskOpOptions {
+  readonly scheduleSpanError?: InkadeError | undefined;
+}
+
 export async function createTaskOp(
   deps: TaskServiceDeps,
   principal: Principal,
   rawInput: CreateTaskServiceInput,
   ctx?: ExecutionContext,
+  options?: CreateTaskOpOptions,
 ): Promise<TaskRecord> {
   assertNonEmptyWritePrincipal(principal, "create task");
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
@@ -366,18 +431,37 @@ export async function createTaskOp(
     createTaskInputSchema.safeParse({ ...rawInput, spaceId: resolvedSpaceId }),
     "Invalid task payload",
   );
-  const { input: createInput, tags: effectiveTags } = resolveQuickSyntaxCreateInput(
+  const trustTier = resolveTaskAuthorTrustTier(principal);
+  if (!canPrepareTaskCreate(principal)) {
+    assertScope(
+      principal.scope,
+      "write",
+      { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, tags: parsed.tags, trustTier },
+      allSpaces,
+    );
+  } else {
+    // Reject unauthorized target spaces before lazy-loading `@inkade/core/schedule-runtime`.
+    assertScope(
+      { ...principal.scope, tagAllowlist: undefined },
+      "write",
+      { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, trustTier },
+      allSpaces,
+    );
+  }
+  assertTrustTierAllowedForWrite(principal.scope, "task", trustTier);
+  const { input: createInput, tags: effectiveTags } = await resolveQuickSyntaxCreateInput(
     rawInput,
     parsed,
   );
-  const trustTier = resolveTaskAuthorTrustTier(principal);
   assertScope(
     principal.scope,
     "write",
     { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, tags: effectiveTags, trustTier },
     allSpaces,
   );
-  assertTrustTierAllowedForWrite(principal.scope, "task", trustTier);
+  if (options?.scheduleSpanError !== undefined) {
+    throw options.scheduleSpanError;
+  }
   assertTaskFinalStateLimits({
     title: createInput.title,
     descriptionMarkdown: createInput.descriptionMarkdown,
@@ -579,9 +663,64 @@ export async function updateTaskOp(
   );
 
   const result = await deps.kernel.withTx(async () => {
+    const txBefore = (await deps.kernel.work.getTaskById(principal.workspaceId, taskId)) ?? existing;
+    if (txBefore.trashedAt !== null && parsed.trashed !== false) {
+      throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
+    }
+    const tagsDrifted =
+      txBefore.tags.length !== existing.tags.length ||
+      txBefore.tags.some((tag, i) => tag !== existing.tags[i]);
+    if (
+      txBefore.spaceId !== existing.spaceId ||
+      tagsDrifted ||
+      txBefore.trustTier !== existing.trustTier
+    ) {
+      const freshSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+      assertScope(
+        principal.scope,
+        "read",
+        {
+          entityType: CORE_ENTITY_TYPES.byKey.Task,
+          spaceId: txBefore.spaceId,
+          tags: txBefore.tags,
+          trustTier: txBefore.trustTier,
+        },
+        freshSpaces,
+        { hideUnseen: true },
+      );
+      assertScope(
+        principal.scope,
+        "write",
+        {
+          entityType: CORE_ENTITY_TYPES.byKey.Task,
+          spaceId: parsed.spaceId ?? txBefore.spaceId,
+          tags: parsed.tags ?? txBefore.tags,
+          trustTier: txBefore.trustTier,
+        },
+        freshSpaces,
+      );
+    }
+    const effectiveTrustTier = pickMinimumTrustTier(
+      txBefore.trustTier,
+      resolveTaskAuthorTrustTier(principal),
+    );
+    assertTrustTierAllowedForWrite(principal.scope, "task", effectiveTrustTier);
+    const txNow = new Date().toISOString();
+    const txTransition =
+      txBefore.completedAt !== existing.completedAt || txBefore.canceledAt !== existing.canceledAt
+        ? {
+            ...transition,
+            ...(transition.completedAt !== undefined && transition.completedAt !== null
+              ? { completedAt: txBefore.completedAt ?? txNow }
+              : {}),
+            ...(transition.canceledAt !== undefined && transition.canceledAt !== null
+              ? { canceledAt: txBefore.canceledAt ?? txNow }
+              : {}),
+          }
+        : transition;
     const updated = await deps.kernel.work.updateTask(principal.workspaceId, taskId, parsed, {
-      ...transition,
-      ...(nextTrustTier !== existing.trustTier ? { trustTier: nextTrustTier } : {}),
+      ...txTransition,
+      ...(effectiveTrustTier !== txBefore.trustTier ? { trustTier: effectiveTrustTier } : {}),
     });
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
@@ -594,7 +733,7 @@ export async function updateTaskOp(
     return reconcileTaskRecurrenceOnUpdate(
       deps.kernel,
       principal.workspaceId,
-      existing,
+      txBefore,
       updated,
       reporterId,
     );

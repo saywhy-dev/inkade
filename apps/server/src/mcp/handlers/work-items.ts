@@ -6,6 +6,12 @@ import {
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import {
+  prepareQuickSyntaxCreateInput,
+  type CreateTaskServiceInput,
+  type PreparedQuickSyntaxCreate,
+} from "../../services/task/mutations.ts";
+import { canPrepareTaskCreate } from "../../services/task/types.ts";
 import type { Principal } from "../../types.ts";
 import {
   projectMilestoneForMcp,
@@ -50,11 +56,16 @@ function buildOptionalTaskFields(args: TaskMutationFields) {
   };
 }
 
+export interface PreparedMcpManageTask {
+  readonly preparedCreate?: PreparedQuickSyntaxCreate | undefined;
+}
+
 async function handleManageTask(
   services: InkadeServices,
   principal: Principal,
   args: InkadeToolStrictArgsMap["manage_task"],
   ctx: ExecutionContext,
+  prepared?: PreparedMcpManageTask,
 ): Promise<InkadeToolOutputMap["manage_task"]> {
   switch (args.action) {
     case "get": {
@@ -63,17 +74,24 @@ async function handleManageTask(
     }
     case "create": {
       const spaceId = await resolveSpaceRefForMcp(services, principal, args.spaceId);
+      const taskInput: CreateTaskServiceInput =
+        prepared?.preparedCreate !== undefined
+          ? { ...prepared.preparedCreate.input, spaceId }
+          : {
+              spaceId,
+              projectId: args.projectId,
+              statusId: args.statusId,
+              parentTaskId: args.parentTaskId,
+              title: args.title,
+              ...buildOptionalTaskFields(args),
+            };
       const task = await services.task.createTask(
         principal,
-        {
-          spaceId,
-          projectId: args.projectId,
-          statusId: args.statusId,
-          parentTaskId: args.parentTaskId,
-          title: args.title,
-          ...buildOptionalTaskFields(args),
-        },
+        taskInput,
         ctx,
+        prepared?.preparedCreate?.scheduleSpanError !== undefined
+          ? { scheduleSpanError: prepared.preparedCreate.scheduleSpanError }
+          : undefined,
       );
       stampAuditResource(ctx, task.spaceId, `task:${task.id}`);
       return { action: "create", task: projectTaskForMcp(task, "detailed") };
@@ -103,7 +121,13 @@ async function handleManageTask(
       return { action: "delete", deleted: res.deleted };
     }
     case "complete": {
-      const task = await services.task.completeTask(principal, args.taskId, true, undefined, ctx);
+      const task = await services.task.completeTask(
+        principal,
+        args.taskId,
+        true,
+        undefined,
+        ctx,
+      );
       const spawnedNextTask = task.spawnedNextTaskId
         ? await services.task.getTask(principal, task.spawnedNextTaskId).catch(() => null)
         : null;
@@ -239,6 +263,38 @@ async function handleManageProject(
     default:
       return assertNever(args, "manage_project");
   }
+}
+
+/**
+ * Lock-free `prepare` + transactional `commit` split for `manage_task` so `@inkade/core/schedule-runtime`
+ * (`chrono-node`) never loads inside SQLite `BEGIN IMMEDIATE` while task writes and principal audits
+ * stay atomic (`openTx: true`). Uses immutable principal checks only (zero DB reads).
+ */
+export function createManageTaskSplitHandler(deps: McpToolExecutionDeps) {
+  const { services } = deps;
+  return {
+    prepare: async (
+      principal: Principal,
+      args: InkadeToolStrictArgsMap["manage_task"],
+    ): Promise<PreparedMcpManageTask> => {
+      if (args.action !== "create" || !canPrepareTaskCreate(principal)) return {};
+      const preparedCreate = await prepareQuickSyntaxCreateInput({
+        projectId: args.projectId,
+        statusId: args.statusId,
+        parentTaskId: args.parentTaskId,
+        title: args.title,
+        ...buildOptionalTaskFields(args),
+      });
+      return { preparedCreate };
+    },
+    commit: (
+      principal: Principal,
+      args: InkadeToolStrictArgsMap["manage_task"],
+      prepared: PreparedMcpManageTask,
+      ctx: ExecutionContext,
+    ): Promise<InkadeToolOutputMap["manage_task"]> =>
+      handleManageTask(services, principal, args, ctx, prepared),
+  };
 }
 
 export function createWorkItemHandlers(

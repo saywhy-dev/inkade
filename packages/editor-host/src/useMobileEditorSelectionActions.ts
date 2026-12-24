@@ -1,12 +1,14 @@
 import type {
   AdeThreadBinding,
   EntityCommentId,
-  MobileCanvasSelectionState,
-  MobileCanvasTrigger,
-  MobileSelectionIntent,
   OutlineNode,
   OutlineNodeId,
 } from "@inkade/core";
+import type {
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  MobileSelectionIntent,
+} from "@inkade/core/pure";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";

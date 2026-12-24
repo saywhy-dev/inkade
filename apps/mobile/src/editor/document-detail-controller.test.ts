@@ -1,8 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  asDocumentId,
-  type MobileCanvasToHostMessage,
-} from "@inkade/core";
+import { asDocumentId } from "@inkade/core";
+import type { MobileCanvasToHostMessage } from "@inkade/core/pure";
 import React, { act } from "react";
 import { emitMockKeyboardEvent, resetMockKeyboard } from "../test-utils/rn-mock-host-env.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";

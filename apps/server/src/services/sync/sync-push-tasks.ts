@@ -1,17 +1,21 @@
 import {
   createTaskInputSchema,
+  deduplicateTags,
   ID_PREFIXES,
   INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
+  resolveTaskScheduleSpan,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
   TOKEN_PERMISSIONS,
   updateTaskInputSchema,
+  type CreateTaskInput,
   type ProjectId,
   type ProjectMilestoneId,
   type Space,
   type SpaceId,
+  type SyncMutationOp,
   type TaskId,
   type TaskRecord,
   CORE_ENTITY_TYPES,
@@ -19,6 +23,7 @@ import {
 } from "@inkade/core";
 import { assertTaskFinalStateLimits } from "@inkade/core/validators";
 import type { Principal } from "../../types.ts";
+import { hasProtectedSyncFields } from "./protected-fields.ts";
 import {
   assertNonEmptyWritePrincipal,
   assertScope,
@@ -32,7 +37,7 @@ import {
 import { resolveValidatedWorkflowState } from "../task/mutations.ts";
 import { reconcileTaskRecurrenceOnUpdate } from "../task/recurrence.ts";
 import {
-  collectEffectiveCreateTags,
+  canPrepareTaskCreate,
   pickApplicableWorkflowState,
   pickMinimumTrustTier,
   resolveReporterId,
@@ -43,6 +48,7 @@ import { reconcileInlineBlobRefsInTx } from "../inline-blob-refs.ts";
 import { syncInlineRefsKey } from "./sync-push-inline-refs.ts";
 import {
   SyncRejectedError,
+  type PreparedSyncTaskOp,
   type SyncEntityHandlerDeps,
   type SyncOpHandledResult,
   type SyncTaskOp,
@@ -141,6 +147,87 @@ async function resolveTaskCreateStatusId(
   return defaultState?.id;
 }
 
+/**
+ * Lock-free task sync preparation run outside `kernel.withTx` so dynamic `@inkade/core/schedule-runtime`
+ * (`chrono-node`) loading and quick-syntax parsing never suspend while SQLite holds `BEGIN IMMEDIATE`.
+ *
+ * Checks only immutable principal scope fields and op metadata (zero DB reads), so atomic groups,
+ * concurrent space creation, child-space descendant grants, and trashed-then-recreated tasks can
+ * never drift between `prepare` and `commit`.
+ */
+export async function prepareSyncTaskOp(
+  principal: Principal,
+  op: SyncMutationOp,
+): Promise<PreparedSyncTaskOp | undefined> {
+  if (
+    op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert ||
+    op.entityType !== CORE_ENTITY_TYPES.byKey.Task
+  ) {
+    return undefined;
+  }
+  if (!canPrepareTaskCreate(principal)) return undefined;
+  if (hasProtectedSyncFields(op)) return undefined;
+
+  const safe = createTaskInputSchema.safeParse(op.payload);
+  if (!safe.success || !safe.data.parseQuickSyntax) return undefined;
+  const { parseQuickTaskSyntax } = await import("@inkade/core/schedule-runtime");
+  const rawPayload = op.payload;
+  const refDate = safe.data.referenceDate
+    ? new Date(`${safe.data.referenceDate}T12:00:00`)
+    : new Date();
+  const quick = parseQuickTaskSyntax(safe.data.title, refDate);
+  const mergedTags = deduplicateTags([...safe.data.tags, ...(quick.tags ?? [])]);
+  const effectiveTags = mergedTags.map((tag) => tag.toLowerCase());
+  let scheduleSpan: ReturnType<typeof resolveTaskScheduleSpan>;
+  try {
+    scheduleSpan = resolveTaskScheduleSpan({
+      scheduledDate:
+        rawPayload.scheduledDate !== undefined
+          ? (safe.data.scheduledDate ?? null)
+          : (quick.scheduledDate ?? null),
+      scheduledEndDate: safe.data.scheduledEndDate,
+    });
+  } catch (err) {
+    if (isInkadeError(err) && err.code === INKADE_ERROR_CODES.byKey.ValidationError) {
+      // Defer validation failure until commit runs space/scope checks inside the per-op try/catch.
+      return { effectiveTags, scheduleSpanError: err };
+    }
+    throw err;
+  }
+  const resolvedCreateInput: CreateTaskInput = {
+    ...safe.data,
+    title: (quick.title ?? safe.data.title).trim(),
+    priority: rawPayload.priority ?? quick.priority ?? "none",
+    scheduledDate: scheduleSpan.scheduledDate,
+    scheduledEndDate: scheduleSpan.scheduledEndDate,
+    scheduledSlot:
+      rawPayload.scheduledSlot !== undefined
+        ? safe.data.scheduledSlot
+        : (quick.scheduledSlot ?? null),
+    scheduledStartMin:
+      rawPayload.scheduledStartMin !== undefined
+        ? safe.data.scheduledStartMin
+        : (quick.scheduledStartMin ?? null),
+    durationMin:
+      rawPayload.durationMin !== undefined
+        ? safe.data.durationMin
+        : (quick.durationMin ?? null),
+    dueDate:
+      rawPayload.dueDate !== undefined ? safe.data.dueDate : (quick.dueDate ?? null),
+    dueTimeMin:
+      rawPayload.dueTimeMin !== undefined
+        ? safe.data.dueTimeMin
+        : (quick.dueTimeMin ?? null),
+    recurrenceRule:
+      rawPayload.recurrenceRule !== undefined
+        ? safe.data.recurrenceRule
+        : (quick.recurrenceRule ?? null),
+    tags: mergedTags,
+    parseQuickSyntax: false,
+  };
+  return { effectiveTags, resolvedCreateInput };
+}
+
 async function handleTaskCreate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -172,14 +259,41 @@ async function handleTaskCreate(
   if (!allSpaces.some((s) => s.id === parsed.spaceId) || !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parsed.spaceId }, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
-  const effectiveTags = collectEffectiveCreateTags(parsed.title, parsed.tags, parsed.parseQuickSyntax);
+  const explicitTags = deduplicateTags(parsed.tags ?? []).map((tag) => tag.toLowerCase());
   const taskTrustTier = resolveTaskAuthorTrustTier(principal);
+  const preparedCreate = parsed.parseQuickSyntax
+    ? deps.preparedTaskOp?.resolvedCreateInput
+    : undefined;
+  const effectiveTags = parsed.parseQuickSyntax
+    ? (deps.preparedTaskOp?.effectiveTags ?? preparedCreate?.tags ?? explicitTags)
+    : explicitTags;
+  // Authorize space, write permission, and tags before enforcing internal preparation invariants.
   assertScope(
     principal.scope,
     "write",
     { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, tags: effectiveTags, trustTier: taskTrustTier },
     allSpaces,
   );
+  let createInput: CreateTaskInput = parsed;
+  if (parsed.parseQuickSyntax) {
+    if (deps.preparedTaskOp?.scheduleSpanError !== undefined) {
+      throw deps.preparedTaskOp.scheduleSpanError;
+    }
+    if (!preparedCreate) {
+      throw new InkadeError(
+        "INTERNAL_ERROR",
+        "Task quick syntax must be resolved in prepare outside SQLite write transactions",
+      );
+    }
+    createInput = {
+      ...preparedCreate,
+      spaceId: parsed.spaceId,
+      projectId: parsed.projectId,
+      milestoneId: parsed.milestoneId,
+      parentTaskId: parsed.parentTaskId,
+      statusId: parsed.statusId,
+    };
+  }
   assertTaskFinalStateLimits({
     title: parsed.title,
     descriptionMarkdown: parsed.descriptionMarkdown,
@@ -194,7 +308,7 @@ async function handleTaskCreate(
 
   const alloc = await deps.kernel.work.allocateTaskSequence(wsId, parsed.projectId ?? null);
   assertTrustTierAllowedForWrite(principal.scope, "task", taskTrustTier);
-  const created = await deps.kernel.work.createTask(wsId, parsed, {
+  const created = await deps.kernel.work.createTask(wsId, createInput, {
     id: op.entityId,
     sequenceNumber: alloc.sequenceNumber,
     taskKey: alloc.taskKey,

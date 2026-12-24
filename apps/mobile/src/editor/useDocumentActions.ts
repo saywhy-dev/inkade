@@ -4,7 +4,6 @@ import {
   COMMENT_STATUSES,
   HIGHLIGHT_COLORS,
   isSafeExternalUrl,
-  MOBILE_SELECTION_INTENTS,
   resolveSafeTaskSourceExcerpt,
   todayLocalDateString,
   type CommentColor,
@@ -14,12 +13,12 @@ import {
   type EntityCommentId,
   type EntityCommentRecord,
   type HighlightColor,
-  type MobileSelectionIntent,
   type SpaceId,
   COMMENT_ANCHOR_KINDS,
   COMMENT_COLORS,
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
+import { MOBILE_SELECTION_INTENTS, type MobileSelectionIntent } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {

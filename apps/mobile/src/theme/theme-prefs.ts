@@ -1,5 +1,5 @@
+import { isEnumValue } from "@inkade/core";
 import {
-  isEnumValue,
   MOBILE_ACCENT_PRESETS,
   MOBILE_MOTION_PROFILES,
   MOBILE_PAPER_MODES,
@@ -13,7 +13,7 @@ import {
   type MobileReaderFont,
   type MobileReaderFontSize,
   type MobileTypesetPreset,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString } from "../storage/kv.ts";
 import type { SurfacePreference } from "./tokens.ts";

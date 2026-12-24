@@ -1,8 +1,5 @@
-import type {
-  HighlightColor,
-  MobileCanvasSelectionState,
-  MobileEditorCommand,
-} from "@inkade/core";
+import type { HighlightColor } from "@inkade/core";
+import type { MobileCanvasSelectionState, MobileEditorCommand } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BackspaceIcon } from "@solar-icons/react-native/linear/backspace";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";

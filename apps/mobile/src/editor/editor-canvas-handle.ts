@@ -2,14 +2,16 @@ import type {
   AdeThreadBinding,
   DocumentRecord,
   EntityCommentRecord,
+  OutlineNode,
+} from "@inkade/core";
+import type {
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileEditorCommand,
   MobileHostToCanvasMessage,
   MobilePdfStudyView,
   MobileScrollAnchor,
-  OutlineNode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 
 /** Imperative surface the native document shell drives on the canvas WebView. */
 export interface EditorCanvasWebViewHandle {

@@ -4,11 +4,10 @@ import {
   asSpaceId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
-  MOBILE_BRIDGE_PROTOCOL_VERSION,
   SYNC_MAX_PROTOCOL_VERSION,
   type DocumentRecord,
-  type MobileCanvasToHostMessage,
 } from "@inkade/core";
+import { MOBILE_BRIDGE_PROTOCOL_VERSION, type MobileCanvasToHostMessage } from "@inkade/core/pure";
 import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   MemoryOutboxStore,

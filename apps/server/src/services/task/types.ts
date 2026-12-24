@@ -3,8 +3,8 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   CONTENT_TRUST_TIERS,
   createEntityChangedPayload,
-  formatLocalIsoDate,
-  resolveTaskCreateIntent,
+  matchesEntityTypePattern,
+  TOKEN_PERMISSIONS,
   WORKFLOW_SCOPE_TYPES,
   type ActorType,
   type AdeThreadBinding,
@@ -119,22 +119,38 @@ export function resolveReporterId(principal: Principal): UserId | null {
   return principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? asUserId(principal.userId) : null;
 }
 
-export function collectEffectiveCreateTags(
-  title: string,
-  explicitTags: readonly string[] | undefined,
-  parseQuickSyntax: boolean,
-): readonly string[] {
-  const normalizedExplicit = (explicitTags ?? [])
-    .map((tag) => tag.trim().toLowerCase())
-    .filter((tag) => tag.length > 0);
-  if (!parseQuickSyntax) {
-    return [...new Set(normalizedExplicit)];
+/**
+ * Immutable principal preflight for lock-free `@inkade/core/schedule-runtime` (`chrono-node`)
+ * quick-syntax parsing on task creation.
+ *
+ * Intentionally inspects zero mutable DB rows (`spaces`, `tasks`, `projects`) so atomic groups,
+ * concurrent space creation, and child-space descendant grants can never drift between `prepare`
+ * and `commit`. Any caller passing this check is strictly authorized to invoke task quick-syntax
+ * resolution; commit-time authorization remains authoritative for space, tag, and relation scope.
+ */
+export function canPrepareTaskCreate(principal: Principal): boolean {
+  const scope = principal.scope;
+  if (
+    scope.permission !== TOKEN_PERMISSIONS.byKey.Write &&
+    scope.permission !== TOKEN_PERMISSIONS.byKey.Admin
+  ) {
+    return false;
   }
-  return resolveTaskCreateIntent({
-    rawText: title,
-    referenceDate: formatLocalIsoDate(new Date()),
-    explicitOverrides: { tags: normalizedExplicit },
-  }).fields.tags;
+  if (scope.spaceIds !== "*" && scope.spaceIds.length === 0) return false;
+  if (
+    scope.allowedEntityTypes != null &&
+    !scope.allowedEntityTypes.some((pattern) =>
+      matchesEntityTypePattern(CORE_ENTITY_TYPES.byKey.Task, pattern),
+    )
+  ) {
+    return false;
+  }
+  if (scope.tagAllowlist != null && scope.tagAllowlist.length === 0) return false;
+  const trustTier = resolveTaskAuthorTrustTier(principal);
+  if (scope.allowedTrustTiers != null && !scope.allowedTrustTiers.includes(trustTier)) {
+    return false;
+  }
+  return true;
 }
 
 export async function pickApplicableWorkflowState(

@@ -1,14 +1,12 @@
 import { asDocumentId, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
+import type { OutlineBatchOperation, OutlineNode, OutlineNodeId } from "@inkade/core";
 import type {
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTrigger,
   MobileHostToCanvasMessage,
   MobileScrollAnchor,
-  OutlineBatchOperation,
-  OutlineNode,
-  OutlineNodeId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";

@@ -1,4 +1,4 @@
-import type { MobilePaperMode, MobileReaderFont, MobileReaderFontSize } from "@inkade/core";
+import type { MobilePaperMode, MobileReaderFont, MobileReaderFontSize } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";

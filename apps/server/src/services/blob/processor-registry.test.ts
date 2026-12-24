@@ -16,13 +16,13 @@ import {
   DefaultBlobProcessorRegistry,
   type BlobProcessorRegistry,
 } from "./processor-registry.ts";
+import { isClosedExtractionCode } from "./processor-errors.ts";
 import {
   createAudioProcessor,
   createImageProcessor,
   createPdfProcessor,
   createTextProcessor,
   isAutoImageOcrMime,
-  isClosedExtractionCode,
   type BlobProcessor,
 } from "./processor-types.ts";
 

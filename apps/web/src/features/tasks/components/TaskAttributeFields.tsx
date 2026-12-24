@@ -1,8 +1,8 @@
 import {
-  isValidTaskRecurrenceRule,
   TASK_RECURRENCE_RULES,
   type TaskRecurrenceRule,
 } from "@inkade/core";
+import { isValidTaskRecurrenceRule } from "@inkade/core/schedule-runtime";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input } from "@inkade/ui";
 import { ChevronDownIcon } from "@inkade/ui/icons";

@@ -11,7 +11,7 @@ import type {
   WorkspaceShellState,
 } from "./workspace-shell-types.ts";
 import { useWorkspaceTabsStore } from "./workspace-tabs-store.ts";
-import { EMBED_SAVE_STATES } from "@inkade/core";
+import { EMBED_SAVE_STATES } from "@inkade/core/pure";
 
 export type * from "./workspace-shell-types.ts";
 

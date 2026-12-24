@@ -5,9 +5,9 @@ import {
   asProjectId,
   asSpaceId,
   CORE_ENTITY_TYPES,
-  type InkadeSaveStateChangedPayload,
-  EMBED_SAVE_STATES,
 } from "@inkade/core";
+import { EMBED_SAVE_STATES } from "@inkade/core/pure";
+import type { InkadeSaveStateChangedPayload } from "@inkade/core/embed-bridge";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useCopyToClipboard } from "usehooks-ts";

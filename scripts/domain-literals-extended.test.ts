@@ -572,7 +572,8 @@ void PRIVATE_ARR;
     }
     const mobileFontSizes = catalog.byName.get("MOBILE_READER_FONT_SIZES");
     expect(mobileFontSizes).toBeDefined();
-    expect(mobileFontSizes?.exportedInRoot).toBe(true);
+    // P1b removed mobile-bridge* from the @inkade/core root barrel; it remains exposed via @inkade/core/pure and @inkade/core/mobile-bridge.
+    expect(mobileFontSizes?.exportedInRoot).toBe(false);
     expect(mobileFontSizes?.exportedInPure).toBe(true);
     expect(mobileFontSizes?.isAliasOf).toBe("READER_FONT_SIZES");
     expect(mobileFontSizes?.rootCanonicalName).toBe("READER_FONT_SIZES");

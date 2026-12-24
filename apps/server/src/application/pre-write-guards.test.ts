@@ -378,7 +378,7 @@ describe("application/pre-write-guards", () => {
       ),
     ).toThrow();
 
-    const intent = prepareTaskCreateIntent({
+    const intent = await prepareTaskCreateIntent({
       rawText: "Ship Slice 5D #ok",
       referenceDate: "2026-12-22",
       contextDefaults: { tags: ["initial"] },

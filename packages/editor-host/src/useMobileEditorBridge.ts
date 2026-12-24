@@ -1,16 +1,18 @@
-import type { EffectiveTheme } from "@inkade/core/pure";
 import type {
-  AdeThreadBinding,
-  BatchOutlineNodesResult,
-  DocumentRecord,
-  EntityCommentId,
-  EntityCommentRecord,
+  EffectiveTheme,
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTocHeading,
   MobileHostToCanvasMessage,
   MobileScrollAnchor,
   MobileSelectionIntent,
+} from "@inkade/core/pure";
+import type {
+  AdeThreadBinding,
+  BatchOutlineNodesResult,
+  DocumentRecord,
+  EntityCommentId,
+  EntityCommentRecord,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,

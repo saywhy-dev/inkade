@@ -3,7 +3,7 @@ import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   type MobileCanvasThemePayload,
   type MobileCanvasToHostMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import {
   appendMobileBridgeSessionToken,
   buildInjectHostMessageScript,

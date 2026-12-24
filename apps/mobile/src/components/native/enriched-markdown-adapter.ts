@@ -2,10 +2,9 @@ import {
   INKADE_BLOCK_REF_REGEX,
   INKADE_WIKILINK_REGEX,
   mapMarkdownOutsideCode,
-  MOBILE_READER_FONT_SIZES,
-  MOBILE_READER_FONTS,
   parseWikilinkInner,
 } from "@inkade/core";
+import { MOBILE_READER_FONT_SIZES, MOBILE_READER_FONTS } from "@inkade/core/pure";
 import type React from "react";
 import type { EnrichedMarkdownTextProps, MarkdownStyle } from "react-native-enriched-markdown";
 import type { MobileTheme } from "../../theme/tokens.ts";

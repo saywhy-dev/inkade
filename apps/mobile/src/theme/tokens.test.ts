@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  CANONICAL_ACCENT_PALETTES,
-  CANONICAL_SURFACE_PALETTES,
-  type MobileAccentPreset,
-  type MobileSurfaceTheme,
-} from "@inkade/core";
+import { CANONICAL_ACCENT_PALETTES, CANONICAL_SURFACE_PALETTES } from "@inkade/core";
+import type { MobileAccentPreset, MobileSurfaceTheme } from "@inkade/core/pure";
 import {
   buildMobileTheme,
   LIGHT_DIMMED_SWATCH_TOKENS,

@@ -17,7 +17,7 @@ import { DocumentFirstFrameVeil } from "./DocumentFirstFrameVeil.tsx";
 import { DocumentMetadataStrip, DocumentQuickViewCard } from "./DocumentReaderChrome.tsx";
 import { useEditorCanvasSessionFence } from "./EditorCanvasSessionFence.tsx";
 import { EditorCanvasWebView, type CanvasInitState } from "./EditorCanvasWebView.tsx";
-import { MOBILE_CANVAS_MODES } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 type DocumentCanvasWebViewComponent = typeof EditorCanvasWebView;
 

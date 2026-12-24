@@ -1,13 +1,15 @@
 import type { EffectiveTheme } from "@inkade/core";
 import {
-  MOBILE_MOTION_PROFILES,
-  MOBILE_SURFACE_THEMES,
   MOBILE_TYPOGRAPHY_SCALE,
   THEME_PREFERENCES,
-  type MobileSurfaceTheme,
   type PreferredDarkSurface,
   type PreferredLightSurface,
 } from "@inkade/core";
+import {
+  MOBILE_MOTION_PROFILES,
+  MOBILE_SURFACE_THEMES,
+  type MobileSurfaceTheme,
+} from "@inkade/core/pure";
 import {
   buildMobileSemanticColors,
   DARK_ACCENTS,

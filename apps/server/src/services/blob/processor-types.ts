@@ -1,6 +1,5 @@
 import { extractText } from "unpdf";
 import {
-  BLOB_EXTRACTION_ERROR_CODES,
   type BlobDerivativeKind,
   type BlobExtractionErrorCode,
   type PdfExtractedPage,
@@ -17,13 +16,6 @@ import {
   PDF_PAGES_PAYLOAD_MAX_BYTES,
   WORKER_TASK_RESULT_MAX_BYTES,
 } from "../worker/task-kinds-pure.ts";
-
-export function isClosedExtractionCode(value: unknown): value is BlobExtractionErrorCode {
-  return (
-    typeof value === "string" &&
-    (BLOB_EXTRACTION_ERROR_CODES.values as readonly string[]).includes(value)
-  );
-}
 
 export type WorkspaceImageOcrSettings = Pick<
   AiSettingsSecretRecord,

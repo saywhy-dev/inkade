@@ -5,17 +5,20 @@ import type {
   CanonicalSurfacePalette,
   CommentColor,
   HighlightColor,
+  MobileTextRoleSpec,
+  PreferredDarkSurface,
+  PreferredLightSurface,
+  EffectiveTheme,
+} from "@inkade/core";
+import type {
   MobileAccentPreset,
   MobileMotionProfile,
   MobilePaperMode,
   MobileReaderFont,
   MobileReaderFontSize,
   MobileSurfaceTheme,
-  MobileTextRoleSpec,
   MobileTypesetPreset,
-  PreferredDarkSurface,
-  PreferredLightSurface, EffectiveTheme
-} from "@inkade/core";
+} from "@inkade/core/pure";
 
 export type SurfacePreference = "system" | MobileSurfaceTheme;
 export type NativeColorSchemeOverride = "light" | "dark" | "unspecified";

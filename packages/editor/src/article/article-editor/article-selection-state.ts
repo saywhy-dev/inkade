@@ -1,5 +1,5 @@
 import { detectEditorTrigger, MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
-import type { MobileCanvasSelectionState, MobileCanvasTrigger } from "@inkade/core";
+import type { MobileCanvasSelectionState, MobileCanvasTrigger } from "@inkade/core/pure";
 import type { Editor } from "@tiptap/react";
 import { searchReplacePluginKey } from "../../core/tiptap-search-bridge.ts";
 import type {

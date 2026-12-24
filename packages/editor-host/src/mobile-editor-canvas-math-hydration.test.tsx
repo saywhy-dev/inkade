@@ -2,9 +2,9 @@ import "./test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
-  parseMobileCanvasMessage,
   type MobileCanvasToHostMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import { parseMobileCanvasMessage } from "@inkade/core/mobile-bridge";
 import { resetKatexStylesheetLoaderForTests } from "@inkade/editor/katex-css";
 import {
   getLoadedMathPlugins,

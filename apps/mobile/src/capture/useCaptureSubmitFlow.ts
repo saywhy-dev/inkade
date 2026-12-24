@@ -6,7 +6,6 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   TASK_PRIORITIES,
   todayLocalDateString,
@@ -15,6 +14,7 @@ import {
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useOptionalSyncEngine, type WorkspaceDataAdapter } from "@inkade/client-runtime";

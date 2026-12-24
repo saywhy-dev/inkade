@@ -1,4 +1,4 @@
-import { MOBILE_PAPER_MODES, type MobileCanvasBreadcrumbItem } from "@inkade/core";
+import { MOBILE_PAPER_MODES, type MobileCanvasBreadcrumbItem } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";

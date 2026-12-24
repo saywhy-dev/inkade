@@ -1,7 +1,6 @@
 import type { Context, Hono } from "hono";
 import {
   AUDIT_PRINCIPAL_KINDS,
-  embedTicketExchangeInputSchema,
   INKADE_ERROR_CODES,
   INKADE_VERSION,
   InkadeError,
@@ -17,6 +16,7 @@ import {
   type SessionBootResponse,
   type SessionBootUnauthenticatedStatus,
 } from "@inkade/core";
+import { embedTicketExchangeInputSchema } from "@inkade/core/embed-bridge";
 import {
   GET_BOOTSTRAP_ENDPOINT,
   GET_HEALTH_ENDPOINT,

@@ -1,8 +1,5 @@
-import {
-  MOBILE_PAPER_MODES,
-  PRIMARY_NAV_ITEM_IDS,
-  stripLeadingDuplicateExcerptTitle,
-} from "@inkade/core";
+import { PRIMARY_NAV_ITEM_IDS, stripLeadingDuplicateExcerptTitle } from "@inkade/core";
+import { MOBILE_PAPER_MODES } from "@inkade/core/pure";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   computeFloatingDockClearance,

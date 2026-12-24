@@ -1,10 +1,10 @@
 import {
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type IngestClipUrlInput,
   type Space,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {

@@ -2,11 +2,13 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
-  MOBILE_BRIDGE_PROTOCOL_VERSION,
   type DocumentRecord,
+} from "@inkade/core";
+import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
   type MobileCanvasThemePayload,
   type MobileHostToCanvasMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { describe, expect, test } from "bun:test";
 import {
   CanvasBridgeSessionController,

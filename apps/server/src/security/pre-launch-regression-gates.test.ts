@@ -7,13 +7,13 @@ import {
   asSpaceId,
   asWorkspaceId,
   createId,
-  INKADE_EMBED_PROTOCOL,
   idSchema,
   ID_PREFIXES,
   isPrefixedId,
   sha256Hex,
   SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { SyncBlobStore } from "../services/sync/sync-blob-store.ts";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";

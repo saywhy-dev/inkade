@@ -3,7 +3,7 @@ import { defineLiteralSet } from "../domain-literals.ts";
 import type { ProjectId, SpaceId, WorkflowStateId } from "../ids.ts";
 import { extractInlineTags } from "../markdown/links.ts";
 import type { TaskBucket, TaskPriority } from "../task-schemas.ts";
-import { classifyTaskBucket, isTaskCompleted } from "../tasks.ts";
+import { classifyTaskBucket, isTaskCompleted } from "../task-timing-pure.ts";
 import type { TaskRecord, TaskSourceKind, WorkflowStateCategory } from "../types/index.ts";
 import { WORKFLOW_STATE_CATEGORIES } from "../types/workflow.ts";
 

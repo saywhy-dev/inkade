@@ -6,12 +6,8 @@ import {
   normalizeHighlightColor,
   todayLocalDateString,
 } from "@inkade/core/pure";
-import type {
-  HighlightColor,
-  MobileEditorCommand,
-  OutlineNode,
-  OutlineNodeId,
-} from "@inkade/core";
+import type { HighlightColor, OutlineNode, OutlineNodeId } from "@inkade/core";
+import type { MobileEditorCommand } from "@inkade/core/pure";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { findFocusedOutlineItemEl } from "./mobile-editor-outline-selection.ts";
 

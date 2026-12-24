@@ -1,9 +1,11 @@
 import type {
+  CreateTaskInput,
   CustomObjectLifecycleOp,
   CustomObjectPatchOp,
   CustomObjectUpsertOp,
   DailyAppendOp,
   DocumentId,
+  InkadeError,
   mergeMarkdownSafely,
   OpenEntityType,
   OutlineBatchOp,
@@ -81,6 +83,14 @@ export interface PreparedParsedMarkdown {
   readonly mergePreview?: PreparedSyncMergeMarkdown | undefined;
 }
 
+export interface PreparedSyncTaskOp {
+  /** Pre-resolved quick-syntax tags and normalized create input (`parseQuickSyntax: false`). */
+  readonly effectiveTags?: readonly string[] | undefined;
+  readonly resolvedCreateInput?: CreateTaskInput | undefined;
+  /** Deferred schedule-span `VALIDATION_ERROR` thrown after commit-time authorization checks. */
+  readonly scheduleSpanError?: InkadeError | undefined;
+}
+
 export interface SyncPushServiceDeps {
   readonly kernel: InkadeDbKernel;
   readonly sseHub: SseHub;
@@ -97,6 +107,7 @@ export interface SyncPushServiceDeps {
   readonly threadBindingService?: ThreadBindingService | undefined;
   readonly preparedInlineRefs?: ReadonlyMap<string, PreparedInlineBlobRefs> | undefined;
   readonly preparedParsedMarkdown?: PreparedParsedMarkdown | undefined;
+  readonly preparedTaskOp?: PreparedSyncTaskOp | undefined;
   readonly largeDocWorker?: LargeDocWorkerService | undefined;
   readonly clientAliasKey?: SyncClientIdAliasKey | undefined;
   readonly isDailyRedirectSuperseded?: ((documentId: string) => boolean) | undefined;

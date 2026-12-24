@@ -1,4 +1,4 @@
-import type { MobileCanvasThemePayload } from "@inkade/core";
+import type { MobileCanvasThemePayload } from "@inkade/core/pure";
 import { useInkadeLocale } from "@inkade/i18n";
 import { useEffect, useMemo, useRef } from "react";
 import { Platform, useWindowDimensions } from "react-native";

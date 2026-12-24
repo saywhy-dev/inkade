@@ -6,7 +6,7 @@ import {
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   type MobileHostToCanvasMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import {
   EditorBridgeContract,
   isTrustedCanvasMessageEvent,

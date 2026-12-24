@@ -1,11 +1,10 @@
+import type { DocumentId, DocumentSummary } from "@inkade/core";
 import {
   MOBILE_CANVAS_TRIGGER_KINDS,
-  type DocumentId,
-  type DocumentSummary,
   type MobileCanvasTrigger,
   type MobileCanvasTriggerKind,
   type MobileEditorCommand,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";

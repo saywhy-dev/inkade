@@ -1,4 +1,5 @@
-import type { DocumentKind, MobileCanvasMode } from "@inkade/core";
+import type { DocumentKind } from "@inkade/core";
+import type { MobileCanvasMode } from "@inkade/core/pure";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import {
   applyArticleReadDomHighlights,

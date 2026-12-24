@@ -1,3 +1,4 @@
+import type { UserPreferencesPatch, EffectiveTheme } from "@inkade/core";
 import type {
   MobileAccentPreset,
   MobileMotionProfile,
@@ -5,8 +6,7 @@ import type {
   MobileReaderFont,
   MobileReaderFontSize,
   MobileTypesetPreset,
-  UserPreferencesPatch, EffectiveTheme
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { mergePreferencesPatches } from "@inkade/client-runtime";
 import { StatusBar } from "expo-status-bar";
 import React, {

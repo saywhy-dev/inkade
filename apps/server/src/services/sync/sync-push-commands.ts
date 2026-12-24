@@ -37,11 +37,13 @@ import type {
   PreparedDailyRedirectMarkdown,
   PreparedParsedMarkdown,
   PreparedSyncMergeMarkdown,
+  PreparedSyncTaskOp,
   SyncEntityOp,
   SyncOpHandledResult,
   SyncOpenObjectOp,
   SyncPushServiceDeps,
 } from "./sync-push-entity-types.ts";
+import { prepareSyncTaskOp } from "./sync-push-tasks.ts";
 import { handleOutlineSyncOp, type SyncOutlineOp } from "./sync-push-outline.ts";
 import {
   prepareSyncInlineRefs,
@@ -102,6 +104,7 @@ export interface SyncMutationCommandPrepared {
   readonly inlineRefs: ReadonlyMap<string, PreparedInlineBlobRefs>;
   readonly preparedOp: SyncMutationOp;
   readonly parsedMarkdown?: PreparedParsedMarkdown | undefined;
+  readonly taskOp?: PreparedSyncTaskOp | undefined;
 }
 
 /** Narrow port the command needs from `SyncPushService`; keeps the ledger helpers private. */
@@ -603,7 +606,14 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         rewrittenOp,
         stagedBody,
       );
-      return { stagedBody, inlineRefs, preparedOp: rewrittenOp, parsedMarkdown };
+      const taskOp = await prepareSyncTaskOp(principal, rewrittenOp);
+      return {
+        stagedBody,
+        inlineRefs,
+        preparedOp: rewrittenOp,
+        parsedMarkdown,
+        ...(taskOp !== undefined ? { taskOp } : {}),
+      };
     },
     commit: async ({ kernel, principal, input, prepared, execCtx }) => {
       // Never trust a preflight miss: a concurrent duplicate may have committed after `prepare`.
@@ -635,6 +645,9 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
               preparedInlineRefs: inlineRefs,
               ...(prepared.parsedMarkdown !== undefined
                 ? { preparedParsedMarkdown: prepared.parsedMarkdown }
+                : {}),
+              ...(prepared.taskOp !== undefined
+                ? { preparedTaskOp: prepared.taskOp }
                 : {}),
               clientAliasKey: input.aliasKey,
               ...(input.isDailyRedirectSuperseded !== undefined

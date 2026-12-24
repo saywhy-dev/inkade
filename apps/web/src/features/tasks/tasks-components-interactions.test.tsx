@@ -5,9 +5,9 @@ import {
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
-  parseQuickTaskSyntax,
   type TaskRecord,
 } from "@inkade/core";
+import { parseQuickTaskSyntax } from "@inkade/core/schedule-runtime";
 import { t as translate } from "@inkade/i18n";
 import React, { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";

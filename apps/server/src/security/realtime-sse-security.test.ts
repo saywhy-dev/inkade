@@ -7,10 +7,10 @@ import {
   asEventId,
   asUserId,
   asWorkspaceId,
-  INKADE_EMBED_PROTOCOL,
   summarizeEffectiveScope,
   type InkadeEvent,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { createServerLogger } from "../logger.ts";

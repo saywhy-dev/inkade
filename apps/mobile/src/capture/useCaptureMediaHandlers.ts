@@ -1,13 +1,13 @@
 import {
   AUDIO_TRANSCRIBE_MODES,
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type DocumentId,
   type SpaceId,
   type WorkspaceId,
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useOptionalSyncEngine, type WorkspaceDataAdapter } from "@inkade/client-runtime";

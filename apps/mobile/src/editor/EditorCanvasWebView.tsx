@@ -1,12 +1,14 @@
+import type {
+  AdeThreadBinding,
+  DocumentRecord,
+  EntityCommentRecord,
+  OutlineNode,
+} from "@inkade/core";
 import {
   MOBILE_PAPER_MODES,
-  type AdeThreadBinding,
-  type DocumentRecord,
-  type EntityCommentRecord,
   type MobileCanvasMode,
   type MobileHostToCanvasMessage,
-  type OutlineNode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   forwardRef,

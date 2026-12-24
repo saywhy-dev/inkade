@@ -7,7 +7,7 @@ import {
   slotForScheduledStartMin,
   TASK_DURATION_MINUTES,
   TASK_SCHEDULE_SLOTS,
-} from "./schedule.ts";
+} from "./task-schedule-pure.ts";
 
 describe("task schedule constants and time calculations", () => {
   it("exposes supported schedule slots and preset durations", () => {

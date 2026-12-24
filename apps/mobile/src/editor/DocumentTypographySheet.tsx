@@ -1,11 +1,11 @@
+import type { UserPreferencesPatch } from "@inkade/core";
 import {
   MOBILE_PAPER_MODES,
   type MobileCanvasThemePayload,
-  MobilePaperMode,
-  MobileReaderFont,
-  MobileReaderFontSize,
-  UserPreferencesPatch,
-} from "@inkade/core";
+  type MobilePaperMode,
+  type MobileReaderFont,
+  type MobileReaderFontSize,
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";

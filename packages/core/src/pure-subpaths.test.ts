@@ -864,4 +864,76 @@ describe("@inkade/core zero-zod pure subpaths", () => {
     expect(parsed.wikilinks.map((link) => link.targetSlugOrTitle)).toEqual(["Target"]);
     expect(computeLite.tokenizeForFtsIndex("helloWorld 中文搜索")).toContain("hello");
   });
+
+  test("task-schedule-pure.ts stays zero-zod and zero-schedule-runtime, and index.ts drops chrono-node/rrule-temporal/temporal-polyfill", async () => {
+    const scheduleHeavyPackages = [
+      "chrono-node",
+      "rrule-temporal",
+      "temporal-polyfill",
+    ] as const;
+
+    expect(
+      await findTransitiveHeavyImportChain(resolve(CORE_SRC_DIR, "task-schedule-pure.ts")),
+    ).toBeNull();
+    expect(
+      await findTransitiveHeavyImportChain(
+        resolve(CORE_SRC_DIR, "index.ts"),
+        scheduleHeavyPackages,
+      ),
+    ).toBeNull();
+
+    const taskSchedulePureBun = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "task-schedule-pure.ts"),
+      "bun",
+      COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS,
+      COMPUTE_LITE_FORBIDDEN_CODE_MARKERS,
+    );
+    expect(taskSchedulePureBun.forbiddenInputHits).toEqual([]);
+    expect(taskSchedulePureBun.forbiddenCodeHits).toEqual([]);
+    expect(taskSchedulePureBun.domInputHits).toEqual([]);
+
+    const taskSchedulePureBrowser = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "task-schedule-pure.ts"),
+      "browser",
+      COMPUTE_LITE_FORBIDDEN_INPUT_PATTERNS,
+      COMPUTE_LITE_FORBIDDEN_CODE_MARKERS,
+    );
+    expect(taskSchedulePureBrowser.forbiddenInputHits).toEqual([]);
+    expect(taskSchedulePureBrowser.forbiddenCodeHits).toEqual([]);
+    expect(taskSchedulePureBrowser.domInputHits).toEqual([]);
+
+    const coreIndexBun = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "index.ts"),
+      "bun",
+      scheduleHeavyPackages,
+      scheduleHeavyPackages,
+    );
+    expect(coreIndexBun.forbiddenInputHits).toEqual([]);
+    expect(coreIndexBun.forbiddenCodeHits).toEqual([]);
+
+    const scheduleRuntimeBun = await bundleEntryMetafileProbe(
+      resolve(CORE_SRC_DIR, "schedule-runtime.ts"),
+      "bun",
+      ["unpdf", "gpt-tokenizer"],
+      ["unpdf", "gpt-tokenizer"],
+    );
+    expect(scheduleRuntimeBun.forbiddenInputHits).toEqual([]);
+    expect(scheduleRuntimeBun.forbiddenCodeHits).toEqual([]);
+
+    console.log(
+      `[core-subpath-metafile] task-schedule-pure/bun: inputs=${taskSchedulePureBun.inputCount} bytes=${taskSchedulePureBun.rawBytes}B | index/bun: inputs=${coreIndexBun.inputCount} bytes=${coreIndexBun.rawBytes}B | schedule-runtime/bun: inputs=${scheduleRuntimeBun.inputCount} bytes=${scheduleRuntimeBun.rawBytes}B`,
+    );
+
+    const schedulePureMod = await import("./task-schedule-pure.ts");
+    const scheduleRuntimeMod = await import("./schedule-runtime.ts");
+    expect(schedulePureMod.normalizeTaskRecurrenceRruleBody("weekdays")).toBe(
+      "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    );
+    expect(schedulePureMod.MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK).toBe(64);
+    expect(typeof scheduleRuntimeMod.isValidTaskRecurrenceRule).toBe("function");
+    expect(typeof scheduleRuntimeMod.parseQuickTaskSyntax).toBe("function");
+    expect(typeof scheduleRuntimeMod.resolveTaskCreateIntent).toBe("function");
+    expect(typeof scheduleRuntimeMod.projectVirtualRecurrences).toBe("function");
+    expect(typeof scheduleRuntimeMod.computeNextRecurrenceDate).toBe("function");
+  });
 });

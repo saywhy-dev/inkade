@@ -15,7 +15,7 @@ import {
 } from "./url.ts";
 import { buildFtsMatchQuery, tokenizeForSearch } from "./cjk.ts";
 import type { TaskRecurrenceRule } from "./task-schemas.ts";
-import { computeNextRecurrenceDate, isValidTaskRecurrenceRule } from "./tasks.ts";
+import { computeNextRecurrenceDate, isValidTaskRecurrenceRule } from "./schedule-runtime.ts";
 import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,

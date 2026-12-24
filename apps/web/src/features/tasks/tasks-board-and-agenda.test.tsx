@@ -8,11 +8,11 @@ import {
   asUserId,
   asWorkflowStateId,
   asWorkspaceId,
-  parseQuickTaskSyntax,
   type Space,
   type TaskRecord,
   type WorkspaceMember,
 } from "@inkade/core";
+import { parseQuickTaskSyntax } from "@inkade/core/schedule-runtime";
 import { InkadeI18nProvider, initInkadeI18n, t as translate } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";

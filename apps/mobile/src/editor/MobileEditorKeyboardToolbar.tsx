@@ -1,9 +1,9 @@
+import type { DocumentKind } from "@inkade/core";
 import type {
-  DocumentKind,
   MobileCanvasSelectionState,
   MobileCanvasTriggerKind,
   MobileEditorCommand,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AddSquareIcon } from "@solar-icons/react-native/linear/add-square";
 import { ArrowDownIcon } from "@solar-icons/react-native/linear/arrow-down";
@@ -42,7 +42,7 @@ import {
 } from "./editor-canvas-protocol.ts";
 import { resolveKeyboardStickyView } from "./keyboard-sticky-adapter.ts";
 import { useActiveKeyboardHeight } from "./useActiveKeyboardHeight.ts";
-import { MOBILE_CANVAS_MODES } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 export {
   type KeyboardStickyViewProps,

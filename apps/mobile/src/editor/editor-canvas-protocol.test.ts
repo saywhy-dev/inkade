@@ -3,13 +3,15 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
-  type MobileCanvasSelectionState,
-  type MobileCanvasToHostMessage,
-  type MobileHostToCanvasMessage,
-  type MobileSelectionIntent,
   type OutlineNode,
   type RelatedDocumentHit,
 } from "@inkade/core";
+import type {
+  MobileCanvasSelectionState,
+  MobileCanvasToHostMessage,
+  MobileHostToCanvasMessage,
+  MobileSelectionIntent,
+} from "@inkade/core/pure";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   computeDocumentInspectorStats,

@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
-  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
-  registerMobileCanvasMessageSink,
-  type MobileCanvasToHostMessage,
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
+import {
+  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
+  registerMobileCanvasMessageSink,
+  type MobileCanvasToHostMessage,
+} from "@inkade/core/pure";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
 import { act } from "react";

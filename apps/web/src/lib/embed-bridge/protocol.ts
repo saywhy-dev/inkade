@@ -1,22 +1,23 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
   CORE_ENTITY_TYPES,
-  INKADE_EMBED_PROTOCOL,
   isPlainRecord,
   type AdeThreadBinding,
-  type EmbedHostCapability,
-  type EmbedProjectContext,
   type EntityRef,
-  type HostGotoAnchorPayload,
-  type HostToInkadeMessage,
   type InkadeEventPayloadMap,
-  type InkadePlaceChangedPayload,
-  type InkadeRouteChangedPayload,
-  type InkadeSaveStateChangedPayload,
-  type InkadeStatusChangedPayload,
-  type InkadeToHostMessage,
   type SelectionAnchor,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL, type InkadeToHostMessage } from "@inkade/core/pure";
+import type {
+  EmbedHostCapability,
+  EmbedProjectContext,
+  HostGotoAnchorPayload,
+  HostToInkadeMessage,
+  InkadePlaceChangedPayload,
+  InkadeRouteChangedPayload,
+  InkadeSaveStateChangedPayload,
+  InkadeStatusChangedPayload,
+} from "@inkade/core/embed-bridge";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
 import { getEmbedSessionId, getInkadeClient } from "../api.ts";
 import { createRandomId } from "../random-id.ts";

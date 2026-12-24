@@ -1,12 +1,10 @@
 import {
   DOCUMENT_KINDS,
-  MOBILE_CANVAS_MODES,
-  MOBILE_PAPER_MODES,
   stripLeadingDuplicateTitle,
   type DocumentRecord,
-  type MobileCanvasMode,
   type OutlineNode,
 } from "@inkade/core";
+import { MOBILE_CANVAS_MODES, MOBILE_PAPER_MODES, type MobileCanvasMode } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { compareOrderKeyAndId } from "@inkade/client-runtime";
 import React, { useMemo } from "react";

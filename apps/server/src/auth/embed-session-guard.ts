@@ -16,8 +16,6 @@ import {
   type DocumentId,
   type DocumentRecord,
   type EntityRef,
-  type HostToInkadeMessage,
-  type InkadeToHostMessage,
   type ProjectId,
   type ProjectRecord,
   type Space,
@@ -25,6 +23,8 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import type { InkadeToHostMessage } from "@inkade/core/pure";
+import type { HostToInkadeMessage } from "@inkade/core/embed-bridge";
 import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";

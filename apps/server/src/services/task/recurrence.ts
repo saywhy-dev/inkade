@@ -1,11 +1,11 @@
 import { Temporal } from "temporal-polyfill";
+import { computeNextRecurrenceDate } from "@inkade/core/recurrence-runtime";
 import {
-  computeNextRecurrenceDate,
   TASK_RECURRENCE_MODES,
+  TASK_SOURCE_KINDS,
   type TaskRecord,
   type UserId,
   type WorkspaceId,
-  TASK_SOURCE_KINDS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { sanitizeTimeZone } from "../calendar-timezone.ts";

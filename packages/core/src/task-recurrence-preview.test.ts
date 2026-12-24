@@ -7,10 +7,8 @@ import {
   asWorkspaceId,
   asWorkflowStateId,
 } from "./ids.ts";
-import {
-  MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK,
-  projectVirtualRecurrences,
-} from "./task-recurrence-preview.ts";
+import { projectVirtualRecurrences } from "./schedule-runtime.ts";
+import { MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK } from "./task-schedule-pure.ts";
 import type { TaskRecord } from "./types/task.ts";
 
 const TS = "2026-01-01T00:00:00.000Z";

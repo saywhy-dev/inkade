@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { INKADE_EMBED_PROTOCOL, type InkadeToHostMessage } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL, type InkadeToHostMessage } from "@inkade/core/pure";
 import {
   createInkadeEmbedHost,
   type EmbedHostWindowLike,

@@ -1,10 +1,10 @@
 import {
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   type DocumentId,
   type SpaceId,
   type TaskId,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeClient } from "../api/client.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";

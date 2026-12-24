@@ -1,4 +1,16 @@
-import type { EffectiveTheme } from "@inkade/core/pure";
+import type {
+  EffectiveTheme,
+  MobileBridgeAuthMismatchReason,
+  MobileCanvasCommentSummary,
+  MobileCanvasMessageSink,
+  MobileCanvasMode,
+  MobileCanvasOutlineNodeSummary,
+  MobileCanvasThemePayload,
+  MobileCanvasThreadBindingSummary,
+  MobileCanvasTocHeading,
+  MobileCanvasToHostMessageInput,
+  MobileHostToCanvasMessage,
+} from "@inkade/core/pure";
 import {
   DOCUMENT_KINDS,
   MOBILE_ACCENT_PRESETS,
@@ -18,19 +30,7 @@ import {
   MOBILE_CANVAS_MODES,
 } from "@inkade/core/pure";
 import { extractToc, stripMarkdownSpeakerNotes } from "@inkade/core/editor-lite";
-import type {
-  DocumentKind,
-  MobileBridgeAuthMismatchReason,
-  MobileCanvasCommentSummary,
-  MobileCanvasMessageSink,
-  MobileCanvasMode,
-  MobileCanvasOutlineNodeSummary,
-  MobileCanvasThemePayload,
-  MobileCanvasThreadBindingSummary,
-  MobileCanvasTocHeading,
-  MobileCanvasToHostMessageInput,
-  MobileHostToCanvasMessage,
-} from "@inkade/core";
+import type { DocumentKind } from "@inkade/core";
 import { applyUiAppearanceToDocument } from "@inkade/ui/appearance";
 
 export const MOBILE_PRELOAD_DOC_ID = "__preload__" as const;

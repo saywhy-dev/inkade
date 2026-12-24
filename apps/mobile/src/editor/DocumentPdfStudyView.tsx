@@ -1,12 +1,14 @@
 import {
   HIGHLIGHT_COLORS,
-  MOBILE_PAPER_MODES,
   type DocumentAsset,
   type HighlightColor,
-  type MobilePdfStudyView,
   type PdfAnnotation,
-  MOBILE_PDF_STUDY_VIEWS,
 } from "@inkade/core";
+import {
+  MOBILE_PAPER_MODES,
+  type MobilePdfStudyView,
+  MOBILE_PDF_STUDY_VIEWS,
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";

@@ -1,4 +1,5 @@
-import { MOBILE_PAPER_MODES, type DocumentKind, type Space, type SpaceId } from "@inkade/core";
+import type { DocumentKind, Space, SpaceId } from "@inkade/core";
+import { MOBILE_PAPER_MODES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";

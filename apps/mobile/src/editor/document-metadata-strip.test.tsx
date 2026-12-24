@@ -1,8 +1,5 @@
-import {
-  asDocumentId,
-  type DocumentId,
-  type MobileCanvasToHostMessage,
-} from "@inkade/core";
+import { asDocumentId, type DocumentId } from "@inkade/core";
+import type { MobileCanvasToHostMessage } from "@inkade/core/pure";
 import { enUS, zhCN } from "@inkade/i18n";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import React, { act } from "react";

@@ -1,4 +1,4 @@
-import type { MobileScrollAnchor } from "@inkade/core";
+import type { MobileScrollAnchor } from "@inkade/core/pure";
 
 const MAX_SNIPPET_LENGTH = 160;
 const MAX_HEADING_LENGTH = 300;

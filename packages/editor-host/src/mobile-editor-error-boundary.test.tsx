@@ -1,9 +1,7 @@
 import "./test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
-  parseMobileCanvasMessage,
-} from "@inkade/core";
+import { MOBILE_BRIDGE_SESSION_TOKEN_PARAM } from "@inkade/core/pure";
+import { parseMobileCanvasMessage } from "@inkade/core/mobile-bridge";
 import React, { act } from "react";
 import {
   createRoot,

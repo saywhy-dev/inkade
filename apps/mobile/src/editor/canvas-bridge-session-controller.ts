@@ -1,13 +1,15 @@
-import {
-  type AdeThreadBinding,
-  type DocumentRecord,
-  type EntityCommentRecord,
-  type MobileCanvasMode,
-  type MobileCanvasThemePayload,
-  type MobileCanvasToHostMessage,
-  type MobileHostToCanvasMessage,
-  type OutlineNode,
+import type {
+  AdeThreadBinding,
+  DocumentRecord,
+  EntityCommentRecord,
+  OutlineNode,
 } from "@inkade/core";
+import type {
+  MobileCanvasMode,
+  MobileCanvasThemePayload,
+  MobileCanvasToHostMessage,
+  MobileHostToCanvasMessage,
+} from "@inkade/core/pure";
 import {
   createCanvasFlushLedger,
   type CanvasFlushLedger,

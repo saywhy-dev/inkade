@@ -1,10 +1,6 @@
 import { detectEditorTrigger, getOutlineBreadcrumbs, MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
-import type {
-  MobileCanvasSelectionState,
-  MobileCanvasTrigger,
-  OutlineNode,
-  OutlineNodeId,
-} from "@inkade/core";
+import type { OutlineNode, OutlineNodeId } from "@inkade/core";
+import type { MobileCanvasSelectionState, MobileCanvasTrigger } from "@inkade/core/pure";
 import { extractTagTrigger, type OutlineHistoryState } from "@inkade/editor/outline";
 
 export function findFocusedOutlineItemEl(container: HTMLElement | null): HTMLElement | null {

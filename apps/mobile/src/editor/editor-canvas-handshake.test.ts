@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MOBILE_BRIDGE_PROTOCOL_VERSION, type MobileHostToCanvasMessage } from "@inkade/core";
+import { MOBILE_BRIDGE_PROTOCOL_VERSION, type MobileHostToCanvasMessage } from "@inkade/core/pure";
 import {
   CANVAS_HANDSHAKE_TIMEOUT_MS,
   createCanvasHandshakeGate,

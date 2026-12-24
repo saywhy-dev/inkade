@@ -1,13 +1,13 @@
+import type { DocumentKind, EditableDocumentKind } from "@inkade/core";
 import type {
-  DocumentKind,
-  EditableDocumentKind,
   MobileCanvasMode,
   MobileCanvasSelectionState,
   MobileCanvasTriggerKind,
   MobileEditorCommand,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 export {
   buildInjectHostMessageScript,

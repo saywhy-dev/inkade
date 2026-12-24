@@ -2,12 +2,11 @@ import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
   AUDIT_PRINCIPAL_KINDS,
-  embedCommandInputSchema,
-  embedShellEventInputSchema,
   InkadeError,
   updateViewerContextInputSchema,
   type InkadeEvent,
 } from "@inkade/core";
+import { embedCommandInputSchema, embedShellEventInputSchema } from "@inkade/core/embed-bridge";
 import {
   GET_VIEWER_CONTEXT_ENDPOINT,
   POST_EMBED_COMMAND_ENDPOINT,

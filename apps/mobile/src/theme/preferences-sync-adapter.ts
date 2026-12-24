@@ -2,14 +2,16 @@ import {
   cloneDefaultUserPreferences,
   isPlainRecord,
   mergeUserPreferences,
-  MOBILE_PAPER_MODES,
-  MOBILE_READER_FONT_SIZES,
-  MOBILE_READER_FONTS,
   parseUserPreferences,
   userPreferencesPatchSchema,
   type UserPreferences,
   type UserPreferencesPatch,
 } from "@inkade/core";
+import {
+  MOBILE_PAPER_MODES,
+  MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
+} from "@inkade/core/pure";
 import {
   mergePreferencesPatches,
   type PreferencesLocalSnapshot,

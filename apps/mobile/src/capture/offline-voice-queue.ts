@@ -7,7 +7,6 @@ import {
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
-  MOBILE_CAPTURE_TARGETS,
   type AUDIO_TRANSCRIBE_TARGETS,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
@@ -16,6 +15,7 @@ import {
   type WhoAmIResponse,
   DOCUMENT_KINDS,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, type InkadeClient } from "@inkade/sdk";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";

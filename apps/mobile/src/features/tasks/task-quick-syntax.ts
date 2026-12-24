@@ -1,5 +1,4 @@
 import {
-  resolveTaskCreateIntent,
   TASK_SCHEDULE_SLOTS,
   type CreateTaskInput,
   type ProjectId,
@@ -13,6 +12,7 @@ import {
   type TaskRecurrenceRule,
   type TaskScheduleSlot,
 } from "@inkade/core";
+import { resolveTaskCreateIntent } from "@inkade/core/schedule-runtime";
 
 /** Reference plus surface context the Mobile composer feeds into the shared core intent resolver. */
 export interface TaskQuickSyntaxPreviewInput {

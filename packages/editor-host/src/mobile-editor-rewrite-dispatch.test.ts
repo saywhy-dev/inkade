@@ -1,12 +1,7 @@
 import "./test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  asDocumentId,
-  asOutlineNodeId,
-  parseMobileHostMessage,
-  type MobileCanvasToHostMessage,
-  type OutlineNode,
-} from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
+import { parseMobileHostMessage, type MobileCanvasToHostMessage } from "@inkade/core/pure";
 import { installEditorHostDomHarness, type EditorHostDomHarness } from "./test-utils/dom-harness.ts";
 import { createMobileFindController } from "./mobile-editor-find.ts";
 import { createDirtySaveGuard, createScrollDirectionTracker } from "./mobile-editor-guards.ts";

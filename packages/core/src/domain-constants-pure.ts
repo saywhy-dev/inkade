@@ -430,3 +430,11 @@ export type AgentPendingRequestKind = (typeof AGENT_PENDING_REQUEST_KINDS.values
 
 export const AGENT_STEERING_MODES = /*#__PURE__*/ defineLiteralSet(["queued", "interrupt"]);
 export type AgentSteeringMode = (typeof AGENT_STEERING_MODES.values)[number];
+
+export const BLOB_EXTRACTION_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
+  "EXTRACTION_TIMEOUT",
+  "EXTRACTION_LIMIT_EXCEEDED",
+  "EXTRACTION_UNSUPPORTED",
+  "EXTRACTION_FAILED",
+]);
+export type BlobExtractionErrorCode = (typeof BLOB_EXTRACTION_ERROR_CODES.values)[number];

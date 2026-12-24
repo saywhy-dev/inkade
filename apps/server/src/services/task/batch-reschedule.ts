@@ -78,6 +78,11 @@ export async function batchUpdateTasksOp(
   const beforeById = new Map(authorizedTasks.map((t) => [t.id, t]));
   const reporterId = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null;
   const { updatedTasks: updated, spawnedTasks } = await deps.kernel.withTx(async () => {
+    const freshBeforeById = new Map<TaskId, TaskRecord>();
+    for (const id of parsed.taskIds) {
+      const fresh = await deps.kernel.work.getTaskById(principal.workspaceId, id);
+      if (fresh) freshBeforeById.set(id, fresh);
+    }
     const rows = await deps.kernel.work.batchUpdateTasks(
       principal.workspaceId,
       parsed,
@@ -86,7 +91,7 @@ export async function batchUpdateTasksOp(
     const reconciledTasks: TaskRecord[] = [];
     const createdChildren: TaskRecord[] = [];
     for (const row of rows) {
-      const before = beforeById.get(row.id);
+      const before = freshBeforeById.get(row.id) ?? beforeById.get(row.id);
       if (!before) {
         reconciledTasks.push(row);
         continue;

@@ -4,6 +4,7 @@ import {
   parseInkadeToHostMessage,
   tryParseOrigin,
 } from "@inkade/core/pure";
+import type { InkadeToHostMessage } from "@inkade/core/pure";
 import type {
   EmbedHostCapability,
   EmbedHostTheme,
@@ -18,8 +19,7 @@ import type {
   InkadeRouteChangedPayload,
   InkadeSaveStateChangedPayload,
   InkadeStatusChangedPayload,
-  InkadeToHostMessage,
-} from "@inkade/core";
+} from "@inkade/core/embed-bridge";
 import { createAbortError, createTimeoutError } from "./errors.ts";
 import { composeSignalWithDeadline, type FetchLike } from "./http-transport.ts";
 import {

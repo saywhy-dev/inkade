@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { computeNextRecurrenceDate, formatUtcIsoDate } from "@inkade/core";
+import { formatUtcIsoDate } from "@inkade/core";
+import { computeNextRecurrenceDate } from "@inkade/core/schedule-runtime";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { SseHub } from "./realtime/sse-hub.ts";

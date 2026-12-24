@@ -39,6 +39,11 @@ import { defineCommand } from "../../application/command-contract.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+import {
+  prepareQuickSyntaxCreateInput,
+  type PreparedQuickSyntaxCreate,
+} from "../../services/task/mutations.ts";
+import { canPrepareTaskCreate } from "../../services/task/types.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
@@ -63,6 +68,69 @@ interface TaskCreateRestInput {
   readonly requestHash?: string | undefined;
 }
 
+function createTaskDelegationCommands(services: InkadeServices) {
+  const { task } = services;
+
+  return {
+    delegate: restWriteCommand<
+      { readonly taskId: Parameters<InkadeServices["task"]["delegateToAgent"]>[1] } & Parameters<
+        InkadeServices["task"]["delegateToAgent"]
+      >[2],
+      Awaited<ReturnType<InkadeServices["task"]["delegateToAgent"]>>
+    >({
+      kind: "task.delegate",
+      auditAction: "delegate_task",
+      mutatesSync: true,
+      write: async (principal, input, execCtx) => {
+        const { taskId, ...delegation } = input;
+        try {
+          return await task.delegateToAgent(principal, taskId, delegation, execCtx);
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
+        }
+      },
+    }),
+
+    releaseDelegate: restWriteCommand<
+      { readonly taskId: Parameters<InkadeServices["task"]["releaseDelegate"]>[1] } & Parameters<
+        InkadeServices["task"]["releaseDelegate"]
+      >[2],
+      Awaited<ReturnType<InkadeServices["task"]["releaseDelegate"]>>
+    >({
+      kind: "task.release_delegate",
+      auditAction: "release_task_delegate",
+      mutatesSync: true,
+      write: async (principal, input, execCtx) => {
+        const { taskId, ...release } = input;
+        try {
+          return await task.releaseDelegate(principal, taskId, release, execCtx);
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
+        }
+      },
+    }),
+
+    cancelDelegate: restWriteCommand<
+      { readonly taskId: Parameters<InkadeServices["task"]["cancelDelegate"]>[1] } & Parameters<
+        InkadeServices["task"]["cancelDelegate"]
+      >[2],
+      Awaited<ReturnType<InkadeServices["task"]["cancelDelegate"]>>
+    >({
+      kind: "task.cancel_delegate",
+      auditAction: "cancel_task_delegate",
+      mutatesSync: true,
+      write: async (principal, input, execCtx) => {
+        const { taskId, ...cancellation } = input;
+        try {
+          return await task.cancelDelegate(principal, taskId, cancellation, execCtx);
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
+        }
+      },
+    }),
+  };
+}
+
 /**
  * Mutating task routes as domain commands. Task rows are sync-tracked, so each write asks the
  * pipeline for one coalesced `sync.poke` instead of the retired path-pattern middleware.
@@ -71,7 +139,7 @@ function createTaskRouteCommands(services: InkadeServices) {
   const { task } = services;
 
   return {
-    create: defineCommand<TaskCreateRestInput, undefined, TaskCreateOutcome>({
+    create: defineCommand<TaskCreateRestInput, PreparedQuickSyntaxCreate, TaskCreateOutcome>({
       kind: "task.create",
       auditAction: "create_task",
       mutatesSync: true,
@@ -97,8 +165,22 @@ function createTaskRouteCommands(services: InkadeServices) {
           },
         };
       },
-      commit: async ({ principal, input, execCtx }) => ({
-        task: await task.createTask(principal, input.input, execCtx),
+      // Resolve quick syntax outside the idempotent write transaction using immutable principal checks only.
+      prepare: async ({ principal, input }) => {
+        if (input.input.parseQuickSyntax === false || !canPrepareTaskCreate(principal)) {
+          return { input: input.input };
+        }
+        return prepareQuickSyntaxCreateInput(input.input);
+      },
+      commit: async ({ principal, prepared, execCtx }) => ({
+        task: await task.createTask(
+          principal,
+          prepared.input,
+          execCtx,
+          prepared.scheduleSpanError !== undefined
+            ? { scheduleSpanError: prepared.scheduleSpanError }
+            : undefined,
+        ),
         replayed: false,
       }),
     }),
@@ -110,7 +192,8 @@ function createTaskRouteCommands(services: InkadeServices) {
       kind: "task.batch_update",
       auditAction: "batch_update_tasks",
       mutatesSync: true,
-      write: (principal, input, execCtx) => task.batchUpdateTasks(principal, input, execCtx),
+      write: (principal, input, execCtx) =>
+        task.batchUpdateTasks(principal, input, execCtx),
     }),
 
     reschedule: restWriteCommand<
@@ -137,7 +220,9 @@ function createTaskRouteCommands(services: InkadeServices) {
       write: async (principal, input, execCtx) => {
         const { taskId, ...patch } = input;
         try {
-          return { task: await task.updateTask(principal, taskId, patch, execCtx) };
+          return {
+            task: await task.updateTask(principal, taskId, patch, execCtx),
+          };
         } catch (err) {
           rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
         }
@@ -223,62 +308,7 @@ function createTaskRouteCommands(services: InkadeServices) {
       },
     }),
 
-    delegate: restWriteCommand<
-      { readonly taskId: Parameters<InkadeServices["task"]["delegateToAgent"]>[1] } & Parameters<
-        InkadeServices["task"]["delegateToAgent"]
-      >[2],
-      Awaited<ReturnType<InkadeServices["task"]["delegateToAgent"]>>
-    >({
-      kind: "task.delegate",
-      auditAction: "delegate_task",
-      mutatesSync: true,
-      write: async (principal, input, execCtx) => {
-        const { taskId, ...delegation } = input;
-        try {
-          return await task.delegateToAgent(principal, taskId, delegation, execCtx);
-        } catch (err) {
-          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
-        }
-      },
-    }),
-
-    releaseDelegate: restWriteCommand<
-      { readonly taskId: Parameters<InkadeServices["task"]["releaseDelegate"]>[1] } & Parameters<
-        InkadeServices["task"]["releaseDelegate"]
-      >[2],
-      Awaited<ReturnType<InkadeServices["task"]["releaseDelegate"]>>
-    >({
-      kind: "task.release_delegate",
-      auditAction: "release_task_delegate",
-      mutatesSync: true,
-      write: async (principal, input, execCtx) => {
-        const { taskId, ...release } = input;
-        try {
-          return await task.releaseDelegate(principal, taskId, release, execCtx);
-        } catch (err) {
-          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
-        }
-      },
-    }),
-
-    cancelDelegate: restWriteCommand<
-      { readonly taskId: Parameters<InkadeServices["task"]["cancelDelegate"]>[1] } & Parameters<
-        InkadeServices["task"]["cancelDelegate"]
-      >[2],
-      Awaited<ReturnType<InkadeServices["task"]["cancelDelegate"]>>
-    >({
-      kind: "task.cancel_delegate",
-      auditAction: "cancel_task_delegate",
-      mutatesSync: true,
-      write: async (principal, input, execCtx) => {
-        const { taskId, ...cancellation } = input;
-        try {
-          return await task.cancelDelegate(principal, taskId, cancellation, execCtx);
-        } catch (err) {
-          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
-        }
-      },
-    }),
+    ...createTaskDelegationCommands(services),
   };
 }
 

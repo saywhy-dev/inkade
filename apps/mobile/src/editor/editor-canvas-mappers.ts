@@ -2,20 +2,22 @@ import {
   COMMENT_ANCHOR_KINDS,
   DOCUMENT_KINDS,
   extractExcerpt,
-  MOBILE_CANVAS_MODES,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type DocumentRecord,
   type DocumentSummary,
   type EntityCommentRecord,
+  type OutlineNode,
+} from "@inkade/core";
+import {
+  MOBILE_CANVAS_MODES,
   type MobileCanvasCommentSummary,
   type MobileCanvasMode,
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThemePayload,
   type MobileCanvasThreadBindingSummary,
   type MobileHostToCanvasMessage,
-  type OutlineNode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { DocumentSyncStatus } from "@inkade/client-runtime";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";

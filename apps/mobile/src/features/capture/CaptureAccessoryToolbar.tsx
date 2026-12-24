@@ -21,7 +21,8 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
-import { MOBILE_CAPTURE_MORPH_MODES, MOBILE_CAPTURE_TARGETS } from "@inkade/core";
+import { MOBILE_CAPTURE_MORPH_MODES } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 
 export type CaptureToolbarCommand =
   | "bold"

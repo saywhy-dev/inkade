@@ -1,4 +1,4 @@
-import type { MobileEditorCommand } from "@inkade/core";
+import type { MobileEditorCommand } from "@inkade/core/pure";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { Keyboard } from "react-native";

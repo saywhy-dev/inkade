@@ -2,10 +2,6 @@ import { isPlainRecord } from "@inkade/core/pure";
 import type {
   BootstrapResponse as CoreBootstrapResponse,
   SetupOwnerRequest,
-  EmbedCommandInput,
-  EmbedShellEventInput,
-  EmbedTicketExchangeResponse,
-  EmbedTicketResponse,
   SessionBootAuthStatus as CoreSessionBootAuthStatus,
   SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
   SessionBootResponse as CoreSessionBootResponse,
@@ -13,6 +9,12 @@ import type {
   SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
   WhoAmIResponse,
 } from "@inkade/core";
+import type {
+  EmbedCommandInput,
+  EmbedShellEventInput,
+  EmbedTicketExchangeResponse,
+  EmbedTicketResponse,
+} from "@inkade/core/embed-bridge";
 import { InkadeApiError } from "../errors.ts";
 import {
   GET_BOOTSTRAP_ENDPOINT,

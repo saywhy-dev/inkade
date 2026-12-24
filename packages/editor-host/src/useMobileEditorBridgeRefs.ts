@@ -1,10 +1,10 @@
+import type { OutlineNode } from "@inkade/core";
 import type {
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTrigger,
   MobileScrollAnchor,
-  OutlineNode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";

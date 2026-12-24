@@ -12,7 +12,6 @@ import {
   isPlainRecord,
   isValidCaptureClient,
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   type AttachmentId,
   type AUDIO_TRANSCRIBE_TARGETS,
   type AudioTranscribeMode,
@@ -21,7 +20,6 @@ import {
   type EntityType,
   type ImportCommitResult,
   type ImportFormat,
-  type MobileCaptureTarget,
   type ObjectBlobRecord,
   type SpaceId,
   type SyncMutationOp,
@@ -29,6 +27,7 @@ import {
   OBJECT_BLOB_ROLES,
   OBJECT_BLOB_SOURCES,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS, type MobileCaptureTarget } from "@inkade/core/pure";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient, type UploadAttachmentResponse } from "@inkade/sdk";
 import type { AtomicReplicaProjection, LocalReplicaStore } from "@inkade/sync-engine";

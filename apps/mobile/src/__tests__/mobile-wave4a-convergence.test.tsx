@@ -9,7 +9,6 @@ import {
   asUserId,
   asWorkflowStateId,
   asWorkspaceId,
-  parseMobileHostMessage,
   type AdeThreadBinding,
   type DocumentRecord,
   type DocumentSummary,
@@ -20,6 +19,7 @@ import {
   type TaskRecord,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import { parseMobileHostMessage } from "@inkade/core/pure";
 import { enUS } from "@inkade/i18n";
 import { toMobileCanvasInitMessage } from "../editor/editor-canvas-mappers.ts";
 import { buildThemePayloadFromMobileTheme } from "../editor/editor-canvas-protocol.ts";

@@ -1,9 +1,5 @@
-import type {
-  DocumentKind,
-  EntityCommentRecord,
-  MobileCanvasMode,
-  MobileCanvasTocHeading,
-} from "@inkade/core";
+import type { DocumentKind, EntityCommentRecord } from "@inkade/core";
+import type { MobileCanvasMode, MobileCanvasTocHeading } from "@inkade/core/pure";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
 import { useEffect } from "react";

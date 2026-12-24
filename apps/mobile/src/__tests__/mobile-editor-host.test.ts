@@ -6,16 +6,18 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
-  mobileCanvasThemePayloadSchema,
-  parseMobileHostMessage,
   type AdeThreadBinding,
   type DocumentRecord,
   type DocumentSummary,
   type EntityCommentRecord,
-  type MobileCanvasSelectionState,
-  type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
+import {
+  parseMobileHostMessage,
+  type MobileCanvasSelectionState,
+  type MobileHostToCanvasMessage,
+} from "@inkade/core/pure";
+import { mobileCanvasThemePayloadSchema } from "@inkade/core/mobile-bridge";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   extractDocumentQuickSummary,

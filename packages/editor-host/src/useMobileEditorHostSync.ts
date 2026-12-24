@@ -1,9 +1,12 @@
-import type { EffectiveTheme } from "@inkade/core/pure";
+import type {
+  EffectiveTheme,
+  MobileCanvasThemePayload,
+  MobileHostToCanvasMessage,
+} from "@inkade/core/pure";
 import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_SURFACE_THEMES,
 } from "@inkade/core/pure";
-import type { MobileCanvasThemePayload, MobileHostToCanvasMessage } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

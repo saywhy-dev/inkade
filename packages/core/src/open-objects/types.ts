@@ -29,11 +29,13 @@ import {
   type CustomEntityType,
 } from "./custom-entity-type-pure.ts";
 import {
+  BLOB_EXTRACTION_ERROR_CODES,
   OBJECT_BLOB_ROLES,
   OBJECT_BLOB_SOURCES,
   OBJECT_CAPABILITIES,
   OBJECT_DEFAULT_LAYOUTS,
   OBJECT_ENGINE_TRAITS,
+  type BlobExtractionErrorCode,
   type ObjectBlobRole,
   type ObjectBlobSource,
   type ObjectCapability,
@@ -402,13 +404,7 @@ export const BLOB_DERIVATIVE_KINDS = /*#__PURE__*/ defineLiteralSet([
 export type BlobDerivativeKind = (typeof BLOB_DERIVATIVE_KINDS.values)[number];
 export const blobDerivativeKindSchema = z.enum(BLOB_DERIVATIVE_KINDS.values);
 
-export const BLOB_EXTRACTION_ERROR_CODES = /*#__PURE__*/ defineLiteralSet([
-  "EXTRACTION_TIMEOUT",
-  "EXTRACTION_LIMIT_EXCEEDED",
-  "EXTRACTION_UNSUPPORTED",
-  "EXTRACTION_FAILED",
-]);
-export type BlobExtractionErrorCode = (typeof BLOB_EXTRACTION_ERROR_CODES.values)[number];
+export { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode };
 export const blobExtractionErrorCodeSchema = z.enum(BLOB_EXTRACTION_ERROR_CODES.values);
 
 /** Local-only, recomputable artifact; never written to `sync_changelog`. */

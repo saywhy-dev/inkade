@@ -1,4 +1,4 @@
-import type { MobileCanvasThemePayload } from "@inkade/core";
+import type { MobileCanvasThemePayload } from "@inkade/core/pure";
 import { enUS, zhCN } from "@inkade/i18n";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { READER_FONT_OPTIONS } from "../features/settings/settings-helpers.ts";

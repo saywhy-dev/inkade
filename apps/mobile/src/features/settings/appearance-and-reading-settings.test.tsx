@@ -1,9 +1,6 @@
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import {
-  cloneDefaultUserPreferences,
-  type MobileAccentPreset,
-  type MobileSurfaceTheme,
-} from "@inkade/core";
+import { cloneDefaultUserPreferences } from "@inkade/core";
+import type { MobileAccentPreset, MobileSurfaceTheme } from "@inkade/core/pure";
 import React, { useState } from "react";
 import { readKvString } from "../../storage/kv.ts";
 import { MOBILE_KV_KEYS } from "../../storage/keys.ts";

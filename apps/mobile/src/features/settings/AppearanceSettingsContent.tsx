@@ -1,4 +1,4 @@
-import type { MobileAccentPreset } from "@inkade/core";
+import type { MobileAccentPreset } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import React from "react";

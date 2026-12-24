@@ -1,10 +1,5 @@
-import {
-  asDocumentId,
-  MOBILE_CANVAS_MODES,
-  MOBILE_PAPER_MODES,
-  MOBILE_PDF_STUDY_VIEWS,
-  type DocumentId,
-} from "@inkade/core";
+import { asDocumentId, type DocumentId } from "@inkade/core";
+import { MOBILE_CANVAS_MODES, MOBILE_PAPER_MODES, MOBILE_PDF_STUDY_VIEWS } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef } from "react";

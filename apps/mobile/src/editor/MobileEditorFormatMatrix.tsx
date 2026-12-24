@@ -1,10 +1,9 @@
+import type { DocumentKind, HighlightColor } from "@inkade/core";
 import type {
-  DocumentKind,
-  HighlightColor,
   MobileCanvasSelectionState,
   MobileCanvasTriggerKind,
   MobileEditorCommand,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";

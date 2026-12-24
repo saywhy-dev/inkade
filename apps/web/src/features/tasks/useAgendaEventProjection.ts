@@ -1,11 +1,11 @@
 import {
   isTaskCompleted,
-  projectVirtualRecurrences,
   type AgendaColorMode,
   type CalendarEventInstance,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import { projectVirtualRecurrences } from "@inkade/core/schedule-runtime";
 import { useInkadeCalendarSubscriptions } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import {

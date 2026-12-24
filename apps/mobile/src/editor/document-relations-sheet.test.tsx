@@ -1,4 +1,5 @@
-import { asDocumentId, type MobileCanvasTocHeading } from "@inkade/core";
+import { asDocumentId } from "@inkade/core";
+import type { MobileCanvasTocHeading } from "@inkade/core/pure";
 import { enUS } from "@inkade/i18n";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import React, { act } from "react";

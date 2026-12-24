@@ -48,6 +48,10 @@ import {
 } from "./errors.ts";
 import { createMcpToolHandlers } from "./handlers.ts";
 import {
+  createManageTaskSplitHandler,
+  type PreparedMcpManageTask,
+} from "./handlers/work-items.ts";
+import {
   createPollWakeEventsSplitHandler,
   type PreparedMcpPollWakeEvents,
 } from "./handlers/ade-wake.ts";
@@ -147,6 +151,7 @@ export function createInkadeMcpServer(
   const upsertDocumentSplit = createUpsertDocumentSplitHandler(toolDeps);
   const patchSectionSplit = createPatchDocumentSectionSplitHandler(toolDeps);
   const pollWakeSplit = createPollWakeEventsSplitHandler(toolDeps);
+  const manageTaskSplit = createManageTaskSplitHandler(toolDeps);
   const piggybackWakeCommand = createPiggybackWakeCommand(services.wake);
 
   const sseTargetDeps = {
@@ -221,6 +226,21 @@ export function createInkadeMcpServer(
               prepared as PreparedMcpPollWakeEvents,
               effectiveCtx,
               signal,
+            ),
+        };
+      case "manage_task":
+        return {
+          prepare: (input) =>
+            manageTaskSplit.prepare(
+              principal,
+              input as InkadeToolStrictArgsMap["manage_task"],
+            ),
+          commit: (input, prepared, effectiveCtx) =>
+            manageTaskSplit.commit(
+              principal,
+              input as InkadeToolStrictArgsMap["manage_task"],
+              prepared as PreparedMcpManageTask,
+              effectiveCtx,
             ),
         };
       default:

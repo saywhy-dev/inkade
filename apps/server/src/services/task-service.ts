@@ -51,6 +51,7 @@ import {
   createTaskOp,
   reorderTaskOp,
   updateTaskOp,
+  type CreateTaskOpOptions,
   type CreateTaskServiceInput,
 } from "./task/mutations.ts";
 import {
@@ -135,8 +136,9 @@ export class TaskService {
     principal: Principal,
     input: CreateTaskServiceInput,
     ctx?: ExecutionContext,
+    options?: CreateTaskOpOptions,
   ): Promise<TaskRecord> {
-    return createTaskOp(this.deps, principal, input, ctx);
+    return createTaskOp(this.deps, principal, input, ctx, options);
   }
 
   updateTask(

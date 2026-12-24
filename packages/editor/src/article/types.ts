@@ -1,4 +1,11 @@
-import type { DocumentAutosaveStatus, EditableDocumentKind, EffectiveTheme } from "@inkade/core/pure";
+import type {
+  DocumentAutosaveStatus,
+  EditableDocumentKind,
+  EffectiveTheme,
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  MobileEditorCommand,
+} from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
@@ -10,9 +17,6 @@ import type {
   EntityCommentId,
   EntityCommentRecord,
   HighlightColor,
-  MobileCanvasSelectionState,
-  MobileCanvasTrigger,
-  MobileEditorCommand,
   PersonalPromptTemplate,
   ReaderFontFamilyPref,
   ReaderMeasurePref,

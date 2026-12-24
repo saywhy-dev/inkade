@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-  analyzeTaskTiming,
   computeNextRecurrenceDate,
   isValidTaskRecurrenceRule,
   parseQuickTaskSyntax,
-} from "./tasks.ts";
+} from "./schedule-runtime.ts";
+import { analyzeTaskTiming } from "./task-timing-pure.ts";
 
 describe("Phase 41 NLP tasks, RRULE recurrence, and Schedule × Deadline", () => {
   test("parses Chinese and English dates, time ranges, and due dates via chrono-node", () => {

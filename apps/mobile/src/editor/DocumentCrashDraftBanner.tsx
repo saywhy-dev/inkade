@@ -1,4 +1,4 @@
-import { MOBILE_PAPER_MODES } from "@inkade/core";
+import { MOBILE_PAPER_MODES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";
 import React, { useMemo, useState } from "react";

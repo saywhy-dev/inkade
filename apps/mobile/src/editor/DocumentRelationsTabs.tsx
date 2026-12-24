@@ -6,9 +6,9 @@ import {
   type EntityCommentId,
   type EntityCommentRecord,
   type EntityLinkRecord,
-  type MobileCanvasTocHeading,
   type RelatedDocumentHit,
 } from "@inkade/core";
+import type { MobileCanvasTocHeading } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";

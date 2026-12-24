@@ -1,4 +1,5 @@
-import { escapeHtml, INKADE_EMBED_PROTOCOL } from "@inkade/core";
+import { escapeHtml } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { safeJsonForInlineScript } from "../lib/inline-script.ts";
 import { MCP_APPS_READY_TIMEOUT_MS, type ShowInkadeViewTarget } from "./mcp-apps-urls.ts";
 

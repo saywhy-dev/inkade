@@ -1,37 +1,18 @@
 import { RRuleTemporal } from "rrule-temporal";
 import { Temporal } from "temporal-polyfill";
 
-import type { TaskId } from "./ids.ts";
+import {
+  MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK,
+  normalizeTaskRecurrenceRruleBody,
+  type ProjectVirtualRecurrencesOptions,
+  type VirtualTaskRecurrenceInstance,
+} from "./task-schedule-pure.ts";
 import type { TaskRecord } from "./types/task.ts";
-import { normalizeTaskRecurrenceRruleBody } from "./task-quick-syntax.ts";
-
-/** Hard ceiling per task so an unbounded `RRULE` can never expand without limit. */
-export const MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK = 64;
 
 /** Absolute step guard for the clamped monthly walk (100 years of month steps). */
 const MAX_MONTHLY_STEPS = 1_200;
 
 const ISO_CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * A non-materialized, read-only projection of a recurring task occurrence.
- * `task` is the source `TaskRecord` (never a copy mutation target); the UI renders it with a
- * dashed preview treatment and routes clicks back to `sourceTaskId`.
- */
-export interface VirtualTaskRecurrenceInstance {
-  readonly id: string;
-  readonly kind: "task_recurrence_preview";
-  readonly sourceTaskId: TaskId;
-  readonly task: TaskRecord;
-  readonly occurrenceDate: string;
-  readonly scheduledStartMin: number | null;
-  readonly durationMin: number | null;
-}
-
-export interface ProjectVirtualRecurrencesOptions {
-  /** Per-task cap; defaults to `MAX_VIRTUAL_RECURRENCE_INSTANCES_PER_TASK`. */
-  readonly maxPerTask?: number | undefined;
-}
 
 function parseCalendarDate(raw: unknown): Temporal.PlainDate | null {
   if (typeof raw !== "string") return null;

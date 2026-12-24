@@ -12,12 +12,11 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import {
   DOCUMENT_AUTOSAVE_STATUSES,
   DOCUMENT_KINDS,
-  EMBED_SAVE_STATES,
   ignoreExpectedError,
   type DocumentAutosaveStatus,
-  type EmbedSaveState,
   VIEWER_CONTEXT_VIEW_MODES,
 } from "@inkade/core";
+import { EMBED_SAVE_STATES, type EmbedSaveState } from "@inkade/core/pure";
 
 function resolveReportedSaveState(
   isReadOnly: boolean,

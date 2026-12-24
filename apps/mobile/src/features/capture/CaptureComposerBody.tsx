@@ -31,7 +31,8 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureSelection } from "./capture-helpers.ts";
 import { CaptureTemplateStrip } from "./CaptureTemplateStrip.tsx";
 import type { CaptureTemplateId } from "./capture-templates.ts";
-import { MOBILE_CAPTURE_MORPH_MODES, MOBILE_CAPTURE_TARGETS } from "@inkade/core";
+import { MOBILE_CAPTURE_MORPH_MODES } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 
 export interface CaptureComposerBodyProps {
   readonly form: CaptureFormState;

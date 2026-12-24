@@ -7,7 +7,6 @@ import {
   asTaskId,
   asUserId,
   asWorkspaceId,
-  INKADE_EMBED_PROTOCOL,
   InkadeError,
   resolveScopeForWorkspaceRole,
   type ApiTokenRecord,
@@ -15,6 +14,7 @@ import {
   type TaskRecord,
   type WorkspaceMembershipSummary,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { DEFAULT_SPACE_IDS, type WorkspaceAuthStore } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import type { InkadeAuth } from "./better-auth.ts";

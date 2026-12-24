@@ -1,5 +1,4 @@
 import {
-  computeNextRecurrenceDate,
   TASK_RECURRENCE_MODES,
   type ProjectId,
   type Space,
@@ -8,6 +7,7 @@ import {
   type TaskRecord,
   type UpdateTaskInput,
 } from "@inkade/core";
+import { computeNextRecurrenceDate } from "@inkade/core/schedule-runtime";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useLocalFirstTaskMutations } from "@inkade/client-runtime";

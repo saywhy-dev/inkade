@@ -1,4 +1,4 @@
-import { MOBILE_PAPER_MODES } from "@inkade/core";
+import { MOBILE_PAPER_MODES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatRoundQuoteIcon } from "@solar-icons/react-native/linear/chat-round-quote";
 import { ListIcon } from "@solar-icons/react-native/linear/list";

@@ -2,6 +2,9 @@ import type {
   DocumentId,
   DocumentRecord,
   EntityCommentRecord,
+  OutlineNode,
+} from "@inkade/core";
+import type {
   MobileCanvasBreadcrumbItem,
   MobileCanvasMode,
   MobileCanvasSelectionState,
@@ -9,8 +12,7 @@ import type {
   MobileCanvasToHostMessage,
   MobileCanvasTrigger,
   MobileCanvasTriggerKind,
-  OutlineNode,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useNavigation, useRouter } from "expo-router";
 import type React from "react";
@@ -30,7 +32,8 @@ import {
 } from "./editor-exit-navigation.ts";
 import { dismissEditorKeyboardAndMatrix } from "./editor-canvas-protocol.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 type ReadSelectionChange = Extract<
   MobileCanvasToHostMessage,

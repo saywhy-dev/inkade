@@ -20,14 +20,16 @@ import type {
   DocumentId,
   DocumentRecord,
   EntityCommentRecord,
-  MobileCanvasCommentSummary,
-  MobileCanvasOutlineNodeSummary,
-  MobileCanvasThreadBindingSummary,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
   ParsedMarkdownOutlineEntry,
 } from "@inkade/core";
+import type {
+  MobileCanvasCommentSummary,
+  MobileCanvasOutlineNodeSummary,
+  MobileCanvasThreadBindingSummary,
+} from "@inkade/core/pure";
 import { MOBILE_PRELOAD_DOC_ID, type MobileCanvasDocumentState } from "./bridge-contract.ts";
 
 const CANVAS_SYNTHETIC_EPOCH = "1970-01-01T00:00:00.000Z";

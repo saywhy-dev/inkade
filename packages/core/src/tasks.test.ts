@@ -1,13 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import {
-  analyzeTaskTiming,
-  classifyTaskBucket,
   computeNextRecurrenceDate,
   parseQuickTaskSyntax,
-  resolveEffectiveScheduledDate,
   resolveTaskCreateIntent,
   type QuickTaskSyntaxTokenKind,
-} from "./tasks.ts";
+} from "./schedule-runtime.ts";
+import {
+  analyzeTaskTiming,
+  classifyTaskBucket,
+  resolveEffectiveScheduledDate,
+} from "./task-timing-pure.ts";
 import { asSpaceId } from "./ids.ts";
 import { createTaskInputSchema } from "./types/task.ts";
 

@@ -1,11 +1,10 @@
 import {
   DOCUMENT_KINDS,
   MOBILE_CAPTURE_MORPH_MODES,
-  MOBILE_CAPTURE_TARGETS,
   type DocumentKind,
   type MobileCaptureMorphMode,
-  type MobileCaptureTarget,
 } from "@inkade/core";
+import { MOBILE_CAPTURE_TARGETS, type MobileCaptureTarget } from "@inkade/core/pure";
 import { isStrictHttpUrl } from "./url.ts";
 
 export const CAPTURE_TARGETS = MOBILE_CAPTURE_TARGETS.values;

@@ -1,5 +1,4 @@
 import {
-  parseQuickTaskSyntax,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
   TASK_PRIORITIES,
@@ -7,6 +6,7 @@ import {
   type TaskCreateContextDefaults,
   type TaskCreateIntentFields,
 } from "@inkade/core";
+import { parseQuickTaskSyntax } from "@inkade/core/schedule-runtime";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { ButtonSize, InputSize } from "@inkade/ui";
 import type React from "react";

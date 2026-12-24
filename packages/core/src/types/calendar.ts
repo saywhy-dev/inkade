@@ -13,7 +13,7 @@ import {
   type WorkflowStateId,
 } from "../ids.ts";
 import type { TaskPriority, TaskRecurrenceRule } from "./task.ts";
-import type { TaskScheduleSlot } from "../schedule.ts";
+import type { TaskScheduleSlot } from "../task-schedule-pure.ts";
 
 export interface CalendarSubscription {
   readonly id: CalendarSubId;

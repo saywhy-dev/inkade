@@ -1,4 +1,4 @@
-import { MOBILE_BRIDGE_PROTOCOL_VERSION, type MobileHostToCanvasMessage } from "@inkade/core";
+import { MOBILE_BRIDGE_PROTOCOL_VERSION, type MobileHostToCanvasMessage } from "@inkade/core/pure";
 
 /** A mounted WebView canvas must complete the ready → hello + init handshake within 10s. */
 export const CANVAS_HANDSHAKE_TIMEOUT_MS = 10_000;

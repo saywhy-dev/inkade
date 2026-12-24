@@ -1,9 +1,5 @@
-import type {
-  DocumentId,
-  DocumentRecord,
-  MobileCanvasMode,
-  MobileCanvasToHostMessage,
-} from "@inkade/core";
+import type { DocumentId, DocumentRecord } from "@inkade/core";
+import type { MobileCanvasMode, MobileCanvasToHostMessage } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
@@ -26,7 +22,12 @@ import { useDocumentFindAndMatrix } from "./useDocumentFindAndMatrix.ts";
 import { useDocumentQueriesAndSync } from "./useDocumentQueriesAndSync.ts";
 import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
 import { useDocumentSaveLifecycle } from "./useDocumentSaveLifecycle.ts";
-import { DOCUMENT_KINDS, MOBILE_CANVAS_MODES, MOBILE_CANVAS_TRIGGER_KINDS, MOBILE_PDF_STUDY_VIEWS } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core";
+import {
+  MOBILE_CANVAS_MODES,
+  MOBILE_CANVAS_TRIGGER_KINDS,
+  MOBILE_PDF_STUDY_VIEWS,
+} from "@inkade/core/pure";
 
 export type { ActiveDocumentSheet };
 

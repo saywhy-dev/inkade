@@ -32,10 +32,8 @@ const NESTED_OP_CONTAINERS = ["payload", "patch", "input", "transitionParams"] a
  * Mirrors schema validation so direct in-process `SyncPushService.push()` callers cannot smuggle
  * server-owned trust, attestation, authorship, version, syncSeq, built-in, or timestamp fields.
  */
-export function assertNoProtectedSyncFields(op: unknown): void {
-  if (!isPlainRecord(op)) {
-    throw new InkadeError("VALIDATION_ERROR", "Sync mutation op must be a plain object");
-  }
+function findProtectedSyncFieldViolations(op: unknown): string[] {
+  if (!isPlainRecord(op)) return [];
   const violations: string[] = [...findProtectedServerFields(op)];
   for (const key of NESTED_OP_CONTAINERS) {
     const nested = op[key];
@@ -44,6 +42,18 @@ export function assertNoProtectedSyncFields(op: unknown): void {
       violations.push(`${key}.${field}`);
     }
   }
+  return violations;
+}
+
+export function hasProtectedSyncFields(op: unknown): boolean {
+  return !isPlainRecord(op) || findProtectedSyncFieldViolations(op).length > 0;
+}
+
+export function assertNoProtectedSyncFields(op: unknown): void {
+  if (!isPlainRecord(op)) {
+    throw new InkadeError("VALIDATION_ERROR", "Sync mutation op must be a plain object");
+  }
+  const violations = findProtectedSyncFieldViolations(op);
   if (violations.length > 0) {
     throw new InkadeError(
       "VALIDATION_ERROR",

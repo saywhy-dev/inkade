@@ -8,7 +8,6 @@ import {
   ID_PREFIXES,
   InkadeError,
   markdownToPlainText,
-  parseQuickTaskSyntax,
   resolveTaskScheduleSpan,
   updateTaskInputSchema,
   WORKFLOW_STATE_CATEGORIES,
@@ -82,10 +81,14 @@ function resolveStatusTimingForUpdate(
   return { completedAt: null, canceledAt: null };
 }
 
-function resolveQuickCreateFields(rawInput: CreateTaskInput) {
+async function resolveQuickCreateFields(rawInput: CreateTaskInput) {
   const parsed = createTaskInputSchema.parse(rawInput);
   const refDate = parsed.referenceDate ? new Date(`${parsed.referenceDate}T12:00:00`) : new Date();
-  const quick = parsed.parseQuickSyntax ? parseQuickTaskSyntax(parsed.title, refDate) : null;
+  let quick = null;
+  if (parsed.parseQuickSyntax) {
+    const { parseQuickTaskSyntax } = await import("@inkade/core/schedule-runtime");
+    quick = parseQuickTaskSyntax(parsed.title, refDate);
+  }
   const scheduleSpan = resolveTaskScheduleSpan({
     scheduledDate: rawInput.scheduledDate !== undefined ? (parsed.scheduledDate ?? null) : (quick?.scheduledDate ?? null),
     scheduledEndDate: parsed.scheduledEndDate,
@@ -227,8 +230,8 @@ export class TaskOps {
     return this.ctx.tx.runAtomic(() => allocateTaskSequenceSync(this.ctx, workspaceId, projectId));
   }
 
-  createTask(workspaceId: WorkspaceId, rawInput: CreateTaskInput, options?: CreateTaskRepoOptions): Promise<TaskRecord> {
-    const resolved = resolveQuickCreateFields(rawInput);
+  async createTask(workspaceId: WorkspaceId, rawInput: CreateTaskInput, options?: CreateTaskRepoOptions): Promise<TaskRecord> {
+    const resolved = await resolveQuickCreateFields(rawInput);
     const { parsed, mergedTags } = resolved;
     return this.ctx.tx.runAtomic(() => {
       const projectId = parsed.projectId ?? null;

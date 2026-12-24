@@ -1,14 +1,13 @@
 import "./test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import {
-  asDocumentId,
-  asOutlineNodeId,
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
-  parseMobileCanvasMessage,
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import { parseMobileCanvasMessage } from "@inkade/core/mobile-bridge";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import React, { act } from "react";
 import {

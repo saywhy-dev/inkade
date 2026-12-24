@@ -1,13 +1,12 @@
 import "./test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import React, { act } from "react";
+import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import {
-  asDocumentId,
-  asOutlineNodeId,
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   parseMobileHostMessage,
   type MobileCanvasToHostMessage,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import {
   createRoot,
   installEditorHostDomHarness,

@@ -5,11 +5,13 @@ import {
   asEntityCommentId,
   asSpaceId,
   asWorkspaceId,
-  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   type CommentAnchorKind,
   type EntityCommentRecord,
-  type MobileCanvasToHostMessage,
 } from "@inkade/core";
+import {
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
+  type MobileCanvasToHostMessage,
+} from "@inkade/core/pure";
 import React, { act } from "react";
 import {
   createRoot,

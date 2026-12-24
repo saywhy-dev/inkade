@@ -1,11 +1,12 @@
-import type { DocumentId, MobileCanvasMode } from "@inkade/core";
+import type { DocumentId } from "@inkade/core";
+import type { MobileCanvasMode } from "@inkade/core/pure";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
 import type { EditorCanvasWebViewHandle } from "./editor-canvas-handle.ts";
 import { useFormatMatrixControls } from "./useFormatMatrixControls.ts";
 import { useReadingProgressTracker } from "./useReadingProgressTracker.ts";
-import { MOBILE_CANVAS_MODES } from "@inkade/core";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 interface FindState {
   readonly open: boolean;

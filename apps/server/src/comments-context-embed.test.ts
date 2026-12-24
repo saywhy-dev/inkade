@@ -6,10 +6,10 @@ import {
   asWakeEventId,
   createClientDeterministicId,
   ID_PREFIXES,
-  INKADE_EMBED_PROTOCOL,
   resolveScopeForWorkspaceRole,
   SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {

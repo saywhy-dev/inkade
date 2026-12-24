@@ -3,11 +3,11 @@ import type {
   DocumentAsset,
   DocumentId,
   HighlightColor,
-  MobilePdfStudyView,
   PdfAnnotation,
   PdfDistillPageResult,
   PdfRect,
 } from "@inkade/core";
+import type { MobilePdfStudyView } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
-import { MOBILE_PDF_STUDY_VIEWS } from "@inkade/core";
+import { MOBILE_PDF_STUDY_VIEWS } from "@inkade/core/pure";
 
 const MIN_PDF_ZOOM = 0.75;
 const MAX_PDF_ZOOM = 2.0;

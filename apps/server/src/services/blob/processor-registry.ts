@@ -33,13 +33,12 @@ import {
   isWorkspaceImageOcrConfigured,
   type ImageOcrHook,
 } from "./image-ocr.ts";
-import { BlobProcessorError } from "./processor-errors.ts";
+import { BlobProcessorError, isClosedExtractionCode } from "./processor-errors.ts";
 import {
   createAudioProcessor,
   createImageProcessor,
   createPdfProcessor,
   createTextProcessor,
-  isClosedExtractionCode,
   type BlobDerivativePayload,
   type BlobProcessor,
   type BlobProcessorContext,

@@ -1,9 +1,9 @@
 import {
   formatScheduledStartMin,
-  resolveTaskCreateIntent,
   type ResolvedTaskCreateIntent,
   type TaskCreateContextDefaults,
 } from "@inkade/core";
+import { resolveTaskCreateIntent } from "@inkade/core/schedule-runtime";
 import { formatTaskDurationLabel, type SharedI18nTranslateFn } from "../../shared/formatters.ts";
 
 export interface ResolveTaskComposerIntentInput {

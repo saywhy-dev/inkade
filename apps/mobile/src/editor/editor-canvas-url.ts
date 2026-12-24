@@ -1,7 +1,7 @@
+import type { ParsedOutlineBatchOperation } from "@inkade/core";
 import {
   MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
-  parseMobileCanvasMessage,
   type MobileCanvasSelectionState,
   type MobileCanvasThemePayload,
   type MobileCanvasMode,
@@ -12,8 +12,8 @@ import {
   type MobilePdfStudyView,
   type MobileScrollAnchor,
   type MobileSelectionIntent,
-  type ParsedOutlineBatchOperation,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import { parseMobileCanvasMessage } from "@inkade/core/mobile-bridge";
 import type { MobileTheme } from "../theme/tokens.ts";
 
 export const MOBILE_EDITOR_PRELOAD_DOC_ID = "preload" as const;

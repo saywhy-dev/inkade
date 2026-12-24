@@ -1,5 +1,5 @@
-import type { MobileCanvasMode } from "@inkade/core";
-import { MOBILE_CANVAS_MODES } from "@inkade/core";
+import type { MobileCanvasMode } from "@inkade/core/pure";
+import { MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 
 /** `MobileEditorKeyboardToolbar` keeps a 54dp `minHeight` dock in edit mode. */
 const DOCUMENT_EDIT_TOOLBAR_HEIGHT_PX = 54;

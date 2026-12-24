@@ -29,16 +29,20 @@ import {
   TASK_RECURRENCE_MODES,
   TASK_RECURRENCE_RULES,
   TASK_SCHEDULED_STATES,
-  TASK_SCHEDULE_SLOTS,
   TASK_SOURCE_KINDS,
   type TaskFilterDateBucket,
   type TaskPriority,
   type TaskRecurrenceMode,
   type TaskRecurrencePreset,
-  type TaskScheduleSlot,
   type TaskScheduledState,
   type TaskSourceKind,
 } from "../domain-constants-pure.ts";
+import {
+  TASK_RRULE_STRING_REGEX,
+  TASK_SCHEDULE_SLOTS,
+  type TaskRecurrenceRule,
+  type TaskScheduleSlot,
+} from "../task-schedule-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
 export {
@@ -65,11 +69,7 @@ export const taskRecurrenceModeSchema = z.enum(TASK_RECURRENCE_MODES.values);
 export { TASK_SOURCE_KINDS, type TaskSourceKind };
 export const taskSourceKindSchema = z.enum(TASK_SOURCE_KINDS.values);
 
-export { TASK_RECURRENCE_RULES, type TaskRecurrencePreset };
-export type TaskRecurrenceRule = TaskRecurrencePreset | (string & {});
-
-export const TASK_RRULE_STRING_REGEX =
-  /^(?:RRULE:)?FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;[A-Z0-9_]+=[A-Z0-9_,+-]+)*$/i;
+export { TASK_RECURRENCE_RULES, TASK_RRULE_STRING_REGEX, type TaskRecurrencePreset, type TaskRecurrenceRule };
 
 export const taskRecurrenceRuleSchema = z
   .union([

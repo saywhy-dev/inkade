@@ -1,8 +1,5 @@
-import {
-  HIGHLIGHT_COLORS,
-  type HighlightColor,
-  type MobileCanvasSelectionState,
-} from "@inkade/core";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "@inkade/core";
+import type { MobileCanvasSelectionState } from "@inkade/core/pure";
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";

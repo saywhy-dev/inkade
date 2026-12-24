@@ -5,8 +5,8 @@ import {
   asWorkspaceId,
   sha256Hex,
   type DocumentRecord,
-  type MobileHostToCanvasMessage,
 } from "@inkade/core";
+import type { MobileHostToCanvasMessage } from "@inkade/core/pure";
 import { DraftSafetyController } from "@inkade/sdk";
 import { createActiveEditorRebaseRegistry } from "@inkade/client-runtime";
 import {

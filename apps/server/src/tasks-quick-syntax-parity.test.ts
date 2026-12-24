@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   formatLocalIsoDate,
-  parseQuickTaskSyntax,
-  resolveTaskCreateIntent,
   type TaskRecord,
 } from "@inkade/core";
+import {
+  parseQuickTaskSyntax,
+  resolveTaskCreateIntent,
+} from "@inkade/core/schedule-runtime";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {

@@ -2,15 +2,17 @@ import {
   CANONICAL_ACCENT_PALETTES,
   CANONICAL_PAPER_SEPIA,
   CANONICAL_SURFACE_PALETTES,
-  MOBILE_ACCENT_PRESETS,
-  MOBILE_PAPER_MODES,
   MOBILE_TYPOGRAPHY_SCALE,
   type CanonicalPaperPalette,
+} from "@inkade/core";
+import {
+  MOBILE_ACCENT_PRESETS,
+  MOBILE_PAPER_MODES,
   type MobileAccentPreset,
   type MobilePaperMode,
   type MobileSurfaceTheme,
   type MobileTypesetPreset,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   AccentPalette,
   MobileBorderlessTokens,

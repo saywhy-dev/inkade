@@ -9,39 +9,21 @@ import {
   parseTimeRangeHm,
   shiftLocalCalendarDate,
 } from "./dates.ts";
-import type {
-  ProjectId,
-  ProjectMilestoneId,
-  SpaceId,
-  TaskId,
-  WorkflowStateId,
-} from "./ids.ts";
-import { slotForScheduledStartMin, type TaskScheduleSlot } from "./schedule.ts";
+import type { TaskPriority, TaskRecurrencePreset } from "./domain-constants-pure.ts";
 import {
-  RRULE_STRING_REGEX,
-  type TaskPriority,
-  type TaskRecurrencePreset,
+  normalizeTaskRecurrenceRruleBody,
+  slotForScheduledStartMin,
+  type ParsedQuickTaskSyntax,
+  type ParseQuickTaskSyntaxOptions,
+  type QuickTaskSyntaxToken,
+  type QuickTaskSyntaxTokenKind,
+  type ResolvedTaskCreateIntent,
+  type ResolveTaskCreateIntentInput,
+  type TaskCreateContextDefaults,
+  type TaskCreateIntentFields,
   type TaskRecurrenceRule,
-} from "./task-schemas.ts";
-
-export function normalizeTaskRecurrenceRruleBody(rule: string): string | null {
-  const trimmed = rule.trim();
-  if (!trimmed) return null;
-  switch (trimmed.toLowerCase()) {
-    case "daily":
-      return "FREQ=DAILY";
-    case "weekdays":
-      return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
-    case "weekly":
-      return "FREQ=WEEKLY";
-    case "monthly":
-      return "FREQ=MONTHLY";
-    default: {
-      if (!RRULE_STRING_REGEX.test(trimmed)) return null;
-      return trimmed.replace(/^RRULE:/i, "").toUpperCase();
-    }
-  }
-}
+  type TaskScheduleSlot,
+} from "./task-schedule-pure.ts";
 
 export function isValidTaskRecurrenceRule(value: string): boolean {
   const body = normalizeTaskRecurrenceRruleBody(value);
@@ -56,107 +38,6 @@ export function isValidTaskRecurrenceRule(value: string): boolean {
     // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
-}
-
-export type QuickTaskSyntaxTokenKind =
-  | "priority"
-  | "tag"
-  | "scheduledDate"
-  | "scheduledSlot"
-  | "scheduledStartMin"
-  | "durationMin"
-  | "dueDate"
-  | "dueTimeMin"
-  | "recurrenceRule";
-
-/**
- * One recognized quick-syntax phrase with its source character span and resolved value.
- * `id` is stable for the same phrase position (`kind:start:end`) so composers can dismiss it.
- */
-export interface QuickTaskSyntaxToken {
-  readonly id: string;
-  readonly kind: QuickTaskSyntaxTokenKind;
-  readonly raw: string;
-  readonly start: number;
-  readonly end: number;
-  readonly value: string | number | null;
-}
-
-export interface ParseQuickTaskSyntaxOptions {
-  /** Reference day used to resolve relative phrases such as `明天` / `tomorrow`. */
-  readonly referenceDate?: Date;
-  /** Token IDs the caller dismissed; their phrases stay verbatim inside `title`. */
-  readonly dismissedTokenIds?: readonly string[];
-}
-
-export interface ParsedQuickTaskSyntax {
-  readonly title: string;
-  readonly priority?: TaskPriority | undefined;
-  /** `null` when explicitly targeted at Anytime; `undefined` when unspecified in text. */
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledStartMin?: number | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | undefined;
-  readonly durationMin?: number | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly dueTimeMin?: number | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly tokens: readonly QuickTaskSyntaxToken[];
-  readonly activeTokens: readonly QuickTaskSyntaxToken[];
-  readonly dismissedTokens: readonly QuickTaskSyntaxToken[];
-}
-
-/** Creation-time defaults supplied by the surrounding surface (Daily date, Project, Board column, Agenda slot). */
-export interface TaskCreateContextDefaults {
-  readonly spaceId?: SpaceId;
-  readonly projectId?: ProjectId | null;
-  readonly milestoneId?: ProjectMilestoneId | null;
-  readonly workflowStateId?: WorkflowStateId | null;
-  readonly parentTaskId?: TaskId | null;
-  readonly scheduledDate?: string | null;
-  readonly scheduledSlot?: TaskScheduleSlot | null;
-  readonly scheduledStartMin?: number | null;
-  readonly durationMin?: number | null;
-  readonly dueDate?: string | null;
-  readonly dueTimeMin?: number | null;
-  readonly priority?: TaskPriority;
-  readonly recurrenceRule?: TaskRecurrenceRule | null;
-  readonly tags?: readonly string[];
-}
-
-/** Fully resolved task fields produced by `resolveTaskCreateIntent`. */
-export interface TaskCreateIntentFields {
-  readonly spaceId?: SpaceId;
-  readonly projectId?: ProjectId | null;
-  readonly milestoneId?: ProjectMilestoneId | null;
-  readonly workflowStateId?: WorkflowStateId | null;
-  readonly parentTaskId?: TaskId | null;
-  readonly scheduledDate: string | null;
-  readonly scheduledSlot: TaskScheduleSlot | null;
-  readonly scheduledStartMin: number | null;
-  readonly durationMin: number | null;
-  readonly dueDate: string | null;
-  readonly dueTimeMin: number | null;
-  readonly priority: TaskPriority;
-  readonly recurrenceRule: TaskRecurrenceRule | null;
-  readonly tags: readonly string[];
-}
-
-export interface ResolveTaskCreateIntentInput {
-  readonly rawText: string;
-  /** Caller-local today (`YYYY-MM-DD`) used to resolve relative dates. */
-  readonly referenceDate: string;
-  readonly contextDefaults?: Partial<TaskCreateContextDefaults>;
-  readonly explicitOverrides?: Partial<TaskCreateContextDefaults>;
-  readonly dismissedTokenIds?: readonly string[];
-}
-
-export interface ResolvedTaskCreateIntent {
-  readonly title: string;
-  readonly fields: TaskCreateIntentFields;
-  readonly tokens: readonly QuickTaskSyntaxToken[];
-  readonly activeTokens: readonly QuickTaskSyntaxToken[];
-  readonly dismissedTokens: readonly QuickTaskSyntaxToken[];
 }
 
 interface QuickTaskFieldPatch {

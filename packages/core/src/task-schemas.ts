@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { TaskId } from "./ids.ts";
+import { TASK_RRULE_STRING_REGEX } from "./task-schedule-pure.ts";
 import {
   TASK_FILTER_DATE_BUCKETS,
   TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
-  TASK_RRULE_STRING_REGEX,
   taskFilterDateBucketSchema,
   taskPrioritySchema,
   taskRecurrenceRuleSchema,

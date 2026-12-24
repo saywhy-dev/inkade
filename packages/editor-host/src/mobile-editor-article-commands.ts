@@ -3,7 +3,7 @@ import type {
   MobileCanvasSelectionState,
   MobileCanvasTrigger,
   MobileEditorCommand,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import {
   createEmptyArticleSelectionState,
   type ArticleEditorHandle,

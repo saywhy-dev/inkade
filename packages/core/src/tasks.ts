@@ -1,20 +1,10 @@
 import { RRuleTemporal } from "rrule-temporal";
 import { Temporal } from "temporal-polyfill";
 import { parseIsoCalendarDate } from "./dates.ts";
-import { TASK_SCHEDULE_SLOTS, type TaskScheduleSlot } from "./schedule.ts";
-import type { TaskRecurrenceRule } from "./task-schemas.ts";
-import { normalizeTaskRecurrenceRruleBody } from "./task-quick-syntax.ts";
-
-export * from "./task-schedule-span.ts";
-export * from "./task-quick-syntax.ts";
-export * from "./task-recurrence-preview.ts";
-export {
-  analyzeTaskTiming,
-  classifyTaskBucket,
-  isTaskCompleted,
-  resolveEffectiveScheduledDate,
-  type TaskTimingInput,
-} from "./task-timing-pure.ts";
+import {
+  normalizeTaskRecurrenceRruleBody,
+  type TaskRecurrenceRule,
+} from "./task-schedule-pure.ts";
 
 /**
  * Computes the next scheduled ISO date (`YYYY-MM-DD`) when a recurring task is completed.
@@ -50,6 +40,3 @@ export function computeNextRecurrenceDate(
   }
   return basePlain.add({ days: 1 }).toString();
 }
-
-export const TASK_SLOT_SET = new Set<string>(TASK_SCHEDULE_SLOTS.values);
-export type { TaskScheduleSlot };

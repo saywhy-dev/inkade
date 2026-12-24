@@ -8,13 +8,13 @@ import {
   asUserId,
   createId,
   ID_PREFIXES,
-  INKADE_EMBED_PROTOCOL,
   sha256Hex,
   todayLocalDateString,
   SYNC_WIRE_PROTOCOL_VERSION,
   type ApiTokenId,
   type TokenScope,
 } from "@inkade/core";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core/pure";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import type { Principal } from "./types.ts";

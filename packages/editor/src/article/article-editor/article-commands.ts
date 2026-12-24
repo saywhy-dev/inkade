@@ -1,5 +1,5 @@
 import { normalizeCalloutKind } from "@inkade/core/pure";
-import type { MobileEditorCommand } from "@inkade/core";
+import type { MobileEditorCommand } from "@inkade/core/pure";
 import type { Editor } from "@tiptap/react";
 import type {
   ArticleTriggerInsertInput,
