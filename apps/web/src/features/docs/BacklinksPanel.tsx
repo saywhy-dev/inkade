@@ -345,7 +345,7 @@ function BacklinkGroupCard({
                 </div>
                 {targetDocId ? (
                   <span
-                    className="pointer-events-none absolute right-0 top-1/2 inline-flex -translate-y-1/2 items-center rounded-sm bg-gradient-to-l from-muted via-muted/95 to-transparent pl-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                    className="hidden shrink-0 items-center group-hover:inline-flex group-focus-visible:inline-flex [@media(hover:none)]:inline-flex"
                     data-slot="backlink-arrow-overlay"
                   >
                     <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />

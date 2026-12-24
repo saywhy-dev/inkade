@@ -72,7 +72,7 @@
   --inkade-surface-muted-foreground: #635f56;
   --inkade-surface-card: #f7f5f0;
   --inkade-surface-popover: #ffffff;
-  --inkade-surface-surface-active: #e5e1d8;
+  --inkade-surface-surface-active: #eeebe3;
   --inkade-surface-secondary: #f0eee8;
   --inkade-surface-muted: #eeece5;
   --inkade-surface-accent: #eae7df;
@@ -116,7 +116,7 @@
   --inkade-surface-muted-foreground: var(--paper-sepia-muted);
   --inkade-surface-card: #fdfaf3;
   --inkade-surface-popover: #fefcf7;
-  --inkade-surface-surface-active: #e6dac4;
+  --inkade-surface-surface-active: #eee5d3;
   --inkade-surface-secondary: #f2ead9;
   --inkade-surface-muted: #efe7d6;
   --inkade-surface-accent: #ece2ce;

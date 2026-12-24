@@ -70,7 +70,7 @@ export const CANONICAL_SURFACE_PALETTES: Readonly<Record<SurfaceTheme, Canonical
     popover: "#ffffff",
     foreground: "#1c1b18",
     mutedForeground: "#635f56",
-    surfaceActive: "#e5e1d8",
+    surfaceActive: "#eeebe3",
     accent: "#eae7df",
     secondary: "#f0eee8",
     muted: "#eeece5",

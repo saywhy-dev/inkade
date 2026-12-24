@@ -138,7 +138,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     expect(peekBtn?.className).not.toContain("pointer-events-auto");
     expect(peekOverlay?.className).not.toContain("shrink-0");
     expect(peekOverlay?.className).toContain("absolute");
-    expect(peekOverlay?.className).toContain("bg-gradient-to-l");
+    expect(peekOverlay?.className).not.toContain("bg-gradient-to-l");
     expect(peekOverlay?.className).toContain("pointer-events-none");
     expect(peekOverlay?.className).toContain("opacity-0");
     expect(peekOverlay?.className).toContain("group-hover/row:opacity-100");

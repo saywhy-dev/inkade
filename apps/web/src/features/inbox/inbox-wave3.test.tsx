@@ -724,7 +724,7 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
       );
       expect(moreTrigger).not.toBeNull();
       expect(moreTrigger?.parentElement?.className).toContain("absolute");
-      expect(moreTrigger?.parentElement?.className).toContain("bg-gradient-to-l");
+      expect(moreTrigger?.parentElement?.className).not.toContain("bg-gradient-to-l");
       expect(moreTrigger?.parentElement?.className).toContain("pointer-events-none");
       expect(moreTrigger?.parentElement?.className).toContain("opacity-0");
       expect(moreTrigger?.parentElement?.className).toContain("group-hover/row:opacity-100");

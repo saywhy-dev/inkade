@@ -65,7 +65,10 @@ export function InlineTagEditorCell({
             />
           </div>
           {!isReadOnly && (
-            <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center rounded-sm bg-gradient-to-l from-muted via-muted/95 to-transparent pl-3 opacity-0 transition-opacity group-hover/tagbtn:opacity-100 group-focus-visible/tagbtn:opacity-100 [@media(hover:none)]:opacity-100">
+            <span
+              className="ml-1 hidden shrink-0 items-center group-hover/tagbtn:inline-flex group-focus-visible/tagbtn:inline-flex [@media(hover:none)]:inline-flex"
+              data-slot="tag-cell-add-hint"
+            >
               <PlusIcon className="size-3 text-muted-foreground" />
             </span>
           )}

@@ -119,7 +119,7 @@ function LibraryGridCardHeader({
       {doc.pinned ? (
         <span
           aria-hidden="true"
-          className="inline-flex size-6 shrink-0 items-center justify-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0"
+          className="inline-flex size-6 shrink-0 items-center justify-center transition-none group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:hidden"
           data-testid={`library-grid-card-pinned-indicator-${doc.id}`}
         >
           <PinIcon className="size-3.5 text-amber-500 dark:text-warning" />
@@ -127,7 +127,7 @@ function LibraryGridCardHeader({
       ) : null}
 
       <div
-        className="pointer-events-none absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md bg-gradient-to-l from-card via-card/95 to-transparent pl-6 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+        className="pointer-events-none absolute right-0 top-0 z-10 flex items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-0.5 opacity-0 shadow-[var(--elevation-control)] transition-opacity duration-[var(--duration-quick)] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:border-transparent [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none"
         data-testid={`library-grid-card-actions-${doc.id}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -292,7 +292,7 @@ export function LibraryGridCard({
     <EntityContextMenu items={contextMenuItems}>
     <Card
       className={cn(
-        "group cursor-pointer p-0 bg-card transition-colors duration-[var(--duration-quick)] hover:border-foreground/25 hover:bg-accent/25 focus-visible:outline-2 focus-visible:outline-ring",
+        "group cursor-pointer p-0 bg-card transition-colors duration-[var(--duration-quick)] hover:border-foreground/25 hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring",
         GRID_CARD_TONE_CLASSES[gridCardTone],
       )}
       data-doc-id={doc.id}

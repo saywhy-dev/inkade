@@ -134,7 +134,8 @@ describe("W2-14 PowerTable refinements", () => {
     const trigger = dom.container.querySelector<HTMLButtonElement>(
       '[data-testid="library-inline-tags-doc_tag_cell"]',
     );
-    expect(trigger?.querySelector("span.bg-gradient-to-l")?.className).toContain("opacity-0");
+    expect(trigger?.querySelector('[data-slot="tag-cell-add-hint"]')?.className).toContain("hidden");
+    expect(trigger?.querySelector(".bg-gradient-to-l")).toBeNull();
     act(() => {
       trigger?.click();
     });

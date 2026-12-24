@@ -174,10 +174,11 @@ describe("workspace sidebar sections", () => {
       const deleteSavedView = harness.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Delete saved view Sidebar View"]',
       );
-      expect(deleteSavedView?.parentElement?.className).toContain("absolute");
-      expect(deleteSavedView?.parentElement?.className).toContain("bg-gradient-to-l");
-      expect(deleteSavedView?.parentElement?.className).toContain("opacity-0");
-      expect(deleteSavedView?.parentElement?.className).toContain("group-hover:opacity-100");
+      expect(deleteSavedView?.parentElement?.className).toContain("shrink-0");
+      expect(deleteSavedView?.parentElement?.className).not.toContain("absolute");
+      expect(deleteSavedView?.parentElement?.className).not.toContain("bg-gradient-to-l");
+      expect(deleteSavedView?.parentElement?.className).toContain("hidden");
+      expect(deleteSavedView?.parentElement?.className).toContain("group-hover:flex");
       click(
         [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find(
           (button) => button.textContent?.trim() === "Sidebar View",
@@ -331,9 +332,9 @@ describe("workspace sidebar sections", () => {
       const shortcut = Array.from(harness.container.querySelectorAll<HTMLElement>("kbd")).find(
         (el) => el.textContent?.includes("G D"),
       );
-      expect(shortcut?.className).toContain("absolute");
-      expect(shortcut?.className).toContain("opacity-0");
-      expect(shortcut?.className).toContain("group-hover/nav:opacity-100");
+      expect(shortcut?.className).not.toContain("absolute");
+      expect(shortcut?.className).toContain("hidden");
+      expect(shortcut?.className).toContain("lg:group-hover/nav:inline-flex");
       expect(harness.container.querySelector('[data-testid="permission-labels"]')?.textContent).toContain(
         "Read",
       );

@@ -78,7 +78,8 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
       '[data-testid="library-grid-card-actions-doc_grid_overlay"]',
     );
     expect(actions?.className).toContain("absolute");
-    expect(actions?.className).toContain("bg-gradient-to-l");
+    expect(actions?.className).toContain("bg-popover");
+    expect(actions?.className).not.toContain("bg-gradient-to-l");
     expect(actions?.className).not.toContain("shrink-0");
     expect(actions?.className).toContain("pointer-events-none");
     expect(actions?.className).toContain("opacity-0");
@@ -86,6 +87,7 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     expect(actions?.className).toContain("group-hover:opacity-100");
     expect(actions?.className).toContain("group-focus-within:opacity-100");
     expect(actions?.className).toContain("[@media(hover:none)]:opacity-100");
+    expect(actions?.className).toContain("[@media(hover:none)]:static");
     const peek = dom.container.querySelector<HTMLButtonElement>(
       '[data-testid="library-grid-card-peek-doc_grid_overlay"]',
     );

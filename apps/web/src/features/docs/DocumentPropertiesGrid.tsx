@@ -163,7 +163,7 @@ function CustomPropertyRowValue({
       {!isReadOnly ? (
         <Button
           aria-label={t("document.removePropertyAria", { key: propKey })}
-          className="absolute right-0 top-1/2 z-10 size-5 -translate-y-1/2 bg-gradient-to-l from-background via-background/95 to-transparent opacity-100 transition-opacity duration-[var(--duration-quick)] hover:text-destructive-text focus-visible:pointer-events-auto focus-visible:opacity-100 md:pointer-events-none md:opacity-0 md:group-hover/prop:pointer-events-auto md:group-hover/prop:opacity-100 md:group-focus-within/prop:pointer-events-auto md:group-focus-within/prop:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+          className="inline-flex size-5 shrink-0 hover:text-destructive-text focus-visible:inline-flex md:hidden md:group-hover/prop:inline-flex md:group-focus-within/prop:inline-flex [@media(hover:none)]:inline-flex"
           onClick={() => {
             cancelledRef.current = true;
             setEditingKey(null);

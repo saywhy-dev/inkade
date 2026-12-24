@@ -56,12 +56,7 @@ export function SidebarNavLink({
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         {shortcut ? (
-          <Kbd
-            className={cn(
-              "pointer-events-none absolute top-1/2 hidden -translate-y-1/2 rounded bg-gradient-to-l from-sidebar-accent via-sidebar-accent/95 to-transparent px-1 pl-3 text-[11px] text-muted-foreground/70 opacity-0 shadow-none ring-0 transition-opacity duration-[var(--duration-quick)] group-hover/nav:opacity-100 group-hover/nav:delay-200 group-focus-visible/nav:opacity-100 lg:inline-flex",
-              badge || badgeDot ? "right-9" : "right-2",
-            )}
-          >
+          <Kbd className="pointer-events-none hidden rounded bg-transparent px-1 text-[11px] text-muted-foreground/70 shadow-none ring-0 lg:group-hover/nav:inline-flex lg:group-focus-visible/nav:inline-flex">
             {shortcut}
           </Kbd>
         ) : null}

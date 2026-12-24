@@ -357,7 +357,7 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
           </button>
           {contextMenuItems.length > 0 ? (
             <span
-              className="pointer-events-none absolute right-0 top-0 z-10 flex items-center rounded-r-md bg-gradient-to-l from-background via-background/95 to-transparent pl-5 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:bg-none [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100"
+              className="pointer-events-none absolute right-0 top-0 z-10 flex items-center opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:opacity-100"
               onClick={(event) => event.stopPropagation()}
             >
               <EntityMoreActionsMenu
