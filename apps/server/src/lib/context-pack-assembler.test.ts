@@ -4,9 +4,10 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
-  computeUtf8ByteLength,
   configureTokenCountingMode,
   countBpeTokens,
+  countTokensForMode,
+  estimateTokensPractical,
   getTokenCountingMode,
   resetTokenCountingForTests,
   truncateToTokenBudget,
@@ -153,8 +154,8 @@ describe("apps/server context-pack-assembler", () => {
     const sampleText = "one two three four five six seven eight";
     expect(getTokenCountingMode()).toBe("estimate");
     const truncated = truncateToTokenBudget(sampleText, 4);
-    expect(truncated).toBe("one");
-    expect(computeUtf8ByteLength(truncated)).toBeLessThanOrEqual(4);
+    expect(truncated.startsWith("one two three")).toBe(true);
+    expect(estimateTokensPractical(truncated)).toBeLessThanOrEqual(4);
     expect(countBpeTokens(truncated)).toBeLessThanOrEqual(4);
     expect(truncateToTokenBudget(sampleText, 0)).toBe("");
 
@@ -189,6 +190,72 @@ describe("apps/server context-pack-assembler", () => {
     expect(rendered.totalTokens).toBeLessThanOrEqual(120);
     expect(rendered.truncated).toBe(true);
     expect(rendered.items.length).toBeLessThanOrEqual(1);
+  });
+
+  test("restores en/zh capacity >=75% real BPE at 120 tokens and keeps items/total/budget three-account consistent", () => {
+    const enBody = "Inkade is a local-first knowledge kernel designed for calm engineering teams and autonomous coding agents. It combines Markdown articles, structured outlines, task tracking, and full-text search inside a single SQLite database with strict server-side scope enforcement. ".repeat(4);
+    const zhBody = "知识库需要把离线同步、权限边界、增量分块与全文检索统一在一个稳定的内核里，避免在前端、服务端和移动端重复实现不同版本的过滤逻辑与数据校验规则。".repeat(6);
+
+    for (const [label, body] of [["en", enBody], ["zh", zhBody]] as const) {
+      resetTokenCountingForTests();
+      const doc = makeDoc({ id: asDocumentId(`doc_${label}_cap`), title: `Capacity ${label}` });
+      const pack = makePack(`pack_${label}_cap`, `cap-${label}`, `Capacity ${label}`, "", 120);
+      const rendered = assembleContextPack({ pack, candidates: [docCandidate(doc, body)] });
+      expect(rendered.truncated).toBe(true);
+      expect(rendered.totalTokens).toBeLessThanOrEqual(120);
+      // Not the old absurd 1/3 budget usage: estimate ruler fills near the 120 budget.
+      expect(rendered.totalTokens).toBeGreaterThanOrEqual(Math.ceil(120 * 0.75));
+      const sumItemTokens = rendered.items.reduce((sum, item) => sum + item.tokens, 0);
+      expect(sumItemTokens).toBeLessThanOrEqual(rendered.totalTokens);
+      expect(rendered.totalTokens).toBe(countBpeTokens(rendered.renderedMarkdown));
+      const actual = countTokensForMode(rendered.renderedMarkdown, "bpe");
+      expect(actual).toBeGreaterThanOrEqual(Math.ceil(120 * 0.75));
+      expect(actual).toBeLessThanOrEqual(Math.ceil(120 * 1.15));
+    }
+
+    const docs = Array.from({ length: 4 }, (_, i) =>
+      makeDoc({
+        id: asDocumentId(`doc_three_${i}`),
+        title: `Three Account ${i}`,
+        updatedAt: `2026-11-2${i}T10:00:00.000Z`,
+      }),
+    );
+    const bodies = Array.from({ length: 4 }, (_, i) =>
+      `Paragraph ${i}: deterministic packing keeps item tokens, total tokens, and budget tokens aligned across every context pack. `.repeat(12),
+    );
+    const pack = makePack("pack_three", "three-account", "Three Account", "", 360);
+    const rendered = assembleContextPack({
+      pack,
+      candidates: docs.map((doc, i) => docCandidate(doc, bodies[i] ?? "")),
+    });
+    const sumItems = rendered.items.reduce((sum, item) => sum + item.tokens, 0);
+    expect(rendered.items.length).toBeGreaterThan(0);
+    expect(rendered.items.every((item) => item.tokens > 0)).toBe(true);
+    expect(sumItems).toBeLessThanOrEqual(rendered.totalTokens);
+    expect(rendered.totalTokens).toBeLessThanOrEqual(rendered.budgetTokens);
+    expect(rendered.totalTokens).toBe(countBpeTokens(rendered.renderedMarkdown));
+    const includedBreakdown = rendered.breakdown.filter(
+      (b) => b.status === "included" || b.status === "summary_only" || b.status === "truncated",
+    );
+    expect(includedBreakdown.reduce((sum, b) => sum + b.tokens, 0)).toBeLessThanOrEqual(
+      rendered.totalTokens,
+    );
+
+    // Same three-account contract under explicit exact BPE mode.
+    try {
+      resetTokenCountingForTests();
+      configureTokenCountingMode("bpe");
+      const bpeRendered = assembleContextPack({
+        pack: { ...pack, maxTokens: 240 },
+        candidates: docs.map((doc, i) => docCandidate(doc, bodies[i] ?? "")),
+      });
+      const bpeSum = bpeRendered.items.reduce((sum, item) => sum + item.tokens, 0);
+      expect(bpeSum).toBeLessThanOrEqual(bpeRendered.totalTokens);
+      expect(bpeRendered.totalTokens).toBeLessThanOrEqual(bpeRendered.budgetTokens);
+      expect(bpeRendered.totalTokens).toBe(countBpeTokens(bpeRendered.renderedMarkdown));
+    } finally {
+      resetTokenCountingForTests();
+    }
   });
 
   test("assembleContextPack injects Trust tier & [UNTRUSTED] isolation header for non-owner docs without altering body", () => {

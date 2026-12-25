@@ -1,9 +1,4 @@
-import {
-  countBpeTokens,
-  estimateTokenUpperBound,
-  getTokenCountingMode,
-  truncateToTokenBudget,
-} from "./token-counting.ts";
+import { countBpeTokens, truncateToTokenBudget } from "./token-counting.ts";
 import type { DocumentId } from "./ids.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import type { DocumentKind } from "./types/common.ts";
@@ -153,12 +148,6 @@ export function validateGuidanceAttestation(
   return null;
 }
 
-function countHardBudgetTokens(text: string): number {
-  return getTokenCountingMode() === "estimate"
-    ? estimateTokenUpperBound(text)
-    : countBpeTokens(text);
-}
-
 function fitLayerContentToBudget(
   rawMarkdown: string,
   maxTokens: number,
@@ -167,9 +156,9 @@ function fitLayerContentToBudget(
   if (!trimmed) {
     return { contentMarkdown: "", tokens: 0, truncated: false };
   }
-  const fullTokens = countHardBudgetTokens(trimmed);
+  const fullTokens = countBpeTokens(trimmed);
   if (fullTokens <= maxTokens) {
-    return { contentMarkdown: trimmed, tokens: countBpeTokens(trimmed), truncated: false };
+    return { contentMarkdown: trimmed, tokens: fullTokens, truncated: false };
   }
   const sliced = truncateToTokenBudget(trimmed, maxTokens);
   return { contentMarkdown: sliced, tokens: countBpeTokens(sliced), truncated: true };

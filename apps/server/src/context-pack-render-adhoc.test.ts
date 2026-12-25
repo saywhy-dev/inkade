@@ -190,5 +190,6 @@ describe("POST /api/v1/context-packs/render-adhoc", () => {
     expect(rendered.truncated).toBe(true);
     expect(rendered.omittedCount).toBeGreaterThan(0);
     expect(rendered.totalTokens).toBeLessThanOrEqual(120);
+    expect(rendered.totalTokens).toBeGreaterThanOrEqual(90);
   });
 });

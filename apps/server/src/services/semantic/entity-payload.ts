@@ -61,6 +61,9 @@ export function toChunkEntityInput(payload: EntityHydrationPayload): ChunkEntity
 
 export function buildEntityChunkDrafts(payload: EntityHydrationPayload): readonly EntityChunkDraft[] {
   const { target } = payload;
+  // Vector chunking is an approximate windowing step and always uses `estimate`: it keeps
+  // short-lived compute workers tokenizer-free and deterministic even when the server runs
+  // context assembly with `INKADE_TOKEN_COUNTING_MODE=bpe`.
   if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
     return chunkDocumentContent(
       {

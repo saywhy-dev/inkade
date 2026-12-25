@@ -160,6 +160,9 @@ function executeChunkAndEmbed(req: ParseChunkAndEmbedJobRequest): {
   if (input === null) {
     throw new Error("Invalid chunk_and_embed input payload");
   }
+  // Vector chunking in compute parse jobs always uses `estimate` (never `bpe`): keep this
+  // short-lived child process free of the ~40 MB cl100k_base vocabulary even if the server
+  // configured `INKADE_TOKEN_COUNTING_MODE=bpe` for context assembly.
   const chunkOptions: ChunkingOptions = {
     tokenCounter: "estimate",
     ...(req.minTokens !== undefined ? { minTokens: req.minTokens } : {}),

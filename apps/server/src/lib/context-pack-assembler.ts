@@ -2,9 +2,7 @@ import {
   clamp,
   CONTENT_TRUST_TIERS,
   countBpeTokens,
-  estimateTokenUpperBound,
   formatContextPackEntityKey,
-  getTokenCountingMode,
   truncateToTokenBudget,
   type ContentTrustTier,
   type ContextPack,
@@ -87,8 +85,8 @@ export interface AssembleContextPackCandidate {
 /**
  * Prioritizes pinned entities first, then direct matches (`hop=0`) before 1-hop links (`hop=1`),
  * then most recently updated, packing within `maxTokens` under the active token counting mode
- * (`"estimate"` by default using UTF-8 byte upper-bound truncation, or exact `"bpe"`), and
- * producing a full per-entity breakdown.
+ * (`"estimate"` calibrated against `cl100k_base`, or exact `"bpe"`) with one unified accounting
+ * ruler (`countBpeTokens` + `truncateToTokenBudget`), producing a full per-entity breakdown.
  */
 function pushBreakdownEntry(
   breakdown: ContextPackBreakdownItem[],
@@ -146,12 +144,6 @@ type FittedCandidateBlock =
       readonly packTruncated: boolean;
     };
 
-function countHardBudgetTokens(text: string): number {
-  return getTokenCountingMode() === "estimate"
-    ? estimateTokenUpperBound(text)
-    : countBpeTokens(text);
-}
-
 function tryFitCandidateBlock(params: {
   readonly candidate: AssembleContextPackCandidate;
   readonly isSummaryOnly: boolean;
@@ -160,7 +152,7 @@ function tryFitCandidateBlock(params: {
 }): FittedCandidateBlock {
   const { candidate, isSummaryOnly, budgetTokens, usedTokens } = params;
   const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
-  const sectionHeaderTokens = countHardBudgetTokens(sectionHeader);
+  const sectionHeaderTokens = countBpeTokens(sectionHeader);
   const remaining = budgetTokens - usedTokens;
   if (remaining <= sectionHeaderTokens + 24) return { kind: "omit" };
 
@@ -168,14 +160,14 @@ function tryFitCandidateBlock(params: {
   const bodyBudget = remaining - sectionHeaderTokens - 2;
   let finalBody = cleanBody;
   let docTruncated = false;
-  if (countHardBudgetTokens(cleanBody) > bodyBudget) {
+  if (countBpeTokens(cleanBody) > bodyBudget) {
     finalBody = truncateToTokenBudget(cleanBody, Math.max(16, bodyBudget - 4));
     if (finalBody) finalBody = `${finalBody}\n…`;
     docTruncated = true;
   }
 
   const block = `${sectionHeader}${finalBody}\n\n`;
-  const blockGateTokens = countHardBudgetTokens(block);
+  const blockGateTokens = countBpeTokens(block);
   if (usedTokens + blockGateTokens <= budgetTokens) {
     return {
       kind: "include",
@@ -194,7 +186,7 @@ function tryFitCandidateBlock(params: {
   );
   if (!tighter) return { kind: "omit" };
   const safeBlock = `${sectionHeader}${tighter}\n`;
-  const safeTokens = countHardBudgetTokens(safeBlock);
+  const safeTokens = countBpeTokens(safeBlock);
   if (usedTokens + safeTokens > budgetTokens) return { kind: "omit" };
   return {
     kind: "include",
@@ -266,10 +258,12 @@ export function assembleContextPack(options: {
     ...(options.pack.description ? [options.pack.description] : []),
     "",
   ].join("\n");
-  let usedTokens = countHardBudgetTokens(headerText);
+  let usedTokens = countBpeTokens(headerText);
 
   const items: ContextPackItem[] = [];
   const breakdown: ContextPackBreakdownItem[] = [];
+  const itemBlockLengths: number[] = [];
+  const itemBreakdownIndices: number[] = [];
   const markdownBlocks: string[] = [headerText];
   let truncated = false;
   let omittedCount = 0;
@@ -296,15 +290,66 @@ export function assembleContextPack(options: {
 
     usedTokens += fitted.tokens;
     markdownBlocks.push(fitted.block);
+    itemBlockLengths.push(fitted.block.length);
     items.push(
       buildContextPackItem(candidate, isPinned, fitted.itemTruncated, fitted.tokens, fitted.content),
     );
+    const breakdownIndex = breakdown.length;
     pushBreakdownEntry(breakdown, candidate, fitted.tokens, baseReason, fitted.status);
+    itemBreakdownIndices.push(breakdownIndex);
     if (fitted.packTruncated) truncated = true;
   }
 
-  const renderedMarkdown = markdownBlocks.join("");
-  const totalTokens = countBpeTokens(renderedMarkdown);
+  let renderedMarkdown = markdownBlocks.join("");
+  let totalTokens = countBpeTokens(renderedMarkdown);
+
+  // Boundary tokenization can differ by a token from the per-block sum; drop the trailing
+  // block(s) fail-closed so the assembled pack never exceeds its budget.
+  while (totalTokens > budgetTokens && items.length > 0) {
+    items.pop();
+    markdownBlocks.pop();
+    itemBlockLengths.pop();
+    const droppedBreakdownIndex = itemBreakdownIndices.pop();
+    if (droppedBreakdownIndex !== undefined) {
+      const entry = breakdown[droppedBreakdownIndex];
+      if (entry) {
+        breakdown[droppedBreakdownIndex] = {
+          ...entry,
+          tokens: 0,
+          inclusionReason: "truncated_budget",
+          status: "truncated",
+        };
+      }
+    }
+    omittedCount += 1;
+    truncated = true;
+    renderedMarkdown = markdownBlocks.join("");
+    totalTokens = countBpeTokens(renderedMarkdown);
+  }
+
+  // Guarantee `sum(items[].tokens) <= totalTokens` even when header rounding or cross-block
+  // tokenization compresses the whole below the sum of per-block counts.
+  const sumItemTokens = items.reduce((sum, item) => sum + item.tokens, 0);
+  if (sumItemTokens > totalTokens) {
+    let offset = headerText.length;
+    let prevPrefixTokens = countBpeTokens(headerText);
+    for (let i = 0; i < items.length; i += 1) {
+      offset += itemBlockLengths[i] ?? 0;
+      const prefixTokens = countBpeTokens(renderedMarkdown.slice(0, offset));
+      const delta = Math.max(0, prefixTokens - prevPrefixTokens);
+      prevPrefixTokens = prefixTokens;
+      const item = items[i];
+      if (item) {
+        items[i] = { ...item, tokens: delta };
+        const breakdownIndex = itemBreakdownIndices[i];
+        if (breakdownIndex !== undefined) {
+          const entry = breakdown[breakdownIndex];
+          if (entry) breakdown[breakdownIndex] = { ...entry, tokens: delta };
+        }
+      }
+    }
+  }
+
   const truncatedCount = breakdown.filter((b) => b.status === "truncated").length;
 
   return {

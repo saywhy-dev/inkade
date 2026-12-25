@@ -16,9 +16,14 @@ export interface BpeCodecApi {
   readonly decode: typeof Cl100kDecode;
 }
 
+interface BpeRequire {
+  (specifier: string): unknown;
+  readonly resolve?: (specifier: string) => string;
+}
+
 interface BuiltinModuleHost {
   readonly getBuiltinModule?: (id: string) => {
-    readonly createRequire?: (url: string) => (specifier: string) => BpeCodecApi;
+    readonly createRequire?: (url: string) => BpeRequire;
   };
 }
 
@@ -26,9 +31,37 @@ export const MAX_BPE_COUNT_INPUT_CHARS = 16_384;
 
 const TOKENIZER_SPECIFIER = "gpt-tokenizer/encoding/cl100k_base";
 
+/**
+ * ASCII token-run weights calibrated against `cl100k_base` so normal prose, CJK, and code keep
+ * >=75% of real BPE capacity when truncated through `estimateTokensPractical`.
+ */
+const LOWER_WEIGHT = 0.135;
+const UPPER_WEIGHT = 0.21;
+const DIGIT_WEIGHT = 0.43;
+const SPACE_WEIGHT = 0.13;
+const NEWLINE_WEIGHT = 0.5;
+const PUNCT_WEIGHT = 0.72;
+const CJK_WEIGHT = 1.3;
+const EXT_A_WEIGHT = 2.8;
+const KANA_HANGUL_WEIGHT = 2.05;
+const FULLWIDTH_WEIGHT = 1.2;
+const LATIN2_WEIGHT = 1.3;
+const OTHER_BMP_WEIGHT = 1.7;
+const ASTRAL_WEIGHT = 4.0;
+const LONE_SURROGATE_WEIGHT = 2.4;
+
+/**
+ * High-frequency character-class transitions (letter<->digit, lower<->upper, base64 symbol
+ * boundaries) are charged a per-transition floor because `cl100k_base` splits those runs into
+ * short tokens instead of merging them like prose words.
+ */
+const TRANSITION_SURCHARGE = 1.0;
+const ISOLATED_WORD_FLOOR = 1.0;
+
 let configuredMode: TokenCountingMode = "estimate";
 let cachedBpeCodec: BpeCodecApi | null | undefined;
 let lastBpeLoadError: unknown;
+let lastBpeResolveError: unknown;
 let bpeCodecLoaderOverride: (() => BpeCodecApi | null) | undefined;
 
 function isValidBpeCodec(candidate: unknown): candidate is BpeCodecApi {
@@ -61,6 +94,65 @@ function collectBpeAnchorUrls(baseUrl: string): readonly string[] {
   return anchors;
 }
 
+function resolveCreateRequire(): ((url: string) => BpeRequire) | null {
+  const hostProcess = (globalThis as { readonly process?: BuiltinModuleHost }).process;
+  const nodeModule = hostProcess?.getBuiltinModule?.("module");
+  const createRequire = nodeModule?.createRequire;
+  if (typeof createRequire !== "function") {
+    lastBpeResolveError = new Error(
+      "Node/Bun module loader (process.getBuiltinModule('module').createRequire) is unavailable.",
+    );
+    return null;
+  }
+  return createRequire;
+}
+
+/**
+ * Verifies that `gpt-tokenizer/encoding/cl100k_base` is resolvable from the current runtime
+ * (including isolated dist layouts via `packages/core/package.json` anchors) **without loading
+ * the vocabulary**. Startup calls this and pays 0 MB of tokenizer memory.
+ */
+export function verifyBpeCodecResolvable(): boolean {
+  if (bpeCodecLoaderOverride) {
+    lastBpeResolveError = undefined;
+    return true;
+  }
+  if (typeof TextEncoder !== "function" || typeof TextDecoder !== "function") {
+    lastBpeResolveError = new Error(
+      "TextEncoder/TextDecoder are unavailable in this runtime.",
+    );
+    return false;
+  }
+  try {
+    const createRequire = resolveCreateRequire();
+    if (!createRequire) return false;
+    let firstError: unknown;
+    for (const anchorUrl of collectBpeAnchorUrls(import.meta.url)) {
+      try {
+        const req = createRequire(anchorUrl);
+        if (typeof req.resolve !== "function") {
+          firstError ??= new Error(
+            `Module loader for anchor "${anchorUrl}" does not expose resolve().`,
+          );
+          continue;
+        }
+        req.resolve(TOKENIZER_SPECIFIER);
+        lastBpeResolveError = undefined;
+        return true;
+      } catch (err) {
+        firstError ??= err;
+      }
+    }
+    lastBpeResolveError =
+      firstError ??
+      new Error(`Unable to resolve "${TOKENIZER_SPECIFIER}" from any anchor URL.`);
+    return false;
+  } catch (err) {
+    lastBpeResolveError = err;
+    return false;
+  }
+}
+
 function loadDefaultBpeCodec(): BpeCodecApi | null {
   // `gpt-tokenizer` constructs `new TextDecoder` / `new TextEncoder` at import time;
   // guard on their existence so stripped runtimes (e.g. Hermes) fail cleanly instead of crashing.
@@ -71,13 +163,9 @@ function loadDefaultBpeCodec(): BpeCodecApi | null {
     return null;
   }
   try {
-    const hostProcess = (globalThis as { readonly process?: BuiltinModuleHost }).process;
-    const nodeModule = hostProcess?.getBuiltinModule?.("module");
-    const createRequire = nodeModule?.createRequire;
-    if (typeof createRequire !== "function") {
-      lastBpeLoadError = new Error(
-        "Node/Bun module loader (process.getBuiltinModule('module').createRequire) is unavailable.",
-      );
+    const createRequire = resolveCreateRequire();
+    if (!createRequire) {
+      lastBpeLoadError = lastBpeResolveError;
       return null;
     }
     let firstError: unknown;
@@ -160,22 +248,31 @@ export function getTokenCountingMode(): TokenCountingMode {
 
 /**
  * Explicitly configures the process-wide token counting mode.
- * Switching to `"bpe"` fails closed (throws and leaves the previous mode intact)
- * when `gpt-tokenizer/encoding/cl100k_base` cannot be loaded.
+ * Switching to `"bpe"` only verifies module resolvability (zero vocabulary load); the codec
+ * is lazily loaded on the first real `countBpeTokens` / `truncateToTokenBudget` call.
+ * Fails closed (throws and leaves the previous mode intact) when unresolvable.
  */
 export function configureTokenCountingMode(mode: TokenCountingMode): TokenCountingMode {
   if (mode === "estimate") {
     configuredMode = "estimate";
     return configuredMode;
   }
-  requireBpeCodec();
+  if (!verifyBpeCodecResolvable()) {
+    const message =
+      `Token counting mode "bpe" requires "${TOKENIZER_SPECIFIER}", which could not be resolved in this runtime.`;
+    if (lastBpeResolveError !== undefined) {
+      throw new Error(message, { cause: lastBpeResolveError });
+    }
+    throw new Error(message);
+  }
   configuredMode = "bpe";
   return configuredMode;
 }
 
 /**
  * Test seam for injecting a custom `cl100k_base` codec loader (or failure path).
- * Clears any cached codec immediately so the next `"bpe"` request invokes the loader.
+ * Clears any cached codec immediately so the next real `"bpe"` count invokes the loader.
+ * While set, `verifyBpeCodecResolvable()` treats the module as resolvable without invoking it.
  */
 export function setBpeCodecLoaderForTests(
   loader: (() => BpeCodecApi | null) | undefined,
@@ -183,6 +280,7 @@ export function setBpeCodecLoaderForTests(
   bpeCodecLoaderOverride = loader;
   cachedBpeCodec = undefined;
   lastBpeLoadError = undefined;
+  lastBpeResolveError = undefined;
 }
 
 /**
@@ -192,6 +290,7 @@ export function resetTokenCountingForTests(): void {
   configuredMode = "estimate";
   cachedBpeCodec = undefined;
   lastBpeLoadError = undefined;
+  lastBpeResolveError = undefined;
   bpeCodecLoaderOverride = undefined;
 }
 
@@ -249,63 +348,177 @@ function bmpUtf8Bytes(code: number): number {
 
 function classifyBmpTokenWeight(code: number): number {
   if (code < 0x80) {
-    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
-      return 0.25;
-    }
-    if (code >= 0x30 && code <= 0x39) {
-      return 0.52;
-    }
-    if (code === 0x20 || code === 0x09) {
-      return 0.14;
-    }
-    if (code === 0x0a || code === 0x0d) {
-      return 0.5;
-    }
-    return 0.82;
+    if (code >= 0x41 && code <= 0x5a) return UPPER_WEIGHT;
+    if (code >= 0x61 && code <= 0x7a) return LOWER_WEIGHT;
+    if (code >= 0x30 && code <= 0x39) return DIGIT_WEIGHT;
+    if (code === 0x20 || code === 0x09) return SPACE_WEIGHT;
+    if (code === 0x0a || code === 0x0d) return NEWLINE_WEIGHT;
+    return PUNCT_WEIGHT;
   }
-  if (code < 0x800) return 1.05;
-  if (code >= 0x4e00 && code <= 0x9fff) return 1.38;
-  if (code >= 0x3400 && code <= 0x4dbf) return 2.6;
-  if ((code >= 0x3040 && code <= 0x30ff) || (code >= 0xac00 && code <= 0xd7af)) return 1.85;
-  return 1.7;
+  if (code < 0x800) return LATIN2_WEIGHT;
+  if (code >= 0x4e00 && code <= 0x9fff) return CJK_WEIGHT;
+  if (code >= 0x3400 && code <= 0x4dbf) return EXT_A_WEIGHT;
+  if ((code >= 0x3040 && code <= 0x30ff) || (code >= 0xac00 && code <= 0xd7af)) {
+    return KANA_HANGUL_WEIGHT;
+  }
+  if (code >= 0xff00 && code <= 0xffef) return FULLWIDTH_WEIGHT;
+  if (code >= 0x3000 && code <= 0x303f) return FULLWIDTH_WEIGHT;
+  return OTHER_BMP_WEIGHT;
 }
 
 /**
- * Pure TypeScript, zero-vocabulary token estimator calibrated against `cl100k_base`
- * (targeting ~1.05–1.60× on prose/CJK/mixed/JSON/TS/SQL so chunking avoids over-splitting).
- * Strictly subadditive, zero-allocation, and always bounded above by `computeUtf8ByteLength(text)`.
+ * Isolated CJK characters surrounded by ASCII/punctuation are commonly split into 2 BPE
+ * tokens (instead of merging with neighboring CJK), so apply a small isolated-character floor.
+ */
+function bmpTokenWeightAt(text: string, index: number, code: number, minIndex = 0): number {
+  let weight = classifyBmpTokenWeight(code);
+  if (code >= 0x4e00 && code <= 0x9fff) {
+    const prev = index > minIndex ? text.charCodeAt(index - 1) : -1;
+    const next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
+    const prevCjk = prev >= 0x4e00 && prev <= 0x9fff;
+    const nextCjk = next >= 0x4e00 && next <= 0x9fff;
+    if (!prevCjk && !nextCjk) weight = Math.max(weight, 2.0);
+  }
+  return weight;
+}
+
+function asciiRunClass(code: number): number {
+  if (code >= 0x61 && code <= 0x7a) return 0;
+  if (code >= 0x41 && code <= 0x5a) return 1;
+  if (code >= 0x30 && code <= 0x39) return 2;
+  if (code === 0x2b || code === 0x2f || code === 0x3d) return 3;
+  return -1;
+}
+
+function runFlushScore(
+  text: string,
+  runStart: number,
+  runLen: number,
+  runAlnumLen: number,
+  runBase: number,
+  runTrans: number,
+  afterCode: number,
+  atEnd: boolean,
+  boundaryStart = 0,
+): number {
+  let score = runBase + runTrans * TRANSITION_SURCHARGE;
+  if (runLen === 1 && runAlnumLen === 1) {
+    const before = runStart === boundaryStart ? 0x20 : text.charCodeAt(runStart - 1);
+    if (isSplitWhitespace(before) && (atEnd || isSplitWhitespace(afterCode))) {
+      score = Math.max(score, ISOLATED_WORD_FLOOR);
+    }
+  }
+  return score;
+}
+
+/**
+ * Pure TypeScript, zero-vocabulary token estimator calibrated against `cl100k_base`.
+ * Keeps normal prose/CJK/code capacity >=75% of real BPE while charging O(N) transition and
+ * isolated-word floors so pathological strings (`a1a1`, hex/SHA-256, base64/URL, single-char
+ * word runs) stay within `1.15x` of real `cl100k_base` tokens. Zero-allocation and bounded
+ * above by `computeUtf8ByteLength(text)`.
  */
 export function estimateTokensPractical(text: string): number {
   if (!text) return 0;
   let score = 0;
   let utf8Bytes = 0;
-  for (let i = 0; i < text.length; i += 1) {
+  let runStart = 0;
+  let runLen = 0;
+  let runAlnumLen = 0;
+  let runBase = 0;
+  let runTrans = 0;
+  let runPrevClass = -1;
+  let i = 0;
+  while (i < text.length) {
     const code = text.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff) {
+    let weight: number;
+    let bytes: number;
+    let step = 1;
+    let inRun = false;
+    let isAlnum = false;
+    let cls = -1;
+    if (code < 0x80) {
+      const rawCls = asciiRunClass(code);
+      const symbolContinuation = rawCls === 3 && runLen > 0;
+      if (rawCls >= 0 && rawCls <= 2) {
+        inRun = true;
+        isAlnum = true;
+        cls = rawCls;
+      } else if (symbolContinuation) {
+        inRun = true;
+      }
+      weight = classifyBmpTokenWeight(code);
+      bytes = 1;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
       const next = text.charCodeAt(i + 1);
       if (next >= 0xdc00 && next <= 0xdfff) {
-        score += 3.8;
-        utf8Bytes += 4;
-        i += 1;
+        weight = ASTRAL_WEIGHT;
+        bytes = 4;
+        step = 2;
       } else {
-        score += 2.2;
-        utf8Bytes += 3;
+        weight = LONE_SURROGATE_WEIGHT;
+        bytes = 3;
       }
     } else if (code >= 0xdc00 && code <= 0xdfff) {
-      score += 2.2;
-      utf8Bytes += 3;
+      weight = LONE_SURROGATE_WEIGHT;
+      bytes = 3;
     } else {
-      score += classifyBmpTokenWeight(code);
-      utf8Bytes += bmpUtf8Bytes(code);
+      weight = bmpTokenWeightAt(text, i, code);
+      bytes = bmpUtf8Bytes(code);
     }
+
+    if (!inRun && runLen > 0) {
+      score += runFlushScore(
+        text,
+        runStart,
+        runLen,
+        runAlnumLen,
+        runBase,
+        runTrans,
+        code,
+        false,
+      );
+      runLen = 0;
+      runAlnumLen = 0;
+      runBase = 0;
+      runTrans = 0;
+      runPrevClass = -1;
+    }
+    if (inRun) {
+      if (runLen === 0) runStart = i;
+      runLen += 1;
+      runBase += weight;
+      if (isAlnum) {
+        runAlnumLen += 1;
+        if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
+        runPrevClass = cls;
+      }
+    } else {
+      score += weight;
+    }
+    utf8Bytes += bytes;
+    i += step;
+  }
+  if (runLen > 0) {
+    score += runFlushScore(
+      text,
+      runStart,
+      runLen,
+      runAlnumLen,
+      runBase,
+      runTrans,
+      0x20,
+      true,
+    );
   }
   return Math.min(utf8Bytes, Math.max(1, Math.ceil(score)));
 }
 
 /**
- * Mathematical upper bound on `cl100k_base` token count for any UTF-16 string.
- * Because `cl100k_base` contains all 256 single-byte tokens, no string can exceed
- * its encoded UTF-8 byte length in tokens.
+ * Explicit byte hard-upper-bound helper: because `cl100k_base` contains all 256 single-byte
+ * tokens, no string can exceed its UTF-8 byte length in tokens. This is **not** the default
+ * truncation ruler (it would throw away ~3/4 of Chinese/English capacity); use it only for
+ * explicit extreme-memory byte caps.
  */
 export function estimateTokenUpperBound(text: string): number {
   if (!text) return 0;
@@ -341,59 +554,216 @@ function findMaxUtf8PrefixEnd(text: string, maxBytes: number): number {
   return idx;
 }
 
-/**
- * Truncates `text` to at most `maxTokens` using the exact `computeUtf8ByteLength` hard
- * upper bound without ever splitting a UTF-16 surrogate pair. Guarantees 0% overrun against
- * `cl100k_base` for all inputs (including rare CJK Ext-B, Emoji ZWJ, and random ASCII).
- */
-export function truncateToTokenBudgetEstimate(text: string, maxTokens: number): string {
-  const limit = Math.max(0, Math.floor(maxTokens));
-  if (!text || limit === 0) return "";
-  if (computeUtf8ByteLength(text) <= limit) return text;
-  const end = findMaxUtf8PrefixEnd(text, limit);
-  return text.slice(0, end).trimEnd();
+function stepBackUtf16(text: string, end: number): number {
+  if (end <= 0) return 0;
+  let prev = end - 1;
+  const code = text.charCodeAt(prev);
+  if (code >= 0xdc00 && code <= 0xdfff && prev > 0) {
+    const high = text.charCodeAt(prev - 1);
+    if (high >= 0xd800 && high <= 0xdbff) prev -= 1;
+  }
+  return prev;
 }
 
-function advanceByEstimatedTokens(text: string, start: number, budgetTokens: number): number {
+function findMaxEstimatePrefixEnd(
+  text: string,
+  limit: number,
+  startIndex = 0,
+): number {
   let score = 0;
   let utf8Bytes = 0;
-  let idx = start;
-  while (idx < text.length) {
-    const code = text.charCodeAt(idx);
+  let bestEnd = startIndex;
+  let runStart = 0;
+  let runLen = 0;
+  let runAlnumLen = 0;
+  let runBase = 0;
+  let runTrans = 0;
+  let runPrevClass = -1;
+  let lastCode = -1;
+  let lastIndex = -1;
+  let lastStep = 1;
+  let i = startIndex;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
     let weight: number;
     let bytes: number;
     let step = 1;
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = text.charCodeAt(idx + 1);
+    let inRun = false;
+    let isAlnum = false;
+    let cls = -1;
+    if (code < 0x80) {
+      const rawCls = asciiRunClass(code);
+      const symbolContinuation = rawCls === 3 && runLen > 0;
+      if (rawCls >= 0 && rawCls <= 2) {
+        inRun = true;
+        isAlnum = true;
+        cls = rawCls;
+      } else if (symbolContinuation) {
+        inRun = true;
+      }
+      weight = classifyBmpTokenWeight(code);
+      bytes = 1;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
       if (next >= 0xdc00 && next <= 0xdfff) {
-        weight = 3.8;
+        weight = ASTRAL_WEIGHT;
         bytes = 4;
         step = 2;
       } else {
-        weight = 2.2;
+        weight = LONE_SURROGATE_WEIGHT;
         bytes = 3;
       }
     } else if (code >= 0xdc00 && code <= 0xdfff) {
-      weight = 2.2;
+      weight = LONE_SURROGATE_WEIGHT;
       bytes = 3;
     } else {
-      weight = classifyBmpTokenWeight(code);
+      weight = bmpTokenWeightAt(text, i, code, startIndex);
       bytes = bmpUtf8Bytes(code);
     }
-    const nextScore = score + weight;
-    const nextBytes = utf8Bytes + bytes;
-    const nextEstimate = Math.min(nextBytes, Math.max(1, Math.ceil(nextScore)));
-    if (nextEstimate > budgetTokens && idx > start) {
-      break;
+
+    if (!inRun && runLen > 0) {
+      score += runFlushScore(
+        text,
+        runStart,
+        runLen,
+        runAlnumLen,
+        runBase,
+        runTrans,
+        code,
+        false,
+        startIndex,
+      );
+      runLen = 0;
+      runAlnumLen = 0;
+      runBase = 0;
+      runTrans = 0;
+      runPrevClass = -1;
     }
-    score = nextScore;
-    utf8Bytes = nextBytes;
-    idx += step;
-    if (nextEstimate >= budgetTokens) {
-      break;
+    if (inRun) {
+      if (runLen === 0) runStart = i;
+      runLen += 1;
+      runBase += weight;
+      if (isAlnum) {
+        runAlnumLen += 1;
+        if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
+        runPrevClass = cls;
+      }
+    } else {
+      score += weight;
     }
+    utf8Bytes += bytes;
+    lastCode = code;
+    lastIndex = i;
+    lastStep = step;
+    i += step;
+
+    let prefixScore = score;
+    if (lastCode >= 0x4e00 && lastCode <= 0x9fff) {
+      const nextIdx = lastIndex + lastStep;
+      if (nextIdx < text.length) {
+        const nextCode = text.charCodeAt(nextIdx);
+        if (nextCode >= 0x4e00 && nextCode <= 0x9fff) {
+          const prev = lastIndex > startIndex ? text.charCodeAt(lastIndex - 1) : -1;
+          if (!(prev >= 0x4e00 && prev <= 0x9fff)) prefixScore += 2.0 - CJK_WEIGHT;
+        }
+      }
+    }
+    if (runLen > 0) {
+      prefixScore += runFlushScore(
+        text,
+        runStart,
+        runLen,
+        runAlnumLen,
+        runBase,
+        runTrans,
+        0x20,
+        true,
+        startIndex,
+      );
+    }
+    const prefixEstimate = Math.min(utf8Bytes, Math.max(1, Math.ceil(prefixScore)));
+    if (prefixEstimate > limit) {
+      const isolatedPending =
+        runLen === 1 &&
+        runAlnumLen === 1 &&
+        (runStart === startIndex || isSplitWhitespace(text.charCodeAt(runStart - 1)));
+      if (!isolatedPending) break;
+    }
+    if (prefixEstimate <= limit) bestEnd = i;
   }
-  return idx;
+  return bestEnd;
+}
+
+function applyMaxUtf8Bytes(
+  text: string,
+  maxUtf8Bytes: number | undefined,
+  limit: number,
+): string {
+  if (maxUtf8Bytes === undefined || !text) return text;
+  const byteLimit = Math.max(0, Math.floor(maxUtf8Bytes));
+  if (computeUtf8ByteLength(text) <= byteLimit) return text;
+  let out = sliceUtf16Clean(text, findMaxUtf8PrefixEnd(text, byteLimit)).trimEnd();
+  while (out && estimateTokensPractical(out) > limit) {
+    out = sliceUtf16Clean(out, stepBackUtf16(out, out.length)).trimEnd();
+  }
+  return out;
+}
+
+/**
+ * Truncates `text` to at most `maxTokens` under the same calibrated `estimateTokensPractical`
+ * ruler used by `countBpeTokens` in estimate mode. Zero-allocation scan, surrogate-pair safe,
+ * snaps back to a nearby whitespace word boundary when it preserves capacity, and guarantees
+ * `estimateTokensPractical(truncated) <= maxTokens`. An optional explicit `maxUtf8Bytes` cap
+ * can be supplied for extreme-memory guards; it is never used as the default token ruler.
+ */
+export function truncateToTokenBudgetEstimate(
+  text: string,
+  maxTokens: number,
+  maxUtf8Bytes?: number,
+): string {
+  const limit = Math.max(0, Math.floor(maxTokens));
+  if (!text || limit === 0) return "";
+  if (maxUtf8Bytes !== undefined && maxUtf8Bytes <= 0) return "";
+
+  let out: string;
+  if (estimateTokensPractical(text) <= limit) {
+    out = text;
+  } else {
+    const bestEnd = findMaxEstimatePrefixEnd(text, limit);
+    if (bestEnd === 0) return "";
+    let end = bestEnd;
+    if (end < text.length) {
+      const nextCode = text.charCodeAt(end);
+      const lastCode = text.charCodeAt(end - 1);
+      if (!isSplitWhitespace(nextCode) && !isSplitWhitespace(lastCode)) {
+        const searchFloor = Math.max(1, end - 24);
+        for (let idx = end - 1; idx >= searchFloor; idx -= 1) {
+          if (isSplitWhitespace(text.charCodeAt(idx))) {
+            const snapped = sliceUtf16Clean(text, idx).trimEnd();
+            if (snapped && estimateTokensPractical(snapped) >= Math.ceil(limit * 0.75)) {
+              end = idx;
+            }
+            break;
+          }
+        }
+      }
+    }
+    let candidate = sliceUtf16Clean(text, end).trimEnd();
+    while (candidate && estimateTokensPractical(candidate) > limit) {
+      end = stepBackUtf16(text, end);
+      candidate = sliceUtf16Clean(text, end).trimEnd();
+    }
+    out = candidate;
+  }
+  return applyMaxUtf8Bytes(out, maxUtf8Bytes, limit);
+}
+
+function advanceByEstimatedTokens(text: string, start: number, budgetTokens: number): number {
+  const end = findMaxEstimatePrefixEnd(text, budgetTokens, start);
+  if (end > start) return end;
+  const code = text.charCodeAt(start);
+  const step = code >= 0xd800 && code <= 0xdbff ? 2 : 1;
+  return Math.min(text.length, start + step);
 }
 
 /**
@@ -478,7 +848,7 @@ export function countBpeTokensSegmented(codec: BpeCodecApi, text: string): numbe
 /**
  * Counts tokens using the active strategy:
  * - `"estimate"` (default): `estimateTokensPractical(text)` (zero `gpt-tokenizer` loading)
- * - `"bpe"`: exact segmented `cl100k_base` counting (fail-closed if unavailable)
+ * - `"bpe"`: exact segmented `cl100k_base` counting (lazy-loads codec on first call, fail-closed)
  */
 export function countBpeTokens(text: string): number {
   if (!text) return 0;
@@ -525,14 +895,22 @@ function truncateToTokenBudgetBpe(codec: BpeCodecApi, text: string, limit: numbe
 
 /**
  * Truncates text cleanly to at most `maxTokens` without splitting UTF-16 surrogate pairs:
- * - `"estimate"` (default): `computeUtf8ByteLength` hard upper bound (0% overrun vs `cl100k_base`)
+ * - `"estimate"` (default): calibrated `estimateTokensPractical` ruler (surrogate-safe, word
+ *   boundary aware, guarantees `estimateTokensPractical(result) <= maxTokens`)
  * - `"bpe"`: exact `cl100k_base` token truncation (windowed above `MAX_BPE_COUNT_INPUT_CHARS`)
+ * Optional `maxUtf8Bytes` is an explicit extreme-memory cap, never the default token ruler.
  */
-export function truncateToTokenBudget(text: string, maxTokens: number): string {
+export function truncateToTokenBudget(
+  text: string,
+  maxTokens: number,
+  maxUtf8Bytes?: number,
+): string {
   const limit = Math.max(0, Math.floor(maxTokens));
   if (!text || limit === 0) return "";
+  if (maxUtf8Bytes !== undefined && maxUtf8Bytes <= 0) return "";
   if (configuredMode === "estimate") {
-    return truncateToTokenBudgetEstimate(text, limit);
+    return truncateToTokenBudgetEstimate(text, limit, maxUtf8Bytes);
   }
-  return truncateToTokenBudgetBpe(requireBpeCodec(), text, limit);
+  const truncated = truncateToTokenBudgetBpe(requireBpeCodec(), text, limit);
+  return applyMaxUtf8Bytes(truncated, maxUtf8Bytes, limit);
 }

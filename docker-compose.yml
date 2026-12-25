@@ -62,6 +62,7 @@ services:
       # (<= 1.5 GiB, recommends `bun --smol` with full-speed JIT, 1 concurrent heavy job),
       # `standard` (1.5-6 GiB, 1 concurrent heavy job), or `large` (>= 6 GiB, 4 heavy jobs).
       INKADE_MEMORY_PROFILE: ${INKADE_MEMORY_PROFILE:-auto}
+      INKADE_TOKEN_COUNTING_MODE: ${INKADE_TOKEN_COUNTING_MODE:-estimate}
       # Stage 2 compute-plane passthrough. Defaults keep the stock single-container deployment
       # fully embedded with `/internal/worker/*` disabled (no secret → 404).
       INKADE_WORKER_MODE: ${INKADE_WORKER_MODE:-embedded}

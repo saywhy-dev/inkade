@@ -19,6 +19,7 @@ import {
   splitTextByEstimatedTokens,
   truncateToTokenBudget,
   truncateToTokenBudgetEstimate,
+  verifyBpeCodecResolvable,
   type BpeCodecApi,
 } from "./token-counting.ts";
 
@@ -208,13 +209,23 @@ process.stdout.write(JSON.stringify({
     expect(parsed.loadedTokenizer).toEqual([]);
   });
 
-  test("explicit 'bpe' mode fails closed when cl100k_base cannot be loaded and restores via reset seam", () => {
+  test("configureTokenCountingMode('bpe') verifies resolvability without loading vocab; first count lazily loads and fails closed on bad codecs", () => {
     expect(getTokenCountingMode()).toBe("estimate");
 
-    setBpeCodecLoaderForTests(() => null);
-    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
-    expect(getTokenCountingMode()).toBe("estimate");
-    expect(() => countTokensForMode("hello", "bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    // Test seam proves zero loader calls at configure time.
+    let loaderCalls = 0;
+    setBpeCodecLoaderForTests(() => {
+      loaderCalls += 1;
+      return null;
+    });
+    expect(verifyBpeCodecResolvable()).toBe(true);
+    expect(configureTokenCountingMode("bpe")).toBe("bpe");
+    expect(getTokenCountingMode()).toBe("bpe");
+    expect(loaderCalls).toBe(0);
+
+    // First actual count/truncation triggers the real lazy load and fails closed.
+    expect(() => countBpeTokens("hello world")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    expect(loaderCalls).toBe(1);
     expect(() =>
       chunkEntityContent(
         {
@@ -226,16 +237,19 @@ process.stdout.write(JSON.stringify({
         { tokenCounter: "bpe" },
       ),
     ).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    // Explicit mode count also triggers requireBpeCodec and fails closed.
+    expect(() => countTokensForMode("hello", "bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
 
     setBpeCodecLoaderForTests(() => {
+      loaderCalls += 1;
       throw new Error("missing module boom");
     });
-    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
-    expect(getTokenCountingMode()).toBe("estimate");
+    expect(configureTokenCountingMode("bpe")).toBe("bpe");
+    expect(() => countBpeTokens("hello")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
 
     setBpeCodecLoaderForTests(() => ({}) as BpeCodecApi);
-    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
-    expect(getTokenCountingMode()).toBe("estimate");
+    expect(configureTokenCountingMode("bpe")).toBe("bpe");
+    expect(() => countBpeTokens("hello")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
 
     resetTokenCountingForTests();
     expect(configureTokenCountingMode("bpe")).toBe("bpe");
@@ -245,20 +259,44 @@ process.stdout.write(JSON.stringify({
     expect(getTokenCountingMode()).toBe("estimate");
   });
 
-  test("truncateToTokenBudgetEstimate guarantees 0% overrun vs real cl100k_base and zero split surrogates", async () => {
+  test("bpe startup performs zero vocabulary loads; first countBpeTokens loads once and caches", async () => {
+    const realCodec = await import("gpt-tokenizer/encoding/cl100k_base");
+    let loaderCalls = 0;
+    setBpeCodecLoaderForTests(() => {
+      loaderCalls += 1;
+      return {
+        countTokens: realCodec.countTokens,
+        encode: realCodec.encode,
+        decode: realCodec.decode,
+      };
+    });
+    configureTokenCountingMode("bpe");
+    expect(getTokenCountingMode()).toBe("bpe");
+    expect(loaderCalls).toBe(0);
+
+    expect(countBpeTokens("hello world")).toBe(2);
+    expect(loaderCalls).toBe(1);
+    expect(countBpeTokens("hello world")).toBe(2);
+    expect(loaderCalls).toBe(1);
+  });
+
+  test("truncateToTokenBudgetEstimate uses the calibrated estimate ruler, respects budget, caps overrun, and never splits surrogates", async () => {
     const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
     const limits = [0, 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512];
-    let violations = 0;
+    let estimateViolations = 0;
+    let overrunViolations = 0;
     let splitSurrogates = 0;
     let checked = 0;
 
     for (const [, text] of CALIBRATION_CORPUS) {
       for (const limit of limits) {
         const out = truncateToTokenBudgetEstimate(text, limit);
-        const bytes = computeUtf8ByteLength(out);
         const actual = out ? cl100k.countTokens(out) : 0;
         checked += 1;
-        if (actual > limit || bytes > limit) violations += 1;
+        if (estimateTokensPractical(out) > limit) estimateViolations += 1;
+        // Normal/mixed text capacity is calibrated within a 1.15x overrun ceiling once the
+        // tiny-budget (<=8 token) prefix approximation granularity no longer dominates.
+        if (limit >= 16 && actual > Math.ceil(limit * 1.15)) overrunViolations += 1;
         if (hasSplitSurrogate(out)) splitSurrogates += 1;
       }
     }
@@ -278,21 +316,62 @@ process.stdout.write(JSON.stringify({
         const out = truncateToTokenBudgetEstimate(s, limit);
         const actual = out ? cl100k.countTokens(out) : 0;
         checked += 1;
-        if (actual > limit || computeUtf8ByteLength(out) > limit) violations += 1;
+        if (estimateTokensPractical(out) > limit) estimateViolations += 1;
+        if (actual > Math.ceil(limit * 1.15)) overrunViolations += 1;
         if (hasSplitSurrogate(out)) splitSurrogates += 1;
       }
       expect(estimateTokensPractical(s)).toBeLessThanOrEqual(estimateTokenUpperBound(s));
     }
 
-    // Lone surrogates remain safely bounded by UTF-8 byte length (U+FFFD = 3 bytes).
+    // Lone surrogates remain safely sliced by estimate weight without splitting pairs.
     expect(truncateToTokenBudgetEstimate("\ud800", 2)).toBe("");
     expect(truncateToTokenBudgetEstimate("\ud800", 3)).toBe("\ud800");
     expect(truncateToTokenBudgetEstimate("\ud83d\ude80", 3)).toBe("");
     expect(truncateToTokenBudgetEstimate("\ud83d\ude80", 4)).toBe("\ud83d\ude80");
 
+    // Explicit byte cap remains available only when passed directly.
+    const byteCapped = truncateToTokenBudgetEstimate("one two three four five six", 64, 8);
+    expect(computeUtf8ByteLength(byteCapped)).toBeLessThanOrEqual(8);
+    expect(estimateTokensPractical(byteCapped)).toBeLessThanOrEqual(64);
+
     expect(checked).toBe(CALIBRATION_CORPUS.length * limits.length + 200 * 3);
-    expect(violations).toBe(0);
+    expect(estimateViolations).toBe(0);
+    expect(overrunViolations).toBe(0);
     expect(splitSurrogates).toBe(0);
+  });
+
+  test("120-token estimate truncation keeps en/zh/RAG capacity >=75% of real cl100k_base and pathology overrun <=1.15x", async () => {
+    const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
+    const budget = 120;
+    const texts = new Map(CALIBRATION_CORPUS);
+    for (const category of ["en_prose", "zh_common", "code_ts", "json_uuid", "code_py_sql"]) {
+      const text = texts.get(category);
+      expect(text).toBeDefined();
+      const truncated = truncateToTokenBudget(text ?? "", budget);
+      const actual = cl100k.countTokens(truncated);
+      expect(estimateTokensPractical(truncated)).toBeLessThanOrEqual(budget);
+      expect(actual).toBeGreaterThanOrEqual(Math.ceil(budget * 0.75));
+      expect(actual).toBeLessThanOrEqual(Math.ceil(budget * 1.15));
+    }
+
+    const pathologies = [
+      "a1".repeat(500),
+      "a3f9c2e1b7d4086f5c9a1e2d3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e".repeat(20),
+      "TWFuIGlzIGRpc3Rpbmd1aXNoZWQsIG5vdCBvbmx5IGJ5IGhpcyByZWFzb24sIGJ1dCBieSB0aGlzIHNpbmd1bGFyIHBhc3Npb24gZnJvbSBvdGhlciBhbmltYWxzLCB3aGljaCBpcyBhIGx1c3Qgb2YgdGhlIG1pbmQsIHRoYXQgYnkgYSBwZXJ2ZXJzaXR5IG9mIGRlbGlnaHRzIGluIHRoZSBjb250aW51YWwgam9sbGl0eSBhbmQgdW5yZW1pdHRpbmcgbG92ZSBvZiBzZW5zdWFsIHBsZWFzdXJlLCB3aGljaCBpcyBhIHBhc3Npb24gb2YgdGhlIHNvdWwgYXMgdGhlIGZvb2Qgb2YgdGhlIG1pbmQu ".repeat(10),
+      "https://example.com/api/v1/resources/TWFuIGlzIGRpc3Rpbmd1aXNoZWQabc123XYZ?token=abcdef0123456789".repeat(12),
+      "xqKzVbNmLpRtYwHsJdFgQcXzVbNm".repeat(60),
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 ".repeat(30),
+    ];
+    for (const text of pathologies) {
+      const est = estimateTokensPractical(text);
+      const actual = cl100k.countTokens(text);
+      expect(actual / est).toBeLessThanOrEqual(1.15);
+
+      const truncated = truncateToTokenBudget(text, 120);
+      const truncatedActual = cl100k.countTokens(truncated);
+      expect(estimateTokensPractical(truncated)).toBeLessThanOrEqual(120);
+      expect(truncatedActual).toBeLessThanOrEqual(Math.ceil(120 * 1.15));
+    }
   });
 
   test("estimateTokensPractical stays calibrated, bounded by UTF-8 bytes, and strictly subadditive", async () => {

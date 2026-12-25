@@ -6,7 +6,6 @@ import {
 import {
   configureTokenCountingMode,
   countBpeTokens,
-  estimateTokenUpperBound,
   getTokenCountingMode,
   resetTokenCountingForTests,
   truncateToTokenBudget,
@@ -309,12 +308,10 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
   test("enforces exact per-layer/total boundaries, blank bodies, and 0-token budgets cleanly", () => {
     const body = "Alpha beta gamma delta.";
     const exactTokens = countBpeTokens(body);
-    const gateTokens =
-      getTokenCountingMode() === "estimate" ? estimateTokenUpperBound(body) : exactTokens;
 
     const exactLayer = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_exact", contentMarkdown: body })],
-      { maxTokensPerLayer: gateTokens, maxTotalTokens: gateTokens },
+      { maxTokensPerLayer: exactTokens, maxTotalTokens: exactTokens },
     );
     expect(exactLayer.layers[0]?.truncated).toBe(false);
     expect(exactLayer.totalTokens).toBe(exactTokens);
@@ -423,7 +420,9 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
   test("chunking helpers default to estimate mode, support explicit BPE mode, plain prose splitting, and outline indentation", () => {
     resetTokenCountingForTests();
     expect(getTokenCountingMode()).toBe("estimate");
-    expect(truncateToTokenBudget("hello world foo bar", 5)).toBe("hello");
+    const estimatedWhole = truncateToTokenBudget("hello world foo bar", 5);
+    expect(estimatedWhole).toBe("hello world foo bar");
+    expect(countBpeTokens(estimatedWhole)).toBeLessThanOrEqual(5);
     try {
       expect(configureTokenCountingMode("bpe")).toBe("bpe");
       expect(getTokenCountingMode()).toBe("bpe");
@@ -502,6 +501,39 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(outlineChunks[0]?.contentText).toContain("  - [x] Nested item");
     expect(cleanDisplaySnippet("Plain Guide: Hello world", { title: "Plain Guide" })).toBe(
       "Hello world",
+    );
+  });
+
+  test("estimate guidance restores >=75% zh/en capacity at 120 tokens and still truncates pathological alternating strings", async () => {
+    const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
+    resetTokenCountingForTests();
+    const bodies: readonly [string, string][] = [
+      ["English", "Inkade is a local-first knowledge kernel designed for calm engineering teams and autonomous coding agents. It combines Markdown articles, structured outlines, task tracking, and full-text search inside a single SQLite database with strict server-side scope enforcement. ".repeat(4)],
+      ["Chinese", "知识库需要把离线同步、权限边界、增量分块与全文检索统一在一个稳定的内核里，避免在前端、服务端和移动端重复实现不同版本的过滤逻辑与数据校验规则。".repeat(6)],
+    ];
+    for (const [label, body] of bodies) {
+      const res = resolveHierarchicalGuidance(
+        [makeCandidate({ layerKind: "project", scopeId: `prj_${label}`, contentMarkdown: body })],
+        { maxTokensPerLayer: 120, maxTotalTokens: 120 },
+      );
+      const layer = res.layers[0];
+      expect(layer?.truncated).toBe(true);
+      expect(layer?.tokens).toBeLessThanOrEqual(120);
+      expect(res.totalTokens).toBe(layer?.tokens ?? 0);
+      const bodyActual = cl100k.countTokens(layer?.contentMarkdown ?? "");
+      expect(bodyActual).toBeGreaterThanOrEqual(Math.ceil(120 * 0.75));
+      expect(bodyActual).toBeLessThanOrEqual(Math.ceil(120 * 1.15));
+    }
+
+    const adversarial = "a1".repeat(500);
+    const adv = resolveHierarchicalGuidance(
+      [makeCandidate({ layerKind: "project", scopeId: "prj_adv_120", contentMarkdown: adversarial })],
+      { maxTokensPerLayer: 120, maxTotalTokens: 120 },
+    );
+    expect(adv.layers[0]?.truncated).toBe(true);
+    expect(adv.layers[0]?.tokens).toBeLessThanOrEqual(120);
+    expect(cl100k.countTokens(adv.layers[0]?.contentMarkdown ?? "")).toBeLessThanOrEqual(
+      Math.ceil(120 * 1.15),
     );
   });
 });

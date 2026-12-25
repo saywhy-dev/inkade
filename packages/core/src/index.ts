@@ -208,8 +208,11 @@ export {
   getTokenCountingMode,
   MAX_BPE_COUNT_INPUT_CHARS,
   resetTokenCountingForTests,
+  setBpeCodecLoaderForTests,
   truncateToTokenBudget,
   truncateToTokenBudgetEstimate,
+  verifyBpeCodecResolvable,
+  type BpeCodecApi,
   type TokenCountingMode,
 } from "./token-counting.ts";
 export * from "./context-packs.ts";
