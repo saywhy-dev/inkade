@@ -54,6 +54,7 @@ COPY --chown=bun:bun --from=runtime-deps /runtime-deps/node_modules ./node_modul
 COPY --chown=bun:bun --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --chown=bun:bun --from=builder /app/apps/web/dist ./apps/web/dist
 COPY --chown=bun:bun --from=builder /app/dist/ade-plugins/inkade-ade-plugins.zip ./dist/ade-plugins/inkade-ade-plugins.zip
+COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN mkdir -p /data && chown bun:bun /data
 
@@ -66,4 +67,5 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD bun -e "const raw=(process.env.INKADE_BASE_PATH||'').trim().replace(/\/+$/,''); const prefix=raw && raw!=='/' ? (raw.startsWith('/')?raw:'/'+raw) : ''; fetch('http://127.0.0.1:' + (process.env.PORT || 3456) + prefix + '/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["bun", "apps/server/dist/index.js"]

@@ -39,8 +39,18 @@ describe("Docker and desktop packaging parity (P0-10 / P1-02 / P1-08)", () => {
     expect(dockerfile).toContain("LICENSE");
     expect(dockerfile).toContain("INKADE_BASE_PATH");
     expect(dockerfile).toContain("prefix + '/api/v1/health'");
+    expect(dockerfile).toContain("deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh");
+    expect(dockerfile).toContain('ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]');
+    expect(dockerfile).toContain("WORKDIR /app");
+    expect(dockerfile).toContain('CMD ["bun", "apps/server/dist/index.js"]');
     expect(readRepo(".dockerignore")).not.toMatch(/^packaging$/m);
+    expect(readRepo(".dockerignore")).not.toMatch(/^deploy$/m);
     expect(readRepo("docs/DEPLOYMENT.md")).toContain("1000:1000");
+
+    const splitCompose = readRepo("docker-compose.split.yml");
+    const workerSection = /^\s{2}inkade-worker:\n((?:\s{4,}.*\n)+)/m.exec(splitCompose)?.[1] ?? "";
+    expect(workerSection).toContain('command: ["bun", "apps/server/dist/worker.js"]');
+    expect(workerSection).toContain("INKADE_WORKER_MAX_RSS_MB:");
   });
 
   test("desktop Tauri config bundles web-dist, wires entitlements, allows https sandbox frames, and sidecar pins loopback HOST", () => {

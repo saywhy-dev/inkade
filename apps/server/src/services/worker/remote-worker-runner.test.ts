@@ -120,19 +120,43 @@ describe("worker process bootstrap config", () => {
     expect(config.claimWaitMs).toBe(15_000);
     expect(config.workerId).toMatch(/^worker-/);
     expect(config.maxConcurrentBackgroundCompute).toBeGreaterThanOrEqual(1);
+    expect(config.maxRssMb).toBeGreaterThanOrEqual(128);
 
-    expect(
-      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "micro" })
-        .maxConcurrentBackgroundCompute,
-    ).toBe(1);
-    expect(
-      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "standard" })
-        .maxConcurrentBackgroundCompute,
-    ).toBe(1);
-    expect(
-      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "large" })
-        .maxConcurrentBackgroundCompute,
-    ).toBe(3);
+    const microConfig = resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "micro" });
+    expect(microConfig.memoryProfile).toBe("micro");
+    expect(microConfig.maxConcurrentBackgroundCompute).toBe(1);
+    expect(microConfig.maxRssMb).toBe(512);
+
+    const standardConfig = resolveWorkerBootstrapConfig({
+      ...baseEnv,
+      INKADE_MEMORY_PROFILE: "standard",
+      INKADE_WORKER_MAX_RSS_MB: "",
+    });
+    expect(standardConfig.memoryProfile).toBe("standard");
+    expect(standardConfig.maxConcurrentBackgroundCompute).toBe(1);
+    expect(standardConfig.maxRssMb).toBe(768);
+
+    const largeConfig = resolveWorkerBootstrapConfig({
+      ...baseEnv,
+      INKADE_MEMORY_PROFILE: "large",
+    });
+    expect(largeConfig.memoryProfile).toBe("large");
+    expect(largeConfig.maxConcurrentBackgroundCompute).toBe(3);
+    expect(largeConfig.maxRssMb).toBe(1536);
+
+    const disabledRssConfig = resolveWorkerBootstrapConfig({
+      ...baseEnv,
+      INKADE_MEMORY_PROFILE: "standard",
+      INKADE_WORKER_MAX_RSS_MB: "0",
+    });
+    expect(disabledRssConfig.maxRssMb).toBeNull();
+
+    const explicitRssConfig = resolveWorkerBootstrapConfig({
+      ...baseEnv,
+      INKADE_MEMORY_PROFILE: "standard",
+      INKADE_WORKER_MAX_RSS_MB: "1024",
+    });
+    expect(explicitRssConfig.maxRssMb).toBe(1024);
 
     const narrowed = resolveWorkerBootstrapConfig({
       ...baseEnv,
@@ -176,6 +200,11 @@ describe("worker process bootstrap config", () => {
     expect(() =>
       resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "huge" }),
     ).toThrow(/Invalid INKADE_MEMORY_PROFILE/);
+    for (const invalidRss of ["127", "65537", "-1", "512.5", "abc"]) {
+      expect(() =>
+        resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_WORKER_MAX_RSS_MB: invalidRss }),
+      ).toThrow(/INKADE_WORKER_MAX_RSS_MB/);
+    }
   });
 });
 
@@ -713,16 +742,42 @@ describe("remote worker runner wiring (in-memory client)", () => {
     expect(runner.getStats().completed).toBe(1);
   });
 
-  test("maxRssMb high-water mark triggers automatic beginDrain", async () => {
+  test("maxRssMb high-water mark triggers automatic beginDrain, waits for in-flight jobs, and fires onDrained", async () => {
     let rssBytes = 10 * 1024 * 1024;
+    const drainedSnapshots: Array<ReturnType<RemoteWorkerRunner["getStats"]>> = [];
+    const gate: { releaseSecond: () => void; allowSecond: () => void } = {
+      releaseSecond: () => undefined,
+      allowSecond: () => undefined,
+    };
+    const secondStarted = new Promise<void>((resolve) => {
+      gate.releaseSecond = resolve;
+    });
+    const secondBarrier = new Promise<void>((resolve) => {
+      gate.allowSecond = resolve;
+    });
     const client = new FakeRemoteWorkerClient({
-      claim: () => Promise.resolve([pdfClaim()]),
+      claim: () => Promise.resolve([pdfClaim(), ftsClaim()]),
       fetchBlob: () => Promise.resolve(new Uint8Array([1, 2, 3])),
+      fetchDocument: async () => {
+        gate.releaseSecond();
+        await secondBarrier;
+        return {
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          entityType: "document",
+          entityId: "doc_fake_1",
+          version: 1,
+          title: "In-flight",
+          body: "Still finishing after RSS waterline hit",
+        };
+      },
     });
     const runner = createRemoteWorkerRunner({
       client,
       maxRssMb: 50,
       getRssBytes: () => rssBytes,
+      onDrained: (stats) => {
+        drainedSnapshots.push(stats);
+      },
       claimWaitMs: 0,
       leaseMs: 10_000,
       deps: {
@@ -741,16 +796,49 @@ describe("remote worker runner wiring (in-memory client)", () => {
             indexText: "rss",
           });
         },
+        tokenizeFts: (text) => Promise.resolve(text.toLowerCase()),
       },
     });
     runner.start();
+    await secondStarted;
     await waitForCondition(() => (runner.isDraining() ? true : null), {
       timeoutMs: 2_000,
       label: "RSS waterline drain",
     });
-    await runner.waitForDrain();
+    // Drain callback must NOT fire before the in-flight fts_tokenize task finishes reporting.
+    expect(drainedSnapshots).toHaveLength(0);
+    gate.allowSecond();
+    await runner.waitForCompletion();
     expect(client.claimCalls).toBe(1);
-    expect(client.completeCalls).toHaveLength(1);
-    expect(runner.getStats().completed).toBe(1);
+    expect(client.completeCalls).toHaveLength(2);
+    expect(runner.getStats().completed).toBe(2);
+    expect(drainedSnapshots).toEqual([runner.getStats()]);
+  });
+
+  test("explicit maxRssMb: null disables RSS drain and stop() never fires onDrained", async () => {
+    let onDrainedCalled = false;
+    const client = new FakeRemoteWorkerClient({
+      claim: () => Promise.resolve([]),
+    });
+    const runner = createRemoteWorkerRunner({
+      client,
+      maxRssMb: null,
+      getRssBytes: () => 2048 * 1024 * 1024,
+      onDrained: () => {
+        onDrainedCalled = true;
+      },
+      claimWaitMs: 5_000,
+      backoffMs: [1_000],
+      random: () => 0,
+    });
+    runner.start();
+    await waitForCondition(() => (client.claimCalls >= 1 ? true : null), {
+      timeoutMs: 1_000,
+      label: "claim with disabled maxRssMb",
+    });
+    expect(runner.isDraining()).toBe(false);
+    await runner.stop();
+    await runner.waitForCompletion();
+    expect(onDrainedCalled).toBe(false);
   });
 });

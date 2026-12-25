@@ -98,9 +98,10 @@ curl -fsS http://127.0.0.1:3456/api/v1/health
 > `mem_limit: 2g`, `memswap_limit: 2g`). The entry/light tier is **`1C/1G + 2G swap`** — because
 > Docker Compose's `memswap_limit` counts **RAM + swap combined**, configure `mem_limit: 1g` with
 > **`memswap_limit: 3g`** (not `2g`). `INKADE_MEMORY_PROFILE` defaults to `auto` (cgroup v2 →
-> cgroup v1 → host RAM); `micro` (`<= 1.5 GiB`) recommends `bun --smol` while keeping full-speed
-> JIT enabled and caps heavy compute subprocess concurrency at `1`. See the commented tier blocks
-> in `docker-compose.yml`.
+> cgroup v1 → host RAM); `micro` (`<= 1.5 GiB`) automatically injects `bun --smol` via
+> `deploy/docker-entrypoint.sh` while keeping full-speed JIT enabled and caps heavy compute
+> subprocess concurrency at `1`. See the commented tier blocks in `docker-compose.yml` and
+> Section 12 below.
 
 > **Owner Initialization Lock (`INKADE_ALLOW_SIGNUP`)**: On first boot (0 users in the database), visit `https://notes.example.com` and create the workspace owner account. Once the first user exists, `/api/auth/sign-up/*` automatically returns `403 SIGNUP_DISABLED` and hides the Sign-Up tab unless `INKADE_ALLOW_SIGNUP=true` is explicitly set.
 
@@ -647,7 +648,10 @@ docker compose -f docker-compose.split.yml up -d --scale inkade-worker=3
 Each replica accepts the task kinds listed in `INKADE_WORKER_KINDS` (default
 `fts_tokenize,blob_extract_pdf`), renews leases on `INKADE_WORKER_LEASE_MS` (default `30000`, min
 `10000`), and long-polls `/internal/worker/claim` for `INKADE_WORKER_CLAIM_WAIT_MS` (default
-`15000`, max `15000`).
+`15000`, max `15000`). By default `inkade-worker` enables automatic RSS high-water mark recycling
+via `INKADE_WORKER_MAX_RSS_MB` (`768` MiB in `docker-compose.split.yml`; profile defaults
+`512/768/1536` MiB when unset, `0` disables) so replicas gracefully drain in-flight work and exit
+`0` for clean container restart (see Section 13).
 
 ### Optional: Litestream continuous backup
 
@@ -719,4 +723,170 @@ public network. Verify:
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://notes.example.com/internal/worker/claim  # 404
 curl -fsS http://127.0.0.1:3456/api/v1/health
+```
+
+---
+
+## 12. Memory Profiles & `--smol` Auto-Passthrough
+
+`INKADE_MEMORY_PROFILE` (`auto` default, `micro`, `standard`, `large`) governs compute-plane
+concurrency, vector-index budgets, and whether the container entrypoint enables Bun's `--smol`
+compact heap flag. Invalid explicit or env values fail closed at application startup.
+
+### Profile Tiers
+
+| Profile | Memory Trigger (`auto`) | Docker Resource Example | `--smol` & JIT Policy | Compute Concurrency (`total / bg / reserved`) | Vector Index / Centroid Budget |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`micro`** | `<= 1536 MiB` (`1.5 GiB`) or unreadable fallback | `1C/1G + 2G swap` (`cpus: 1`, `mem_limit: 1g`, `memswap_limit: 3g`) | `bun --smol` auto-inserted; **full-speed JIT stays enabled** | `1 / 1 / 0` | `64 MiB` / `64` entries |
+| **`standard`** | `> 1536 MiB` and `< 6 GiB` (primary tier) | `2C/2G`–`2C/4G` (`cpus: 2`, `mem_limit: 2g`, `memswap_limit: 2g`) | No `--smol`; full-speed JIT | `2 / 1 / 1` (1 foreground interactive slot always reserved) | `256 MiB` / `256` entries |
+| **`large`** | `>= 6 GiB` | `>= 6g` RAM | No `--smol`; full-speed JIT | `4 / 3 / 1` (1 foreground interactive slot always reserved) | `1024 MiB` / `1024` entries |
+
+> **Why full-speed JIT remains enabled on `micro`**: disabling DFG/FTL JIT caused severe vector-scan
+> and Markdown-parse latency regressions in benchmarks, so Inkade never sets `BUN_JSC_useJIT=0` by
+> default on any tier. On `standard` and `large`, reserving 1 interactive compute slot prevents
+> background PDF/FTS/import jobs from starving foreground saves, sync pushes, or MCP writes.
+
+### Detection Order & `docker-entrypoint.sh` Passthrough Contract
+
+Both [`apps/server/src/lib/memory-profile.ts`](../apps/server/src/lib/memory-profile.ts) and
+[`deploy/docker-entrypoint.sh`](../deploy/docker-entrypoint.sh) (`/usr/local/bin/docker-entrypoint.sh`
+in the container image) resolve memory limits in strict priority order:
+
+1. **Explicit `INKADE_MEMORY_PROFILE`** (trimmed, case-insensitive): `micro`, `standard`, or `large`
+   takes precedence immediately; `auto` or empty proceeds to probe limits.
+2. **cgroup v2** (`/sys/fs/cgroup/memory.max`): ignores `"max"`, non-numeric strings, `<= 0`, and
+   values `>= 1 PiB` (`1125899906842624` bytes).
+3. **cgroup v1** (`/sys/fs/cgroup/memory/memory.limit_in_bytes`): ignores non-numeric strings, `<= 0`,
+   and unlimited sentinels `>= 1 PiB` (such as Linux `PAGE_COUNTER_MAX` ~`9223372036854771712`).
+4. **Host RAM**: `os.totalmem()` in Bun, or `MemTotal:` (KiB) in `/proc/meminfo` inside
+   `docker-entrypoint.sh`.
+5. **Conservative fallback**: defaults to `micro` if none of the probes yield a valid positive cap.
+
+`deploy/docker-entrypoint.sh` is strictly **passthrough** (`exec` as PID 1 so `SIGTERM` reaches
+the target process directly):
+
+- It inserts `--smol` (`shift; exec bun --smol "$@"`) **only** when `$1` is `bun`, `--smol` is not
+  already in the remaining arguments, and the resolved profile is `micro`.
+- Both `inkade` (`CMD ["bun", "apps/server/dist/index.js"]`) and `inkade-worker`
+  (`command: ["bun", "apps/server/dist/worker.js"]`) preserve their original command contracts.
+- `standard`/`large`, non-`bun` commands (`sh`, etc.), commands already containing `--smol`, and
+  invalid `INKADE_MEMORY_PROFILE` values execute verbatim (`exec "$@"`) so the Bun server/worker
+  performs fail-closed validation itself.
+
+---
+
+## 13. Token Counting & Split Worker RSS Recycling
+
+### `INKADE_TOKEN_COUNTING_MODE` (`estimate` | `bpe`)
+
+Configured in [`apps/server/src/lib/token-counting-config.ts`](../apps/server/src/lib/token-counting-config.ts):
+
+- **`estimate`** (default): calibrated zero-vocabulary estimator for Context Pack, Guidance, and Ask
+  RAG assembly/truncation with zero tokenizer dictionary RAM overhead.
+- **`bpe`**: verifies resolvability of `gpt-tokenizer/encoding/cl100k_base` at boot without eagerly
+  loading tables, then lazily loads `cl100k_base` on the first actual token-count or truncation
+  call. `chunkEntityContent` stays `estimate`-only regardless of this setting so short-lived
+  vector-chunking subprocesses never pay vocabulary load cost.
+- **Single-binary (`$bunfs`) fallback**: in compiled Desktop sidecar runtimes without external
+  `node_modules`, `bpe` logs a warning and safely falls back to `estimate` instead of crashing; in
+  standard Node/Bun/Docker runtimes, an unresolvable `bpe` dependency fails closed at startup.
+
+### Split Worker RSS High-Water Mark (`INKADE_WORKER_MAX_RSS_MB`)
+
+In split topology (`docker-compose.split.yml`), long-lived `inkade-worker` processes recycle
+themselves gracefully when RSS climbs after heavy PDF extractions:
+
+- **Defaults by profile** (when `INKADE_WORKER_MAX_RSS_MB` is unset or empty): `micro: 512` MiB,
+  `standard: 768` MiB, `large: 1536` MiB (`docker-compose.split.yml` defaults to `768` MiB).
+- **Overrides**: set any integer in `128..65536` (MiB), or set `0` to disable automatic RSS
+  recycling (`null`). Any other value fails closed at worker startup.
+- **Graceful `beginDrain()` cycle**: when `RemoteWorkerRunner` observes `process.memoryUsage.rss()`
+  at or above the threshold, it calls `beginDrain()` — immediately stopping new `/internal/worker/claim`
+  polls without aborting in-flight tasks, waits for all in-flight tasks to `/complete` or `/fail`,
+  logs `"inkade-worker drained cleanly for restart"`, and exits `0` so Docker's
+  `restart: unless-stopped` brings up a fresh low-memory replica.
+
+---
+
+## 14. Explicit Failure Semantics
+
+Inkade fails explicitly and preserves retryability or completeness diagnostics rather than silently
+truncating content, dropping structures, or faking success:
+
+| Surface | Condition | Wire / Artifact Behavior |
+| :--- | :--- | :--- |
+| **Compute & Parse HTTP / MCP** | `COMPUTE_RESOURCE_LIMIT` (e.g. unsegmentable Markdown exceeding bounded parse limits), `COMPUTE_BUSY`, `COMPUTE_QUEUE_TIMEOUT`, `COMPUTE_EXEC_TIMEOUT`, `COMPUTE_ABORTED`, `COMPUTE_UNAVAILABLE` | Mapped via `mapComputeJobError()` to HTTP **`503 SERVICE_UNAVAILABLE`** with `details.retryable: true` (`COMPUTE_OOM` maps to HTTP `503 SERVICE_UNAVAILABLE` with `retryable: false`; `COMPUTE_INVALID_REQUEST` maps to `400 VALIDATION_ERROR`). |
+| **Sync Push (`/api/v1/sync/push`)** | Oversize / `COMPUTE_OOM` single item or atomic group rollback | Unrecoverable per-item payload failures reject and dead-letter with `PAYLOAD_TOO_LARGE` without poisoning unrelated items in a mixed batch; transient compute limits return `SERVICE_UNAVAILABLE`. When any member of an atomic `groupId` fails, the transaction rolls back and innocent siblings receive **`GROUP_ABORTED`** (`permanentSyncRejection: false`, retried by `@inkade/sync-engine`). |
+| **Full Workspace ZIP Export** | Missing attachment blobs, restricted token scope, unexported built-ins, or truncated relations | Emits `_inkade/backup-manifest.json` with **`completeness: "partial"`** plus explicit `warnings` and `missingAttachments` diagnostics; import surfaces `partial` / manifest diagnostics explicitly. |
+| **Streaming Uploads & Body Limits** | Exceeding `SYNC_JSON_BODY_MAX_BYTES`, `DOCUMENT_WRITE_JSON_MAX_BYTES`, `SYNC_BLOB_CHUNK_MAX_BYTES`, or attachment/import caps | Enforced mid-stream (`readRequestBytesWithLimit` returns **`413 PAYLOAD_TOO_LARGE`**; `streamUploadToTempFile` / `streamMultipartToTempFile` cleans up `0600` temp files and returns **`400 VALIDATION_ERROR`** or **`413 PAYLOAD_TOO_LARGE`**), and sets **`Connection: close`** (RFC 9112 §9.6) to prevent HTTP/1.1 keep-alive desynchronization. |
+
+---
+
+## 15. Memory & Runtime Troubleshooting Runbook
+
+### 1. Verify Resolved Profile & Startup Flags
+
+Check server and worker boot logs immediately after container start:
+
+```bash
+docker compose logs inkade | grep -E "Resolved server memory profile|without recommended --smol"
+docker compose -f docker-compose.split.yml logs inkade-worker | grep -E "inkade-worker starting|drained cleanly|RSS high-water mark"
+```
+
+Confirm `memoryProfile`, `source` (`env` / `cgroup-v2` / `cgroup-v1` / `os-totalmem`),
+`hasSmolFlag`, `tokenCountingMode`, `maxConcurrentComputeTotal`, `maxConcurrentBackgroundCompute`,
+and `reservedInteractiveComputeSlots` match your provisioned container limits.
+
+### 2. Query Admin Memory Diagnostics
+
+With an authenticated owner/admin session or full-privilege admin API token, inspect live process
+RSS/anon memory, cgroup peak counters, compute queue wait/depth metrics, and fallback/degradation
+reasons via:
+
+```bash
+curl -fsS -H "Authorization: Bearer <admin-token>" \
+  http://127.0.0.1:3456/api/v1/admin/memory-diagnostics
+```
+
+### 3. Inspect Container cgroup Peak & Swap Usage
+
+```bash
+# cgroup v2 inside the container (or host container cgroup dir)
+docker compose exec inkade sh -c \
+  'for f in memory.current memory.peak memory.max memory.swap.current memory.swap.max; do [ -r "/sys/fs/cgroup/$f" ] && printf "%s: %s\n" "$f" "$(cat "/sys/fs/cgroup/$f")"; done'
+
+# cgroup v1 fallback
+docker compose exec inkade sh -c \
+  'for f in memory.usage_in_bytes memory.max_usage_in_bytes memory.limit_in_bytes; do [ -r "/sys/fs/cgroup/memory/$f" ] && printf "%s: %s\n" "$f" "$(cat "/sys/fs/cgroup/memory/$f")"; done'
+```
+
+If `memory.peak` hits `memory.max` on a `1g` container, verify `memswap_limit: 3g` is set for
+`1C/1G + 2G swap` (`micro` profile) or step up to `standard` (`2C/2G`).
+
+### 4. Check SQLite WAL Growth & Checkpoint State
+
+```bash
+docker compose exec inkade ls -lh /data/inkade.db*
+```
+
+- Large `/data/inkade.db-wal` files indicate sustained write activity or an external reader holding a
+  WAL snapshot; clean `SIGTERM` shutdown with `INKADE_SQLITE_WAL_CLEANUP=true` (default) runs
+  `PRAGMA wal_checkpoint(TRUNCATE)` automatically.
+- Pre-migration `VACUUM INTO` hot backups (`<dbDir>/backups/pre-migrate-v*.db`) require roughly 2×
+  the database file size in free disk space.
+
+### 5. Desktop Single-Binary Sidecar Lock & `--smoke` Verification
+
+- **Lock & discovery files**: the desktop sidecar guards `<dataDir>` against split-brain SQLite
+  writers with `<dataDir>/sidecar.lock` (PID-checked; live holders abort with `SIDECAR_LOCKED`,
+  crashed stale locks are reclaimed) and writes `~/.config/inkade/local-server.json` (`0600`),
+  removing both on clean shutdown.
+- **Compiled sidecar verification**: run the full `--smoke` probe after building the Web SPA to
+  verify static/runtime `--compute-job` module isolation (`serverEntryLoaded=false`, peak RSS
+  `<= 320 MiB`, no `sidecar.lock` created by compute children), HTTP/SPA/CSRF checks, FTS5 indexing,
+  clean WAL/lock cleanup, and restart persistence (`PRAGMA quick_check`):
+
+```bash
+bun run build:web
+bun run build:sidecar -- --smoke
 ```

@@ -58,10 +58,12 @@ export interface RemoteWorkerRunnerOptions {
   readonly maxJobs?: number | undefined;
   /** Overrides background compute concurrency (e.g. `blob_extract_pdf`) from `MemoryProfile`. */
   readonly maxConcurrentBackgroundCompute?: number | undefined;
-  /** Optional RSS high-water mark (MiB) triggering graceful `beginDrain()`; defaults to `INKADE_WORKER_MAX_RSS_MB`. */
-  readonly maxRssMb?: number | undefined;
+  /** Optional RSS high-water mark (MiB) triggering graceful `beginDrain()`; defaults to `INKADE_WORKER_MAX_RSS_MB`. Pass `null` to disable. */
+  readonly maxRssMb?: number | null | undefined;
   /** Test seam for observing process RSS bytes without allocating real memory. */
   readonly getRssBytes?: (() => number) | undefined;
+  /** Invoked once when `beginDrain()` / RSS drain finishes in-flight tasks without `stop()`. */
+  readonly onDrained?: ((stats: RemoteWorkerRunnerStats) => void) | undefined;
   readonly logger?: ServerLogger | undefined;
   /**
    * Exponential backoff ladder for claim transport errors and empty passes that returned early
@@ -107,16 +109,17 @@ function jobKindsFor(kinds: readonly WorkerJobType[] | undefined): readonly Work
   return kinds !== undefined && kinds.length > 0 ? kinds : WORKER_TASK_KINDS;
 }
 
-function resolveMaxRssMb(explicit: number | undefined): number | null {
+function resolveMaxRssMb(explicit: number | null | undefined): number | null {
+  if (explicit === null) return null;
   if (explicit !== undefined) {
     if (!Number.isFinite(explicit) || explicit <= 0) return null;
     return explicit;
   }
   const raw = process.env.INKADE_WORKER_MAX_RSS_MB?.trim();
-  if (raw === undefined || raw.length === 0) return null;
+  if (raw === undefined || raw.length === 0 || raw === "0") return null;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error(`INKADE_WORKER_MAX_RSS_MB must be a positive number, got "${raw}"`);
+    throw new Error(`INKADE_WORKER_MAX_RSS_MB must be a positive number or 0, got "${raw}"`);
   }
   return parsed;
 }
@@ -135,6 +138,7 @@ export class RemoteWorkerRunner {
   private readonly maxJobs: number;
   private readonly maxRssBytes: number | null;
   private readonly getRssBytes: () => number;
+  private readonly onDrained: ((stats: RemoteWorkerRunnerStats) => void) | undefined;
   private readonly logger: ServerLogger | undefined;
   private readonly backoffLadder: readonly number[];
   private readonly random: () => number;
@@ -163,6 +167,7 @@ export class RemoteWorkerRunner {
     const maxRssMb = resolveMaxRssMb(options.maxRssMb);
     this.maxRssBytes = maxRssMb !== null ? maxRssMb * 1024 * 1024 : null;
     this.getRssBytes = options.getRssBytes ?? (() => process.memoryUsage.rss());
+    this.onDrained = options.onDrained;
     const concurrencyForKind = (kind: WorkerJobType): number => {
       if (kind === "blob_extract_pdf" && backgroundOverride !== null) return backgroundOverride;
       return WORKER_TASK_SPECS[kind].concurrency;
@@ -211,8 +216,17 @@ export class RemoteWorkerRunner {
     this.draining = false;
     this.stopped = false;
     this.loopPromise = this.runLoop().finally(() => {
+      const drainedWithoutStop = !this.stopped && this.draining;
       this.loopPromise = null;
+      if (drainedWithoutStop) {
+        this.onDrained?.(this.getStats());
+      }
     });
+  }
+
+  /** Waits for the current run loop to exit (from `stop()`, `beginDrain()`, or RSS drain). */
+  async waitForCompletion(): Promise<void> {
+    await this.loopPromise;
   }
 
   /**
