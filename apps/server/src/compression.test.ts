@@ -398,4 +398,129 @@ describe("HTTP response compression middleware", () => {
     expect(undeclaredOverRes.headers.get("content-encoding")).toBeNull();
     expect(await undeclaredOverRes.text()).toBe(oversizeBody);
   });
+
+  test("stops buffering undeclared streams past maxBytes and propagates downstream cancel()", async () => {
+    const app = new Hono();
+    app.use("*", createBunCompressMiddleware({ maxBytes: 1024, threshold: 64 }));
+
+    const chunkCount = 10;
+    const chunkSize = 512;
+    const chunks = Array.from({ length: chunkCount }, (_, i) =>
+      new Uint8Array(chunkSize).fill(0x41 + i),
+    );
+    const expected = new TextDecoder().decode(
+      chunks.reduce((acc, chunk, i) => {
+        acc.set(chunk, i * chunkSize);
+        return acc;
+      }, new Uint8Array(chunkCount * chunkSize)),
+    );
+
+    let pulledFull = 0;
+    app.get("/multi-chunk", () => {
+      let idx = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (idx >= chunkCount) {
+              controller.close();
+              return;
+            }
+            const nextChunk = chunks[idx++];
+            if (nextChunk === undefined) {
+              controller.close();
+              return;
+            }
+            pulledFull += 1;
+            controller.enqueue(nextChunk);
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    });
+
+    let cancelReason: unknown;
+    let cancelled = false;
+    app.get("/cancel-prop", () => {
+      let idx = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            const nextChunk = chunks[idx++ % chunkCount];
+            if (nextChunk !== undefined) {
+              controller.enqueue(nextChunk);
+            }
+          },
+          cancel(reason) {
+            cancelled = true;
+            cancelReason = reason;
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    });
+
+    let abortedUpstreamCancelled = false;
+    const abortController = new AbortController();
+    app.get("/abort-mid-buffer", () => {
+      let idx = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            idx += 1;
+            if (idx === 1) {
+              controller.enqueue(new Uint8Array(256).fill(0x41));
+              return;
+            }
+            await new Promise<void>(() => undefined);
+          },
+          cancel() {
+            abortedUpstreamCancelled = true;
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    });
+
+    const fullRes = await app.request("http://127.0.0.1/multi-chunk", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get("content-encoding")).toBeNull();
+    expect(fullRes.headers.get("content-length")).toBeNull();
+    expect(fullRes.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
+    // Stopped buffering on chunk 3 (1536 > 1024) instead of draining all 10 chunks.
+    expect(pulledFull).toBe(3);
+    expect(await fullRes.text()).toBe(expected);
+    expect(pulledFull).toBe(chunkCount);
+
+    const cancelRes = await app.request("http://127.0.0.1/cancel-prop", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.headers.get("content-encoding")).toBeNull();
+    await cancelRes.body?.cancel("downstream-aborted");
+    expect(cancelled).toBe(true);
+    expect(cancelReason).toBe("downstream-aborted");
+
+    setTimeout(() => abortController.abort("client-gone"), 20);
+    await Promise.resolve(
+      app.request("http://127.0.0.1/abort-mid-buffer", {
+        headers: { "accept-encoding": "gzip" },
+        signal: abortController.signal,
+      }),
+    ).catch(() => undefined);
+    expect(abortedUpstreamCancelled).toBe(true);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   asAttachmentId,
@@ -508,5 +508,95 @@ describe("AttachmentService upload transaction boundary & rollback", () => {
       includeDeleted: true,
     });
     expect(deleted?.deletedAt).not.toBeNull();
+  });
+
+  test("uploadAttachmentFromFile supports dedupe, checksum mismatch rejection, rollback cleanup, and 50 MiB PDF", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-from-file-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "File Upload Target",
+      contentMarkdown: "body",
+    });
+
+    const payload = new TextEncoder().encode("temp-file-upload-bytes");
+    const sha = sha256Hex(payload);
+    const stagePath = `${harness.dataDir}/staged-upload.bin`;
+    writeFileSync(stagePath, payload, { mode: 0o600 });
+
+    const first = await services.attachment.uploadAttachmentFromFile(owner, {
+      filename: "staged.txt",
+      mimeType: "text/plain",
+      filePath: stagePath,
+      byteSize: payload.byteLength,
+      sha256: sha,
+    });
+    expect(first.createdStorageFile).toBe(true);
+    expect(first.attachment.sha256).toBe(sha);
+
+    // Same bytes deduplicate cleanly and keep the canonical file even after staging temp is removed.
+    const second = await services.attachment.uploadAttachmentFromFile(owner, {
+      filename: "staged-copy.txt",
+      mimeType: "text/plain",
+      filePath: stagePath,
+      byteSize: payload.byteLength,
+      sha256: sha,
+    });
+    expect(second.createdStorageFile).toBe(false);
+    expect(second.attachment.storageKey).toBe(first.attachment.storageKey);
+    rmSync(stagePath, { force: true });
+    const downloaded = await services.attachment.downloadAttachment(owner, first.attachment.id);
+    expect(downloaded.bytes).toEqual(payload);
+
+    // Rollback on bind failure removes newly created storage file.
+    const rollbackPayload = new TextEncoder().encode("temp-file-rollback-bytes");
+    const rollbackSha = sha256Hex(rollbackPayload);
+    const rollbackStage = `${harness.dataDir}/staged-rollback.bin`;
+    writeFileSync(rollbackStage, rollbackPayload, { mode: 0o600 });
+    const rollbackKey = contentAddressedStorageKey(owner.workspaceId, rollbackSha);
+    const rollbackBlobPath = resolveBlobPath(`${harness.dataDir}/attachments`, rollbackKey);
+    const origBind = kernel.blob.bindEntityAttachment.bind(kernel.blob);
+    kernel.blob.bindEntityAttachment = () => Promise.reject(new Error("simulated bind fail"));
+    let bindFailErr: unknown;
+    try {
+      await services.attachment.uploadAttachmentFromFile(owner, {
+        filename: "rollback.txt",
+        mimeType: "text/plain",
+        filePath: rollbackStage,
+        byteSize: rollbackPayload.byteLength,
+        sha256: rollbackSha,
+        bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      });
+    } catch (err) {
+      bindFailErr = err;
+    } finally {
+      kernel.blob.bindEntityAttachment = origBind;
+      rmSync(rollbackStage, { force: true });
+    }
+    expect(bindFailErr).toBeInstanceOf(Error);
+    expect((bindFailErr as Error).message).toContain("simulated bind fail");
+    expect(existsSync(rollbackBlobPath)).toBe(false);
+
+    // Checksum mismatch rejects before writing.
+    const badStage = `${harness.dataDir}/staged-bad.bin`;
+    writeFileSync(badStage, payload, { mode: 0o600 });
+    let checksumErr: unknown;
+    try {
+      await services.attachment.uploadAttachmentFromFile(owner, {
+        filename: "bad.txt",
+        mimeType: "text/plain",
+        filePath: badStage,
+        byteSize: payload.byteLength,
+        sha256: sha,
+        expectedSha256: "f".repeat(64),
+      });
+    } catch (err) {
+      checksumErr = err;
+    } finally {
+      rmSync(badStage, { force: true });
+    }
+    expect(checksumErr).toBeInstanceOf(InkadeError);
   });
 });

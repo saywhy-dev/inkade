@@ -6,7 +6,6 @@ import {
   serializeMarkdownWithFrontmatter,
   type ImportConflictPolicy,
   type ImportManifestDiagnostic,
-  type ImportPreviewInput,
   type ImportPreviewItem,
   type ImportPreviewResult,
   type Space,
@@ -24,7 +23,11 @@ import {
 } from "./commit/commands.ts";
 import { createFingerprintMatcher, findExistingMatch } from "./matching.ts";
 import { resolveTargetSpace } from "./target-space.ts";
-import type { ImportServiceDeps, ParsedImportDocCandidate } from "./types.ts";
+import type {
+  ImportServiceDeps,
+  InternalImportPreviewInput,
+  ParsedImportDocCandidate,
+} from "./types.ts";
 
 /**
  * Dry run of an import: parses the payload, resolves the target Space, then reports per document
@@ -34,7 +37,7 @@ import type { ImportServiceDeps, ParsedImportDocCandidate } from "./types.ts";
 export async function planImportPreview(
   deps: ImportServiceDeps,
   principal: Principal,
-  input: ImportPreviewInput,
+  input: InternalImportPreviewInput,
 ): Promise<ImportPreviewResult> {
   const rawEntries = collectPayloadEntries(input);
   const standaloneDiagnostics: ImportManifestDiagnostic[] = [];

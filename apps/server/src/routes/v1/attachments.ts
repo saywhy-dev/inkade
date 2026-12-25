@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { extname } from "node:path";
 import {
   asAttachmentId,
@@ -41,7 +41,7 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../services/blob/blob-limits.ts";
 import { isUnrestrictedAdmin } from "../../services/scope-guard.ts";
-import type { InkadeAppEnv } from "../../types.ts";
+import type { InkadeAppEnv, Principal } from "../../types.ts";
 import {
   buildDownloadHeaders,
   parseByteRangeHeader,
@@ -49,6 +49,14 @@ import {
   safeParseMultipartFields,
   type DownloadDisposition,
 } from "../http-io.ts";
+import {
+  decodeHeaderMetadataValue,
+  isMultipartContentType,
+  isOctetStreamContentType,
+  streamMultipartToTempFile,
+  streamUploadToTempFile,
+  type StreamedTempFile,
+} from "../stream-upload.ts";
 import {
   contractJson,
   parseContractJsonValue,
@@ -380,6 +388,206 @@ function parseStoredAttachmentBinding(value: unknown): EntityAttachmentRecord | 
   };
 }
 
+function parseAttachmentUploadMetadata(rawFields: {
+  readonly id?: unknown;
+  readonly sha256?: unknown;
+  readonly entityType?: unknown;
+  readonly entityId?: unknown;
+  readonly role?: unknown;
+  readonly documentId?: unknown;
+  readonly extractedText?: unknown;
+}) {
+  const parsed = safeParseMultipartFields(
+    attachmentUploadMultipartSchema,
+    rawFields,
+    "Invalid attachment upload multipart fields",
+  );
+  const bindTarget = resolveUploadBindTarget({
+    entityType: parsed.entityType,
+    entityId: parsed.entityId,
+    role: parsed.role,
+    documentId: parsed.documentId,
+  });
+  return {
+    ...(parsed.id !== undefined ? { id: parsed.id } : {}),
+    ...(parsed.sha256 !== undefined ? { sha256: parsed.sha256 } : {}),
+    ...(bindTarget !== undefined ? { bindTarget } : {}),
+    ...(parsed.extractedText !== undefined ? { extractedText: parsed.extractedText } : {}),
+  };
+}
+
+function readStreamUploadMetaFields(
+  req: Request,
+): {
+  readonly id?: string | undefined;
+  readonly sha256?: string | undefined;
+  readonly entityType?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly role?: string | undefined;
+  readonly documentId?: string | undefined;
+  readonly extractedText?: string | undefined;
+} {
+  const url = new URL(req.url, "http://127.0.0.1");
+  const pick = (headerName: string, queryName: string): string | undefined =>
+    decodeHeaderMetadataValue(req.headers.get(headerName)) ??
+    (url.searchParams.get(queryName)?.trim() || undefined);
+  return {
+    id: pick("x-inkade-id", "id"),
+    sha256: pick("x-inkade-sha256", "sha256"),
+    entityType: pick("x-inkade-entity-type", "entityType"),
+    entityId: pick("x-inkade-entity-id", "entityId"),
+    role: pick("x-inkade-role", "role"),
+    documentId: pick("x-inkade-document-id", "documentId"),
+    extractedText: pick("x-inkade-extracted-text", "extractedText"),
+  };
+}
+
+async function handleStreamedAttachmentUpload(
+  c: Context<InkadeAppEnv>,
+  services: InkadeServices,
+  tempFile: StreamedTempFile,
+  metadata: ReturnType<typeof parseAttachmentUploadMetadata>,
+): Promise<Response> {
+  const principal = c.get("principal");
+  const fileInput = {
+    ...(metadata.id !== undefined ? { id: metadata.id } : {}),
+    ...(metadata.sha256 !== undefined ? { expectedSha256: metadata.sha256 } : {}),
+    ...(metadata.bindTarget !== undefined ? { bindTarget: metadata.bindTarget } : {}),
+    ...(metadata.extractedText !== undefined ? { extractedText: metadata.extractedText } : {}),
+    sha256: tempFile.sha256,
+    filename: tempFile.filename,
+    mimeType: tempFile.mimeType,
+    filePath: tempFile.filePath,
+    byteSize: tempFile.byteSize,
+  };
+  const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+  if (idempotencyKey !== null) {
+    const requestHash = computeRequestHash({
+      id: fileInput.id ?? null,
+      sha256: metadata.sha256 ?? null,
+      bytesSha256: tempFile.sha256,
+      byteSize: tempFile.byteSize,
+      filename: fileInput.filename,
+      mimeType: fileInput.mimeType,
+      bindTarget: fileInput.bindTarget ?? null,
+      extractedText: fileInput.extractedText ?? null,
+    });
+    const outcome = await services.idempotency.run({
+      principal,
+      scope: "upload_attachment",
+      key: idempotencyKey,
+      requestHash,
+      serializeResponse: (value) => ({
+        resourceId: value.attachment.id,
+        downloadUrl: value.downloadUrl,
+        binding: value.binding ?? null,
+      }),
+      create: async () => {
+        const created = await services.attachment.uploadAttachmentFromFile(
+          principal,
+          fileInput,
+          c.get("execCtx"),
+        );
+        return { value: created, resourceId: created.attachment.id };
+      },
+    });
+    if (outcome.replayed) {
+      return await buildIdempotentReplayResponse(
+        c,
+        services,
+        principal,
+        outcome.replayResponse,
+        fileInput.bindTarget,
+      );
+    }
+    const created = outcome.value;
+    if (!created) {
+      throw new InkadeError(
+        "CONFLICT",
+        "Idempotency request completed but its resource is no longer available",
+        { reason: "idempotency_resource_unavailable" },
+      );
+    }
+    return contractJson(
+      c,
+      POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+      {
+        attachment: created.attachment,
+        downloadUrl: created.downloadUrl,
+        ...(created.binding ? { binding: created.binding } : {}),
+      },
+      201,
+    );
+  }
+  const result = await services.attachment.uploadAttachmentFromFile(
+    principal,
+    fileInput,
+    c.get("execCtx"),
+  );
+  return contractJson(
+    c,
+    POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+    {
+      attachment: result.attachment,
+      downloadUrl: result.downloadUrl,
+      ...(result.binding ? { binding: result.binding } : {}),
+    },
+    201,
+  );
+}
+
+async function buildIdempotentReplayResponse(
+  c: Context<InkadeAppEnv>,
+  services: InkadeServices,
+  principal: Principal,
+  replayResponse: unknown,
+  uploadBindTarget: BindEntityAttachmentInput | undefined,
+): Promise<Response> {
+  const stored = isPlainRecord(replayResponse) ? replayResponse : null;
+  const resourceId =
+    stored && typeof stored["resourceId"] === "string" ? stored["resourceId"] : null;
+  const existing = resourceId
+    ? await replayOrNull(() =>
+        services.attachment.getAttachment(principal, asAttachmentId(resourceId)),
+      )
+    : null;
+  if (!existing || existing.deletedAt !== null) {
+    throw new InkadeError(
+      "CONFLICT",
+      "Idempotency request completed but its resource is no longer available",
+      { reason: "idempotency_resource_unavailable" },
+    );
+  }
+  const downloadUrl =
+    stored && typeof stored["downloadUrl"] === "string"
+      ? stored["downloadUrl"]
+      : `/api/v1/attachments/${existing.id}/download`;
+  let replayBinding = stored ? parseStoredAttachmentBinding(stored["binding"]) : undefined;
+  if (!replayBinding && uploadBindTarget) {
+    const bindings = await replayOrNull(() =>
+      services.attachment.listEntityAttachments(principal, {
+        attachmentId: existing.id,
+      }),
+    );
+    replayBinding = bindings?.find(
+      (binding) =>
+        binding.entityType === uploadBindTarget.entityType &&
+        binding.entityId === uploadBindTarget.entityId &&
+        binding.role === uploadBindTarget.role,
+    );
+  }
+  return contractJson(
+    c,
+    POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+    {
+      attachment: existing,
+      downloadUrl,
+      ...(replayBinding ? { binding: replayBinding } : {}),
+    },
+    200,
+  );
+}
+
 export function registerAttachmentRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
@@ -483,55 +691,82 @@ export function registerAttachmentRoutes(
     return contractJson(c, POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT, result);
   });
 
-  // Dual-mode upload: JSON payloads bind via `parseContractJsonValue` inside `parseJsonAttachmentUpload`;
-  // `multipart/form-data` uploads read streamed FormData fields outside single-branch `validateContractJson`.
+  // Triple-mode upload: `application/octet-stream` and `multipart/form-data` stream straight to a
+  // `0600` temp file with incremental SHA-256 and pass it to `uploadAttachmentFromFile`; JSON
+  // Base64 payloads stay bound via `parseContractJsonValue` inside `parseJsonAttachmentUpload`.
   router.post(v1Subpath(POST_ATTACHMENTS_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const contentType = c.req.header("content-type") ?? "";
-    const maxUploadBytes = contentType.includes("multipart/form-data")
-      ? MAX_ATTACHMENT_BYTES + 1024 * 1024
-      : Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 1024 * 1024;
+    if (isOctetStreamContentType(contentType)) {
+      const streamed = await streamUploadToTempFile(c.req.raw, {
+        maxBytes: MAX_ATTACHMENT_BYTES,
+        defaultFilename: "attachment.bin",
+        defaultMimeType: "application/octet-stream",
+        exceedErrorCode: "VALIDATION_ERROR",
+        exceedMessage: (maxBytes, actualBytes) =>
+          actualBytes !== undefined
+            ? `Attachment size ${actualBytes} exceeds max limit of ${maxBytes} bytes`
+            : `Attachment size exceeds max limit of ${maxBytes} bytes`,
+      });
+      try {
+        const metadata = parseAttachmentUploadMetadata(readStreamUploadMetaFields(c.req.raw));
+        return await handleStreamedAttachmentUpload(c, services, streamed.file, metadata);
+      } finally {
+        await streamed.cleanup();
+      }
+    }
+    if (isMultipartContentType(contentType)) {
+      const streamed = await streamMultipartToTempFile(c.req.raw, {
+        maxBytes: MAX_ATTACHMENT_BYTES,
+        defaultFilename: "attachment.bin",
+        defaultMimeType: "application/octet-stream",
+        exceedErrorCode: "VALIDATION_ERROR",
+        exceedMessage: (maxBytes, actualBytes) =>
+          actualBytes !== undefined
+            ? `Attachment size ${actualBytes} exceeds max limit of ${maxBytes} bytes`
+            : `Attachment size exceeds max limit of ${maxBytes} bytes`,
+      });
+      try {
+        if (!streamed.file) {
+          throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" is required');
+        }
+        const pickField = (name: string): FormDataEntryValue | null => {
+          const unexpected = streamed.fileFieldNames.get(name);
+          if (unexpected !== undefined) return new File([], unexpected);
+          return streamed.fields.get(name) ?? null;
+        };
+        const metadata = parseAttachmentUploadMetadata({
+          id: pickField("id"),
+          sha256: pickField("sha256"),
+          entityType: pickField("entityType"),
+          entityId: pickField("entityId"),
+          role: pickField("role"),
+          documentId: pickField("documentId"),
+          extractedText: pickField("extractedText"),
+        });
+        const filenameOverride = streamed.fields.get("filename")?.trim();
+        const mimeTypeOverride = streamed.fields.get("mimeType")?.trim();
+        const resolvedFile: StreamedTempFile = {
+          ...streamed.file,
+          filename: filenameOverride || streamed.file.filename,
+          mimeType: mimeTypeOverride || streamed.file.mimeType,
+        };
+        return await handleStreamedAttachmentUpload(c, services, resolvedFile, metadata);
+      } finally {
+        await streamed.cleanup();
+      }
+    }
+    const maxUploadBytes = Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 1024 * 1024;
     const input = await readMultipartFileOrBase64(c, {
       defaultFilename: "attachment.bin",
       defaultMimeType: "application/octet-stream",
       missingBase64Message: "Invalid attachment upload payload",
       maxBytes: maxUploadBytes,
     });
-    const upload =
-      input.kind === "multipart"
-        ? (() => {
-            const parsed = safeParseMultipartFields(
-              attachmentUploadMultipartSchema,
-              {
-                id: input.formData.get("id"),
-                sha256: input.formData.get("sha256"),
-                entityType: input.formData.get("entityType"),
-                entityId: input.formData.get("entityId"),
-                role: input.formData.get("role"),
-                documentId: input.formData.get("documentId"),
-                extractedText: input.formData.get("extractedText"),
-              },
-              "Invalid attachment upload multipart fields",
-            );
-            const bindTarget = resolveUploadBindTarget({
-              entityType: parsed.entityType,
-              entityId: parsed.entityId,
-              role: parsed.role,
-              documentId: parsed.documentId,
-            });
-            return {
-              ...(parsed.id !== undefined ? { id: parsed.id } : {}),
-              ...(parsed.sha256 !== undefined ? { sha256: parsed.sha256 } : {}),
-              ...(bindTarget !== undefined ? { bindTarget } : {}),
-              filename: input.file.filename,
-              mimeType: input.file.mimeType,
-              bytes: input.file.bytes,
-              ...(parsed.extractedText !== undefined
-                ? { extractedText: parsed.extractedText }
-                : {}),
-            };
-          })()
-        : parseJsonAttachmentUpload(input.json, input.bytes);
+    if (input.kind !== "json") {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid attachment upload payload");
+    }
+    const upload = parseJsonAttachmentUpload(input.json, input.bytes);
     const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
     if (idempotencyKey !== null) {
       const requestHash = computeRequestHash({
@@ -564,51 +799,12 @@ export function registerAttachmentRoutes(
         },
       });
       if (outcome.replayed) {
-        const stored = isPlainRecord(outcome.replayResponse) ? outcome.replayResponse : null;
-        const resourceId =
-          stored && typeof stored["resourceId"] === "string" ? stored["resourceId"] : null;
-        const existing = resourceId
-          ? await replayOrNull(() =>
-              services.attachment.getAttachment(principal, asAttachmentId(resourceId)),
-            )
-          : null;
-        if (!existing || existing.deletedAt !== null) {
-          throw new InkadeError(
-            "CONFLICT",
-            "Idempotency request completed but its resource is no longer available",
-            { reason: "idempotency_resource_unavailable" },
-          );
-        }
-        const downloadUrl =
-          stored && typeof stored["downloadUrl"] === "string"
-            ? stored["downloadUrl"]
-            : `/api/v1/attachments/${existing.id}/download`;
-        let replayBinding = stored
-          ? parseStoredAttachmentBinding(stored["binding"])
-          : undefined;
-        const uploadBindTarget = upload.bindTarget;
-        if (!replayBinding && uploadBindTarget) {
-          const bindings = await replayOrNull(() =>
-            services.attachment.listEntityAttachments(principal, {
-              attachmentId: existing.id,
-            }),
-          );
-          replayBinding = bindings?.find(
-            (binding) =>
-              binding.entityType === uploadBindTarget.entityType &&
-              binding.entityId === uploadBindTarget.entityId &&
-              binding.role === uploadBindTarget.role,
-          );
-        }
-        return contractJson(
+        return await buildIdempotentReplayResponse(
           c,
-          POST_ATTACHMENTS_UPLOAD_ENDPOINT,
-          {
-            attachment: existing,
-            downloadUrl,
-            ...(replayBinding ? { binding: replayBinding } : {}),
-          },
-          200,
+          services,
+          principal,
+          outcome.replayResponse,
+          upload.bindTarget,
         );
       }
       const created = outcome.value;

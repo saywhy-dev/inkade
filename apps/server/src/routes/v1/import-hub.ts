@@ -4,7 +4,6 @@ import {
   importCommitInputSchema,
   importPreviewInputSchema,
   InkadeError,
-  type ImportCommitInput,
 } from "@inkade/core";
 import { normalizeRawMultipartTags } from "@inkade/core/validators";
 import {
@@ -12,14 +11,17 @@ import {
   POST_IMPORT_PREVIEW_ENDPOINT,
 } from "@inkade/core/contracts";
 import { defineCommand } from "../../application/command-contract.ts";
+import type { InternalImportCommitInput, InternalImportPreviewInput } from "../../services/import/types.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { parseJsonBodyOrThrow, safeParseMultipartFields } from "../http-io.ts";
 import {
-  parseJsonBodyOrThrow,
-  readCappedFormData,
-  readMultipartFile,
-  safeParseMultipartFields,
-} from "../http-io.ts";
+  decodeHeaderMetadataValue,
+  isMultipartContentType,
+  isOctetStreamContentType,
+  streamMultipartToTempFile,
+  streamUploadToTempFile,
+} from "../stream-upload.ts";
 import { contractJson, parseContractJsonValue, v1Subpath } from "../contract-route.ts";
 import { UPLOAD_BODY_MAX_BYTES } from "../http-body-limit.ts";
 
@@ -34,73 +36,149 @@ function normalizeImportJsonPayload(rawJson: unknown): unknown {
     : rawJson;
 }
 
-function normalizeOptionalMultipartField(raw: FormDataEntryValue | null): unknown {
-  if (raw === null) return undefined;
+function normalizeOptionalStringField(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "string") return raw;
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-async function parseImportMultipartOrJson<TOut>(
+function readOctetStreamImportMetadata(req: Request): {
+  readonly format: unknown;
+  readonly filename?: unknown;
+  readonly targetSpaceId?: unknown;
+  readonly conflictPolicy?: unknown;
+  readonly defaultTags?: unknown;
+} {
+  const url = new URL(req.url, "http://127.0.0.1");
+  const pick = (headerName: string, queryName: string): string | undefined =>
+    decodeHeaderMetadataValue(req.headers.get(headerName)) ??
+    (url.searchParams.get(queryName)?.trim() || undefined);
+  const rawTargetSpaceId = normalizeOptionalStringField(
+    pick("x-inkade-target-space-id", "targetSpaceId"),
+  );
+  const rawConflictPolicy = normalizeOptionalStringField(
+    pick("x-inkade-conflict-policy", "conflictPolicy"),
+  );
+  const defaultTags = normalizeRawMultipartTags(pick("x-inkade-default-tags", "defaultTags") ?? null);
+  return {
+    format: pick("x-inkade-format", "format") ?? pick("x-inkade-source-type", "sourceType"),
+    ...(rawTargetSpaceId !== undefined ? { targetSpaceId: rawTargetSpaceId } : {}),
+    ...(rawConflictPolicy !== undefined ? { conflictPolicy: rawConflictPolicy } : {}),
+    ...(defaultTags !== undefined ? { defaultTags } : {}),
+  };
+}
+
+function buildBinaryImportInput<TOut extends InternalImportPreviewInput>(
+  parseSchema: (raw: unknown) => TOut,
+  metadata: Record<string, unknown>,
+  filename: string,
+  payloadFilePath: string,
+): TOut {
+  // Reuse the public @inkade/core schema for metadata validation without encoding the binary
+  // archive into Base64; strip the placeholder text before handing payloadFilePath to ImportService.
+  const validated = parseSchema({
+    ...metadata,
+    filename,
+    payloadText: "_",
+  });
+  const { payloadBase64: _ignoredBase64, payloadText: _ignoredText, ...rest } = validated;
+  return {
+    ...rest,
+    payloadFilePath,
+  } as TOut;
+}
+
+async function withParsedImportInput<TInput extends InternalImportPreviewInput, TResult>(
   c: Context<InkadeAppEnv>,
-  parseMultipart: (raw: unknown) => TOut,
-  parseJson: (normalizedJson: unknown) => TOut,
-): Promise<TOut> {
+  parseMultipart: (raw: unknown) => TInput,
+  parseJson: (normalizedJson: unknown) => TInput,
+  handler: (input: TInput) => Promise<TResult>,
+): Promise<TResult> {
   const contentType = c.req.header("content-type") ?? "";
-  // Dual-mode route: `multipart/form-data` validates FormData fields in one pass against the
-  // endpoint's own schema; JSON payloads bind to the endpoint descriptor via `parseJson`.
-  if (contentType.includes("multipart/form-data")) {
-    // Multipart uploads carry up to 64 MiB binary ZIP payloads before Base64 encoding for the
-    // shared import schema; keep the streaming HTTP cap explicit at UPLOAD_BODY_MAX_BYTES.
-    let fd: FormData;
-    try {
-      fd = await readCappedFormData(c, UPLOAD_BODY_MAX_BYTES);
-    } catch (err) {
-      if (err instanceof InkadeError) throw err;
-      throw new InkadeError("VALIDATION_ERROR", "Malformed multipart/form-data request body");
-    }
-    const fileEntry = fd.get("file");
-    const payloadTextEntry = fd.get("payloadText");
-    let payloadBase64: string | undefined;
-    let payloadText: string | undefined;
-    let filename: string | undefined;
-
-    if (fileEntry instanceof Blob) {
-      const file = await readMultipartFile(fd, {
-        defaultFilename: "upload",
-        defaultMimeType: "application/octet-stream",
-      });
-      if (file.bytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Import file size (${file.bytes.byteLength} bytes) exceeds maximum ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES} bytes`,
-        );
-      }
-      payloadBase64 = Buffer.from(file.bytes).toString("base64");
-      filename = file.filename;
-    } else if (typeof payloadTextEntry === "string" && payloadTextEntry.trim()) {
-      payloadText = payloadTextEntry;
-    } else {
-      throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" or "payloadText" is required');
-    }
-
-    const rawTargetSpaceId = normalizeOptionalMultipartField(fd.get("targetSpaceId"));
-    const rawConflictPolicy = normalizeOptionalMultipartField(fd.get("conflictPolicy"));
-    const defaultTags = normalizeRawMultipartTags(fd.get("defaultTags"));
-
-    return parseMultipart({
-      format: fd.get("format") ?? fd.get("sourceType"),
-      ...(filename !== undefined ? { filename } : {}),
-      ...(payloadBase64 !== undefined ? { payloadBase64 } : {}),
-      ...(payloadText !== undefined ? { payloadText } : {}),
-      ...(rawTargetSpaceId !== undefined ? { targetSpaceId: rawTargetSpaceId } : {}),
-      ...(rawConflictPolicy !== undefined ? { conflictPolicy: rawConflictPolicy } : {}),
-      ...(defaultTags !== undefined ? { defaultTags } : {}),
+  if (isOctetStreamContentType(contentType)) {
+    const streamed = await streamUploadToTempFile(c.req.raw, {
+      maxBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+      defaultFilename: "upload",
+      defaultMimeType: "application/octet-stream",
+      exceedErrorCode: "VALIDATION_ERROR",
+      exceedMessage: (maxBytes, actualBytes) =>
+        actualBytes !== undefined
+          ? `Import file size (${actualBytes} bytes) exceeds maximum ${maxBytes} bytes`
+          : `Import file size exceeds maximum ${maxBytes} bytes`,
     });
+    try {
+      const metadata = readOctetStreamImportMetadata(c.req.raw);
+      const input = buildBinaryImportInput(
+        parseMultipart,
+        metadata,
+        streamed.file.filename,
+        streamed.file.filePath,
+      );
+      return await handler(input);
+    } finally {
+      await streamed.cleanup();
+    }
+  }
+
+  // Dual-mode route: `multipart/form-data` streams binary files directly to a `0600` temp file
+  // (zero Base64 round-trip); JSON payloads stay bound to the endpoint descriptor via `parseJson`.
+  if (isMultipartContentType(contentType)) {
+    const streamed = await streamMultipartToTempFile(c.req.raw, {
+      maxBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+      maxTextFieldBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
+      defaultFilename: "upload",
+      defaultMimeType: "application/octet-stream",
+      exceedErrorCode: "VALIDATION_ERROR",
+      exceedMessage: (maxBytes, actualBytes) =>
+        actualBytes !== undefined
+          ? `Import file size (${actualBytes} bytes) exceeds maximum ${maxBytes} bytes`
+          : `Import file size exceeds maximum ${maxBytes} bytes`,
+    });
+    try {
+      const pickField = (name: string): FormDataEntryValue | null => {
+        const unexpected = streamed.fileFieldNames.get(name);
+        if (unexpected !== undefined) return new File([], unexpected);
+        return streamed.fields.get(name) ?? null;
+      };
+      const rawTargetSpaceId = normalizeOptionalStringField(pickField("targetSpaceId"));
+      const rawConflictPolicy = normalizeOptionalStringField(pickField("conflictPolicy"));
+      const defaultTags = normalizeRawMultipartTags(pickField("defaultTags"));
+      const baseMeta = {
+        format: pickField("format") ?? pickField("sourceType"),
+        ...(rawTargetSpaceId !== undefined ? { targetSpaceId: rawTargetSpaceId } : {}),
+        ...(rawConflictPolicy !== undefined ? { conflictPolicy: rawConflictPolicy } : {}),
+        ...(defaultTags !== undefined ? { defaultTags } : {}),
+      };
+
+      if (streamed.file !== null) {
+        const input = buildBinaryImportInput(
+          parseMultipart,
+          baseMeta,
+          streamed.file.filename,
+          streamed.file.filePath,
+        );
+        return await handler(input);
+      }
+
+      const payloadTextEntry = streamed.fields.get("payloadText");
+      if (typeof payloadTextEntry === "string" && payloadTextEntry.trim()) {
+        const input = parseMultipart({
+          ...baseMeta,
+          payloadText: payloadTextEntry,
+        });
+        return await handler(input);
+      }
+
+      throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" or "payloadText" is required');
+    } finally {
+      await streamed.cleanup();
+    }
   }
 
   const rawJson = await parseJsonBodyOrThrow(c.req.raw, UPLOAD_BODY_MAX_BYTES);
-  return parseJson(normalizeImportJsonPayload(rawJson));
+  const input = parseJson(normalizeImportJsonPayload(rawJson));
+  return await handler(input);
 }
 
 export function registerImportHubRoutes(
@@ -111,7 +189,7 @@ export function registerImportHubRoutes(
   // holds an outer `BEGIN IMMEDIATE` write lock across blob/prepare stages while still sharing
   // the single CommandPipeline decision, audit, and telemetry envelope.
   const commitImportCommand = defineCommand<
-    ImportCommitInput,
+    InternalImportCommitInput,
     undefined,
     Awaited<ReturnType<InkadeServices["importHub"]["commitImport"]>>
   >({
@@ -125,7 +203,7 @@ export function registerImportHubRoutes(
   });
 
   router.post(v1Subpath(POST_IMPORT_PREVIEW_ENDPOINT), async (c) => {
-    const input = await parseImportMultipartOrJson(
+    const preview = await withParsedImportInput(
       c,
       (raw) => safeParseMultipartFields(importPreviewInputSchema, raw, "Invalid import multipart payload"),
       (raw) =>
@@ -135,13 +213,13 @@ export function registerImportHubRoutes(
           raw,
           "Invalid import payload",
         ),
+      (input) => services.importHub.previewImport(c.get("principal"), input),
     );
-    const preview = await services.importHub.previewImport(c.get("principal"), input);
     return contractJson(c, POST_IMPORT_PREVIEW_ENDPOINT, preview);
   });
 
   router.post(v1Subpath(POST_IMPORT_COMMIT_ENDPOINT), async (c) => {
-    const parsed = await parseImportMultipartOrJson(
+    const result = await withParsedImportInput(
       c,
       (raw) => safeParseMultipartFields(importCommitInputSchema, raw, "Invalid import multipart payload"),
       (raw) =>
@@ -151,12 +229,13 @@ export function registerImportHubRoutes(
           raw,
           "Invalid import payload",
         ),
-    );
-    const result = await services.commandPipeline.run(
-      commitImportCommand,
-      c.get("principal"),
-      parsed,
-      c.get("execCtx"),
+      (parsed) =>
+        services.commandPipeline.run(
+          commitImportCommand,
+          c.get("principal"),
+          parsed,
+          c.get("execCtx"),
+        ),
     );
     return contractJson(c, POST_IMPORT_COMMIT_ENDPOINT, result, 201);
   });

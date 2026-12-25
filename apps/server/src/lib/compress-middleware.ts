@@ -116,6 +116,123 @@ function parseContentLength(raw: string | null): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+type BoundedBodyResult =
+  | { readonly kind: "aborted" }
+  | { readonly kind: "buffered"; readonly bytes: Uint8Array<ArrayBuffer> }
+  | { readonly kind: "overflow"; readonly stream: ReadableStream<Uint8Array> };
+
+function createPrefixPassthroughStream(
+  prefixChunks: Uint8Array[],
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  let prefixIndex = 0;
+  let released = false;
+  const releaseReader = (): void => {
+    if (released) return;
+    released = true;
+    reader.releaseLock();
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (prefixIndex < prefixChunks.length) {
+        const chunk = prefixChunks[prefixIndex];
+        prefixChunks[prefixIndex] = new Uint8Array(0);
+        prefixIndex += 1;
+        if (prefixIndex >= prefixChunks.length) {
+          prefixChunks.length = 0;
+        }
+        if (chunk && chunk.byteLength > 0) {
+          controller.enqueue(chunk);
+          return;
+        }
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          releaseReader();
+          controller.close();
+          return;
+        }
+        if (value && value.byteLength > 0) {
+          controller.enqueue(value);
+        }
+      } catch (err) {
+        prefixChunks.length = 0;
+        await reader.cancel(err).then(undefined, () => undefined);
+        releaseReader();
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      prefixChunks.length = 0;
+      await reader.cancel(reason).then(undefined, () => undefined);
+      releaseReader();
+    },
+  });
+}
+
+async function readBoundedBody(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  signal: AbortSignal | undefined,
+): Promise<BoundedBodyResult> {
+  if (signal?.aborted) {
+    await body.cancel(signal.reason).then(undefined, () => undefined);
+    return { kind: "aborted" };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let aborted = false;
+  const onAbort = (): void => {
+    aborted = true;
+    chunks.length = 0;
+    void reader.cancel(signal?.reason).then(undefined, () => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (aborted) return { kind: "aborted" };
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      chunks.push(value);
+      total += value.byteLength;
+      if (total > maxBytes) {
+        return {
+          kind: "overflow",
+          stream: createPrefixPassthroughStream(chunks, reader),
+        };
+      }
+    }
+    reader.releaseLock();
+    if (total === 0) {
+      return { kind: "buffered", bytes: new Uint8Array(0) };
+    }
+    const singleChunk = chunks[0];
+    if (chunks.length === 1 && singleChunk !== undefined && singleChunk.buffer instanceof ArrayBuffer) {
+      return {
+        kind: "buffered",
+        bytes: new Uint8Array(singleChunk.buffer, singleChunk.byteOffset, singleChunk.byteLength),
+      };
+    }
+    const merged = new Uint8Array(new ArrayBuffer(total));
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { kind: "buffered", bytes: merged };
+  } catch (err) {
+    chunks.length = 0;
+    await reader.cancel(err).then(undefined, () => undefined);
+    if (aborted) return { kind: "aborted" };
+    throw err;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 /**
  * Response compression middleware backed by native `Bun.gzipSync` and `node:zlib` `deflateSync`
  * (RFC 1950 zlib-framed deflate; `Bun.deflateSync` emits raw RFC 1951 streams incompatible with
@@ -159,18 +276,12 @@ export function createBunCompressMiddleware(
       return;
     }
 
-    const rawBuffer = await res.arrayBuffer();
-    if (rawBuffer.byteLength === 0) {
-      c.res = new Response(null, {
-        status: res.status,
-        statusText: res.statusText,
-        headers: res.headers,
-      });
+    const bounded = await readBoundedBody(res.body, maxBytes, c.req.raw.signal);
+    if (bounded.kind === "aborted") {
       return;
     }
-
-    if (rawBuffer.byteLength < threshold || rawBuffer.byteLength > maxBytes) {
-      c.res = new Response(rawBuffer, {
+    if (bounded.kind === "overflow") {
+      c.res = new Response(bounded.stream, {
         status: res.status,
         statusText: res.statusText,
         headers,
@@ -179,7 +290,26 @@ export function createBunCompressMiddleware(
       return;
     }
 
-    const rawBytes = new Uint8Array(rawBuffer);
+    const rawBytes = bounded.bytes;
+    if (rawBytes.byteLength === 0) {
+      c.res = new Response(null, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      });
+      return;
+    }
+
+    if (rawBytes.byteLength < threshold) {
+      c.res = new Response(rawBytes, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+      c.res.headers.set("vary", headers.get("vary") ?? "Accept-Encoding");
+      return;
+    }
+
     const compressed = encoding === "gzip" ? Bun.gzipSync(rawBytes) : deflateSync(rawBytes);
 
     c.res = new Response(compressed, {

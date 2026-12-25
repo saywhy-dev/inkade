@@ -117,7 +117,7 @@ export interface MultipartFileResult {
   readonly mimeType: string;
 }
 
-export async function readMultipartFile(
+async function readMultipartFile(
   fd: FormData,
   options: {
     readonly defaultFilename: string;
@@ -154,7 +154,7 @@ export type MultipartOrBase64Result =
     };
 
 /** Reads multipart form data under a hard streaming byte budget. */
-export async function readCappedFormData(
+async function readCappedFormData(
   c: Context<InkadeAppEnv>,
   maxBytes: number = UPLOAD_BODY_MAX_BYTES,
 ): Promise<FormData> {

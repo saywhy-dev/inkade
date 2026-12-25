@@ -1,4 +1,5 @@
-import { lstat, mkdir, open, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, lstat, mkdir, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { InkadeError, type AttachmentRecord } from "@inkade/core";
 import { resolveBlobPath } from "../blob-workspace-lock.ts";
@@ -30,6 +31,12 @@ export interface BlobReadStreamResult {
 export interface BlobObjectStore {
   readonly driver: "local" | "s3";
   putIfAbsent(storageKey: string, bytes: Uint8Array, contentType?: string): Promise<boolean>;
+  putFileIfAbsent?(
+    storageKey: string,
+    filePath: string,
+    byteSize: number,
+    contentType?: string,
+  ): Promise<boolean>;
   getBytes(storageKey: string, maxBytes: number): Promise<Uint8Array | null>;
   openReadStream(
     storageKey: string,
@@ -129,6 +136,81 @@ function validateRange(range: BlobByteRange, totalBytes: number): void {
   }
 }
 
+async function copyFileToSiblingAndLink(
+  filePath: string,
+  blobPath: string,
+  byteSize: number,
+): Promise<boolean> {
+  const tmpSibling = `${blobPath}.tmp-${randomUUID()}`;
+  try {
+    const src = await open(filePath, "r");
+    let dst: Awaited<ReturnType<typeof open>> | null = null;
+    try {
+      dst = await open(tmpSibling, "wx", 0o600);
+      const buffer = Buffer.allocUnsafe(64 * 1024);
+      let copied = 0;
+      for (;;) {
+        const { bytesRead } = await src.read(buffer, 0, buffer.byteLength, null);
+        if (bytesRead === 0) break;
+        copied += bytesRead;
+        if (copied > byteSize) {
+          throw new InkadeError("VALIDATION_ERROR", "Upload source grew past declared byte size");
+        }
+        let offset = 0;
+        while (offset < bytesRead) {
+          const { bytesWritten } = await dst.write(buffer, offset, bytesRead - offset);
+          offset += bytesWritten;
+        }
+      }
+      if (copied !== byteSize) {
+        throw new InkadeError("VALIDATION_ERROR", "Upload source byte size mismatch");
+      }
+    } finally {
+      await dst?.close().then(undefined, () => undefined);
+      await src.close().then(undefined, () => undefined);
+    }
+    try {
+      await link(tmpSibling, blobPath);
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw err;
+    }
+  } finally {
+    await rm(tmpSibling, { force: true }).then(undefined, () => undefined);
+  }
+}
+
+async function putLocalFileIfAbsent(
+  blobPath: string,
+  filePath: string,
+  byteSize: number,
+  assertSafeLocalPath: (path: string) => Promise<void>,
+): Promise<boolean> {
+  assertValidByteLimit(byteSize);
+  const sourceStat = await lstat(filePath);
+  if (!sourceStat.isFile()) {
+    throw new InkadeError("VALIDATION_ERROR", "Upload source path is not a regular file");
+  }
+  if (sourceStat.size !== byteSize) {
+    throw new InkadeError("VALIDATION_ERROR", "Upload source byte size mismatch");
+  }
+  await assertSafeLocalPath(blobPath);
+  await mkdir(dirname(blobPath), { recursive: true });
+  await assertSafeLocalPath(blobPath);
+  try {
+    await link(filePath, blobPath);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") return false;
+    if (code !== "EXDEV" && code !== "EPERM" && code !== "ENOTSUP" && code !== "EMLINK") {
+      throw err;
+    }
+  }
+  return copyFileToSiblingAndLink(filePath, blobPath, byteSize);
+}
+
 /**
  * Local NVMe implementation of `BlobObjectStore` rooted at `<dataDir>/attachments`.
  * Reads are lazy and bounded; `putIfAbsent` uses atomic `wx` creation so identical hashes dedupe.
@@ -197,6 +279,10 @@ export function createLocalBlobObjectStore(attachmentsRoot: string): BlobObjectS
         if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
         throw err;
       }
+    },
+
+    putFileIfAbsent(storageKey, filePath, byteSize, _contentType) {
+      return putLocalFileIfAbsent(pathFor(storageKey), filePath, byteSize, assertSafeLocalPath);
     },
 
     async getBytes(storageKey, maxBytes) {

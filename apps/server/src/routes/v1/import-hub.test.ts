@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
 import { zipSync } from "fflate";
 import { asSpaceId, IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
@@ -223,5 +224,102 @@ describe("import-hub routes", () => {
       readonly items: readonly { readonly sourcePath: string }[];
     };
     expect(docxPreview.items[0]?.sourcePath).toBe("quarterly-report.docx");
+  });
+
+  test("streams octet-stream and multipart imports via payloadFilePath without base64 round-trips and cleans up temp files", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-import-hub-binary-",
+      inMemory: true,
+    });
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const zipBytes = zipSync({
+      "binary-note.md": encoder.encode("---\ntitle: Binary Stream Note\nkind: article\n---\n\nbody\n"),
+    });
+    const seenInputs: Array<Record<string, unknown>> = [];
+    const seenTempPaths: string[] = [];
+
+    const origPreview = instance.services.importHub.previewImport.bind(instance.services.importHub);
+    const previewSpy = spyOn(instance.services.importHub, "previewImport").mockImplementation(
+      async (principal, input) => {
+        seenInputs.push({ ...input });
+        if (typeof input.payloadFilePath === "string") {
+          seenTempPaths.push(input.payloadFilePath);
+        }
+        return origPreview(principal, input);
+      },
+    );
+    try {
+      // 1. application/octet-stream preview
+      const octetRes = await instance.app.request("/api/v1/import/preview", {
+        method: "POST",
+        headers: {
+          "content-type": "application/octet-stream",
+          "x-inkade-format": "obsidian",
+          "x-inkade-filename": "vault.zip",
+          "x-inkade-target-space-id": spaceId,
+          "x-inkade-conflict-policy": "skip",
+          "x-inkade-default-tags": "bin-tag",
+        },
+        body: zipBytes,
+      });
+      expect(octetRes.status).toBe(200);
+      expect(seenInputs[0]?.payloadFilePath).toBeDefined();
+      expect(seenInputs[0]?.payloadBase64).toBeUndefined();
+      expect(seenTempPaths[0]).toBeDefined();
+      expect(existsSync(seenTempPaths[0]!)).toBe(false);
+
+      // 2. multipart/form-data preview passes payloadFilePath, never payloadBase64
+      const mpForm = new FormData();
+      mpForm.set("format", "obsidian");
+      mpForm.set("file", makeZipFile({ "mp.md": "---\ntitle: MP\nkind: article\n---\n\nbody\n" }));
+      const mpRes = await instance.app.request("/api/v1/import/preview", {
+        method: "POST",
+        body: mpForm,
+      });
+      expect(mpRes.status).toBe(200);
+      expect(seenInputs[1]?.payloadFilePath).toBeDefined();
+      expect(seenInputs[1]?.payloadBase64).toBeUndefined();
+      expect(existsSync(seenTempPaths[1]!)).toBe(false);
+    } finally {
+      previewSpy.mockRestore();
+    }
+
+    // 3. application/octet-stream commit works end-to-end
+    const commitRes = await instance.app.request("/api/v1/import/commit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-inkade-format": "obsidian",
+        "x-inkade-filename": "commit.zip",
+      },
+      body: zipBytes,
+    });
+    expect(commitRes.status).toBe(201);
+    const committed = (await commitRes.json()) as { readonly createdDocumentIds: readonly string[] };
+    expect(committed.createdDocumentIds).toHaveLength(1);
+
+    // 4. Oversize application/octet-stream rejects with 400
+    const oversizeRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES + 1),
+        "x-inkade-format": "obsidian",
+      },
+      body: new Uint8Array(IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES + 1),
+    });
+    expect(oversizeRes.status).toBe(400);
+
+    // 5. JSON payloadBase64 remains compatible
+    const jsonRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        format: "obsidian",
+        filename: "legacy.zip",
+        payloadBase64: Buffer.from(zipBytes).toString("base64"),
+      }),
+    });
+    expect(jsonRes.status).toBe(200);
   });
 });

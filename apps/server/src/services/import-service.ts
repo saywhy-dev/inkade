@@ -8,10 +8,8 @@ import {
   type AuditBatchId,
   type DocumentId,
   type DocumentRecord,
-  type ImportCommitInput,
   type ImportCommitResult,
   type ImportConflictPolicy,
-  type ImportPreviewInput,
   type ImportPreviewResult,
   type Space,
   type SpaceId,
@@ -67,7 +65,11 @@ import { ObjectService } from "./object/object-service.ts";
 import { ObjectTypeService } from "./object/object-type-service.ts";
 import { planImportPreview } from "./import/preview.ts";
 import { resolveTargetSpace } from "./import/target-space.ts";
-import type { ImportServiceDeps } from "./import/types.ts";
+import type {
+  ImportServiceDeps,
+  InternalImportCommitInput,
+  InternalImportPreviewInput,
+} from "./import/types.ts";
 import { listAuthorizedSummaries, resolvePrincipalActorKey } from "./scope-guard.ts";
 
 export type { ImportServiceDeps } from "./import/types.ts";
@@ -107,14 +109,14 @@ export class ImportService {
 
   async previewImport(
     principal: Principal,
-    input: ImportPreviewInput,
+    input: InternalImportPreviewInput,
   ): Promise<ImportPreviewResult> {
     return planImportPreview(this.deps, principal, input);
   }
 
   async commitImport(
     principal: Principal,
-    input: ImportCommitInput,
+    input: InternalImportCommitInput,
     ctx?: ExecutionContext,
   ): Promise<ImportCommitResult & { readonly objectImport: StandaloneObjectImportReport | null }> {
     return this.commitImportInternal(principal, input, undefined, ctx);
@@ -138,13 +140,12 @@ export class ImportService {
     readonly warnings: readonly string[];
   }> {
     const cleanFilename = options.filename.trim() || "document.docx";
-    const payloadBase64 = Buffer.from(options.bytes).toString("base64");
     const result = await this.commitImportInternal(
       principal,
       {
         format: IMPORT_FORMATS.byKey.Docx,
         filename: cleanFilename,
-        payloadBase64,
+        payloadBytes: options.bytes,
         ...(options.spaceId ? { targetSpaceId: options.spaceId } : {}),
         conflictPolicy: options.conflictPolicy ?? "rename",
         ...(options.tags && options.tags.length > 0 ? { defaultTags: [...options.tags] } : {}),
@@ -168,7 +169,7 @@ export class ImportService {
   /** Runs the parse → space tree → attachments → documents → rebind stages in one audited batch. */
   private async commitImportInternal(
     principal: Principal,
-    input: ImportCommitInput,
+    input: InternalImportCommitInput,
     titleOverride?: string,
     ctx?: ExecutionContext,
   ): Promise<ImportCommitResult & { readonly objectImport: StandaloneObjectImportReport | null }> {

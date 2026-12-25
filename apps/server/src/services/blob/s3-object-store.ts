@@ -1,3 +1,4 @@
+import { lstat } from "node:fs/promises";
 import { AwsClient } from "aws4fetch";
 import { ignoreExpectedError, InkadeError, isInkadeError } from "@inkade/core";
 import { redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
@@ -35,7 +36,22 @@ interface S3RequestSpec {
   readonly method: "GET" | "HEAD" | "PUT" | "DELETE";
   readonly key: string;
   readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly body?: Uint8Array | undefined;
+  readonly body?: Uint8Array | Blob | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+const S3_UPLOAD_TIMEOUT_BYTES_PER_SECOND = 256 * 1024;
+const MAX_S3_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * Scales upload timeouts with payload size (assuming a conservative 256 KiB/s floor) while
+ * capping derived timeouts at 10 minutes without shrinking an explicit larger `baseTimeoutMs`.
+ */
+export function computeS3UploadTimeoutMs(baseTimeoutMs: number, byteSize: number): number {
+  if (!Number.isFinite(baseTimeoutMs) || baseTimeoutMs <= 0) return 0;
+  const safeBytes = Number.isFinite(byteSize) && byteSize > 0 ? byteSize : 0;
+  const scaled = baseTimeoutMs + Math.ceil(safeBytes / S3_UPLOAD_TIMEOUT_BYTES_PER_SECOND) * 1000;
+  return Math.max(baseTimeoutMs, Math.min(MAX_S3_UPLOAD_TIMEOUT_MS, scaled));
 }
 
 interface ParsedContentRange {
@@ -505,10 +521,16 @@ export function createS3BlobObjectStore(
       }
     }
     const controller = new AbortController();
-    const headerTimer = setTimeout(() => {
-      if (!controller.signal.aborted) controller.abort(createTimeoutError(options.timeoutMs));
-    }, options.timeoutMs);
-    headerTimer.unref?.();
+    const requestTimeoutMs = spec.timeoutMs ?? options.timeoutMs;
+    const headerTimer =
+      Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0
+        ? setTimeout(() => {
+            if (!controller.signal.aborted) {
+              controller.abort(createTimeoutError(requestTimeoutMs));
+            }
+          }, requestTimeoutMs)
+        : null;
+    headerTimer?.unref?.();
     const init: RequestInit = {
       method: spec.method,
       headers,
@@ -516,11 +538,15 @@ export function createS3BlobObjectStore(
       signal: controller.signal,
     };
     if (spec.body !== undefined) {
-      const rawBuffer = spec.body.buffer;
-      init.body =
-        rawBuffer instanceof ArrayBuffer
-          ? new Uint8Array(rawBuffer, spec.body.byteOffset, spec.body.byteLength)
-          : new Uint8Array(spec.body);
+      if (spec.body instanceof Uint8Array) {
+        const rawBuffer = spec.body.buffer;
+        init.body =
+          rawBuffer instanceof ArrayBuffer
+            ? new Uint8Array(rawBuffer, spec.body.byteOffset, spec.body.byteLength)
+            : new Uint8Array(spec.body);
+      } else {
+        init.body = spec.body;
+      }
     }
     try {
       let signed: Request;
@@ -543,7 +569,7 @@ export function createS3BlobObjectStore(
       }
       return response;
     } finally {
-      clearTimeout(headerTimer);
+      if (headerTimer !== null) clearTimeout(headerTimer);
     }
   };
 
@@ -570,14 +596,19 @@ export function createS3BlobObjectStore(
 
   const putConditional = async (
     key: string,
-    bytes: Uint8Array,
+    body: Uint8Array | Blob,
     contentType: string | undefined,
+    extraHeaders?: Readonly<Record<string, string>>,
+    timeoutMs?: number,
   ): Promise<boolean> => {
-    const headers: Record<string, string> = { "If-None-Match": "*" };
+    const headers: Record<string, string> = {
+      ...(extraHeaders ?? {}),
+      "If-None-Match": "*",
+    };
     if (contentType !== undefined && contentType.length > 0) {
       headers["Content-Type"] = contentType;
     }
-    const response = await send({ method: "PUT", key, headers, body: bytes });
+    const response = await send({ method: "PUT", key, headers, body, timeoutMs });
     const status = response.status;
     await cancelResponseBody(response);
     if (status === 412 || status === 409) return false;
@@ -587,8 +618,10 @@ export function createS3BlobObjectStore(
 
   const putHeadFallback = async (
     key: string,
-    bytes: Uint8Array,
+    body: Uint8Array | Blob,
     contentType: string | undefined,
+    extraHeaders?: Readonly<Record<string, string>>,
+    timeoutMs?: number,
   ): Promise<boolean> => {
     const headResponse = await send({ method: "HEAD", key });
     const headStatus = headResponse.status;
@@ -597,11 +630,11 @@ export function createS3BlobObjectStore(
     if (headStatus !== 404) {
       throw new InkadeError("INTERNAL_ERROR", `S3 HEAD failed with status ${headStatus}`);
     }
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
     if (contentType !== undefined && contentType.length > 0) {
       headers["Content-Type"] = contentType;
     }
-    const putResponse = await send({ method: "PUT", key, headers, body: bytes });
+    const putResponse = await send({ method: "PUT", key, headers, body, timeoutMs });
     const putStatus = putResponse.status;
     await cancelResponseBody(putResponse);
     if (isSuccessStatus(putStatus)) return true;
@@ -730,6 +763,30 @@ export function createS3BlobObjectStore(
           return await putHeadFallback(key, bytes, contentType);
         }
         return await putConditional(key, bytes, contentType);
+      });
+    },
+
+    putFileIfAbsent(storageKey, filePath, byteSize, contentType) {
+      return run(async () => {
+        const key = normalizeAndValidateStorageKey(storageKey);
+        assertValidByteLimit(byteSize);
+        const fileStat = await lstat(filePath);
+        if (!fileStat.isFile()) {
+          throw new InkadeError("VALIDATION_ERROR", "Upload source path is not a regular file");
+        }
+        if (fileStat.size !== byteSize) {
+          throw new InkadeError("VALIDATION_ERROR", "Upload source byte size mismatch");
+        }
+        const fileBody = Bun.file(filePath);
+        const timeoutMs = computeS3UploadTimeoutMs(options.timeoutMs, byteSize);
+        const streamHeaders: Record<string, string> = {
+          "Content-Length": String(byteSize),
+          "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+        };
+        if (options.conditionalPut === "head-fallback") {
+          return await putHeadFallback(key, fileBody, contentType, streamHeaders, timeoutMs);
+        }
+        return await putConditional(key, fileBody, contentType, streamHeaders, timeoutMs);
       });
     },
 

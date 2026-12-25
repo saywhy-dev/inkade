@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   asAttachmentId,
   createClientDeterministicId,
@@ -15,6 +18,7 @@ import {
 } from "./object-store-contract.ts";
 import { BlobRangeError, type BlobObjectStore } from "./object-store.ts";
 import {
+  computeS3UploadTimeoutMs,
   createS3BlobObjectStore,
   type S3FetchFn,
   type S3ObjectStoreOptions,
@@ -985,5 +989,107 @@ describe("S3 blob lifecycle guards", () => {
         }
       },
     );
+  });
+});
+
+describe("S3ObjectStore putFileIfAbsent streaming and adaptive timeout", () => {
+  test("scales upload timeout by byte size with 10-minute cap without shrinking larger base timeout", () => {
+    expect(computeS3UploadTimeoutMs(5_000, 0)).toBe(5_000);
+    expect(computeS3UploadTimeoutMs(5_000, 1024)).toBe(6_000);
+    expect(computeS3UploadTimeoutMs(5_000, 64 * 1024 * 1024)).toBe(5_000 + 256 * 1000);
+    expect(computeS3UploadTimeoutMs(5_000, 512 * 1024 * 1024)).toBe(10 * 60 * 1000);
+    expect(computeS3UploadTimeoutMs(15 * 60 * 1000, 64 * 1024 * 1024)).toBe(15 * 60 * 1000);
+  });
+
+  test("sends explicit Content-Length and UNSIGNED-PAYLOAD for both if-none-match and head-fallback", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-putfile-"));
+    const filePath = join(dir, "payload.bin");
+    const payload = new TextEncoder().encode("streaming-s3-file-payload-1234567890");
+    writeFileSync(filePath, payload, { mode: 0o600 });
+    try {
+      const fake = createFakeS3();
+      const store = createS3BlobObjectStore(BASE_OPTIONS, { fetchFn: fake.fetchFn });
+      const key = keyFor("putfile-inm");
+
+      expect(await store.putFileIfAbsent!(key, filePath, payload.byteLength, "application/pdf")).toBe(
+        true,
+      );
+      expect(fake.requests).toHaveLength(1);
+      expect(fake.requests[0]?.method).toBe("PUT");
+      expect(fake.requests[0]?.headers.get("content-length")).toBe(String(payload.byteLength));
+      expect(fake.requests[0]?.headers.get("x-amz-content-sha256")).toBe("UNSIGNED-PAYLOAD");
+      expect(fake.requests[0]?.headers.get("if-none-match")).toBe("*");
+      expect(fake.requests[0]?.headers.get("content-type")).toBe("application/pdf");
+      expect(fake.requests[0]?.body).toEqual(payload);
+
+      // 412 returns false.
+      expect(
+        await store.putFileIfAbsent!(key, filePath, payload.byteLength, "application/pdf"),
+      ).toBe(false);
+
+      // 409 returns false.
+      const conflictStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.resolve(new Response(null, { status: 409 })),
+      });
+      expect(await conflictStore.putFileIfAbsent!(key, filePath, payload.byteLength)).toBe(false);
+
+      // head-fallback mode: HEAD 404 -> PUT 200 (true), then HEAD 200 (false).
+      const fallbackFake = createFakeS3();
+      const fallbackStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, conditionalPut: "head-fallback" },
+        { fetchFn: fallbackFake.fetchFn },
+      );
+      const fbKey = keyFor("putfile-fallback");
+      expect(
+        await fallbackStore.putFileIfAbsent!(fbKey, filePath, payload.byteLength, "text/plain"),
+      ).toBe(true);
+      expect(fallbackFake.requests.map((r) => r.method)).toEqual(["HEAD", "PUT"]);
+      expect(fallbackFake.requests[1]?.headers.get("if-none-match")).toBeNull();
+      expect(fallbackFake.requests[1]?.headers.get("content-length")).toBe(String(payload.byteLength));
+      expect(fallbackFake.requests[1]?.headers.get("x-amz-content-sha256")).toBe("UNSIGNED-PAYLOAD");
+      expect(
+        await fallbackStore.putFileIfAbsent!(fbKey, filePath, payload.byteLength, "text/plain"),
+      ).toBe(false);
+      expect(fallbackFake.requests.map((r) => r.method)).toEqual(["HEAD", "PUT", "HEAD"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses redirects and redacts credentials on putFileIfAbsent failures", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-putfile-sec-"));
+    const filePath = join(dir, "payload.bin");
+    const payload = new TextEncoder().encode("secret-check");
+    writeFileSync(filePath, payload, { mode: 0o600 });
+    try {
+      const redirectStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: (req) => {
+          expect(req.redirect).toBe("manual");
+          return Promise.resolve(
+            new Response(null, { status: 307, headers: { location: "http://evil.invalid/" } }),
+          );
+        },
+      });
+      const redErr = await expectRejects(
+        redirectStore.putFileIfAbsent!(keyFor("putfile-redir"), filePath, payload.byteLength),
+      );
+      expect(isInkadeError(redErr)).toBe(true);
+      expect((redErr as InkadeError).code).toBe("FORBIDDEN");
+
+      const leakyStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.reject(
+            new Error(`failed ${BASE_OPTIONS.accessKeyId} ${BASE_OPTIONS.secretAccessKey}`),
+          ),
+      });
+      const secErr = await expectRejects(
+        leakyStore.putFileIfAbsent!(keyFor("putfile-leak"), filePath, payload.byteLength),
+      );
+      expect((secErr as Error).message).not.toContain(BASE_OPTIONS.accessKeyId);
+      expect((secErr as Error).message).not.toContain(BASE_OPTIONS.secretAccessKey);
+      expect((secErr as Error).message).toContain("[REDACTED]");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

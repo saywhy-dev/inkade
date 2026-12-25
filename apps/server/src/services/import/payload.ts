@@ -1,3 +1,4 @@
+import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname, posix } from "node:path";
 import {
   decodeStrictBase64,
@@ -10,10 +11,9 @@ import {
   IMPORT_FORMATS,
   InkadeError,
   type ImportFormat,
-  type ImportPreviewInput,
 } from "@inkade/core";
 import { safeUnzipEntries } from "../../lib/safe-unzip.ts";
-import type { ZipEntryFile } from "./types.ts";
+import type { InternalImportPreviewInput, ZipEntryFile } from "./types.ts";
 
 export interface ExtractZipOptions {
   readonly maxEntries?: number | undefined;
@@ -201,21 +201,58 @@ export function expandNestedZipEntries(
   return expandEntriesRecursive(entries, "", 0, true, budget);
 }
 
-function decodePayload(input: ImportPreviewInput): {
+function decodeBinaryPayload(
+  bytes: Uint8Array,
+  filename: string,
+): {
+  readonly bytes: Uint8Array;
+  readonly text: string | null;
+  readonly filename: string;
+} {
+  if (bytes.byteLength > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Import file size (${bytes.byteLength} bytes) exceeds maximum ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES} bytes`,
+    );
+  }
+  return {
+    bytes,
+    text: isZipBytes(bytes, filename)
+      ? null
+      : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8"),
+    filename,
+  };
+}
+
+function decodePayload(input: InternalImportPreviewInput): {
   readonly bytes: Uint8Array | null;
   readonly text: string | null;
   readonly filename: string;
 } {
   const filename = input.filename?.trim() || "import";
+  if (input.payloadFilePath !== undefined) {
+    const stat = lstatSync(input.payloadFilePath);
+    if (!stat.isFile()) {
+      throw new InkadeError("VALIDATION_ERROR", "Import payload temp path is not a regular file");
+    }
+    if (stat.size > IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Import file size (${stat.size} bytes) exceeds maximum ${IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES} bytes`,
+      );
+    }
+    const raw = readFileSync(input.payloadFilePath);
+    return decodeBinaryPayload(
+      new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+      filename,
+    );
+  }
+  if (input.payloadBytes !== undefined) {
+    return decodeBinaryPayload(input.payloadBytes, filename);
+  }
   if (input.payloadBase64 !== undefined) {
     const bytes = decodeStrictBase64(input.payloadBase64, "Import payloadBase64");
-    return {
-      bytes,
-      text: isZipBytes(bytes, filename)
-        ? null
-        : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8"),
-      filename,
-    };
+    return decodeBinaryPayload(bytes, filename);
   }
   const text = input.payloadText ?? "";
   return {
@@ -235,7 +272,7 @@ function defaultExtensionFor(format: ImportFormat, text: string | null): string 
  * Turns an import payload into the entry list every parser reads: a ZIP is unpacked, anything else
  * becomes one synthetic entry named after the payload's format.
  */
-export function collectPayloadEntries(input: ImportPreviewInput): ZipEntryFile[] {
+export function collectPayloadEntries(input: InternalImportPreviewInput): ZipEntryFile[] {
   const { bytes, text, filename } = decodePayload(input);
   if (bytes && isZipBytes(bytes, filename)) {
     return extractZipEntries(bytes, {

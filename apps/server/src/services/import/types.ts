@@ -8,6 +8,7 @@ import type {
   EntityLinkReanchorStatus,
   EntityLinkRelationKind,
   ImportManifestDiagnostic,
+  ImportPreviewInput,
   InkadeWorkspaceSpaceManifestEntry,
   OpenEntityType,
   PdfAnnotation,
@@ -31,6 +32,22 @@ import type { AttachmentService } from "../attachment-service.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { ComputeJobRunner } from "../compute/compute-job-runner.ts";
 import type { DocumentService } from "../document-service.ts";
+
+/**
+ * Server-internal import input extending the public HTTP JSON contract with direct binary delivery
+ * (`payloadBytes` or a `0600` `payloadFilePath` owned by the caller) to avoid Base64 round-trips.
+ */
+export type InternalImportPreviewInput = Omit<
+  ImportPreviewInput,
+  "payloadBase64" | "payloadText"
+> & {
+  readonly payloadBase64?: string | undefined;
+  readonly payloadText?: string | undefined;
+  readonly payloadBytes?: Uint8Array | undefined;
+  readonly payloadFilePath?: string | undefined;
+};
+
+export type InternalImportCommitInput = InternalImportPreviewInput;
 
 /** Exactly the collaborators `ImportService` needs; the constructor takes this shape. */
 export interface ImportServiceDeps {

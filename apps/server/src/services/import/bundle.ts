@@ -3,7 +3,6 @@ import {
   ignoreExpectedError,
   IMPORT_FORMATS,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
-  type ImportPreviewInput,
 } from "@inkade/core";
 import { collectPayloadEntries } from "./payload.ts";
 import { parseDocxBundle } from "./parsers/docx.ts";
@@ -12,7 +11,7 @@ import { parseNotionBundle } from "./parsers/notion.ts";
 import { parseObsidianBundle } from "./parsers/obsidian.ts";
 import { parseReadwiseBundle } from "./parsers/readwise.ts";
 import { isStandaloneBlobEntry } from "./standalone-object-zip.ts";
-import type { ParsedImportBundle, ZipEntryFile } from "./types.ts";
+import type { InternalImportPreviewInput, ParsedImportBundle, ZipEntryFile } from "./types.ts";
 
 /**
  * Mobile local-vault backups store attachment blobs under `objects/blobs/<sha256>` and reference
@@ -54,7 +53,7 @@ function collectDeclaredAttachmentEntryPaths(
  * `ParsedImportBundle` regardless of format. The commit stage never looks at raw payload bytes.
  */
 export function parseImportBundle(
-  input: ImportPreviewInput,
+  input: InternalImportPreviewInput,
   preExtractedEntries?: readonly ZipEntryFile[],
 ): ParsedImportBundle {
   const rawEntries = preExtractedEntries ?? collectPayloadEntries(input);
