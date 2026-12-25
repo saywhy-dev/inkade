@@ -1,253 +1,177 @@
-# Inkade 服务端内存架构调整与优化改造方案（v4.0 Final · Darwin + Linux cgroup v2 全量实证定稿）
+# Inkade 服务端内存优化改造方案（v5.1 Final · 零功能降级与架构简洁版）
 
-> 状态：**Plan v4.0 Final**（已通过两轮 × 双路盲审、Gate S0 Darwin arm64 实测，以及 **Colima + Ubuntu 24.04 / Kernel 6.8 / cgroup v2（`2C/2G` 与 `1C/1G + 2G swap`）完整实证验证**；**整体架构确认 100% 可行，直接放行进入 P1**）
-> 关联基准：`docs/ARCH-PLAN.md` §6、`scripts/bench-release-perf.ts`（`PERF_BUDGETS_MS`）、`docs/DEPLOYMENT.md`、`Dockerfile`、`docker-compose.yml`、`docker-compose.split.yml`
-> 许可证约束：严格仅 MIT / Apache-2.0 / BSD / ISC（**零新增第三方运行时依赖**，并**删除** `@orama/orama`）
-
----
-
-## 1. 已验证事实基线（两轮盲审 + 探针实测汇合）
-
-以下表格同时保留 **`Darwin arm64 / Bun 1.3.14`** 与 **`Linux arm64 / Ubuntu 24.04 / Kernel 6.8 / cgroup v2 / Bun 1.3.14`** 双平台实测（严格分列，严禁混算）：
-
-| 维度 | Darwin arm64 实测 | Linux cgroup v2 实测 | 关键结论 |
-| :--- | :--- | :--- | :--- |
-| 裸 Bun / 核心模块 | bare `23.2–29.0 MB` · `core/index` `144.8 MB` (`63.3k fn`) | bare `39.13 MB` (`8.63 MB` anon) · `core/index` `144.5 MB` (`104.1` anon) | Linux `VmRSS` 含 ~30 MB 文件映射段；私堆压力应以 `RssAnon`/`cgAnon` 同看 |
-| **`app.ts` 懒加载 `/mcp`（3 次中位数）** | `322.14 → 271.55 MB`（**`-50.59 MB`**） | `378.50 → 328.60 MB`（**`-49.90 MB` RSS / `-68.84 MB` anon**） | 双端一致最高 ROI 单点优化 |
-| **3k 写 + `5×1.5 MiB` 解析（`1C/1G+2G swap`）** | `432 → 1,513 MB`，GC 后钉死 `1,655 MB` | 进程内：`cgPeak=1,024 MB`, **`swapPeak=153.7 MB`**, 回收 `464.3 MB`；**子进程 `job-parse.js`：API 稳住 `371.7 MB`, `swapPeak=0 MB`！** | 子进程隔离彻底根治主进程膨胀与 swap 抖动；但 `htmlComment` 因 `<!-- -->` 整篇 bailout 单子进程飙至 **`626.88 MB`**，**修 `parse-once.ts` 为 P3 硬门槛** |
-| **`--smol` 单开 vs `DFG/FTL=0`** | `--smol` 单开无效（`545 MB`）；`DFG/FTL=0` 轻负载省 `78 MB` 但向量慢 `9.4–10.6×` | **`--smol` 单开（全速 JIT）：`rec 357.9 MB`（`-106.4 MB`）、`vec20k=20.89 ms (1.00×)`、`swapPeak=0`**；叠 `DFG/FTL=0` 降至 **`260.0 MB`（`216.1` anon）**，向量慢 `~9×` | **`micro` 默认启用 `bun --smol`（保留全速 JIT）**；`DFG/FTL=0` 仅作无向量场景显式 opt-in |
-| **`CompactVectorIndex` vs Orama** | `5k×1536d`: `183.9 → 56.0 MB` (`3.28×`) · `50k×128d`: `558.4 → 100.0 MB` (`5.59×`) · 固定开销 `+1,584–1,622 B` | `5k×1536d`: `136.5 → 48.6 MB` (`2.81×`) · `50k×128d`: **`284.9 → 89.5 MB` (`3.18×`, `7.3×` 更快)** · `50k×1536d`: **`350.0 MB` (`+1,196 B`)** | **`vec.byteLength + 2048`** 双端均留安全边际；SQLite typed 扫描增量仅 `-0.6–+1.4 MB` |
-| **16k 条目流式 ZIP** | 纯 `level:0` `+13.3–32.2 MB` | 纯 `level:0`: `62.5→64.37 MB`（**超 `64 MiB`!**）`+58 MB`；混合 `level:1`: **`60.29→15.88 MB` (`3.8×`)**, `623.5 ms`, **`+82.1 MB` RSS**（高频 flush+GC 无效） | 必须放入 **`job-export.js`** 短命子进程，退出即全还 OS |
-| **剥离镜像与打包实测 Bug** | `worker-clean 0.145 MB / 37 MB`；`external: ["@shikijs/*"]` 崩 | `worker-clean 48.6 MB`、`job-pdf 73.5 MB`、`job-export 126.2 MB`（`shiki/langs/*`、`themes/*` 解析全绿）；**新抓 2 个 P0 阻断**：① `prune` 依赖 `zod` 在 `--filter` 下崩溃；② `gpt-tokenizer` 从 `apps/server` 解析报 `MISSING` | 两项均为 v4.0 必改项；`packages/db/drizzle` 裁剪后仍在，须随 `useInlineMigrations: true` 删除 |
-| **Dual Binary & `oom_kill`** | 单体 `137/149 MB` vs 独立 `32.6/53.4 MB` | 单体 `140.6 MB` vs 独立 `42.9/63.5 MB`（省 `77–98 MB`）；`192m` cgroup 实测父存活、子 **`SIGKILL`**、`oom_kill=+1` | Desktop 确定采用双编译二进制 |
+> 状态：**Plan v5.1 Final**（已通过对抗性只读 Plan Review 与 6 项 Bun `1.3.14` 无副作用实证探针全量闭环；所有 `5 P0 + 5 P1 + 4 P2` 均已合入定稿）
+> 背景：v4.0（Wave P1–P3b，共 12 个 commit）已落地多项高收益优化，但在落地过程中暴露了隐性体验降级（默认 Token 截断腰斩上下文容量、前后台重任务共用 FIFO 单通道阻塞保存、Shiki 语言被硬编码为 54 种白名单）与过度工程债（净增 ~13,600 行代码，含 1,229 行“反 Zod”手写守卫、1,350 行平行 Markdown 扫描器、518 行强耦合 `.bun` 目录的裁剪器、Desktop 双二进制膨胀），以及若干被旧版遗漏的常驻/启动期内存炸弹。
+> v5.1 在**「功能与用户体验零降级、代码架构和质量不妥协」**两条硬红线下，确立对既有代码的精准「保留 / 重构 / 删退」策略，并给出经实证闭环的四阶段执行方案。
 
 ---
 
-## 2. 已拍板硬决策与内存目标（SLO）
+## 1. 不可妥协的工程红线（v5.1 第一原则）
 
-### 2.1 不可动摇的拍板决策
-
-| 决策项 | 结论 |
-| :--- | :--- |
-| 默认 Token 计数策略 | `estimate`（全链路默认零加载 `cl100k_base`，省 `~75–82 MB`；仅显式 `bpe` 且运行时校验可加载时启用） |
-| 短命子进程隔离范围 | **`PDF` + `>= 128 KiB` 非纯文本结构化文档 + `>= 2 MiB` 任意文档/大 FTS 分词（UTF-8 字节判定）+ 大 ZIP/DOCX/Garden 导出** |
-| 最低正式支持档位 | **`2C/2G` 主力 + `1C/1G + 2g swap` 轻度**（Docker `memswap_limit` 为 RAM+swap 总量：`1g RAM + 2g swap` ⇒ `memswap_limit: 3g`） |
-| 架构与代码原则 | 从现有整体链路出发一次性落地；**零补丁式代码、零永久 shim、零双写桥**；验证策略采用 **分层验真（Gate S0 先验高风险分叉，确定性浪费直接落真代码 A/B）** |
-
-### 2.2 典型场景内存目标（已按 Linux cgroup v2 `Ubuntu 24.04 / Bun 1.3.14` 校准）
-
-| 场景 | 现状（Linux cgroup v2） | 目标稳态（Linux `VmRSS` / `anon`） | 峰值 / 60s 回落 | 硬红线 | 推荐档位 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 空库冷启动（含 Web 静态） | `338–389 MB` (`293–343` anon) | `150–220 MB` (`110–180` anon) | `< 250 MB` | `< 280 MB` | `1C/1G + 2G swap` |
-| 个人日常（3k–10k 文档，无高维向量） | `355–380 MB` | `200–280 MB` (`160–240` anon) | `< 350 MB` | `< 400 MB` | `1C/1G(swap)` / `2C/2G` |
-| 重度 / 小团队（20k–50k，1536d 有界） | 可破 `2 GB+` | `450–680 MB` | `< 920 MB` | `< 1.05 GB` | `2C/4G`（团队 `4C/8G`） |
-| 极端重压（1.5–2 MiB 写 / 50 MiB PDF / 64 MiB ZIP） | `cgPeak=1,024–1,163 MB`, `swap=154 MB` | API 稳态 `< 290 MB`, `swap=0` | API 峰 `< 380 MB`；整容器 `< 750 MB`（修 `parse-once` 后） | 零 OOM | `2C/2G`–`4G` |
-| Split `inkade-worker` 单副本 | 启动 `161.5 MB` | 空闲 `45–75 MB` | 单任务峰 `< 320 MB`（`beginDrain()` 自回收） | `mem_limit 512M–1G` | `2C/4G`+ |
-
-*注：Linux 上若仅靠 `/mcp` 懒加载（`-49.9 MB`）+ 摘除 `ai/docx/unpdf/shiki/orama`，冷启预计 `~220–260 MB`；欲压进 `150–200 MB`，P1/P2 后需视实测拆解 `types/audit.ts`（`17.5k fn`）与 `types/route-queries.ts`（`16.4k fn`）。*
-
-**不退化底线**：严格守住 `scripts/bench-release-perf.ts`（`PERF_BUDGETS_MS`：`healthDuringWrite/Search P95 < 100ms`、`largeWrite P95 < 1.5s`、`largeSearch P95 < 500ms`、`concurrentNormalSearch P95 < 150ms`）；全功能保留；SQLite 单写者与 fail-closed Scope Pushdown 不妥协。
+1. **功能与用户体验零降级**：
+   - **AI 上下文容量不腰斩**：Context Pack / Guidance / Ask RAG 的默认截断不再用 UTF-8 字节数冒充 token 预算；中英文有效容量恢复至 `>= 75%` 真实 BPE 水平，同时压住极端病理串越界并保持三账一致；精确 `bpe` 模式支持服务端配置且真正按需懒加载。
+   - **前台交互写延迟不被后台卡死**：后台 PDF 提取、FTS 异步索引、批量导入与导出绝不堵塞前台文档创建/更新/同步/MCP 写操作；`LocalJobLoop` 后台重任务并发与 `ComputeJobRunner` 前台交互槽位严格隔离。
+   - **全量语言高亮不阉割**：Garden 渲染与导出支持 Shiki 全量 262 种内置语言及官方别名（动态按需加载 + 引用计数安全空闲 `dispose()`），不阉割为 54 种硬编码白名单。
+   - **检索召回、权限与延迟底线不动摇**：守住 `scripts/bench-release-perf.ts`（`PERF_BUDGETS_MS`，含 `largeWrite P95 < 1.5s`）、SQLite 单写者、fail-closed Scope Pushdown，并修复 `semantic` 与 `hybrid` 双模式的过采样截断缺陷。
+2. **代码架构和质量不妥协**：
+   - **深模块优先、清退“反 Zod 税”**：短命子进程退出即 100% 归还 OS 内存，不永久维护 1,200+ 行脆弱的手工 JSON 字段守卫（子进程仅直接引用 `zod`，绝不反引 `@inkade/core` 根桶）。
+   - **平衡瘦身、拒绝暴力删减**：Markdown 大文档切分器从 1,350 行精简至 `~350–450 行` 稳健平衡点（删 850+ 行复杂 HTML/CDATA/blockquote-tab 状态机，但保住 `1.5 MiB htmlComment/linkRef <= 305 MB / < 1.5s`）。
+   - **零 `.bun` 私有布局耦合 + 严守许可证与镜像体积**：彻底删除 518 行 `.bun` BFS 爬虫，改为 Docker runner 仅安装 `external-manifest.json` 声明的外置运行时包（`shiki` + `gpt-tokenizer`，合计 **`~38 MiB`**，零 MPL-2.0 `lightningcss`、零 Mobile/Dev 依赖泄漏）。
+   - **Desktop 单二进制分发 + 零启动污染**：通过独立极薄、零静态业务导入的 `sidecar-cli.ts` 回退为单二进制 `inkade-sidecar`，既省 60+ MB 安装包体积与公证成本，又避免子进程加载全量服务端依赖（杜绝 `+96–104 MB` RSS 回归）。
+   - **严守结构健康红线**：任何逻辑文件严禁越过 `1,000L`（`HARD_CAP_LOGIC_FILE_LINES`）；对已逼近红线的 `compute-job-runner.ts`（978L）、`attachment-service.ts`（994L）、`export-service.ts`（966L）先删死代码/拆子模块再演进。
+3. **诚实的分档承诺**：
+   - 主力档位 `2C/2G`–`2C/4G`（`standard`）保持 100% 全功能与并发体验；
+   - 轻度档位 `1C/1G + 2G swap`（`micro`）通过透传式 entrypoint 自动启用 `bun --smol` + 按需懒加载 + 流式 I/O 自然支撑，绝不靠阉割功能硬凑内存数字。
 
 ---
 
-## 3. 分层验证策略与 Gate S0（先验 5 大分叉，再放行大规模改造）
+## 2. 经实测锁定的事实基线（Gate S0 + v5.0 盲审 6 项探针汇合）
 
-为精确回答 **「是不是真因？是否真有用？对功能有无影响？」** 且避免无效的全量前置 POC，所有改造点分为三类：
-
-- **A 类（Gate S0 · 5 个 Spike，已于 `Darwin arm64` 与 `Linux Ubuntu 24.04 / Kernel 6.8 / cgroup v2` 双端全部实测闭环）**：
-
-| Spike | 裁定 | 双端实测结论与 v4.0 锁定修订 |
+| 探针 / 基线项 | 双端 / Bun `1.3.14` 实测数据 | v5.1 锁定架构决策 |
 | :--- | :--- | :--- |
-| **S1 · 模块图与按域懒加载** | **Conditional Go** | 仅懒加载 `mcp/http-handler.ts`：Darwin **`-50.59 MB`**、Linux **`-49.90 MB` RSS / `-68.84 MB` anon**；`core/src/index.ts` 摘 `bridges+mcp+sync` `-34.5% fn`；去 root `"shiki"` 减 `10.013 MB`；`validateContract` 工厂（500×5 字段）`-92% fn` |
-| **S2 · 全链路工作负载 + `--smol` / `DFG/FTL=0`** | **Linux + Darwin 完成 · `GO`** | Linux `1C/1G+2G swap`：**进程内解析**撞满 `1,024 MB` 且 **`swapPeak=153.7 MB`**；**`job-parse.js` 子进程隔离**令 API 稳住 **`371.7 MB` / `swapPeak=0 MB`**；**Linux 单开 `--smol`（全速 JIT）**把回收 RSS 压至 `357.9 MB`（`vec20k=20.89 ms`, `1.00×`！）⇒ `micro` 默认改 **`bun --smol`（保留全速 JIT）**，`DFG/FTL=0` 降为无向量场景 opt-in |
-| **S3 · `CompactVectorIndex` vs Orama** | **GO（公式 `+ 2048`）** | Linux `5k×1536d` `2.81×`、`50k×128d` **`3.18×` 且快 `7.3×`**（`89.5 MB / 0.84 ms`）、`50k×1536d` `350.0 MB / 2.24 ms`（`oh=+1,196–1,365 B`）；Darwin `+1,584–1,622 B` ⇒ 双端统一 **`vec.byteLength + 2048`** |
-| **S4 · 5 独立入口 + 裁剪镜像 + 双二进制 + OOM** | **GO（附 2 项 P0 修正）** | Linux 剥离镜像 `shiki/langs/*`+`themes/*` 解析全绿（`job-export 126.2 MB`, `worker-clean 48.6 MB`, `job-pdf 73.5 MB`）；双二进制省 `77–98 MB`；`192m` cgroup 实测父存活、子 `SIGKILL`、`oom_kill=+1`；**新增必修**：`prune` 去 `zod` 依赖 + `gpt-tokenizer` 锚定 `packages/core` |
-| **S5 · Token 估算器校准** | **GO（双角色拆分）** | 现行 `limit×3` 违规 `71/91`（`21.98%`，最高 `5.508×`）；**定案**：硬截断用 `computeUtf8ByteLength`（`0/81` 违规 / `100.00%`）；分块用 `practicalV2`（`287.6 MB/s`） |
+| `/mcp` + `ai-runtime.ts` 懒加载 | Darwin `-50.59 MB` · Linux `-49.90 MB` RSS (`-68.84 MB` anon) | **保留** |
+| `CompactVectorIndex` vs Orama | Linux `50k×128d`: `284.9 → 89.5 MB` (`3.18×`, `7.3×` 更快) | **保留主体 + 修 rebuild 双计预算 & 双模式过采样截断** |
+| **Probe 1 · Shiki `bundledLanguages` 打包** | `external: ["shiki/langs/*"]` 会将 262 语法静态打进 bundle（**`+7.77 MiB`/入口**）并炸门禁；改为动态 `import("shiki/langs")` + `external: ["shiki/langs", "shiki/langs/*", "shiki/themes/*"]` 后仅 **`328 B`** | **Docker 外置 `"shiki/langs"` 入口；Desktop `$bunfs` 动态懒加载；空闲 `dispose()` 加引用计数 + generation 保护** |
+| **Probe 2 · `Bun.build({ splitting: true })` 隔离** | `job-entry.js` 公共 chunk `39.8 KiB`，`pdf`/`parse`/`export` chunk 隔离干净，但扁平 `metafile.inputs` 会合并全部分支 | **采用单一声明表驱动 3 个薄子入口（`build-server.ts < 180L`）以保持 100% 简单直观的扁平隔离门禁**（或升级可达图校验） |
+| **Probe 3 · `estimateTokensPractical` vs `cl100k_base`** | 英文 `0.69×` / 中文 `0.77×` / TS `0.64×`（高利用率安全）；但 URL/Base64 **`1.56×`**、Hex **`2.00×`**、`"a1".repeat(500)` **`2.60×`**（炸 `guidance.test.ts:323`）、`camel_gibberish` **`3.12×`** | **给 `estimateTokensPractical` 补 ~15 行 O(N) 字符类跃迁/高熵短串保底，压病理越界至 `<= 1.15×`；不乘全局惩罚系数，守住中英文 `>= 75%` 利用率** |
+| **Probe 4 · `1.5 MiB` `htmlComment` / `linkRef`** | 分块：`htmlComment 1,008 ms / 239 MB`、`linkRef 1,336 ms / 305 MB`；整篇 remark：`htmlComment 620 MB`、**`linkRef 2,079 ms / 849 MB`**（击穿 `1.5s` 预算与 `2C/2G` 安全线） | **不暴力删至 250L；精简至 `~350–450L` 平衡切分（保留围栏 + 基本注释 + chunk-2+ 无 frontmatter + 顶层单行 link-ref stub）** |
+| **Probe 5 · `Request.formData()` 50 MiB 上传** | 现行 `readCappedFormData` + `arrayBuffer()` 峰 **`+151–200 MB` (3–4×)**；原生 `req.formData()` + `file.stream()` 仍达 **`+101–138 MB` (2–2.76×)** 且无 chunked 字节熔断 | **大文件优先 `application/octet-stream` 流式落盘直传；multipart 兼容路由引入轻量 MIT 流式解析库（如 `busboy` + 严格字节熔断），拒绝 600L 手写状态机** |
+| **Probe 6 · Docker runner 依赖体积与许可** | 未裁剪 `--filter '@inkade/server'` 达 **804 包 / `633.04 MiB`**（含 `hermes-compiler`/`expo-sqlite`/`react-native` 及 **MPL-2.0 `lightningcss` 8.64 MiB**）；仅装 `external-manifest.json` 的 `shiki` + `gpt-tokenizer` 仅 **`~38 MiB`** | **彻底删除 518L `.bun` 爬虫；runner 独立 stage 仅安装 `external-manifest.json` 声明的锁定版本外置包（`~38 MiB`、零 `.bun` 耦合、零 MPL-2.0 泄漏）** |
+| Linux `micro` `--smol` vs `DFG/FTL=0` | `--smol`（全速 JIT）：`rec 357.9 MB`, `vec20k 1.00×`, `swap=0`；`DFG/FTL=0` 向量慢 `7.2–10.6×` | **透传式 `docker-entrypoint.sh` 在 `micro` 自动插 `--smol`；保留 `CMD` 契约不劫持 `inkade-worker`；绝不默认关 JIT** |
 
-- **B 类（确定性 Bug / 冗余拷贝，不写一次性 POC，直接小批落真代码 + 单测 A/B）**：`logger.ts` 拆 `db/hono`、`task-specs.ts` 拆纯元数据、`BlobProcessorError` 独立、`image-ocr.ts:169` 去 25 MiB 拷贝、`spaces.ts:604` + `document-transfer.ts:76,150` 去 3× 拷贝、`import-hub.ts` 去 85 MiB Base64 往返、`listAuthorizedVectorEntityKeys` + `kind` 过滤、`BoundedLruCache` 字节权重 + `CentroidLruCache` + `PublicSiteService`（含 `siteIndexCache` 去双存）、`SseHub` per-workspace 墓碑、`RemoteWorkerRunner.beginDrain()`、`useInlineMigrations: true`、修复 `parse-once.ts` 注释整篇 bailout 与 `computeUtf8ByteLength` 字节阈值。
-- **C 类（等 A/B 完成后重测新基线再拍板）**：是否深拆 `packages/core/src/types/*.ts` 其余部分、DOM 引擎（`domino`/`linkedom`）去重、是否将 `feeds.ts` RSS 高亮迁入子进程。
+### 修订后的内存与延迟 SLO（Linux cgroup v2 · 零体验降级前提）
 
----
-
-## 4. 全局目标架构（v4.0 Final · Darwin + Linux cgroup v2 全量实证）
-
-```mermaid
-flowchart TB
-  Client["Web / Mobile / CLI / ADE MCP"] --> Edge["Caddy / Nginx (关 SSE 缓冲)"]
-  Edge --> API["dist/index.js (inkade-api · 零 unpdf / 零 Shiki 语法 / 零全量内联)"]
-
-  subgraph Core["瘦身控制面 (目标 150-280 MB)"]
-    API --> Profile["MemoryProfile (cgroup v2 + S2 实测 JIT 策略)"]
-    API --> DomainLazy["按域懒加载: /mcp 动态 import · /sync 惰性 · validateContract 工厂"]
-    API --> LazyMods["集中懒加载: ai-runtime / docx / shiki-core / clip-html"]
-    API --> Token["TokenCounter (默认 estimate, Unicode 上界校准, 只读模式查询)"]
-    API --> Vec["CompactVectorIndex (保留 536L 状态机, 单存 Float32Array, 滞回 degraded)"]
-    API --> Caches["BoundedLruCache(带权重): Centroid + PublicSite + SseHub(per-ws 墓碑)"]
-    API --> DB["SQLite WAL (主写者 + 显式 useInlineMigrations: true)"]
-    API --> SnapDB["导出专用短命 readonly 连接 (WAL MVCC 点时间快照)"]
-  end
-
-  subgraph Stream["端到端流式 I/O"]
-    API --> Blob["BlobObjectStore (putIfAbsentStream / 增量 SHA / prepareLocalReadPath)"]
-    API --> Zip["混合流式 ZIP (二进制 level:0 + 文本 level:1, 异步 FileSink, 5 因子清单)"]
-  end
-
-  subgraph Compute["5 独立隔离入口 (零相互污染, 子进程退出 100% 归还 OS)"]
-    API --> Runner["ComputeJobRunner (排队/执行分离 + AbortSignal + 剥离 BUN_JSC_*)"]
-    Runner --> JPdf["dist/job-pdf.js (仅 unpdf)"]
-    Runner --> JParse["dist/job-parse.js (>=128KiB 结构化 / >=2MiB 任意 UTF-8 + FTS + embedLocal)"]
-    Runner --> JExport["dist/job-export.js (DOCX / Garden Shiki / 大压缩 ZIP)"]
-    API -.->|split 模式| Worker["dist/worker.js (worker-safe + task-kinds-pure + beginDrain)"]
-  end
-
-  JPdf --> Staging["dataDir/compute-staging (0700/0600 · O_NOFOLLOW · fd:3 信封)"]
-  JParse --> Staging
-  JExport --> Staging
-```
-
-### 4.1 5 个独立构建入口 + 双编译 Sidecar（彻底解决 P0-2 / P1-3 / P1-4）
-
-放弃将 `unpdf`/`docx`/`shiki` 焊死进一个 `7–14.7 MB` 单体 `compute-job.js` 的设计，改用 **5 个严格隔离的独立 Docker 入口**（`Bun.build({ target: "bun", splitting: false })`）：
-
-| 入口产物 | 源入口 | 允许/禁止边界（metafile 门禁断言模块路径） | external 策略（Docker） |
-| :--- | :--- | :--- | :--- |
-| `dist/index.js` | `apps/server/src/index.ts`（显式导出 `startServer()`） | HTTP/Auth/SQLite/流式；**禁含 `unpdf`、`shiki/langs/*`、`shiki/themes/*`、`job-*`、`@orama/orama`** | `["shiki/langs/*", "shiki/themes/*", "gpt-tokenizer", "gpt-tokenizer/*"]` |
-| `dist/worker.js` | `apps/server/src/worker.ts` | split 远程计算（动态 `import("./pdf-extract.js")`）；**禁含 `@inkade/db`、`hono`、`drizzle-orm`、`zod`、`docx`、`shiki`** | `[]`（独立打包 `pdf-extract` 或拆小入口） |
-| `dist/job-pdf.js` | `apps/server/src/compute/job-pdf.ts` | 仅 `unpdf` + 最小纯契约；**禁含 `docx`、`shiki`、`zod`、`@inkade/db`** | `[]` |
-| `dist/job-parse.js` | `apps/server/src/compute/job-parse.ts` | `compute-lite`（零 `zod`）+ `rag.ts`（`embedLocal`）；**禁含 `unpdf`、`docx`、`shiki`、`zod`** | `[]` |
-| `dist/job-export.js` | `apps/server/src/compute/job-export.ts` | `docx`（脱钩 core 根桶）+ 共享 `shiki/core` + `fflate`；**禁含 `unpdf`、`@inkade/db`** | `["shiki/langs/*", "shiki/themes/*"]` |
-
-**硬性打包规则**：
-1. **绝不外置 `@shikijs/*`**（探针证实未 hoist 会生成顶层 `import "@shikijs/core"` 直接崩在 `noop`/`pdf`！）。仅外置 **`shiki/langs/*` 与 `shiki/themes/*`**，统一通过 `shiki/langs/<lang>.mjs`、`shiki/themes/<theme>.mjs` 加载（复用从 `packages/editor/src/core/shiki-highlighter.ts` 抽取的共享纯 `shiki/core` + `createJavaScriptRegexEngine` 模块，改造 `garden-export/markdown-render.ts` 去掉 `"shiki"` 根导入与 core 根桶导入）。
-2. **`gpt-tokenizer` 与 `prune-docker-runner-modules.ts`（Linux 实测 P0 修正）**：Docker 显式 `external: ["gpt-tokenizer", "gpt-tokenizer/*"]`（`index.js` 降 `1.52–1.60 MB`）。**Linux 裁剪镜像实测抓出两项阻断**：(a) `bun install --production --filter '@inkade/server'` 后 `/app/node_modules/` 仅含 `.bun`（无 hoist `zod`），故 **`prune-docker-runner-modules.ts` 必须重写为零第三方依赖**（纯 TS 校验）并由 `dist/external-manifest.json` 驱动（同时删去无用的 `packages/db/drizzle/`）；(b) `gpt-tokenizer/encoding/cl100k_base` 仅存在于 `/app/packages/core/node_modules`，从 `/app/apps/server` 解析报 `MISSING`，故须通过 `createRequire(join(corePkgRoot, "package.json"))` 锚定或显式在 `apps/server/package.json` 声明并通过 `external-manifest.json` 保留（同时在剥离镜像 CI 中跑 `bpe` 模式冒烟）。Desktop Sidecar 按目标内嵌 `gpt-tokenizer`，Shiki 语法按优先白名单裁剪内嵌。
-3. **Desktop Sidecar 架构（Gate S0 S4 Pivot → 双编译小二进制）**：S4 实测单二进制 `sidecar-main`（`88.91 MB`）在子进程模式下仍支付 **`+96–104 MB` 额外 RSS**（`parseNoop 136.97 MB`、`pdfExtract 149.27 MB`，且 `sidecarPdfNoop` 出现 `code=1`），而独立编译的轻量化计算二进制（`62.77 MB`）仅 **`noop 32.63 MB` / `pdfExtract 53.39 MB`**。故 Desktop 改为 **双编译二进制：`inkade-sidecar`（HTTP/DB 主服务，导出 `startServer()`）+ `inkade-compute`（独立计算入口，按 `process.argv[2]` 分发 `pdf`/`parse`/`export`）**；同步更新 `scripts/build-sidecar.ts:32,107-108,535-545` 替换旧 `LARGE_DOC_WORKER_ENTRY` 与 stderr 断言；各 job 模块保留 `runXxxJob(args)` 与 `if (import.meta.main)` 供 Docker 5 入口直跑。
-4. **显式 inline 迁移**：在 `apps/server/src/index.ts:122-135` `resolveStandardServerAppOptions` 显式传 `useInlineMigrations: true`（与 Sidecar 一致，不再依赖打包后 `DEFAULT_MIGRATIONS_FOLDER` 不存在的隐式回退）；同步更新 `docs/DEPLOYMENT.md:222`、`packages/db/src/migrations-inline.test.ts:865` 边界说明，Docker runner 不再保留不可达的 `packages/db/drizzle/`。
-5. **通信通道隔绝第三方 `stdout` 噪声**：实测 `unpdf` 会直接打印 `Warning: Indexing all PDF objects`；子进程终态信封改用 **`fd:3`（或 `<jobId>.envelope.json` 文件）** 传输，绝不解析原始 `stdout`。
-
-### 4.2 `@inkade/core` 按域切断 + 惰性加载（替代逐字段 `lazySchema`，解决 P0-1 / P1-1 / P1-8）
-
-1. **不做破坏全仓的逐字段 `lazySchema` 重写**！改用三层低破坏、高收益方案（先过 Spike S1）：
-   - **层 1（最大 ROI）**：
-     - **复用现有 `@inkade/core/worker-safe`**（已有 30 消费者与 3 处治理测试守护，**不**另建重复的 `fts-lite.ts`！只需将 `computeUtf8ByteLength` 从 `chunking.ts:68` 移到纯模块并由 `worker-safe` 导出）。
-     - 新增 `@inkade/core/compute-lite`（含 `parseDocumentOnce`、`isPlainProseWithoutMarkdownSyntax`、`chunkEntityContent` 仅 `estimate`）：**必须把 `chunking.ts:26` 的 `DOCUMENT_KINDS` 改为从 `domain-constants-pure.ts` 导入**（消除 `types/common.ts:1` 的 Zod 泄露！），并在 `pure-subpaths.test.ts` 中加入闭包断言（零 `zod`/`unpdf`/`gpt-tokenizer`/`chrono-node`/`rrule-temporal`/`temporal-polyfill`/DOM；诚实注明含 `remark`/`unified`/`yaml`）。
-     - 拆分 `packages/core/src/task-schedule-pure.ts`（含 `normalizeTaskRecurrenceRruleBody` 与全部纯类型）保留在根桶，仅将依赖 `chrono-node`/`rrule-temporal`/`temporal-polyfill` 的运行时解析函数迁至 **`@inkade/core/schedule-runtime`**；同步在 `packages/db/.../task-ops.ts:11,88`、`apps/server/src/services/calendar-service.ts:1`、`calendar-service-ics.ts:1-2` 改为调用点动态 `import()`（完整跨包调用清单见 §5）。
-     - 从 `packages/core/src/index.ts` 摘除服务端不用的 `embed-bridge`、`mobile-bridge` 值导出（或改为独立子入口）。
-     - 服务端通过 codemod 分域迁移高频纯常量/类型导入（`412` 处根桶导入优先迁 `worker-safe`/`pure`/`domain-constants-pure`）。
-   - **层 2（MCP / Sync / 路由懒构建，保留原始 `z.object` 契约）**：
-     - `apps/server/src/app-routes.ts:19` 对 `/mcp` 改为首次请求动态 `import("./mcp/http-handler.ts")`；`packages/core/src/mcp/tools` 改为 `getToolDefinitions()` 按需构造（`check:mcp-ssot` 仍全量审计，**不破坏 `z.infer`、`.shape`、`toJSONSchema` 与 `contract-parity`**）。
-     - `/sync/*` 路由首次请求动态加载 sync schema 模块。
-     - `validateContract*` 扩展支持 `() => z.ZodType` 工厂（首次命中该端点时才构造校验器，原始 `z.object` 仍可供 `.extend()`/`z.infer` 使用）。
-   - **层 3（视 P1/P2 Linux 实测按需推进）**：仅当 P1+P2 后 Linux 启动 RSS 仍高于 `150–220 MB` 目标（`110–180 MB` anon），才针对最大的 `types/audit.ts`（`17.5k fn`）、`types/route-queries.ts`（`16.4k fn`）做透明 Proxy 或分离。
-
-### 4.3 `ComputeJobRunner` 与确定性阈值分派（解决 P0-2 / P1-5 / P1-7 / P1-12）
-
-**彻底删除「128 KiB–2 MiB 主线程合作式让步」的不实假设！**
-
-| 判定条件（**一律用 `computeUtf8ByteLength` 字节数，严禁 `.length`**） | 执行载体 |
-| :--- | :--- |
-| `< 128 KiB` UTF-8 文本解析/分块/FTS | 主线程 |
-| `>= 128 KiB` UTF-8 非纯文本结构化文档（parse/chunk/FTS） | **短命子进程 `job-parse.js`** |
-| `>= 2 MiB` UTF-8 **任意文档（含纯文本/`no-space`/CJK）与大 FTS 分词** | **短命子进程 `job-parse.js`** |
-| 全部 PDF（`blob_extract_pdf`） | **短命子进程 `job-pdf.js`**（经 `BlobObjectStore.prepareLocalReadPath` 交接） |
-| 混合压缩 Workspace ZIP（大文本）、DOCX（`>= 1 MiB` 或多图）、Garden ZIP | **短命子进程 `job-export.js`** |
-| `< 1 MiB` 纯文本 DOCX / 小范围导出 | 主进程懒加载 `docx`（受导出并发门控 `1`） |
-| Split `inkade-worker`（`remote`） | 进程内执行（**仅此一套回收机制**：`RemoteWorkerRunner.beginDrain()` + `INKADE_WORKER_MAX_RSS_MB`；`extractPdf` 透传 `signal`；`fetchBlob` 流式落盘 `/tmp` staging 或明确 50 MiB 预算与 `mem_limit` 余量） |
-
-**同步调用链与生命周期闭环**：
-1. **迁移全部 13 个直接 `parseDocumentOnceCached`/`parseDocumentOnce` 调用点**（`document/create.ts:48`、`write-validation.ts:38,86,311`、`pre-write-guards.ts:144,287`、`prose-tree/document-create.ts:230`、`document-update-plan.ts:253`、`object/tag-doc-mutation.ts:238`、`sync/sync-push-document.ts:489`、`sync-push-document-merge.ts:140,332`、`import/commit/commands.ts:370`、`wikilink-rebind.ts:101`、`release-probes/input-boundary.ts:327`）及 **`packages/db/.../helpers/fts.ts:166,495`**：统一在 `CommandPipeline.prepare` 异步阶段调 `ComputeJobRunner`，将 `options.parsedDocument` 与 `precomputedTokens` 传入同步 repo（禁止在 SQLite 事务内解析大文档；`tag-doc-mutation` 批处理改异步预解析分批提交）。
-2. **`job-parse.js` JSONL 结果与 `embedLocal` 契约**：大文档解析/分块/本地向量统一流式写出 JSONL（每行 1 个 chunk Draft + 可选 `Float32` Base64 本地向量，或二进制 `.f32` 伴随文件），主进程按批（每批 `64` 条或 `256 KiB`）读取写入 SQLite 后释放，保留 `index-helpers.ts:302-320` 的 **stale-write guard #1/#2**。
-3. **排队/执行超时分离 + `AbortSignal` + 租约丢失 abort + 停机保证**：
-   - `LocalJobLoop` 移除包裹 `runtime.run` 的外层 `withTaskDeadline` `Promise.race`；排队等待期间维持心跳，执行超时从 `Bun.spawn` 开始计；队列繁忙返 `COMPUTE_BUSY` 退避重排（不烧 `attempts`）；`export` 设为低优先级。
-   - `startLeaseHeartbeat` 在 `renewed === false` 时立即 `abort` 子进程（`SIGTERM` → 2s → `SIGKILL`）。
-   - `app-lifecycle.ts` 的 `shutdown()` 用 `try/finally` 确保 **`computeJobRunner.beginShutdown()` 完成杀进程并清理 staging 后才允许 `teardown()` 关闭 SQLite**（同步调整 `graceMs` 对齐 kill 窗口）。
-4. **`BUN_JSC_*` 子进程隔离**：`ComputeJobRunner` **显式剥离 `BUN_JSC_useDFGJIT` / `BUN_JSC_useFTLJIT` / `BUN_JSC_useJIT`**，让短命子进程始终全速 JIT（完即退出归还 OS，避免解析慢 2.9× 触发超时！）。
-5. **跨平台 OOM 与 staging 安全**：按 `signalCode === "SIGKILL"` / exit `137` / Windows 异常码 + `peakRssMb` 分类（维持 `nonRetryableExtractionCode` 语义）；`compute-staging/` 目录 `0700`、文件 `0600`、`cwd` 隔离、`O_NOFOLLOW` + `realpath` 校验、单任务/总目录配额与可用磁盘预检、启动期单写者清空前代残留（记录耗时与脱敏告警）。明确威胁模型：剥 env 防误读密钥与 DB，非 OS namespace 沙箱。
-6. **修 `parse-once.ts` 整篇 bailout + 强限子进程并发（Linux 实测 P0）**：Linux `1C/1G+2G swap` 实测 `htmlComment`（`<!-- -->` 触发整篇 bailout，36k wikilinks）单跑子进程即飙至 **`626.88 MB` RSS**（容器 `cgPeak=970.67 MB`），`linkRef` 达 **`447.98 MB`**；必须修复 `parse-once.ts` 局部切分并新增 `linkRef` 预拆分（压回 `~160–200 MB`），**`ComputeJobRunner` 在 `micro`/`standard` 档位强限并发 `= 1`**；`bench:release-perf` 新增 5 份 `1.5 MiB` 结构化 fixture。
-
-### 4.4 `CompactVectorIndex`（完整移植状态机，取代 `@orama/orama`，解决 P0-3 / P1-2 / P1-10 / P2-2 / P2-3）
-
-1. **完整移植 `OramaIndexService`（536 行）全部并发/安全语义**：保留 `opTail`/`rebuildTail`/`activeRebuildBuffers` 回放、`entityChunkIds`↔`chunkIdToEntityKey` 双向映射、`detachConflictingChunkOwners`、重复 chunk ID 恢复、跨维度/跨 model slot 驱逐、`upsertEntityEntriesIfActive`、全局 `enforceGlobalBudget` LRU、搜索期读**不可变 `bucket` 快照**（`yield` 时校验 epoch/不原地改数组，避免暴露半更新态）、零/NaN `magnitude` 防护、`limit` `[1,100]`、余弦阈值 `>= 0.01`、同分稳定排序、空授权集 fail-closed；将现有 **9 个测试（577 行）** 逐一移植为 `compact-vector-index.test.ts` + golden parity 测试。
-2. **对齐与防钉死 `decodeFloat32TypedVector`**：`mappers/entities.ts:78-86` 新增 `decodeFloat32TypedVector()`，**必须拷入独立且 `byteLength` 恰好等于向量长度的新 `ArrayBuffer`**（仅当 `byteOffset % 4 === 0 && raw.byteLength === raw.buffer.byteLength` 时才允许零拷贝），同时杜绝 `RangeError` 与钉死 SQLite Slab。
-3. **校准预算与 `overBudgetDegraded` 状态机**：
-   - **双端实测校准公式**：默认估算 **`vec.byteLength + 2048` B/chunk**（Darwin `50k` 固定开销 `+1,584–1,622 B`，Linux `50k` `+1,196–1,365 B`，`+2048` 双端均留安全边际），计入**全局所有 slot + staging + tags/字符串**。
-   - 预水合 SQL `SELECT COUNT(*)` **严格匹配**水合过滤（`ec.trashed_at IS NULL`、`er.trashed_at IS NULL`、visibility/non-system、`dimensions === activeDimensions`）。
-   - `overBudgetDegraded` 按 `(workspace, model, dim)` 绑定；**重置条件**：`clearAll`、切换模型、显式 `reindex`、或删除文档跌破 **75% 滞回水位**；degraded 期间写入/删除只落 SQLite。
-4. **全路径去全量 `number[]` 解码**：
-   - `rag-index-ops.ts` 新增 **`listAuthorizedVectorEntityKeys`**（零 `vector_blob` 读取/解码）替换 `chunk-query.ts:31-56`；
-   - 新增 **`listEntityChunkVectorsTyped`**（keyset 分页、`Float32Array`、补全缺失的 **`kind` 过滤**），同时服务 **SQLite 降级扫描**（复用单次扫描、自适应批次 `yield`、`AbortSignal`、并发门控、RRF `chunkId` 合并）、**`semantic-search-service.ts:515-570`（`getRelatedDocuments`）** 与 **`graph-service.ts:780-830`**。
-5. **全仓 37 处 Orama 引用同步清理**：含 `services/index.ts:29`、`service-contracts.ts:132`、`document/types.ts:84`、`semantic/types.ts`、`release-probes/session-trash.ts:246-267`、`scripts/run-mutation-tests.ts:255`、9 个测试文件、Web `useIntelligenceSettings.ts:131`（`"orama-hybrid"` → 统一引擎标识）、`descriptors.ts:193`、`packages/i18n/src/locales/{zh-CN,en-US}/settings.ts` 及对应 UI 测试。
-
-### 4.5 端到端流式导出/导入/上传 + 缓存权重 + Token 校准（解决 P0-3 / P1-6 / P1-7 / P1-11 / P2-1 / P2-4 / P2-6）
-
-1. **三阶段混合流式导出（修 `level: 0` 预算矛盾与一致性）**：
-   - **真 MVCC 快照（Phase 0）**：在 SQLite WAL 模式下打开一条**专用短命 `readonly` 连接**（`new Database(dbPath, { readonly: true })` + `BEGIN;`，**绝不阻塞主写者，绝不跨 `await` 持写者事务，彻底消除 `updatedAt` 游标漂移/漏导/重导！**），按 keyset 写出明确 schema 的 `compute-staging/<jobId>/manifest.jsonl`（含版本/内容元数据与授权过滤结果）后立即 `close()`。`dbSchemaJournalIdx` 经 `req.json` 传给子进程。
-   - **混合压缩 + 异步写入**：不可压缩二进制附件（PNG/JPEG/PDF/ZIP/MP4/WebP）走 `ZipPassThrough`（`level: 0`）；可压缩文本（`.md`/`.json`/`.html`/`.xml`）走 **`ZipDeflate({ level: 1 })`**，保护 `IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES = 64 MiB` 与 `TOTAL_BYTES = 128 MiB`（`16,000` 条目预算）；使用**异步 `FileSink` / 有界队列**（禁同步 `writeSync` 阻塞；Bun 中 `sink.end()` 返回 `number | Promise<number>`，须用 `Promise.resolve(sink.end())`）。**Linux 实测 16k 条目 `60.29→15.88 MB`（`623.5 ms`）但固有留存 `+82.11 MB` RSS（高频 flush+GC 无效），因此大导出必须运行在 `job-export.js` 短命子进程，退出即全还 OS**。
-   - **三阶段顺序**：Phase 1 流式写入附件与独立对象 blob（S3 逐份暂存即删，边读边校验 SHA-256，并发删记 `missingAttachments` → `partial`）产出 `entryByAttachmentId` → Phase 2 逐行重读 `manifest.jsonl` 重写 `./_attachments/...` 链接写入 `.md`/`_inkade/*.json`/`attachments.json`/`objects.json`（读完即 `unlink` `manifest.jsonl`）→ Phase 3 汇总全部 **5 项 `completeness` 因子**写 `warnings.json` 与 `backup-manifest.json` 收尾 Central Directory。
-   - **统一流式响应 helper**：消除 **`routes/v1/document-transfer.ts:76-77,150-151`** 与 **`routes/v1/spaces.ts:604-605`** 两处 3× 拷贝（`ReadableStream` + `statSync` `Content-Length` + `cancel()`/错误幂等 `close`/`unlink`）。
-   - **Garden `export_heavy` 与 RSS `feeds.ts:183`**：Garden ZIP 逐篇串行写出至 staging（去 `Promise.all`）并传路径表给 `job-export.js`；RSS `feed.xml` 在主进程仅使用受限白名单语言（或无高亮纯代码块回退），避免冷请求拉起 `587 ms` Shiki 与语法驻留。
-2. **流式上传/导入与 `BlobObjectStore` 契约**：
-   - `BlobObjectStore` 新增 `putIfAbsentStream`（local 原子 rename；`s3-object-store.ts` 基于 `aws4fetch` 通过有界临时盘或 S3 Multipart 实现，**不假设 1 行可改**）与内部 `prepareLocalReadPath`；`AttachmentService` 新增增量 SHA-256 `uploadStream`/`downloadStream`（兼容 `Idempotency-Key`）。
-   - **`import-hub.ts:52-84`** multipart 路径彻底删除 `Buffer.from(bytes).toString("base64")` → `decodeStrictBase64` 往返；编写并单测无新依赖的流式 multipart 解析状态机（处理 boundary/字段/文件大小/畸形/中断取消）覆盖 `attachments`、`pdf`、`document-transfer`、`import-hub`、`audio-ingest`；评估 `safeUnzipEntries` 逐 entry 落盘；JSON `contentBase64` 明确收紧小载荷上限（不虚构 `JSON.parse` 之上流式 Base64）。
-   - 删除 `blob/image-ocr.ts:169-170` 二次 `Uint8Array` 拷贝；修正 `routes/http-body-limit.ts:13` 过时注释。
-3. **集中懒加载 `ai-runtime.ts` 与 `clip-html-parser.ts`**：
-   - `ai-runtime.ts` 一次性收敛全 6 处 `ai` / `@ai-sdk/*` 静态导入（`ai-provider-factory.ts`、`lib/ai-stream.ts`、`blob/image-ocr.ts`、`briefing/commands.ts`、`pdf-service.ts`、`semantic/embedding-providers.ts`）。
-   - `lib/docx/index.ts`（去 core 根桶值导入）、`lib/clip-html-parser.ts`（异步化影响 `import/parsers/html.ts`、`ingest/feed-parser.ts`、`clipper-service.ts`）、`blob/processor-registry.ts:206`（摘除静态 `createPdfProcessor`）全量改造；`logger.ts` 拆分出 `http-logger-middleware.ts` 与零依赖 `isTestRuntime()`；`task-specs.ts` 拆出 `task-kinds-pure.ts`；`BlobProcessorError` 移出 `processor-types.ts`。
-4. **Token 保守上界估算器（S5 校准，修复 P1-7 / P1-9）**：
-   - 抽离 `packages/core/src/token-counting.ts`；`chunkEntityContent` 默认改为 `"estimate"`（记录 chunker 版本以标识存量差异）；`getTokenCountingMode()` 纯只读返回 `effectiveMode`（显式 `bpe` 不可加载时 fail-closed 拒启动；提供测试重置 seam）；修复 `MAX_BPE_COUNT_INPUT_CHARS = 16_384`（`bpe` 模式下改为分段精确编码或显式记录回退）。
-   - **双角色估算契约（Gate S0 S5 定案）**：(a) **`truncateToTokenBudget`（`estimate` 模式）**使用 **`computeUtf8ByteLength(text)` 字节硬上界 + 代理对安全二分**（利用 `cl100k_base` 含全部 256 单字节 token 的数学性质，**held-out 全语料 `0/81` 违规 / `100.00%` 保证**，包括生僻 CJK Ext-B、Emoji ZWJ 与随机 ASCII 乱码，avg `util=44.3%`）；(b) **`chunkEntityContent`（`estimate` 模式）**使用 **`practicalV2` 轻量分类估算**（`287.6 MB/s`，真实英文/中文/混合/JSON/TS/SQL 均值 `1.05–1.60×`，避免过度切碎 520-token 分块）。若需严格 `<= 1.6×` 英文利用率且零越界，须显式开启 `bpe` 模式。
-5. **缓存权重与 `SseHub` per-workspace 墓碑（修复 P1-11 / P2-6）**：
-   - 扩展 `apps/server/src/lib/bounded-cache.ts` 支持 `maxTotalWeight`/`measureWeight`（+单测），接入 `CentroidLruCache`（`Float32Array` + 共享字节池）与 `PublicSiteService`（**`siteIndexCache` 与 `siteDocCache` 同步去除 `payload` + `jsonBody` 双存**）。
-   - **`SseHub.buffers`**：加 `maxWorkspaces` 与空闲驱逐，使用 **per-workspace 有界墓碑表** `Map<WorkspaceId, number>`（记录被驱逐工作区的 `evictedThroughSeq`，**禁止单个全局 watermark 误伤其他健康工作区！**），`revokeWorkspaceSubscribers` 删除工作区时清理对应墓碑。
-   - `SyncBlobStore.principalUsage`、`SyncPushService.lastPrunedAtByWorkspace` 加容量/TTL；`SyncPullService.{bootstrapCache,cvrPlanCache}` 已有 `MAX_CACHED_PLANS=32, TTL=15m`（`pull/types.ts:29-30`）保留不动；`lastTouchedByTokenId`（`principal.ts:85-88` 已有 1,000 FIFO）与 `SyncChecksumsService`（10k）保留不动。
-   - `compress-middleware.ts` 缺失 `Content-Length` 时用有界 reader（`maxBytes + 1`）回退透传（处理 `cancel()`、清理错头、避免双峰拼接）；`sync-push-service.ts:250` 透传 `rawWireBytes`；诊断面监控 `sync-blob-store.ts:672` `readAssembledUtf8`。
-
-### 4.6 `MemoryProfile` 与可观测性
-
-沿用单一真源 `apps/server/src/lib/memory-profile.ts`（`auto|micro|standard|large`，cgroup v2 → v1 → `os.totalmem()`；显式参数 > `MemoryProfile` > `INKADE_SQLITE_CACHE_KB` > 默认值；测试环境注入确定性 profile；`soft_heap_limit` 仅主连接启动设置一次且仅约束 SQLite C 堆）。**Linux cgroup v2 实测裁定**：**`micro` 默认启动 `bun --smol` 且保留全速 JIT**（Linux 实测回收后 `357.9 MB`、`vec20k=20.89 ms (1.00×)`、`swapPeak=0`）；**`BUN_JSC_useDFGJIT=0 BUN_JSC_useFTLJIT=0` 仅作显式 opt-in**（如 `INKADE_LOW_MEM_NO_TIERED_JIT=1`，供无大向量检索的极低内存节点将回收态压至 `~260 MB`）。
-
-诊断面暴露：`memoryProfile`、`detectedLimitBytes`、`rss/heapUsed/external/arrayBuffers`、`tokenCounterMode`、`vectorIndex { slots, chunks, estBytes, maxBytes, degradedCount, degradedReasons }`、`centroidCacheBytes`、`publicSiteCacheBytes`、`sse { workspaces, subscribers, tombstones }`、`subprocess { active, queueDepth, kills, last5PeaksMb }`、`computeStaging { bytes, files, lastCleanupAt, lastCleanupMs }`、`syncCaches` 大小。
+| 场景 | 目标稳态（Linux `VmRSS` / `anon`） | 峰值 / 回落 | 体验与合规红线 | 推荐档位 |
+| :--- | :--- | :--- | :--- | :--- |
+| 空库冷启动（含 Web 静态） | `160–240 MB` (`120–190` anon) | `< 280 MB` | 启动修复零全表解码（`< 1 MB`）；`/api/v1/health` 立即就绪 | `1C/1G + 2G swap` |
+| 个人日常（3k–10k 文档，无高维向量） | `210–300 MB` (`170–250` anon) | `< 380 MB` | Context Pack / Guidance / RAG 满容量；Shiki 全量 262 语言 | `1C/1G(swap)` / `2C/2G` |
+| 重度 / 小团队（20k–50k，1536d 有界） | `450–700 MB` | `< 980 MB` | 检索 `PERF_BUDGETS_MS` 全绿；`semantic`/`hybrid` 满额返回 | `2C/4G`（团队 `4C/8G`） |
+| 重压并发（后台 50 MiB PDF + 前台 1.5 MiB 写） | API 稳态 `< 300 MB`, `swap=0` | 整容器 `< 950 MB`，零 OOM | 前台保存不因后台 PDF/FTS 报 `QueueTimeout`，P95 `< 1.5s` | `2C/2G`–`4G` |
+| Split `inkade-worker` 单副本 | 空闲 `50–80 MB` | 单任务峰 `< 320 MB`（`beginDrain()` 默认开启） | `docker-compose.split.yml` 默认 `INKADE_WORKER_MAX_RSS_MB=320` | `2C/4G`+ |
 
 ---
 
-## 5. 全链路文件与门禁变更矩阵（精确核对）
+## 3. 既有代码全量审计与精确处置（`493db0cfd..a7fc7efa8`）
 
-| 领域 | 新增 / 改造文件 | 同步删除 / 测试 / 门禁 |
+### 3.1 直接保留（零功能牺牲、干净高 ROI）
+
+| 模块 | 代表文件 | 说明 |
 | :--- | :--- | :--- |
-| `packages/core` | `token-counting.ts`、`compute-lite.ts`、`task-schedule-pure.ts`、`schedule-runtime.ts`、`worker-safe.ts`（扩 `computeUtf8ByteLength`，**不重复建 `fts-lite.ts`**）、`chunking.ts`（默认 `estimate`、`DOCUMENT_KINDS` 改引 `domain-constants-pure.ts`、修 `16_384`）、`markdown/parse-once.ts`（修 `<!-- -->` bailout）、`guidance.ts`、`context-packs.ts`、`index.ts`、`mcp/tools/*`（按需构造）、`package.json` | 全仓 Token 迁移与测试：`entity-schema-discover.ts`、`guidance-service.ts`、`services/ask/retrieval.ts`、`services/context-pack/{collect,render-adhoc}.ts`、`lib/context-pack-assembler.ts`、`chunking-ingest.test.ts:87`、`chunking-estimate.test.ts`、`guidance.test.ts`、`sync-core.test.ts`、`context-pack-chunking.test.ts`、`context-pack-assembler.test.ts`、`domain-algorithms.property.test.ts`、`rag-ask-connect.test.ts`、`context-pack-render-adhoc.test.ts`、`packages/sdk/src/resources/context-packs.test.ts`、`pure-subpaths.test.ts`、`errors.test.ts`、`local-codecs-pure.test.ts` |
-| `schedule-runtime` 跨包调用方 | `packages/db/src/repositories/sqlite/stores/work/task-ops.ts:11,88`、`packages/db/src/tasks-repository.test.ts`、`apps/server/src/application/pre-write-guards.ts`、`services/task/{mutations,recurrence,types}.ts`、`services/calendar-service.ts`、`calendar-service-ics.ts`、`calendar-ics-export.ts`、`apps/web/src/components/QuickCaptureFormFields.tsx`、`apps/web/src/features/tasks/{components/TaskAttributeFields.tsx,composer/task-composer-intent.ts,composer/useTaskComposerState.ts,useAgendaEventProjection.ts}`、`apps/mobile/src/features/tasks/{TaskCreateSheet.tsx,task-quick-syntax.ts}` | `tasks-quick-syntax-parity.test.ts`、`tasks-recurrence.test.ts`、`tasks-board-and-agenda.test.tsx`、`tasks-components-interactions.test.tsx`、`packages/core/src/{frontmatter-artifact-url.property,task-recurrence,task-recurrence-preview,tasks}.test.ts` |
-| `packages/db` | `client.ts`（`tempStore`、`softHeapLimitBytes`）、`mappers/entities.ts`（独立拷贝 `decodeFloat32TypedVector`）、`stores/search-rag/rag-index-ops.ts`（`listAuthorizedVectorEntityKeys` + `listEntityChunkVectorsTyped` + `kind` 过滤）、`helpers/fts.ts:166,495`（预分词透传）、`stores/prose-tree/{document-create,document-update-plan}.ts`、`stores/object/tag-doc-mutation.ts` | 零 Drizzle 迁移修改；更新 `client-wal-config.test.ts`、`app-wal-checkpoint.test.ts`、`migrations-inline.test.ts:865` 边界说明 |
-| `packages/editor` & `packages/i18n` | 抽取共享纯 `shiki/core` + JS regex 加载器（复用 `shiki-highlighter.ts`）；`packages/i18n/src/locales/{zh-CN,en-US}/settings.ts` 同步引擎文案 | `useIntelligenceSettings.ts:131`、`descriptors.ts:193`、`registry-descriptors.test.ts:131`、`useIntelligenceSettings.test.tsx:365` |
-| `apps/server` 引导 / 日志 / 缓存 | `index.ts`（导出 `startServer` + `resolveStandardServerAppOptions` 显式 `useInlineMigrations: true`）、`services/compute/job-entry.ts`（供 `inkade-compute` 独立编译）、`logger.ts` + `http-logger-middleware.ts`、`lib/memory-profile.ts`、`lib/bounded-cache.ts`（权重 LRU + 单测）、`app.ts`、`app-routes.ts`（`/mcp` + `/sync` 懒加载）、`app-lifecycle.ts`（`try/finally` `beginShutdown`）、`worker.ts`（`worker-safe` + `task-kinds-pure` + 动态 `pdf-extract`） | `realtime/sse-hub.ts`（per-workspace 墓碑）、`services/public-site-service.ts` + `public-site/{types,feeds}.ts`（双桶去双存 + RSS 策略）、`services/sync/{sync-blob-store,sync-push-service}.ts`（`principalUsage`、`lastPrunedAtByWorkspace`、`rawWireBytes`、`:672` 监控） |
-| `apps/server` 计算面（删 23 处 `LargeDocWorker`） | `services/compute/{compute-job-runner,job-entry,job-pdf,job-parse,job-export,job-protocol}.ts`、`services/worker/{task-kinds-pure,task-specs,task-executors,local-job-loop,remote-worker-runner,remote-worker-client}.ts`、`services/blob/{processor-errors,processor-types,pdf-extract,processor-registry}.ts` | **删除** `large-doc-worker.ts` / `large-doc-worker-entry.ts`；全量迁移：`app-lifecycle.ts`、`create-services.ts`、`service-contracts.ts`、`document-service.ts`、`document/{create,write-validation,patch-section,revisions,types}.ts`、`application/pre-write-guards.ts`、`fts-index-job-runner.ts`、`semantic-search-service.ts`、`semantic/{index-helpers,types}.ts`、`sync/{sync-push-commands,sync-push-entity-types,sync-push-document,sync-push-document-merge}.ts`、`import/commit/commands.ts`、`wikilink-rebind.ts`、`mcp/handlers/{docs-packs,tool-command}.ts`、`routes/v1/documents.ts`、`release-probes/input-boundary.ts`、`scripts/lib/bench-release-perf-runtime.ts:64,87` |
-| `apps/server` 向量（删 37 处 Orama） | `services/semantic/compact-vector-index.ts`、`semantic/{chunk-query,index-helpers,search-exec,search-helpers,centroid-cache,types}.ts`、`semantic-search-service.ts:515-570`、`graph-service.ts:780-830` | **删除** `orama-index-service.ts`、`semantic/orama-schema.ts`、`@orama/orama` 依赖；迁移：`services/index.ts:29`、`service-contracts.ts:132`、`document/lifecycle.ts:244`、`document/types.ts:84`、`release-probes/session-trash.ts:246-267`、`orama-index-service.test.ts`（移植 9 测试为 `compact-vector-index.test.ts`）、`orama-vector-only.test.ts`、`search-exec.test.ts`、`lifecycle-post-commit.test.ts`、`trash-generation.test.ts`、`scale-indexing-wake.test.ts`、`search-graph-bounds.test.ts`、`server-contracts-and-lifecycle.test.ts:337` |
-| `apps/server` 懒加载与流式 I/O | `lib/ai-runtime.ts`（收敛 6 处 `ai`）、`lib/docx/index.ts`、`lib/garden-export/{index,markdown-render}.ts`、`lib/clip-html-parser.ts`、`services/export-service.ts`、`services/export/{standalone-objects,tasks-and-relations}.ts`、`services/attachment-service.ts`、`services/blob/{object-store,s3-object-store,image-ocr}.ts`、`routes/http-io.ts`、`routes/http-body-limit.ts`、`routes/v1/{document-transfer,spaces,import-hub,attachments,pdf,audio-ingest}.ts`、`lib/compress-middleware.ts`、`services/import/parsers/obsidian.ts:29`、`services/ingest/feed-parser.ts`、`services/clipper-service.ts` | 共享临时文件流式响应 helper（消除 `document-transfer.ts` & `spaces.ts:604` 3× 拷贝）；`import-hub` 去 Base64 往返；`image-ocr:169` 去二次拷贝 |
-| 构建 / 容器 / 门禁 | `scripts/build-server.ts`（5 入口 + `external-manifest.json`）、`scripts/bench-memory-docker.ts`、`scripts/build-sidecar.ts:32,107-108,535-545`、`scripts/prune-docker-runner-modules.ts`、`scripts/check-artifacts.ts:596`、`Dockerfile`、`docker-compose.yml`（`memswap_limit`/`pids_limit`）、`docker-compose.split.yml`、`knip.json`（根 scripts + `apps/server` entries）、`docs/DEPLOYMENT.md:222`、`package.json` | 同步更新：`apps/server/src/packaging-config.test.ts:86-89`、`services/worker/split-process-e2e.test.ts:267,293`、`scripts/static-guardrails.test.ts:1027`、`scripts/prune-docker-runner-modules.test.ts`、`scripts/run-mutation-tests.ts:255-256`、`scripts/__tests__/build-sidecar-smoke-contract.test.ts`、`scripts/bench-release-perf.ts`（加 1.5 MiB 结构化 fixture） |
+| 按域懒加载 `/mcp` 与 AI SDK | `apps/server/src/app-routes.ts`、`apps/server/src/lib/ai-runtime.ts` | 单点 `-50 MB`，零语义变化 |
+| 权重 LRU、去双存与 SSE 墓碑 | `bounded-cache.ts`、`public-site-service.ts`、`public-site/feeds.ts`（缓存部分）、`sse-hub.ts` | 消除双存与多租户泄漏；`SseHub` `droppedTombstoneWatermark` 细节记为低优后续项 |
+| 明确冗余拷贝与依赖解耦 | `image-ocr.ts`、`sync-blob-store.ts`、`sync-push-service.ts`、`http-logger-middleware.ts`、`processor-errors.ts`、`task-kinds-pure.ts`、`index.ts`（`useInlineMigrations: true`） | 纯减冗余与防泄漏 |
+| `packages/core` 已落 14 个子入口 | `compute-lite.ts`、`schedule-runtime.ts`、`recurrence-runtime`、`embed-bridge.ts`、`mobile-bridge-entry.ts` | 已全仓迁移且有效摘离冷依赖；**冻结子入口数，不再碎片化** |
+| `packages/db` Typed 查询与预分词 | `rag-index-ops.ts`、`mappers/entities.ts`、`helpers/fts.ts` | 零全量 `number[]` 解码与防钉死 SQLite Slab |
+| Worker 可靠性治理 | `local-job-loop.ts`、`remote-worker-runner.ts` | 补齐 `worker.ts` 与 `docker-compose.split.yml` 的 `INKADE_WORKER_MAX_RSS_MB` 默认接线后闭环 |
 
----
+### 3.2 必须重构 / 调整（含反向抽查出的隐性 OOM 炸弹）
 
-## 6. 务实实施阶段与验收标准（预估 2.5–3.5 周）
+#### A. Token 计数、Context Pack 与 Guidance 全面统一（Phase 0）
+1. **升级 `estimateTokensPractical`（`packages/core/src/token-counting.ts`）**：
+   - 在保持英文（~0.69×）、中文（~0.77×）、代码（~0.64×）高容量利用率的前提下，新增 ~15 行 O(N) 零分配字符类跃迁保底（检测字母↔数字高频交替如 `a1a1`、长 Hex/Base64/URL 高熵连续段、连续单字符词，按跃迁/短段至少计 `1` token），将极端病理串的越界从 `2.60×–3.12×` 压回 `<= 1.15×`，自然守护 `guidance.test.ts:323` 等边界测试。
+   - `truncateToTokenBudget` 在 `estimate` 模式下改用与 `countBpeTokens` 同一把尺子（`estimateTokensPractical` + 代理对/词边界安全截断），移除拿 UTF-8 字节数冒充 token 预算的做法；极端内存防护走独立显式 `maxUtf8Bytes` 参数。
+2. **双点同步消除账目分裂**：
+   - 同步整改 **`apps/server/src/lib/context-pack-assembler.ts:147-307`** 与 **`packages/core/src/guidance.ts:156-178`**（含 `render-adhoc.ts:226` 核对），全部删除 `countHardBudgetTokens` 双轨口径，统一由 `countBpeTokens` 完成预算准入、单项 `item.tokens` 记账与整包 `totalTokens` 汇总；同步更新写死旧 UTF-8 字节结果的测试（`context-pack-assembler.test.ts:155-157`、`guidance.test.ts:448`）。
+3. **真正懒加载 `bpe` 模式 + 明确分块与上下文边界**：
+   - 在 `packages/core/src/token-counting.ts` 拆分 **`verifyBpeCodecResolvable()`**（启动期仅 `createRequire(anchor).resolve(TOKENIZER_SPECIFIER)`，0 MB 词表加载）与 **`requireBpeCodec()`**（首次真实调用计数/截断时才 `require()` 加载）；`configureTokenCountingMode("bpe")` 在启动期只做可解析校验，实现真正的冷启动零常驻。
+   - 服务端启动接线 `INKADE_TOKEN_COUNTING_MODE=estimate|bpe`（同步写入 `.env.example`、`docker-compose.yml`、`docker-compose.split.yml` 以满足 `packaging-config.test.ts:21-24`）。在 Desktop 单二进制无外部 `node_modules` 环境下，若显式配置 `bpe` 则在启动日志给出明确不支持/回退提示（不静默崩溃）。
+   - **明确契约边界**：向量分块（`chunkEntityContent`）是近似窗口切分，**明确恒定保持 `estimate` 模式**（保留 `@inkade/core/compute-lite:55-60` 零 BPE 约束与 `pure-subpaths.test.ts:806-880` 门禁，避免每个短命解析子进程反复花 200ms+40 MB 加载词表，同步核清 `compute-job-runner.ts:807`、`job-parse.ts:164`、`entity-payload.ts:70,73`、`index-helpers.ts:338` 四处策略注释）；`INKADE_TOKEN_COUNTING_MODE=bpe` 精准作用于 Context Pack / Guidance / Ask RAG 上下文组装与截断。
 
-| 阶段 | 工期 | 交付 | 退出验收标准（全过才进下一阶段） |
-| :--- | :--- | :--- | :--- |
-| **Gate S0 · 双端全量 Spike（Darwin + Linux cgroup v2）** | **已完成** | `s0/*.json` + `linux-s0/*.json` + 双端实证报告 | **全部闭环**：锁定 `micro` 默认 `bun --smol`（全速 JIT）、`CompactVectorIndex` **`+ 2048`**、双二进制 Sidecar、Token 双角色契约、`prune` 去 `zod`、`gpt-tokenizer` 锚定 `packages/core` 及 `parse-once` + 并发 `=1` |
-| **P1 · B 类零风险止血 + 依赖解耦** | 3–4d | 拆 `logger.ts`、`task-specs.ts`、`BlobProcessorError`、`image-ocr` 去拷贝、`ai-runtime.ts`、`BoundedLruCache` 权重 + `Centroid`/`PublicSite` 去双存、`SseHub` per-workspace 墓碑、`useInlineMigrations: true`、S1 放行的按域懒加载 + `worker-safe` 复用 + `compute-lite` + `schedule-runtime` | `check:static`、`check:knip`、`lint`、`typecheck`、`test` 全绿；重跑 Linux 基线确认 Delta；`worker.js` 零 `db/hono/drizzle/zod` |
-| **P2 · Token 校准 + 替换 Orama 为 `CompactVectorIndex`** | 4–5d | `token-counting.ts`（默认 `estimate` + S5 校准 + fail-closed `bpe`）+ 全部调用/测试迁移；完整移植状态机版 `CompactVectorIndex` + `listAuthorizedVectorEntityKeys` + `listEntityChunkVectorsTyped`（含 `kind`）+ 滞回 `degraded` + 37 文件/9 测试/Web i18n 清理 | held-out 真实 `cl100k_base` 零越界；`estimate` 零加载断言；`compact-vector-index.test.ts` + golden parity 全绿；`50k×1536d` 降级不重建且 `health P95 < 100ms` |
-| **P3 · 5 独立入口 + `ComputeJobRunner` + 双二进制 Sidecar** | 4–6d | `build-server.ts` 5 入口 + `external-manifest.json` + **零 `zod` 重写 `prune`（兼删 `packages/db/drizzle/`）+ `gpt-tokenizer` 解析锚定 `packages/core`** + 共享 `shiki/core` + 双二进制（`inkade-sidecar` + `inkade-compute`）+ `ComputeJobRunner`（`fd:3` 信封、剥 `BUN_JSC_*`、**`micro/standard` 并发 `=1`**、排队/执行分离、`AbortSignal`、`beginShutdown`）+ 修 `parse-once` 注释/`linkRef` + 迁移 13 处直接同步解析/`helpers/fts.ts`/23 处 `LargeDocWorker` + `inkade-worker` `beginDrain()` + 全部 6 处门禁更新 | Dockerfile 真实跑通 `index.js`/`worker.js`/`job-pdf.js`/`job-parse.js`/`job-export.js`（含 Shiki 高亮与 `bpe` 模式）；`build:sidecar --smoke` 绿；连续 5×50 MiB PDF + 10×2 MiB CJK/结构化写后 API 增量 `<30 MB`、并发无死信；`bench:release-perf`（含 5 新结构化 fixture）全绿 |
-| **P4 · 端到端流式导出/导入/上传 + 压缩防护 + CI 棘轮** | 4–5d | `BlobObjectStore` 流式 API + 专用 `readonly` SQLite 快照 + 三阶段混合压缩流式 ZIP + `document-transfer`/`spaces.ts` 统一流式helper + `import-hub` 去 Base64/流式 multipart + `compress-middleware` 有界透传 + `docs/DEPLOYMENT.md` + Linux CI 内存棘轮 | 64 MiB ZIP（正常/缺附件/并发编辑删除/权限撤销/超预算/取消/磁盘不足）与 50 MiB PDF multipart 通过；`bench-memory-docker.ts` 达标 §2.2 SLO 且延迟硬预算全绿 |
+#### B. `ComputeJobRunner` 优先级隔离、前后台槽位解耦与协议瘦身（Phase 0 + Phase 1）
+1. **正交拆分 `MemoryProfile` 并发字段（防 `LocalJobLoop` 误继承并发 2）**：
+   - `apps/server/src/lib/memory-profile.ts` 将单一 `maxConcurrentHeavyJobs` 拆为 3 个正交字段：
+     - `maxConcurrentComputeTotal`：`micro: 1` / `standard: 2` / `large: 4`
+     - `maxConcurrentBackgroundCompute`：`micro: 1` / `standard: 1` / `large: 3`（`LocalJobLoop` 仅消费此值，保证 `standard` 下后台 PDF/FTS 恒为 `1`，绝不同时跑 2 个 50 MiB PDF！）
+     - `reservedInteractiveComputeSlots`：`micro: 0` / `standard: 1` / `large: 1`（物理保证 `standard` 前台交互永远有专用槽位，绝不被后台顶成 `QueueTimeout`）。
+2. **全量接入 6 处 `parseDocument` 优先级 & 守住 1,000L 红线**：
+   - 抽离独立 `apps/server/src/services/compute/compute-priority-queue.ts`（~80L），并先在 Phase 0 删除 `garden_highlight` 死代码（防止 978L 的 `compute-job-runner.ts` 撞破 1,000L 硬顶）。
+   - 显式标注全部 6 处生产 `.parseDocument(` 调用优先级：
+     - `interactive`：`routes/v1/documents.ts`、`mcp/handlers/docs-packs.ts`、`document/create.ts`、`document/patch-section.ts`、`document/revisions.ts:88`、`sync/sync-push-commands.ts:453,484,523`；
+     - `background`：`import/commit/commands.ts:331`、`fts-index-job-runner.ts`、`semantic-search-service.ts`、`LocalJobLoop`（PDF 提取）；
+     - `export`：ZIP / Garden / 大 DOCX 导出。
+   - **明确处置 `exportDocx` 死代码（`compute-job-runner.ts:930`）**：在 Phase 2 正式接入 `ExportService.exportDocumentDocx`（`>= 1 MiB` 或含多图走子进程，小文档主进程懒加载 `docx`），不再保留未接线孤岛代码。
+3. **清退“反 Zod 税”与门禁同步（Phase 1）**：
+   - 取消“短命子进程禁含 `zod`”的教条，重构 `job-protocol.ts`（918L）与 `compute-job-guards.ts`（311L），删除 1,000+ 行手工字段解析样板，将 `services/compute/` 总行数压缩至 `<= 1,500L`；
+   - **红线**：`job-protocol.ts` 仅直接 `import { z } from "zod"`，**绝不反向导入 `@inkade/core` 根桶**（严守 `@inkade/core/compute-lite` 零 `zod` 门禁 `pure-subpaths.test.ts:806-856`）；同步更新 `scripts/build-server.ts:48,54` 与 `scripts/__tests__/build-server.test.ts:191-215` 的 `forbiddenModules`（改为禁 `@inkade/core/src/index.ts`、`@inkade/db`、`hono`、`unpdf`/`shiki`/`docx` 跨边界污染），并保持 `compute-job-runner.ts` 在 `scripts/run-mutation-tests.ts:154` 达到 `>= 85%` 变异杀伤率。
+   - **构建拓扑**：保持单一声明表驱动 `index` / `worker` / 3 个薄子入口（`job-pdf` / `job-parse` / `job-export`），将 `scripts/build-server.ts` 精简至 `< 200L`，以最简扁平 `metafile.inputs` 保证 100% 物理隔离（不引入脆弱的可达图遍历器）。
 
----
+#### C. 反向抽查出的 4 处隐性 OOM / 召回炸弹修复（Phase 0 + Phase 2）
+1. **消灭启动期 OOM 炸弹 — `SemanticSearchService.scheduleMissingChunkRepair`（`semantic-search-service.ts:370-416`，Phase 0）**：
+   - 当前每次服务冷启动（`app-lifecycle.ts:251`）都会全量加载所有 `entityChunks`（含完整 `contentText`）并全量解码所有 `chunkEmbeddings` 为 JS `number[]`（50k × 1536d 瞬时吃 `600–800 MB`！）。
+   - 改为在 `rag-index-ops.ts` 新增一条轻量 SQL 差集查询（`SELECT ... LEFT JOIN entity_chunks / chunk_embeddings WHERE ... IS NULL`），零文本、零向量解码，启动内存从数百 MB 降至 `< 1 MB`。
+2. **修复 `search-exec.ts` `semantic` 与 `hybrid` 双模式过采样截断（`search-exec.ts:380, 524`，Phase 0）**：
+   - 抽取统一的 `hydrateTopKVectorCandidates`，同时修复 `mode === "semantic"`（L524）与 `fuseFtsAndVectorHits`（L380）先 `.slice(0, limit)` 再做实时权限/trash 过滤导致少返回结果的问题。
+3. **修复 `CompactVectorIndex.replaceWorkspaceIndex` 预算双计陷阱（`compact-vector-index.ts:538-541`，Phase 0）**：
+   - 重建期同时计入 `liveBucket` 与 `stagingBucket` 导致单工作区超过预算 50% 即触发 `rebuild_over_budget` 永久降级；修正预算校验为 `totalBytes - currentSlotLiveBytes + stagingBucket.estBytes <= maxBudgetBytes`，并在确认切换前避免重复全量拷贝。
+4. **修复 `getRelatedDocuments` 假缓存与 1,500 截断失真（`semantic-search-service.ts:544-620` + `centroid-cache.ts:143-175`，Phase 2）**：
+   - 改为流式逐文档计算 `Float32Array` 质心并在缺失时**真正回填 `CentroidLruCache`**，用固定大小 Top-K 小顶堆取代全量 `number[]` 堆积与 `MAX_RELATED_CANDIDATES (1500)` 按插入顺序截断丢召回。
 
-## 7. 第 2 轮盲审闭环核销表
+#### D. Shiki 全量 262 语言恢复 + 引用计数安全空闲 `dispose()`（Phase 1）
+1. **消除 54 种白名单阉割且杜绝 `+7.77 MiB` 内联爆炸**：
+   - `apps/server/src/lib/garden-export/shiki-loader.ts` 改为动态 `const { bundledLanguages, bundledLanguagesInfo } = await import("shiki/langs")`（利用 `bundledLanguagesInfo` 自动解析全部官方别名，支持全量 262 种语言）；
+   - **Docker 构建（`scripts/build-server.ts`）**：将 `external` 升级为 `["shiki/langs", "shiki/langs/*", "shiki/themes/*"]`（依然严格禁止外置 `@shikijs/*`，`index` 继续断言零 `@shikijs/langs` 内联，实测仅 `328 B`）；
+   - **Desktop 构建（`scripts/build-sidecar.ts`）**：走 `$bunfs` 动态懒加载（启动 0 语言加载，首次命中再从内嵌包按需加载对应语法）。
+2. **并发安全的空闲 `dispose()`**：
+   - 为 `shiki-loader.ts` 单例引入 `activeRenders` 引用计数 + `instanceGeneration` 代数令牌；渲染期间挂起空闲计时器，仅在 `activeRenders === 0` 且空闲超时（默认 5 分钟，`.unref()`）时调用 `highlighter.dispose()` 并递增 generation，杜绝销毁在途实例或污染新实例缓存。
+3. **消除全站渲染无界并发**：同步将 `apps/server/src/services/public-site/feeds.ts:328` 与 `apps/server/src/services/public-site/selection.ts:440` 的无界 `Promise.all` 改为受控小并发（`concurrency = 2`），大站点 ZIP 导出整体进导出子进程一次性完成。
 
-| 第 2 轮发现 | 来源 | v4.0 Final 闭环方式 |
+#### E. Docker 透传式 `--smol` Entrypoint 与 Split Worker 自回收默认接线（Phase 3）
+- 保留 `Dockerfile` 的 `CMD ["bun", "apps/server/dist/index.js"]`（守护 `packaging-config.test.ts:86` 与 `docker-compose.split.yml:94`）；
+- 新增透传式 `docker-entrypoint.sh`：仅当 `$1 = "bun"` 且 `INKADE_MEMORY_PROFILE=micro`（或 `auto` 下 cgroup v2 `memory.max` / cgroup v1 `memory.limit_in_bytes` `<= 1610612736` 即 `1536 MiB`，且显式跳过 `standard`/`large`）时执行 `shift; exec bun --smol "$@"`；否则原样 `exec "$@"`，绝不劫持 `inkade-worker`。
+- `docker-compose.split.yml` 默认注入 `INKADE_WORKER_MAX_RSS_MB: ${INKADE_WORKER_MAX_RSS_MB:-320}` 并在 `apps/server/src/worker.ts:116-135` 接入 profile 默认值，使 `RemoteWorkerRunner.beginDrain()` 真正处于启用状态。
+
+### 3.3 明确删除 / 回退与平衡重构
+
+| 项 | 涉及文件 | v5.1 实证定案 |
 | :--- | :--- | :--- |
-| 逐字段 `lazySchema` 破坏 692 Schema / 202 `z.infer` / 165 组合 / `.shape` / MCP；412 处根桶未迁 | agy P1-1 · pi P0-1, P1-1 | §4.2 改用「按域懒加载 + `validateContract*` 工厂 + `worker-safe`/子入口迁移 + Spike S1 门槛」 |
-| `1.5 MiB` 结构化 Markdown 阻塞 `0.33–6.4 s`；64 KiB `12–109 ms`；13 处直接同步解析 + `helpers/fts.ts` | agy P0-1 · pi P0-2 | §4.3 废除合作式让步，`>=128 KiB` 结构化与 `>=2 MiB` 任意 UTF-8 全进 `job-parse.js`，列全 13 处迁移 + `parse-once` 注释修复 + 5 新 fixture |
-| `CompactVectorIndex` 须保留 536L 状态机/9 测试；公式低估 `1.36–1.57×`；对齐防钉死；`degraded` 重置；`getRelatedDocuments`/`graph-service`/`embedLocal`；37 文件引用/i18n | agy P1-4 · pi P0-3, P1-2, P2-2, P2-3 | §4.4 全部补齐（v4.0 双端校准 **`+2048`**、75% 滞回重置、独立 `ArrayBuffer`、`listEntityChunkVectorsTyped`、`embedLocal` JSONL、37 文件清单） |
-| `external: ["@shikijs/*"]` 崩在 `noop`/`pdf`；单体 `7–14.7 MB` 令 PDF +31 MB；`worker.js` 仍含 `zod 0.81 MB`；`markdown-render.ts` 根导入 `1.48 MB` | agy P0-2, P1-3 · pi P1-3, P1-4, P2-4 | §4.1 拆为 **5 独立隔离入口**、仅 external `shiki/langs/*`+`themes/*`（绝不 external `@shikijs/*`）、拆 `task-kinds-pure.ts`、复用 `shiki/core` loader、`fd:3` 隔绝 `unpdf` 噪声 |
-| `level: 0` 必撞 `64 MiB` 硬预算；fflate 16k 占 `+13.3–25.8 MB`；keyset 非快照；manifest/磁盘 I/O | agy P0-3, P1-5 · pi P1-6 | §4.5(1) 改为混合压缩（二进制 `level:0` + 文本 `level:1`）、异步 `FileSink`、修正内存口径 `~15–35 MB`、专用短命 `readonly` SQLite 快照连接 |
-| `DFG/FTL=0` 令向量慢 `7.2–8.9×`、解析慢 `2.5–2.9×`；`useJIT=0` 正则 `15.8×`；子进程 env 策略 | agy P1-2, P3-2 · pi P1-5 | §1、§3 S2、§4.3（子进程显式剥离 `BUN_JSC_*`；`micro` 由 S2 裁定；警示禁 `useJIT=0`） |
-| `gpt-tokenizer` 字面量 import 内联 `1.52–1.60 MB`；`16_384` 回退；生僻 CJK/emoji/JSON 低估；`chunking-ingest.test.ts` 等漏列 | agy P1-6 · pi P1-7, P1-9 | §4.1(2)、§4.5(4)、§5（分目标 external、分段精确/标明回退、Unicode 上界 + held-out 对标真实 `cl100k_base`、补全测试） |
-| `fts-lite` 与 `worker-safe` 重复；`chunking.ts:26` 引 `types/common` 带 Zod；`schedule-runtime` 跨包调用方漏列 | agy P1-8, P2-1 · pi P1-8, P1-1 | §4.2(1)、§5（复用 `worker-safe`、修 `domain-constants-pure.ts`、补全 16+ 跨包文件） |
-| `BoundedLruCache` 无权重；`siteIndexCache` 双存；`SseHub` 全局 watermark 误伤 B；`useInlineMigrations` 缺接线；`build-sidecar` 旧断言；行号微偏与 `bench-release-perf-runtime` | agy P2-2, P2-3, P2-4 · pi P1-10, P1-11, P1-12, P2-6, P2-7 | §4.5(5)、§5、§6（全部补齐并修正 `sync-blob-store.ts:672`、`obsidian.ts:29`、`check-artifacts.ts:596`） |
-| `import-hub`/`safeUnzip` 128 MiB 驻留与流式 multipart 缺设计；Sidecar `job-entry` 双入口契约；`memswap_limit`/`pids_limit` | pi P2-1, P2-5, P2-8 | §4.1(3)、§4.5(2)、§5（`runXxxJob` + `if (import.meta.main)`、multipart 状态机、`memswap_limit: 3g`） |
+| **删除 `garden_highlight` 死代码与 HAST 手写守卫** | `compute-job-runner.ts:889`、`compute-job-guards.ts:168-311`、`job-export.ts:53-66`、`job-protocol.ts` | 未接线且按单代码块 spawn 子进程设计错误，Phase 0 立即删除 |
+| **平衡瘦身 Markdown 切分器（1,350L → `~350–450L`）** | `packages/core/src/markdown/split-scanners.ts`（853L）、`split-ranges.ts`（497L） | **不暴力删至 250L**（防 `1.5 MiB linkRef` 飙至 `2,079 ms / 849 MB`）；删 ~850L 复杂 HTML Type 1–7 / CDATA / PI / blockquote-tab 状态机，保留围栏 + 基本注释 + chunk-2+ `parseAstWithoutFrontmatter` + 1 行 Setext/表格前瞻 + 顶层单行 `[label]: url` stub，守住 `239–305 MB / <= 1.35s` 与 differential parity |
+| **删除 518L `.bun` 爬虫，改 Docker 独立 `runtime-deps` 仅装外置包** | `scripts/prune-docker-runner-modules.ts`、对应测试、`Dockerfile`、`knip.json:21` | **绝不在 runner 直接留未裁剪 633 MiB `node_modules`**（含 MPL-2.0 `lightningcss`）；改用独立 stage 按 `external-manifest.json` 精确安装锁定版本的 `shiki` + `gpt-tokenizer`（仅 **`~38 MiB`**，比旧裁剪版再省 `118 MiB`、零 `.bun` 耦合、零 MPL-2.0 泄漏） |
+| **Desktop 回归单二进制 `inkade-sidecar`（经零静态导入 `sidecar-cli.ts`）** | 新增 `apps/server/src/sidecar-cli.ts`（~25L）；调整 `build-sidecar.ts`、`compute-staging.ts:212-265`、`tauri.conf.json:11`、`build-sidecar-smoke-contract.test.ts` | `sidecar-cli.ts` 零顶层业务导入，先按 `argv[2] === "--compute-job"` 动态路由至 `job-entry.ts` 再动态加载 `index.ts`，彻底杜绝 `+96–104 MB` 子进程 RSS 回归与 `acquireSidecarLock` 冲突，同时省 60+ MB 安装包体积 |
+
+---
+
+## 4. 零副作用端到端流式 I/O 设计（Phase 2）
+
+**前置条件**：动工前先拆分已触近 `1,000L` 红线的 `attachment-service.ts`（994L）与 `export-service.ts`（966L），保持每个逻辑文件 `<= 750L`。
+
+1. **上传与导入去 Base64 + 真实流式落盘**：
+   - **去 Base64 往返**：同步改造 `apps/server/src/routes/v1/import-hub.ts` **与 `apps/server/src/services/import-service.ts:116`**（`importSingleDocx`），拆分外部 HTTP JSON Zod Schema 与内部 Service 二进制/文件路径契约，消除 85 MiB Base64 往返；64 MiB ZIP 导入评估逐条目流式解压避免 `fflate.unzipSync` 全量驻留。
+   - **大文件上传策略（基于 Probe 5 实证）**：因 Bun `req.formData()` 对 50 MiB 文件仍有 `2×–2.76×` 峰值且无 chunked 字节熔断，大附件/大导入优先提供 **`application/octet-stream` 流式落盘直传**（边写临时盘边增量算 `sha256` 与精确 `byteSize`，内存恒定 `< 4 MB`）；现有 multipart 兼容路由引入轻量 MIT 流式解析库（如 `busboy`，~20 行封装 + 严格字节上限熔断，须先过 `check:licenses`），**拒绝手写 600+ 行状态机**。
+   - **S3 流式上传适配 `aws4fetch` 与内容寻址**：先流式写受控临时文件计算 `sha256`（用于内容寻址 `storageKey` 与 `Idempotency-Key` `requestHash`），再通过 `Bun.file(tmpPath)` + 显式 `Content-Length` + `If-None-Match: *` 单次 `PUT` 上传 S3（零内存驻留，保住条件幂等写），并将 `s3-object-store.ts:404` 的固定 15s 超时改为按字节数自适应超时。
+2. **有界压缩响应中间件**：
+   - `apps/server/src/lib/compress-middleware.ts:154-198`：缺失 `Content-Length` 时用有界 reader 预读至 `maxBytes + 1`，超限即切换流式透传（剥离失效 `content-length`、保留 `Vary: Accept-Encoding`，且透传 `ReadableStream` 必须实现 `cancel(reason)` 向下游 `reader.cancel(reason)` 传播，防止流句柄泄漏）。
+3. **统一临时文件流式响应 Helper**：
+   - 消除 `routes/v1/document-transfer.ts` 与 `routes/v1/spaces.ts` 的 3× 内存拷贝，统一由流式 helper 返回 `ReadableStream` + `Content-Length` + 幂等 `close`/`unlink` 清理。
+4. **WAL 只读快照 + 三阶段混合压缩流式 ZIP 导出**：
+   - **Phase 0（真 MVCC 点时间快照）**：检测 `isMemoryDb`（`:memory:` 测试库回退主连接）；磁盘库打开短命 `readonly` 连接并执行 `PRAGMA query_only = ON; PRAGMA busy_timeout = 5000; BEGIN DEFERRED; SELECT 1 FROM sqlite_master LIMIT 1;` 立即冻结 WAL 快照，按 keyset 写出包含文档、附件、standalone 对象、tasks、relations、schemas、warnings 的 `manifest.jsonl` 后**立即 `ROLLBACK` + `close()`**（绝不跨附件磁盘/S3 I/O 持锁阻塞 checkpoint）。
+   - **Phase 1–3（导出子进程流式写出）**：不可压缩二进制附件走 `ZipPassThrough`（`level: 0`），文本走 `ZipDeflate({ level: 1 })` + 异步 `FileSink`，先写附件与 SHA-256 校验，再重读 `manifest.jsonl` 写文档与元数据，汇总全部 5 项 `completeness` 因子写 `backup-manifest.json`，落盘校验 `<= 64 MiB` 后再通过统一流式 helper 发往 HTTP。
+
+---
+
+## 5. 分阶段实施与硬性退出验收标准
+
+| 阶段 | 工期 | 交付范围 | 硬性退出验收标准 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0 · 止血恢复与启动排雷** | 1.5–2d | 1) 升级 `estimateTokensPractical` 防病理串 `3×` 越界，同步整改 `context-pack-assembler.ts` 与 `guidance.ts:156-178` 消除容量腰斩与三账分裂；2) 拆分 `verifyBpeCodecResolvable()` 实现真懒加载 `bpe`，接线 `INKADE_TOKEN_COUNTING_MODE`（同步 `.env.example`/`docker-compose*.yml`）并明确分块恒走 `estimate`；3) 删除 `garden_highlight` 死代码，拆分 `MemoryProfile` 3 正交并发字段，落地 `compute-priority-queue.ts` 并标注全部 6 处 `parseDocument` 优先级；4) `scheduleMissingChunkRepair` 改单 SQL 差集查询；5) 同步修复 `search-exec.ts` `semantic` & `hybrid` 过采样截断与 `CompactVectorIndex.replaceWorkspaceIndex` 预算双计 | ① 中英文 Context Pack / Guidance / RAG 摘要容量 `>= 75%` 真实 BPE 且 `guidance.test.ts:323` 等病理测试与三账一致全绿；② `standard` 下后台 15s PDF 运行时前台 200 KiB 保存零 `QueueTimeout`、P95 `< 1.5s`，且 `LocalJobLoop` 后台重并发恒为 `1`；③ 冷启动修复 0 条向量/正文加载；④ `packaging-config.test.ts`、`lint:changed`、`typecheck`、`test` 全绿 |
+| **Phase 1 · 架构瘦身、Shiki 全量恢复与双端打包正解** | 2.5–3d | 1) Shiki 改动态 `import("shiki/langs")` + Docker 外置 `"shiki/langs"` + 引用计数/generation 空闲 `dispose()` + 修 `feeds.ts:328`/`selection.ts:440` 无界并发；2) Desktop 新增零静态导入 `sidecar-cli.ts` 回退单二进制 `inkade-sidecar`；3) 删除 518L `.bun` 爬虫与 `knip.json:21`，Docker runner 改独立 stage 仅装 `shiki` + `gpt-tokenizer`（`~38 MiB`）；4) `split-scanners.ts`/`split-ranges.ts` 平衡瘦身至 `~350–450L`；5) `services/compute/` 协议去反 Zod 样板瘦身至 `<= 1,500L`（仅直引 `zod`、禁引 core 根桶）并同步 `build-server.ts`（`< 200L`）与变异测试 | ① `services/compute/ <= 1,500L`、`markdown/split-*.ts <= 450L`、`build-server.ts < 200L`；② `1.5 MiB htmlComment/linkRef` 保持 `<= 305 MB / < 1.5s` 且 differential parity 100% 等价；③ Shiki 非白名单语言（`ocaml`/`solidity`）高亮正常、`index.js` 零 `@shikijs/langs` 内联、空闲后安全释放；④ Docker runner `node_modules <= 45 MiB` 且零 MPL-2.0 `lightningcss`；⑤ `build:sidecar --smoke`（单二进制零 RSS 回归）、`check:static`、`check:licenses`、`lint`、`typecheck`、`test` 全绿 |
+| **Phase 2 · 端到端流式 I/O 与大文件改造** | 2.5–3d | 1) 前置拆分 `attachment-service.ts`（994L）与 `export-service.ts`（966L）保 `<= 750L`；2) `import-hub.ts` 与 `import-service.ts:116` 去 Base64；3) 50–64 MiB 上传走落盘增量 SHA-256 + `octet-stream` 直传（multipart 走 MIT 流式解析 + 字节熔断），S3 改临时盘带 `Content-Length` + 自适应超时流式 `PUT`；4) `compress-middleware.ts` 有界透传 + `cancel()` 清理；5) 统一流式文件响应 helper 消 `document-transfer`/`spaces` 3× 拷贝；6) WAL `readonly` 快照（兼容 `:memory:`）+ 三阶段混合压缩流式 ZIP + `exportDocx` 接线；7) 整改 `getRelatedDocuments` 真实回填 `CentroidLruCache` + Top-K 堆 | ① 64 MiB ZIP（正常/缺附件/并发改删/取消/超限/`:memory:`）与 50 MiB PDF 上传全绿；② 所有改动逻辑文件严格 `<= 800L`；③ `getRelatedDocuments` 缓存命中生效且无 1,500 截断丢召回；④ 零 600L 手写 multipart 状态机 |
+| **Phase 3 · 诊断面、透明 `--smol` 与双端真实验收** | 1d | 1) 轻量 `memory-diagnostics.ts`；2) 透传式 `docker-entrypoint.sh`（兼容 cgroup v1/v2、保留 `CMD` 不劫持 `inkade-worker`）；3) `docker-compose.split.yml` & `worker.ts` 接入默认 `INKADE_WORKER_MAX_RSS_MB=320`；4) 同步 `docs/DEPLOYMENT.md`；5) Linux Docker 全链路实测与回归门禁 | Linux Docker 容器验证：`micro` 自动启 `--smol`、`inkade-worker` 正常启动与 `beginDrain()`、`bpe` 懒加载、Shiki 全量语言高亮、`bench:release-perf`（`PERF_BUDGETS_MS`）全绿、`check:static` / `check:privacy-hygiene` / `lint` / `typecheck` / `test` 全绿 |
+
+---
+
+## 6. v5.0 对抗性盲审闭环核销表（14 项全闭环）
+
+| 编号 | 盲审发现（实证依据） | v5.1 闭环条款 |
+| :--- | :--- | :--- |
+| **P0-1** | `shiki/langs` 内部导入 `@shikijs/langs/*`，仅外置 `shiki/langs/*` 触发 262 语法静态内联（`+7.77 MiB`/入口）炸门禁；空闲 `dispose()` 无并发保护 | §2 Probe 1、§3.2D：动态 `import("shiki/langs")` + Docker 外置 `"shiki/langs"`（`328 B`）+ Desktop `$bunfs` 懒加载 + `activeRenders` 引用计数与 `instanceGeneration` 保护 |
+| **P0-2** | 删 `.bun` 裁剪器直接留未裁剪 `node_modules` 暴涨 `+476.65 MiB`（`633 MiB`）且带入 MPL-2.0 `lightningcss` | §2 Probe 6、§3.3：删除 518L `.bun` 爬虫，改 Docker 独立 stage 仅安装 `external-manifest.json` 声明的 `shiki` + `gpt-tokenizer`（`~38 MiB`，零 `.bun` 耦合、零 MPL-2.0 泄漏） |
+| **P0-3** | `estimateTokensPractical` 对病理串越界 `1.56×–3.12×` 炸 `guidance.test.ts:323`；漏改 `guidance.ts:156-178`；`bpe` 启动即同步加载且崩 Desktop；4 处硬编码直接传 `bpe` 炸 `compute-lite` | §2 Probe 3、§3.2A：O(N) 跃迁保底压病理越界 `<= 1.15×`；同步改 `guidance.ts`；拆分 `verifyBpeCodecResolvable()` 真懒加载；明确分块恒走 `estimate`、`bpe` 精准服务上下文组装 |
+| **P0-4** | `index.ts:1-21` 顶层静态导入令单二进制子进程多吃 `+96–104 MB` 并炸 `build-server`；硬编码 `exec bun --smol .../index.js` 劫持 `inkade-worker` 并炸 `packaging-config.test.ts:86` | §3.2E、§3.3：Desktop 新增零静态业务导入 `sidecar-cli.ts`；Docker 采用透传式 `docker-entrypoint.sh` 并保留原 `CMD` |
+| **P0-5** | 暴力删 `split-scanners.ts` 至 `<= 250L` 令 `1.5 MiB linkRef` 整篇 remark 达 `2,079 ms / 849 MB`（击穿预算与 `2C/2G` 安全线） | §2 Probe 4、§3.3：改为 `~350–450L` 平衡切分，保留围栏/基本注释/chunk-2+ 无 frontmatter/顶层单行 link-ref stub，压回 `239–305 MB / <= 1.35s` |
+| **P1-1** | `standard` 并发 2 导致 `LocalJobLoop` 误继承并发 2 个 PDF；漏列 3 处 `parseDocument` 优先级与 `exportDocx` 死代码；`compute-job-runner.ts` 已 978L 濒临 1,000L 红线 | §3.2B：拆分 3 正交并发字段、`LocalJobLoop` 仅消费 `maxConcurrentBackgroundCompute=1`；补齐 6 处优先级、接线 `exportDocx`；先删死代码 + 拆 `compute-priority-queue.ts` |
+| **P1-2** | 子进程引 Zod 撞 3 道门禁；`splitting: true` 单入口使扁平 `metafile.inputs` 失去隔离断言 | §2 Probe 2、§3.2B：仅直引 `zod` 禁引 core 根桶，同步更新 `build-server.ts` 与测试；采用单一声明表驱动 3 个薄分入口保持零负担扁平隔离门禁 |
+| **P1-3** | `req.formData()` 仍达 `2–2.76×` 无熔断；漏 `import-service.ts:116`；S3 `aws4fetch` 须先算 SHA-256 + 精确 `Content-Length` + 放宽 15s 超时；WAL 快照须兼容 `:memory:` + 首条 `SELECT`；`compress-middleware` 须 `cancel()` 传播 | §2 Probe 5、§4：全部逐条闭环落地 |
+| **P1-4** | `search-exec.ts:380` `hybrid` 模式存在与 `semantic` 相同的提前截断 Bug | §3.2C：抽取 `hydrateTopKVectorCandidates` 同时修复 `semantic` 与 `hybrid` |
+| **P1-5** | 反向抽查发现 `scheduleMissingChunkRepair` 启动全表解码 vectors、`getRelatedDocuments` 假缓存 + 1,500 截断、`replaceWorkspaceIndex` 预算双计、`selection.ts:440` 无界并发、`attachment`/`export` 逼近 1,000L 红线 | §3.2C、§3.2D、§4：全部纳入 Phase 0 / 1 / 2 明确修复与前置拆模块 |
+| **P2-1~4** | 54 种语言/807 行勘误、删硬性 LOC 指标、Split worker `INKADE_WORKER_MAX_RSS_MB` 默认接线、`.env.example` 与 `docker-compose.yml` 强制同步、变异测试杀伤率 `>= 85%` | §3.2A/B/E、§5：全部修正并写入各阶段退出验收标准 |
