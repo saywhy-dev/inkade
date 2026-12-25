@@ -194,6 +194,7 @@ function appendActionEntries(
 export function buildCommandPaletteGroups(params: {
   readonly isCommandMode: boolean;
   readonly normalizedFilter: string;
+  readonly hasStructuredFilter?: boolean | undefined;
   readonly urlClipAction: CommandPaletteUrlClipAction | null;
   readonly extraGroups: readonly CommandPaletteGroup[];
   readonly searchHits: readonly CommandPaletteSearchHit[];
@@ -236,7 +237,7 @@ export function buildCommandPaletteGroups(params: {
     if (extra.items.length > 0) result.push(extra);
   }
 
-  const isSearching = params.normalizedFilter.length > 0;
+  const isSearching = params.normalizedFilter.length > 0 || Boolean(params.hasStructuredFilter);
   let remainingActions = filteredActions;
 
   if (!isSearching) {
@@ -285,6 +286,7 @@ export function buildCommandPaletteGroups(params: {
   // no entity at all (or when the user explicitly asked for commands with `>` / `/`).
   const hasEntityResults = params.searchHits.length > 0 || filteredRecent.length > 0;
   if (isSearching && hasEntityResults) return result;
+  if (params.hasStructuredFilter && params.normalizedFilter.length === 0) return result;
 
   if (isSearching) {
     const promoted = remainingActions

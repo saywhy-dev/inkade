@@ -146,4 +146,21 @@ describe("graph-layout & theme palette resolution", () => {
     expect(spanX).toBeLessThan(650);
     expect(spanY).toBeLessThan(500);
   });
+
+  it("ignores duplicate edge IDs instead of throwing UsageGraphError (C-P1-33)", () => {
+    const palette = resolveGraphThemePalette("light", "default", "light", null);
+    const spaceA = asSpaceId("spc_alpha");
+    const spaceColorMap = new Map<SpaceId, string>([[spaceA, "#123456"]]);
+    const nodes: WorkspaceGraphNode[] = [
+      { id: asDocumentId("doc_src"), entityType: "document", slug: "src", title: "Source", kind: "article", spaceId: spaceA, degree: 1, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+      { id: asDocumentId("doc_dst"), entityType: "document", slug: "dst", title: "Target", kind: "article", spaceId: spaceA, degree: 1, tags: [], updatedAt: "2026-12-01T00:00:00.000Z" },
+    ];
+    const dupEdges: WorkspaceGraphEdge[] = [
+      { id: "document:doc_src->document:doc_dst:wikilink", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[1]!.id, relationKind: "wikilink", kind: "explicit", weight: 1 },
+      { id: "document:doc_src->document:doc_dst:wikilink", sourceType: "document", source: nodes[0]!.id, targetType: "document", target: nodes[1]!.id, relationKind: "wikilink", kind: "explicit", weight: 1 },
+    ];
+    const graph = buildGraphologyInstance(nodes, dupEdges, palette, spaceColorMap);
+    expect(graph.order).toBe(2);
+    expect(graph.size).toBe(1);
+  });
 });

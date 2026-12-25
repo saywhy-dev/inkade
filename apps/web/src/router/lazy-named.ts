@@ -30,15 +30,24 @@ export function isStaleChunkError(error: unknown): boolean {
   return STALE_CHUNK_MESSAGE_RE.test(error.message);
 }
 
-export function lazyNamed<TModule extends Record<string, unknown>, TKey extends keyof TModule>(
+export function createLazyNamedLoader<
+  TModule extends Record<string, unknown>,
+  TKey extends keyof TModule,
+>(
   importer: () => Promise<TModule>,
   exportName: TKey,
-): React.LazyExoticComponent<
-  TModule[TKey] extends React.ComponentType<infer P>
+): {
+  readonly get: () => React.LazyExoticComponent<
+    TModule[TKey] extends React.ComponentType<infer P>
+      ? React.ComponentType<P>
+      : React.ComponentType<Record<string, never>>
+  >;
+  readonly reset: () => void;
+} {
+  type Comp = TModule[TKey] extends React.ComponentType<infer P>
     ? React.ComponentType<P>
-    : React.ComponentType<Record<string, never>>
-> {
-  return lazy(async () => {
+    : React.ComponentType<Record<string, never>>;
+  const load = async (): Promise<{ readonly default: Comp }> => {
     let mod: TModule | undefined;
     try {
       mod = await importer();
@@ -54,10 +63,24 @@ export function lazyNamed<TModule extends Record<string, unknown>, TKey extends 
       }
       throw new StaleChunkLoadError(String(exportName));
     }
-    return {
-      default: mod[exportName] as TModule[TKey] extends React.ComponentType<infer P>
-        ? React.ComponentType<P>
-        : React.ComponentType<Record<string, never>>,
-    };
-  });
+    return { default: mod[exportName] as Comp };
+  };
+  let current: React.LazyExoticComponent<Comp> = lazy(load);
+  return {
+    get: () => current,
+    reset: () => {
+      current = lazy(load);
+    },
+  };
+}
+
+export function lazyNamed<TModule extends Record<string, unknown>, TKey extends keyof TModule>(
+  importer: () => Promise<TModule>,
+  exportName: TKey,
+): React.LazyExoticComponent<
+  TModule[TKey] extends React.ComponentType<infer P>
+    ? React.ComponentType<P>
+    : React.ComponentType<Record<string, never>>
+> {
+  return createLazyNamedLoader(importer, exportName).get();
 }

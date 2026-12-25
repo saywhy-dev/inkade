@@ -7,6 +7,10 @@ import {
 } from "@inkade/client-runtime";
 import { useEffect, useMemo, useRef } from "react";
 import { useWebSyncActions } from "../sync/index.ts";
+import {
+  SYNC_CONFLICT_RESOLVED_EVENT,
+  type SyncConflictResolvedEventDetail,
+} from "../sync/WorkspaceSyncOverlays.tsx";
 
 export interface DocumentSyncAndConflictActions {
   readonly documentSync: DocumentSyncStatusSnapshot;
@@ -39,6 +43,20 @@ export function useDocumentSyncAndConflictActions(options: {
     // would feed a REST 409 conflict back into itself and deadlock "Keep Mine" overwrite saves.
     hasSyncConflictRef.current = documentSync.conflictMutationId !== null;
   }, [documentSync.conflictMutationId]);
+  useEffect(() => {
+    const activeDocId = options.documentId;
+    if (!activeDocId || typeof window === "undefined") return;
+    const handleResolved = (evt: Event): void => {
+      const detail = (evt as CustomEvent<SyncConflictResolvedEventDetail>).detail;
+      if (detail?.entityId === activeDocId || detail?.documentId === activeDocId) {
+        hasSyncConflictRef.current = false;
+      }
+    };
+    window.addEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    return () => {
+      window.removeEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    };
+  }, [options.documentId]);
   const webSync = useWebSyncActions();
   const openDocumentConflict = useMemo(
     () => (): void => {

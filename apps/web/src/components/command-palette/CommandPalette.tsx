@@ -220,9 +220,12 @@ export function CommandPalette({
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
 
   const untitledLabel = t("common.untitled");
+  const hasStructuredFilter = Boolean(
+    activeFilters.length > 0 || scopeLockChip || selectedSpaceId || selectedTag,
+  );
   const rootGroups = useMemo(
     () => buildCommandPaletteGroups({
-      isCommandMode, normalizedFilter, urlClipAction, extraGroups, searchHits, recentDocuments,
+      isCommandMode, normalizedFilter, hasStructuredFilter, urlClipAction, extraGroups, searchHits, recentDocuments,
       bypassDocumentFilter, actions, untitledLabel,
       labels: {
         groupUrlClip: t("command.groupUrlClip"),
@@ -231,7 +234,7 @@ export function CommandPalette({
         entityGroup: resolveEntityGroupLabel(t),
       },
     }),
-    [isCommandMode, normalizedFilter, urlClipAction, extraGroups, searchHits, recentDocuments, bypassDocumentFilter, actions, untitledLabel, t],
+    [isCommandMode, normalizedFilter, hasStructuredFilter, urlClipAction, extraGroups, searchHits, recentDocuments, bypassDocumentFilter, actions, untitledLabel, t],
   );
   const groups = useMemo<readonly InternalCommandPaletteGroup[]>(() => {
     if (!subPanel) return rootGroups;

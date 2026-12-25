@@ -192,7 +192,7 @@ export function SyncDeadLettersCard({
           { isWriteOperation: true },
         );
         const blindRetryBlocked =
-          isOversized || resolved.isUnknownWriteOutcome || isNonRetryable;
+          isOversized || resolved.isUnknownWriteOutcome || (isNonRetryable && !isTrashConflict);
         let deadLetterHint: React.ReactNode = null;
         if (isOversized) {
           deadLetterHint = (

@@ -217,10 +217,10 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     return container;
   }
 
-  it("keeps unsaved Base URL / model drafts alive after an instant toggle succeeds", async () => {
+  it("keeps unsaved Base URL / model drafts alive and fires zero immediate PUT requests when toggling enabled (saveMode=form)", async () => {
     const requests: RecordedFetch[] = [];
     const container = await mountSettings(requests, {
-      patchSettings: () => makeAiSettings({ enabled: true }),
+      patchSettings: () => makeAiSettings({ enabled: true, provider: "ollama", baseUrl: "http://localhost:11434/v1" }),
       aiSettings: () => makeAiSettings({ enabled: false }),
     });
 
@@ -228,8 +228,9 @@ describe("useIntelligenceSettings instant AI toggle", () => {
       'input[aria-label="Base URL"]',
     );
     expect(baseUrlInput).not.toBeNull();
-    await setInput(baseUrlInput!, "https://draft.example.com/v1");
-    expect(baseUrlInput!.value).toBe("https://draft.example.com/v1");
+    expect(baseUrlInput!.closest("[inert]")).toBeNull();
+    await setInput(baseUrlInput!, "http://localhost:11434/v1");
+    expect(baseUrlInput!.value).toBe("http://localhost:11434/v1");
 
     const toggle = findSwitch(container);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -239,25 +240,46 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     });
     await flushUi(10);
 
-    const patch = requests.find(
+    // saveMode="form": toggling enabled only dirties the form draft; zero immediate PUT/PATCH.
+    const immediateWrites = requests.filter(
       (r) => r.url.includes("/api/v1/ai/settings") && r.method !== "GET",
     );
-    expect(patch).toBeDefined();
-    expect((patch!.body as { enabled?: boolean }).enabled).toBe(true);
-
-    // Optimistic ON, and the unsaved Base URL draft is NOT wiped by the success path.
+    expect(immediateWrites).toHaveLength(0);
     expect(findSwitch(container).getAttribute("aria-checked")).toBe("true");
     expect(
       container.querySelector<HTMLInputElement>('input[aria-label="Base URL"]')!.value,
-    ).toBe("https://draft.example.com/v1");
+    ).toBe("http://localhost:11434/v1");
+
+    // Atomic single save submits enabled + custom Ollama endpoint together.
+    const submitBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="intelligence-unified-save-bar"] button[type="submit"]',
+    );
+    expect(submitBtn).not.toBeNull();
+    expect(submitBtn!.disabled).toBe(false);
+    await act(async () => {
+      submitBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(10);
+
+    const writes = requests.filter(
+      (r) => r.url.includes("/api/v1/ai/settings") && r.method !== "GET",
+    );
+    expect(writes).toHaveLength(1);
+    expect((writes[0]!.body as { enabled?: boolean }).enabled).toBe(true);
+    expect((writes[0]!.body as { baseUrl?: string }).baseUrl).toBe("http://localhost:11434/v1");
+    expect(findSwitch(container).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("rolls the switch back to its previous value when the instant toggle fails", async () => {
+  it("allows editing endpoint and saving once without deadlock even when server rejects the default endpoint", async () => {
     const requests: RecordedFetch[] = [];
-    const container = await mountSettings(requests, { patchStatus: 500 });
+    const container = await mountSettings(requests, { patchStatus: 403 });
 
     const toggle = findSwitch(container);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+    const baseUrlInput = container.querySelector<HTMLInputElement>('input[aria-label="Base URL"]');
+    expect(baseUrlInput).not.toBeNull();
+    expect(baseUrlInput!.closest("[inert]")).toBeNull();
 
     await act(async () => {
       toggle.click();
@@ -265,11 +287,60 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     });
     await flushUi(10);
 
-    const patch = requests.find(
+    // No immediate PUT fired on toggle — form remains editable and non-inert.
+    expect(
+      requests.filter((r) => r.url.includes("/api/v1/ai/settings") && r.method !== "GET"),
+    ).toHaveLength(0);
+    expect(findSwitch(container).getAttribute("aria-checked")).toBe("true");
+    expect(
+      container.querySelector<HTMLInputElement>('input[aria-label="Base URL"]')!.closest("[inert]"),
+    ).toBeNull();
+  });
+
+  it("omits baseUrl when disabling AI without changing baseUrl so unreachable/localhost endpoints can be turned off (C-P1-12)", async () => {
+    const requests: RecordedFetch[] = [];
+    const container = await mountSettings(requests, {
+      aiSettings: () =>
+        makeAiSettings({
+          enabled: true,
+          provider: "custom",
+          baseUrl: "http://127.0.0.1:9/v1",
+          model: "local-test",
+        }),
+      patchSettings: () =>
+        makeAiSettings({
+          enabled: false,
+          provider: "custom",
+          baseUrl: "http://127.0.0.1:9/v1",
+          model: "local-test",
+        }),
+    });
+
+    const toggle = findSwitch(container);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      toggle.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const submitBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="intelligence-unified-save-bar"] button[type="submit"]',
+    );
+    expect(submitBtn?.disabled).toBe(false);
+    await act(async () => {
+      submitBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(10);
+
+    const writes = requests.filter(
       (r) => r.url.includes("/api/v1/ai/settings") && r.method !== "GET",
     );
-    expect(patch).toBeDefined();
-    // Honest rollback: the switch returns to the persisted value instead of lying.
+    expect(writes).toHaveLength(1);
+    const body = writes[0]!.body as Record<string, unknown>;
+    expect(body.enabled).toBe(false);
+    expect("baseUrl" in body).toBe(false);
     expect(findSwitch(container).getAttribute("aria-checked")).toBe("false");
   });
 
@@ -320,17 +391,22 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     expect(blocker?.confirmMessage).toContain("unsaved AI gateway");
   });
 
-  it("collapses AI gateway when disabled, reveals external embedding inputs only for non-local providers, and folds tech diagnostics in SettingsDisclosure", async () => {
+  it("keeps AI gateway always expanded and non-inert when disabled, reveals external embedding inputs only for non-local providers, and folds tech diagnostics in SettingsDisclosure", async () => {
     const requests: RecordedFetch[] = [];
     const container = await mountSettings(requests, {
       aiSettings: () => makeAiSettings({ enabled: false, embeddingProvider: "local" }),
     });
 
+    const providerSelect = container.querySelector<HTMLElement>(
+      'button[role="combobox"][aria-label="Provider Preset"]',
+    );
+    const baseUrlInput = container.querySelector<HTMLInputElement>('input[aria-label="Base URL"]');
+    expect(providerSelect?.closest("[inert]")).toBeNull();
+    expect(baseUrlInput?.closest("[inert]")).toBeNull();
+
     const disclosures = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="grid-disclosure"]'));
-    // First GridDisclosure is AI Gateway (collapsed when enabled=false)
+    // External Embedding endpoint GridDisclosure (collapsed when embeddingProvider="local")
     expect(disclosures[0]?.getAttribute("data-open")).toBe("false");
-    // Second GridDisclosure is External Embedding endpoint (collapsed when embeddingProvider="local")
-    expect(disclosures[1]?.getAttribute("data-open")).toBe("false");
 
     // Index Health group hides prominent rebuild when healthy, revealing Reindex Now on manual toggle
     expect(findSwitch(container).getAttribute("aria-checked")).toBe("false");
@@ -388,7 +464,7 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     const updatedDisclosures = Array.from(
       container.querySelectorAll<HTMLElement>('[data-slot="grid-disclosure"]'),
     );
-    expect(updatedDisclosures[1]?.getAttribute("data-open")).toBe("true");
+    expect(updatedDisclosures[0]?.getAttribute("data-open")).toBe("true");
     const submitBtns = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[data-testid="intelligence-unified-save-bar"] button[type="submit"]'),
     );

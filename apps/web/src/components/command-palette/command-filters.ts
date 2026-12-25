@@ -65,6 +65,7 @@ export function filterCommandSearchHits(params: {
   readonly rawHits: readonly CommandPaletteSearchHit[];
   readonly isCommandMode: boolean;
   readonly queryTextLength: number;
+  readonly hasStructuredFilter?: boolean | undefined;
   readonly effectiveScopeSpace: Space | null;
   readonly quickTagFilter: string | null;
   readonly parsedLive: ParsedSuperCommandQuery;
@@ -73,7 +74,7 @@ export function filterCommandSearchHits(params: {
   readonly spaceNameById: ReadonlyMap<SpaceId, string>;
   readonly spaceSlugById: ReadonlyMap<SpaceId, string>;
 }): readonly CommandPaletteSearchHit[] {
-  if (params.isCommandMode || params.queryTextLength === 0) return [];
+  if (params.isCommandMode || (params.queryTextLength === 0 && !params.hasStructuredFilter)) return [];
   const filtered = params.rawHits.filter((hit) => {
     const doc = hit.documentId ? params.docById.get(hit.documentId) : undefined;
     if (params.effectiveScopeSpace && hit.spaceId !== params.effectiveScopeSpace.id) return false;

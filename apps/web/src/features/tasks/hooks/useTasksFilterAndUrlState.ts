@@ -80,7 +80,8 @@ function useTasksDisplayModeState(params: {
   );
   const displayPrefs = embedded ? embeddedDisplay : preferences.tasks;
 
-  const viewMode: TasksWorkspaceMode = urlState?.view ?? initialViewMode ?? displayPrefs.viewMode;
+  const viewMode: TasksWorkspaceMode =
+    urlState?.view ?? initialViewMode ?? (embedded ? TASKS_VIEW_MODES.byKey.List : displayPrefs.viewMode);
   const persistedBoardGroup: ExtendedTasksBoardGroupMode = urlState?.boardGroup ?? displayPrefs.boardGroupBy;
   const boardGroupBy: ExtendedTasksBoardGroupMode = extendedBoardGroup ?? persistedBoardGroup;
   const groupFilter: TaskGroupFilter = urlState?.group ?? displayPrefs.groupFilter;

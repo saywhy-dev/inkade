@@ -430,4 +430,57 @@ describe("useCommandPaletteSearch (two-phase instant hybrid search)", () => {
       notifierErrorSpy.mockRestore();
     }
   });
+
+  it("C-P1-32: queries client.documents.listPage when structured-only filters have no free text", async () => {
+    dbHarness = createInMemorySqliteDatabaseHarness();
+    await initializeSqliteSyncSchema(dbHarness.executor);
+    const replicaStore = new SqliteReplicaStore(dbHarness.executor, "ns_web_structured_only");
+    const searchIndex = new SqliteFtsSearchIndex(dbHarness.executor);
+
+    const oldDoc = makeTestDoc({
+      id: asDocumentId("doc_old_301"),
+      spaceId: asSpaceId("spc_research"),
+      title: "Repro Old Tagged Doc",
+      tags: ["repro-old-tag"],
+    });
+    let listPageCalls = 0;
+    const client = createTestInkadeClient();
+    client.documents.listPage = (params) => {
+      listPageCalls += 1;
+      expect(params?.tag).toBe("repro-old-tag");
+      return Promise.resolve({
+        documents: [oldDoc],
+        total: 1,
+        hasMore: false,
+        nextCursor: null,
+      });
+    };
+
+    const webSyncValue = makeStubWebSync(searchIndex, replicaStore);
+    const snapshots: SearchHookResult[] = [];
+    mounted = await renderWithApp(
+      <WebSyncActionsContext.Provider value={webSyncValue}>
+        <PaletteSearchProbe
+          onSnapshot={(res) => snapshots.push(res)}
+          searchParams={{
+            open: true,
+            isCommandMode: false,
+            searchMode: "hybrid",
+            query: "",
+            spaceId: undefined,
+            kind: undefined,
+            tag: "repro-old-tag",
+            hasStructuredFilter: true,
+          }}
+        />
+      </WebSyncActionsContext.Provider>,
+      { client },
+    );
+    await waitForCondition(
+      () => snapshots.at(-1)?.searchQuery.data.some((h) => h.entityId === oldDoc.id),
+      { label: "structured-only remote listPage hit" },
+    );
+    expect(listPageCalls).toBe(1);
+    expect(snapshots.at(-1)?.searchQuery.data[0]?.title).toBe("Repro Old Tagged Doc");
+  });
 });

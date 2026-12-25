@@ -95,13 +95,19 @@ export function toAiFormValues(data: AiSettingsRecord): AiFormValues {
   };
 }
 
-export function buildUpdateAiPayload(values: AiFormValues): UpdateAiSettingsInput {
+export function buildUpdateAiPayload(
+  values: AiFormValues,
+  options?: { readonly baseUrlDirty?: boolean | undefined },
+): UpdateAiSettingsInput {
   const parsedTemp = Number.parseFloat(values.temperature);
   const safeTemp = Number.isFinite(parsedTemp) ? Math.min(2, Math.max(0, parsedTemp)) : 0.3;
+  const trimmedBaseUrl = values.baseUrl.trim();
+  const omitBaseUrl =
+    !values.enabled && (!options?.baseUrlDirty || trimmedBaseUrl.length === 0);
   return {
     enabled: values.enabled,
     provider: values.provider,
-    baseUrl: values.baseUrl.trim(),
+    ...(omitBaseUrl ? {} : { baseUrl: trimmedBaseUrl }),
     model: values.model.trim(),
     temperature: safeTemp,
     ...(values.clearApiKey

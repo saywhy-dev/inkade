@@ -67,7 +67,18 @@ const MODE_ICON_BY_ID: Readonly<Record<QuickCaptureMode, React.ComponentType<{ r
   daily: CalendarPlusIcon,
 };
 
-function QuickCapturePageHeader({
+function formatQuickCaptureShortcut(shortcut: string): string {
+  const platform = detectPlatform();
+  if (platform === "mac") {
+    return shortcut
+      .replaceAll("CommandOrControl+", "⌘")
+      .replaceAll("Shift+", "⇧")
+      .replaceAll("Alt+", "⌥");
+  }
+  return shortcut.replaceAll("CommandOrControl+", "Ctrl+");
+}
+
+export function QuickCapturePageHeader({
   onToggleSettings,
 }: {
   readonly onToggleSettings: () => void;
@@ -84,7 +95,7 @@ function QuickCapturePageHeader({
         <div>
           <div className="text-sm font-semibold leading-tight">{t("desktop.quickCaptureTitle")}</div>
           <div className="text-[11px] text-muted-foreground">
-            {t("desktop.shortcutHint", { shortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT })}
+            {t("desktop.shortcutHint", { shortcut: formatQuickCaptureShortcut(DEFAULT_QUICK_CAPTURE_SHORTCUT) })}
           </div>
         </div>
       </div>
@@ -250,9 +261,11 @@ function useQuickCapturePageSubmit(
 
 export function QuickCapturePageContent({
   chromeless,
+  hideHeader = false,
   session,
 }: {
   readonly chromeless: boolean;
+  readonly hideHeader?: boolean | undefined;
   readonly session: ReturnType<typeof useQuickCapturePageSession>;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -287,8 +300,8 @@ export function QuickCapturePageContent({
 
   return (
     <div className={cn("min-h-screen w-full bg-background text-foreground", chromeless ? "p-3.5" : "flex items-center justify-center p-4 sm:p-6")} data-slot="quick-capture-page">
-      <div className={cn("flex flex-col gap-2.5", chromeless ? "min-h-[calc(100vh-1.75rem)] w-full" : "w-full max-w-xl rounded-xl border border-border bg-card p-4 shadow-sm")}>
-        <QuickCapturePageHeader onToggleSettings={session.toggleSettings} />
+      <div className={cn("flex flex-col gap-2.5", chromeless ? "min-h-full w-full" : "w-full max-w-xl rounded-xl border border-border bg-card p-4 shadow-sm")}>
+        {hideHeader ? null : <QuickCapturePageHeader onToggleSettings={session.toggleSettings} />}
         {connState.showSettings ? (
           <QuickCaptureConnectionPanel
             onSave={() => { session.persistConnection(); setStatus({ kind: "success", text: t("desktop.connectionSaved") }); }}
@@ -315,7 +328,7 @@ export function QuickCapturePageContent({
         <form className="flex flex-1 flex-col gap-2" onSubmit={(e) => void handleSubmit(e)}>
           {composer.mode !== "daily" ? <Input onChange={(e) => setComposer((prev) => ({ ...prev, title: e.target.value }))} placeholder={t("desktop.titlePlaceholder")} size="sm" type="text" value={composer.title} /> : null}
           <RichMarkdownComposer
-            ariaLabel={t("desktop.contentLabel")} autoFocus className="flex-1" minRows={4}
+            ariaLabel={t("desktop.contentLabel")} autoFocus={!connState.showSettings} className="flex-1" minRows={4}
             onChange={(md) => setComposer((prev) => ({ ...prev, content: md, mode: prev.mode === "note" && isCaptureHttpUrl(md) ? "clip-url" : prev.mode }))}
             onFetchUrlTitle={hasConnectionCreds ? (url) => lookupCaptureUrlTitle(client, url) : undefined}
             onIngestUrl={hasConnectionCreds ? async (url) => {

@@ -191,6 +191,7 @@ describe("Wave 2B settings pages grammar convergence", () => {
     const dom = setupDom("zh-CN");
     const app = await renderWithRouter(<IntegrationsSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-testid="connect-preset-grid"]')));
+    await waitForDom(() => dom.container.textContent?.includes("Claude Code Partner") ?? false);
     expect(dom.container.querySelectorAll('[role="tablist"]').length).toBe(0);
     const grid = dom.container.querySelector('[data-testid="connect-preset-grid"]');
     expect(grid?.className).toContain("sm:grid-cols-2");
@@ -198,6 +199,13 @@ describe("Wave 2B settings pages grammar convergence", () => {
     for (const id of ["integrations-mcp", "integrations-connected-agents", "integrations-bridge-diagnostics"]) {
       expect(dom.container.querySelector(`[data-setting-id="${id}"]`)).not.toBeNull();
     }
+    const connectedEl = dom.container.querySelector('[data-setting-id="integrations-connected-agents"]')!;
+    const presetEl = dom.container.querySelector('[data-setting-id="integrations-mcp"]')!;
+    expect(connectedEl.parentElement?.className ?? "").not.toContain("order-");
+    expect(presetEl.className).not.toContain("order-");
+    expect(
+      Boolean(connectedEl.compareDocumentPosition(presetEl) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
     for (const id of ["integrations-clipper", "integrations-rss", "integrations-webhook", "integrations-audio"]) {
       expect(dom.container.querySelector(`[data-setting-id="${id}"]`)).toBeNull();
     }
@@ -362,6 +370,7 @@ describe("Wave 2B settings pages grammar convergence", () => {
     const app = await renderWithRouter(<StatefulSettingsHarness />, dom);
     try {
       await waitForDom(() => Boolean(dom.container.querySelector('[data-testid="connect-preset-grid"]')));
+    await waitForDom(() => dom.container.textContent?.includes("Claude Code Partner") ?? false);
       const searchInput = dom.container.querySelector<HTMLInputElement>("input");
       expect(searchInput).not.toBeNull();
       if (searchInput) await setInputValue(searchInput, "沙箱");

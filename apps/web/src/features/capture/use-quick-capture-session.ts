@@ -81,6 +81,7 @@ function resolveDefaultQuickCaptureServerUrl(): string {
 function applyQuickCaptureStorageEvent(
   event: StorageEvent,
   setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
+  setSameOriginSessionActive: React.Dispatch<React.SetStateAction<boolean>>,
   setSessionData: React.Dispatch<
     React.SetStateAction<{
       readonly spaces: readonly Space[];
@@ -91,6 +92,7 @@ function applyQuickCaptureStorageEvent(
   if (event.key === null) {
     writeCachedCaptureSpaces([]);
     clearCachedCaptureWhoami();
+    setSameOriginSessionActive(false);
     setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
     setSessionData({ spaces: [], whoami: null });
     return;
@@ -118,6 +120,7 @@ function applyQuickCaptureStorageEvent(
     if (!desktopToken && !authToken) {
       writeCachedCaptureSpaces([]);
       clearCachedCaptureWhoami();
+      setSameOriginSessionActive(false);
       setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
       setSessionData({ spaces: [], whoami: null });
     } else if (desktopToken) {
@@ -192,6 +195,7 @@ function useQuickCaptureWindowSync(params: {
   readonly probeLocalSidecar: () => Promise<void>;
   readonly setProtocolMismatchBlocked: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
+  readonly setSameOriginSessionActive: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setSessionData: React.Dispatch<
     React.SetStateAction<{
       readonly spaces: readonly Space[];
@@ -199,7 +203,7 @@ function useQuickCaptureWindowSync(params: {
     }>
   >;
 }): void {
-  const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSessionData } = params;
+  const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSessionData } = params;
   useEffect(() => {
     const normalizedServerUrl = normalizeCaptureServerUrl(
       serverUrl,
@@ -208,7 +212,7 @@ function useQuickCaptureWindowSync(params: {
     const mismatchFlagKey = getProtocolMismatchFlagKey(normalizedServerUrl);
     setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
     const onStorage = (event: StorageEvent) => {
-      applyQuickCaptureStorageEvent(event, setConnState, setSessionData);
+      applyQuickCaptureStorageEvent(event, setConnState, setSameOriginSessionActive, setSessionData);
       if (event.key === mismatchFlagKey || event.key === null) {
         setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
       }
@@ -228,7 +232,7 @@ function useQuickCaptureWindowSync(params: {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSessionData]);
+  }, [serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSessionData]);
 }
 
 function useQuickCaptureWhoamiSync(params: {
@@ -236,7 +240,10 @@ function useQuickCaptureWhoamiSync(params: {
   readonly serverUrl: string;
   readonly cacheCredential: string;
   readonly hasConnectionCreds: boolean;
+  readonly canProbeSameOriginSession: boolean;
   readonly spaceIdRef: React.MutableRefObject<SpaceId | "">;
+  readonly settingsTouchedByUserRef: React.MutableRefObject<boolean>;
+  readonly setSameOriginSessionActive: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
   readonly setSessionData: React.Dispatch<
     React.SetStateAction<{
@@ -245,34 +252,77 @@ function useQuickCaptureWhoamiSync(params: {
     }>
   >;
 }): void {
-  const { client, serverUrl, cacheCredential, hasConnectionCreds, spaceIdRef, setConnState, setSessionData } = params;
+  const {
+    client,
+    serverUrl,
+    cacheCredential,
+    hasConnectionCreds,
+    canProbeSameOriginSession,
+    spaceIdRef,
+    settingsTouchedByUserRef,
+    setSameOriginSessionActive,
+    setConnState,
+    setSessionData,
+  } = params;
+  const lastFetchedWhoamiKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!hasConnectionCreds) {
+    if (!hasConnectionCreds && !canProbeSameOriginSession) {
+      lastFetchedWhoamiKeyRef.current = null;
       setSessionData({ spaces: [], whoami: null });
       return;
     }
+    // Deduplicate: when same-origin probe succeeds and flips sameOriginSessionActive false->true,
+    // do not fire a redundant second GET /api/v1/whoami for the identical server/credential pair.
+    const credKey = `${serverUrl}|${cacheCredential}`;
+    if (lastFetchedWhoamiKeyRef.current === credKey) return;
+    lastFetchedWhoamiKeyRef.current = credKey;
     let cancelled = false;
     void (async () => {
       try {
         const whoami = await client.auth.whoami();
         if (cancelled) return;
         const visible = whoami.visibleSpaces.filter((s) => s.archivedAt === null);
+        if (canProbeSameOriginSession) {
+          setSameOriginSessionActive(true);
+          if (!settingsTouchedByUserRef.current) {
+            setConnState((prev) => (prev.showSettings ? { ...prev, showSettings: false } : prev));
+          }
+        }
         setSessionData({ spaces: visible, whoami });
         writeCachedCaptureSpaces(visible);
-        writeCachedCaptureWhoami(serverUrl, cacheCredential, whoami);
+        if (cacheCredential) {
+          writeCachedCaptureWhoami(serverUrl, cacheCredential, whoami);
+        }
         if (!spaceIdRef.current && visible[0]) {
           const defaultId = resolveDefaultInboxSpaceId(visible) ?? visible[0].id;
           setConnState((prev) => ({ ...prev, spaceId: defaultId }));
           saveQuickCaptureSpaceId(defaultId);
         }
       } catch (err) {
+        if (cancelled) return;
+        lastFetchedWhoamiKeyRef.current = null;
+        if (canProbeSameOriginSession) {
+          setSameOriginSessionActive(false);
+          setSessionData({ spaces: [], whoami: null });
+        }
         console.warn("[quick-capture] spaces refresh skipped offline", err);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [client, serverUrl, cacheCredential, hasConnectionCreds, spaceIdRef, setConnState, setSessionData]);
+  }, [
+    client,
+    serverUrl,
+    cacheCredential,
+    hasConnectionCreds,
+    canProbeSameOriginSession,
+    spaceIdRef,
+    settingsTouchedByUserRef,
+    setSameOriginSessionActive,
+    setConnState,
+    setSessionData,
+  ]);
 }
 
 function readInitialQuickCaptureConnectionState(): QuickCaptureConnectionState {
@@ -305,6 +355,7 @@ export function useQuickCapturePageSession() {
   });
 
   const [sidecarSession, setSidecarSession] = useState<SidecarSession>(NO_SIDECAR_SESSION);
+  const [sameOriginSessionActive, setSameOriginSessionActive] = useState(false);
   // A panel the user opened or closed explicitly must never be toggled behind their back by the
   // window focus / storage-event Sidecar probe.
   const settingsTouchedByUserRef = useRef(false);
@@ -322,24 +373,40 @@ export function useQuickCapturePageSession() {
     [sidecarSession.secret],
   );
 
-  const hasConnectionCreds = Boolean(
-    connState.serverUrl.trim() && (connState.token.trim() || sidecarSession.active),
-  );
-
   const normalizedServerUrl = useMemo(
     () =>
       normalizeCaptureServerUrl(connState.serverUrl, resolveDefaultQuickCaptureServerUrl()),
     [connState.serverUrl],
+  );
+  const isSameOriginServer = useMemo(
+    () =>
+      normalizeBaseUrl(normalizedServerUrl) ===
+      normalizeBaseUrl(resolveDefaultQuickCaptureServerUrl()),
+    [normalizedServerUrl],
+  );
+  const canProbeSameOriginSession = useMemo(
+    () =>
+      detectTauriRuntime() === null &&
+      !connState.token.trim() &&
+      !sidecarSession.active &&
+      isSameOriginServer,
+    [connState.token, isSameOriginServer, sidecarSession.active],
+  );
+
+  const hasConnectionCreds = Boolean(
+    connState.serverUrl.trim() &&
+      (connState.token.trim() || sidecarSession.active || sameOriginSessionActive),
   );
   const [protocolMismatchBlocked, setProtocolMismatchBlocked] = useState<boolean>(() =>
     readProtocolMismatchFlag(normalizedServerUrl),
   );
 
   const client = useMemo(() => {
+    const trimmedToken = connState.token.trim();
     const created = createInkadeClient({
       baseUrl: normalizedServerUrl,
-      token: connState.token.trim(),
-      credentials: "include",
+      token: trimmedToken,
+      credentials: !isSameOriginServer && trimmedToken ? "same-origin" : "include",
       ...(sidecarFetch ? { fetch: sidecarFetch } : {}),
     });
     created.setMutationGuard(() => {
@@ -352,7 +419,7 @@ export function useQuickCapturePageSession() {
       }
     });
     return created;
-  }, [normalizedServerUrl, connState.token, sidecarFetch]);
+  }, [normalizedServerUrl, connState.token, isSameOriginServer, sidecarFetch]);
 
   const cacheCredential = useMemo(
     () =>
@@ -365,7 +432,10 @@ export function useQuickCapturePageSession() {
     serverUrl: connState.serverUrl,
     cacheCredential,
     hasConnectionCreds,
+    canProbeSameOriginSession,
     spaceIdRef,
+    settingsTouchedByUserRef,
+    setSameOriginSessionActive,
     setConnState,
     setSessionData,
   });
@@ -376,6 +446,7 @@ export function useQuickCapturePageSession() {
     probeLocalSidecar,
     setProtocolMismatchBlocked,
     setConnState,
+    setSameOriginSessionActive,
     setSessionData,
   });
 

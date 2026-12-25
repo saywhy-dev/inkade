@@ -1,4 +1,4 @@
-import { asSpaceId, type DocumentKind, type SpaceId } from "@inkade/core";
+import { asSpaceId, CORE_ENTITY_TYPES, SYNC_OP_NAMES, type DocumentKind, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces, useSyncConflicts } from "@inkade/client-runtime";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
@@ -6,6 +6,7 @@ import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useOptionalAuthRetryOnline } from "../../components/auth/AuthGateSupport.tsx";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import { removeLocalStorageKey } from "../../lib/storage.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDialog } from "./ConflictResolutionDialog.tsx";
 import { isOutlineConflict } from "./conflict-outline.ts";
@@ -71,6 +72,64 @@ export function ConnectedSyncStatusPill({
   );
 }
 
+const DOC_EMERGENCY_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
+const OUTLINE_EMERGENCY_OPS_PREFIX = "inkade:outline-emergency-ops:v1:";
+const CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX = "inkade:doc-emergency-conflict:v1:";
+
+export const SYNC_CONFLICT_RESOLVED_EVENT = "inkade:sync-conflict-resolved";
+
+export interface SyncConflictResolvedEventDetail {
+  readonly entityId: string;
+  readonly documentId?: string | undefined;
+  readonly entityType: typeof CORE_ENTITY_TYPES.byKey.Document | typeof CORE_ENTITY_TYPES.byKey.OutlineNode;
+  readonly action: "keep_local" | "accept_server" | "manual_merge";
+  /**
+   * Only populated for full-document prose conflicts (`entityType === "document"`).
+   * Outline manual merges only resolve a single node body and must never overwrite
+   * `DocumentRecord.contentMarkdown`.
+   */
+  readonly resolvedMarkdown?: string | undefined;
+}
+
+function clearEmergencyDraftsForEntity(entityId: string): void {
+  if (typeof window === "undefined" || !entityId) return;
+  const suffix = `:${entityId}`;
+  const prefixes = [
+    DOC_EMERGENCY_DRAFT_PREFIX,
+    OUTLINE_EMERGENCY_OPS_PREFIX,
+    CONFLICTED_EMERGENCY_DRAFT_MARKER_PREFIX,
+  ];
+  const keysToRemove: string[] = [];
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i);
+    if (!key || !key.endsWith(suffix)) continue;
+    if (prefixes.some((prefix) => key.startsWith(prefix))) {
+      keysToRemove.push(key);
+    }
+  }
+  for (const key of keysToRemove) {
+    removeLocalStorageKey(key);
+  }
+}
+
+function notifyConflictResolved(detail: SyncConflictResolvedEventDetail): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent<SyncConflictResolvedEventDetail>(SYNC_CONFLICT_RESOLVED_EVENT, { detail }));
+}
+
+function resolveConflictTargetDocumentIds(
+  conflicts: readonly OutboxMutationRecord[],
+  mutationId: string,
+): { readonly entityId: string | null; readonly documentId: string | null } {
+  const target = conflicts.find((item) => item.mutationId === mutationId);
+  const entityId = target?.conflictDetail?.entityId ?? null;
+  const opDocId =
+    target?.op && "documentId" in target.op && typeof target.op.documentId === "string"
+      ? target.op.documentId
+      : null;
+  return { entityId, documentId: opDocId ?? entityId };
+}
+
 export interface ConflictActionMessages {
   readonly successTitle: string;
   readonly errorTitle: string;
@@ -93,11 +152,13 @@ export function useConflictResolutionHandlers(
       mutationId: string,
       action: (ctx: WebSyncActionsValue) => Promise<void>,
       messages: ConflictActionMessages,
+      onSuccess?: (ctx: WebSyncActionsValue) => void,
     ) => {
       if (!webSync) return;
       setBusyMutationId(mutationId);
       try {
         await action(webSync);
+        onSuccess?.(webSync);
         inkadeNotifier.success(messages.successTitle);
       } catch (err) {
         // Never report success and never close the drawer here: the conflict record is still the
@@ -110,14 +171,54 @@ export function useConflictResolutionHandlers(
     [webSync],
   );
 
+  const finalizeResolvedConflict = useCallback(
+    (
+      mutationId: string,
+      actionKind: SyncConflictResolvedEventDetail["action"],
+      mergedMarkdown?: string,
+    ) => {
+      const target = conflicts.find((item) => item.mutationId === mutationId);
+      const { entityId, documentId } = resolveConflictTargetDocumentIds(conflicts, mutationId);
+      const isOutline =
+        target?.op.op === SYNC_OP_NAMES.byKey.OutlineBatch ||
+        Boolean(target?.conflictDetail?.outline);
+      const entityType: SyncConflictResolvedEventDetail["entityType"] = isOutline
+        ? CORE_ENTITY_TYPES.byKey.OutlineNode
+        : CORE_ENTITY_TYPES.byKey.Document;
+      let resolvedMarkdown: string | undefined;
+      if (!isOutline) {
+        if (actionKind === "manual_merge") {
+          resolvedMarkdown = mergedMarkdown;
+        } else if (actionKind === "accept_server") {
+          resolvedMarkdown = target?.conflictDetail?.serverContentMarkdown;
+        } else if (actionKind === "keep_local") {
+          resolvedMarkdown = target?.conflictDetail?.localContentMarkdown;
+        }
+      }
+      if (entityId) clearEmergencyDraftsForEntity(entityId);
+      if (documentId && documentId !== entityId) clearEmergencyDraftsForEntity(documentId);
+      if (entityId || documentId) {
+        notifyConflictResolved({
+          entityId: entityId ?? documentId ?? "",
+          ...(documentId ? { documentId } : {}),
+          entityType,
+          action: actionKind,
+          ...(resolvedMarkdown !== undefined ? { resolvedMarkdown } : {}),
+        });
+      }
+    },
+    [conflicts],
+  );
+
   const handleKeepLocal = useCallback(
     (mutationId: string) =>
       runConflictAction(
         mutationId,
         (ctx) => ctx.runtime.engine.resolveConflictKeepLocal(mutationId),
         { successTitle: t("document.saved"), errorTitle: t("common.unknownError") },
+        () => finalizeResolvedConflict(mutationId, "keep_local"),
       ),
-    [runConflictAction, t],
+    [finalizeResolvedConflict, runConflictAction, t],
   );
   const handleAcceptServer = useCallback(
     (mutationId: string) =>
@@ -125,8 +226,9 @@ export function useConflictResolutionHandlers(
         mutationId,
         (ctx) => ctx.runtime.engine.resolveConflictAcceptServer(mutationId),
         { successTitle: t("document.saved"), errorTitle: t("common.unknownError") },
+        () => finalizeResolvedConflict(mutationId, "accept_server"),
       ),
-    [runConflictAction, t],
+    [finalizeResolvedConflict, runConflictAction, t],
   );
   const handleManualMerge = useCallback(
     (mutationId: string, mergedMarkdown: string) =>
@@ -134,8 +236,9 @@ export function useConflictResolutionHandlers(
         mutationId,
         (ctx) => ctx.runtime.engine.resolveConflictManualMerge(mutationId, mergedMarkdown),
         { successTitle: t("document.saved"), errorTitle: t("common.unknownError") },
+        () => finalizeResolvedConflict(mutationId, "manual_merge", mergedMarkdown),
       ),
-    [runConflictAction, t],
+    [finalizeResolvedConflict, runConflictAction, t],
   );
   const handleDuplicateAsNew = useCallback(
     (mutationId: string) =>

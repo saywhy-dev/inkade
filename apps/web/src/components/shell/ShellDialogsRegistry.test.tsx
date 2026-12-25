@@ -8,6 +8,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
+import { createLazyNamedLoader } from "../../router/lazy-named.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -15,7 +17,7 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { ShellDialogsRegistry, type ShellUnsavedBlockerState } from "./ShellDialogsRegistry.tsx";
+import { LazyDialogGate, ShellDialogsRegistry, type ShellUnsavedBlockerState } from "./ShellDialogsRegistry.tsx";
 
 function createRegistryRouter(ui: React.ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui });
@@ -137,6 +139,66 @@ describe("ShellDialogsRegistry", () => {
       expect(harness.document.body.textContent).toContain("Getting Started");
       expect(harness.document.body.querySelector('[role="dialog"]')).not.toBeNull();
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("C-P1-44: LazyDialogGate closes dialog, notifies error, and resets cached lazy loader so reopening retries cleanly", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let importAttempts = 0;
+    const loader = createLazyNamedLoader(() => {
+      importAttempts += 1;
+      if (importAttempts === 1) {
+        return Promise.reject(new Error("Offline chunk load failed"));
+      }
+      return Promise.resolve({
+        RecoveredDialog: () => <div data-testid="recovered-lazy-dialog">Recovered</div>,
+      });
+    }, "RecoveredDialog");
+
+    const errors: unknown[] = [];
+    const origError = inkadeNotifier.error.bind(inkadeNotifier);
+    inkadeNotifier.error = (title, err) => {
+      errors.push({ title, err });
+      return "err_toast";
+    };
+
+    let openState = true;
+    const origConsoleError = console.error;
+    console.error = () => {};
+    const makeNode = (open: boolean) => {
+      const LazyComp = loader.get();
+      return (
+        <LazyDialogGate
+          onOpenChange={(next) => {
+            openState = next;
+          }}
+          onResetLazy={loader.reset}
+          open={open}
+        >
+          <LazyComp />
+        </LazyDialogGate>
+      );
+    };
+
+    const handle = await renderWithApp(makeNode(true), { container: harness.container });
+    try {
+      await waitForCondition(() => !openState && errors.length === 1, {
+        label: "first lazy chunk rejection closes dialog and fires error toast",
+      });
+      expect(importAttempts).toBe(1);
+
+      await handle.rerender(makeNode(false));
+      await handle.rerender(makeNode(true));
+      const recovered = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="recovered-lazy-dialog"]'),
+        { label: "reopening after reset re-imports chunk and renders recovered component" },
+      );
+      expect(importAttempts).toBe(2);
+      expect(recovered.textContent).toBe("Recovered");
+    } finally {
+      console.error = origConsoleError;
+      inkadeNotifier.error = origError;
       await handle.unmount();
     }
   });

@@ -317,6 +317,7 @@ export function buildGraphologyInstance(
   for (const edge of edges) {
     if (edge.source === edge.target) continue;
     if (!graph.hasNode(edge.source) || !graph.hasNode(edge.target)) continue;
+    if (graph.hasEdge(edge.id)) continue;
     const baseColor = resolveEdgeColorByKind(edge.kind, palette);
     graph.addEdgeWithKey(edge.id, edge.source, edge.target, {
       size: EDGE_SIZE_BY_KIND[edge.kind],

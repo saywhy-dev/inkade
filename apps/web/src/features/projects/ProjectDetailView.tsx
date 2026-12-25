@@ -2,6 +2,7 @@ import {
   CORE_ENTITY_TYPES,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
+  TASKS_VIEW_MODES,
   type DocumentId,
   type DocumentSummary,
   type TaskRecord,
@@ -440,6 +441,7 @@ export function ProjectDetailView({
             data-testid="project-embedded-tasks"
           >
             <TasksViewBody
+              initialViewMode={TASKS_VIEW_MODES.byKey.List}
               lockedProjectId={project.id}
               lockedSpaceId={project.spaceId}
               onUrlStateChange={onTaskUrlStateChange}

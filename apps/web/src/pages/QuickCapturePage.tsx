@@ -19,7 +19,7 @@ import {
 import { WebSyncProvider } from "../features/sync/WebSyncProvider.tsx";
 import { setSidecarSecret } from "../lib/api.ts";
 import { readDesktopModePreference } from "../lib/desktop-runtime.ts";
-import { QuickCapturePageContent, type QuickCaptureMode } from "./QuickCapturePageContent.tsx";
+import { QuickCapturePageContent, QuickCapturePageHeader, type QuickCaptureMode } from "./QuickCapturePageContent.tsx";
 
 export type { QuickCaptureMode };
 
@@ -55,16 +55,18 @@ function focusPrimaryQuickCaptureInput(root: HTMLElement | null): void {
 function useQuickCaptureColdStartSync(
   hasConnectionCreds: boolean,
   shellRef: React.RefObject<HTMLDivElement | null>,
+  showSettings: boolean,
 ): string | null {
   const [coldStartError, setColdStartError] = useState<string | null>(null);
 
   useEffect(() => {
     const handleFocus = (): void => {
+      if (showSettings) return;
       focusPrimaryQuickCaptureInput(shellRef.current);
     };
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
-  }, [shellRef]);
+  }, [shellRef, showSettings]);
 
   useEffect(() => {
     if (hasConnectionCreds || detectTauriRuntime() === null) {
@@ -161,7 +163,11 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  const coldStartError = useQuickCaptureColdStartSync(hasConnectionCreds, shellRef);
+  const coldStartError = useQuickCaptureColdStartSync(
+    hasConnectionCreds,
+    shellRef,
+    session.connState.showSettings,
+  );
 
   useLayoutEffect(() => {
     if (session.whoami) {
@@ -176,7 +182,9 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
       </InlineCallout>
     </div>
   ) : null;
-  const content = <QuickCapturePageContent chromeless={chromeless} session={session} />;
+  const content = (
+    <QuickCapturePageContent chromeless={chromeless} hideHeader={chromeless} session={session} />
+  );
   const inner = chromeless ? (
     <div
       className="flex h-screen w-full flex-col overflow-hidden rounded-xl border border-border/80 bg-background text-foreground shadow-lg"
@@ -192,6 +200,9 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
         title={t("desktop.quickCaptureDragRegion")}
       >
         <span className="pointer-events-none h-1 w-9 rounded-full bg-muted-foreground/30" />
+      </div>
+      <div className="shrink-0 border-b border-border/40 bg-background px-3.5 py-2">
+        <QuickCapturePageHeader onToggleSettings={session.toggleSettings} />
       </div>
       {coldStartNotice}
       <div

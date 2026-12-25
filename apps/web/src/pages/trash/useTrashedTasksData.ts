@@ -235,6 +235,7 @@ export function useTrashedTasksData(params: {
       return executeReplicaFirstQuery<PaginatedTaskListResponse>({
         syncCtx,
         entityType: "task",
+        forceRemote: true,
         fetchRemote: () =>
           client.tasks.listPage(
             { ...TRASH_TASKS_QUERY_FILTER, limit: TRASH_TASKS_PAGE_SIZE, ...(cursor ? { cursor } : {}) },

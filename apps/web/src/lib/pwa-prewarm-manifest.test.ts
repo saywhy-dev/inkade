@@ -38,6 +38,7 @@ const REQUIRED_OFFLINE_CORE_SUBSTRINGS = [
   "assets/vendor-markdown-",
   "assets/vendor-structured-",
   "assets/vendor-tiptap-",
+  "assets/QuickCaptureDrawer-",
 ] as const;
 
 // Measured baseline on clean `bun run build:web`:
@@ -76,6 +77,10 @@ describe("Task 5.3 Budget 4: Web prewarm-manifest.json chunk rules & bundle ceil
             "assets/index-aaaa1111.css",
           ]),
         },
+      },
+      "assets/QuickCaptureDrawer-cc22dd33.js": {
+        type: "chunk",
+        imports: ["assets/vendor-react-1111aaaa.js"],
       },
       "assets/vendor-markdown-3333cccc.js": { type: "chunk", imports: [] },
       "assets/vendor-structured-4444dddd.js": { type: "chunk", imports: [] },

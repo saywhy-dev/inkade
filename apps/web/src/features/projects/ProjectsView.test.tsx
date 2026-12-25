@@ -43,6 +43,7 @@ import {
   WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { usePreferencesStore } from "../shell/preferences-store.ts";
 import { CreateProjectDialog } from "./CreateProjectDialog.tsx";
 import { ProjectDetailView } from "./ProjectDetailView.tsx";
 import { ProjectSettingsDrawer } from "./ProjectSettingsDrawer.tsx";
@@ -1067,5 +1068,55 @@ describe("Projects V2 domain", () => {
     expect(prefixDisplay.textContent).toBe("FRSH");
     const deleteBtn = harness.document.body.querySelector('[data-testid="project-delete-btn"]');
     expect(deleteBtn?.getAttribute("data-inkade-variant")).toBe("destructive-outline");
+  });
+
+  it("C-P1-43: embedded project tasks stay in list view even when global tasks.viewMode is agenda", async () => {
+    harness = installProjectsHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_llp"), name: "LLP Space" });
+    const project = makeTestProject({
+      id: asProjectId("prj_llp"),
+      spaceId: space.id,
+      name: "List Lock Project",
+      keyPrefix: "LLP",
+      taskStats: { totalTaskCount: 1, completedTaskCount: 0 },
+    });
+    const unscheduledTask = makeTestTask({
+      id: asTaskId("tsk_unscheduled_llp"),
+      projectId: project.id,
+      spaceId: project.spaceId,
+      title: "Unscheduled project task",
+      scheduledDate: null,
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.projects.list = () => Promise.resolve([project]);
+    client.projects.get = () => Promise.resolve(project);
+    client.projects.listMilestones = () => Promise.resolve([]);
+    client.tasks.list = () => Promise.resolve([unscheduledTask]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [unscheduledTask], total: 1, hasMore: false, nextCursor: null });
+    client.workflows.listStates = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
+    const prevMode = usePreferencesStore.getState().preferences.tasks.viewMode;
+    usePreferencesStore.getState().updatePreferences({ tasks: { viewMode: "agenda" } });
+    try {
+      const router = mountProjectsRouter(
+        <ProjectDetailView projectId={project.id} />,
+        `/projects/${project.id}`,
+      );
+      rendered = await renderWithApp(<RouterProvider router={router} />, {
+        container: harness.container,
+        client,
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="tasks-virtual-list"]') !== null,
+        { label: "embedded tasks renders list view despite global agenda preference" },
+      );
+      expect(harness.container.querySelector('[data-testid="tasks-agenda-view"]')).toBeNull();
+      expect(harness.container.textContent).toContain("Unscheduled project task");
+    } finally {
+      usePreferencesStore.getState().updatePreferences({ tasks: { viewMode: prevMode } });
+    }
   });
 });

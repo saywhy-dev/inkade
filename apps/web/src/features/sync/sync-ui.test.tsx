@@ -43,8 +43,20 @@ import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "..
 import { createInMemorySqliteWorkerPortFactory } from "../../test-utils/sqlite-test-harness.ts";
 import {
   ConnectedSyncStatusPill,
+  SYNC_CONFLICT_RESOLVED_EVENT,
+  type SyncConflictResolvedEventDetail,
   useWorkspaceSyncBannerActions,
 } from "./WorkspaceSyncOverlays.tsx";
+import { useDocumentEmergencyDraftLifecycle } from "../docs/useDocumentEmergencyDraftLifecycle.ts";
+import {
+  readWebArticleEmergencyDraft,
+  writeWebArticleEmergencyDraft,
+} from "../shell/web-draft-safety-store.ts";
+import {
+  readConflictedEmergencyDraftMarker,
+  writeConflictedEmergencyDraftMarker,
+} from "../docs/emergency-draft-markers.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import {
   AuthSyncBanner,
   AutoMergeReviewBanner,
@@ -2055,6 +2067,44 @@ describe("Wave 3C Sync UI Components", () => {
       expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(docConf)));
       expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.revisions(docConf)));
 
+      // Preserves e2e/conflict-overlay-ux.spec.ts contract: dialog stays open showing empty state
+      // after the final conflict resolves (optional C-P2-13 auto-close reverted).
+      let openState = true;
+      const singleConflict = makeConflictMutation("mut_close_1", docConf);
+      const closeContainer = document.createElement("div");
+      document.body.appendChild(closeContainer);
+      const dialogHandle = await renderWithApp(
+        <ConflictResolutionDialog
+          conflicts={[singleConflict]}
+          onAcceptServer={() => {}}
+          onDuplicateAsNew={() => {}}
+          onKeepLocal={() => {}}
+          onManualMerge={() => {}}
+          onOpenChange={(next) => {
+            openState = next;
+          }}
+          open={true}
+        />,
+        { container: closeContainer },
+      );
+      await dialogHandle.rerender(
+        <ConflictResolutionDialog
+          conflicts={[]}
+          onAcceptServer={() => {}}
+          onDuplicateAsNew={() => {}}
+          onKeepLocal={() => {}}
+          onManualMerge={() => {}}
+          onOpenChange={(next) => {
+            openState = next;
+          }}
+          open={true}
+        />,
+      );
+      await flushUi(3);
+      expect(openState).toBe(true);
+      await dialogHandle.unmount();
+      closeContainer.remove();
+
       invalidatedKeys.length = 0;
       await runtime.engine.rollbackMergeReview("mrev_rt_1");
       const projectedRollback = await runtime.replicaStore.getEntity<{ contentMarkdown: string }>(
@@ -2303,6 +2353,124 @@ describe("Wave 3C Sync UI Components", () => {
       expect(retried).toBe(1);
     } finally {
       sessionConnectivityStore.resetForTests();
+    }
+  });
+
+  it("C-P0-03: suppresses immediate pagehide emergency draft resurrection across manual_merge, accept_server, and keep_local", async () => {
+    const actions: readonly SyncConflictResolvedEventDetail["action"][] = [
+      "manual_merge",
+      "accept_server",
+      "keep_local",
+    ];
+    for (const action of actions) {
+      const docId = asDocumentId(`doc_no_resurrect_${action}`);
+      const baseDoc = {
+        ...makeConflictMutation(`mut_nr_${action}`, docId).conflictDetail,
+        id: docId,
+        workspaceId: "ws_default",
+        spaceId: asSpaceId("spc_research"),
+        kind: "article" as const,
+        title: "No Resurrect",
+        slug: "no-resurrect",
+        contentMarkdown: "PLAINBASE",
+        contentText: "PLAINBASE",
+        excerpt: "PLAINBASE",
+        tags: [],
+        version: 2,
+        pinned: false,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        trashedAt: null,
+        archivedAt: null,
+      };
+      const client = createTestInkadeClient();
+      const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+      writeWebArticleEmergencyDraft(workspaceScope, {
+        documentId: docId,
+        baseVersion: 1,
+        cleanMarkdown: "PLAINBASE",
+        contentMarkdown: "PLAINBASE PLAINLOCAL",
+        updatedAt: WEB_TEST_ISO,
+        sessionId: "prior-session",
+      });
+      writeConflictedEmergencyDraftMarker(workspaceScope, {
+        documentId: docId,
+        baseVersion: 1,
+        serverDoc: baseDoc as never,
+        updatedAt: WEB_TEST_ISO,
+      });
+
+      const latestDraftRef = { current: "PLAINBASE PLAINLOCAL" };
+      const lastCleanServerBodyRef = { current: "PLAINBASE" as string | null };
+      let cancelCalls = 0;
+      const editorRef = {
+        current: {
+          flushMarkdown: () => "PLAINBASE PLAINLOCAL",
+          hasPendingChanges: () => true,
+        },
+      };
+
+      function EditorLifecycleProbe() {
+        const [draftMarkdown, setDraftMarkdown] = useState("PLAINBASE PLAINLOCAL");
+        const [isDirty, setIsDirty] = useState(true);
+        const [, setConflict] = useState<{ serverDoc: typeof baseDoc | null } | null>({
+          serverDoc: baseDoc,
+        });
+        const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
+        useDocumentEmergencyDraftLifecycle({
+          documentId: docId,
+          doc: baseDoc as never,
+          isReadOnly: false,
+          isDirty,
+          hasConflict: true,
+          conflictServerDoc: baseDoc as never,
+          canonicalEditorBody: "PLAINBASE",
+          draftMarkdown,
+          latestDraftRef,
+          lastCleanServerBodyRef,
+          editorRef: editorRef as never,
+          setDraftMarkdown,
+          setIsDirty,
+          setConflict: setConflict as never,
+          setAutosaveStatus,
+          saveMutation: { mutateAsync: () => Promise.reject(new Error("unused")) } as never,
+          cancelDebouncedAutosave: () => {
+            cancelCalls += 1;
+          },
+        });
+        return null;
+      }
+
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const handle = await renderWithApp(<EditorLifecycleProbe />, { container, client });
+      try {
+        await flushUi(3);
+        // Dispatch conflict-resolved and immediately trigger pagehide synchronously (0ms / <10ms).
+        act(() => {
+          window.dispatchEvent(
+            new CustomEvent<SyncConflictResolvedEventDetail>(SYNC_CONFLICT_RESOLVED_EVENT, {
+              detail: {
+                entityId: docId,
+                documentId: docId,
+                entityType: "document",
+                action,
+                resolvedMarkdown: action === "manual_merge" ? "PLAINMERGED" : "PLAINSERVER",
+              },
+            }),
+          );
+          window.dispatchEvent(new Event("pagehide"));
+        });
+        expect(cancelCalls).toBeGreaterThanOrEqual(1);
+        expect(readWebArticleEmergencyDraft(workspaceScope, docId)).toBeNull();
+        expect(readConflictedEmergencyDraftMarker(workspaceScope, docId)).toBeNull();
+      } finally {
+        await handle.unmount();
+        container.remove();
+      }
+      // Also confirm unmount flush did not resurrect the old draft.
+      expect(readWebArticleEmergencyDraft(workspaceScope, docId)).toBeNull();
+      expect(readConflictedEmergencyDraftMarker(workspaceScope, docId)).toBeNull();
     }
   });
 });

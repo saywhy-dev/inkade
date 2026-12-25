@@ -163,7 +163,11 @@ function useAuthGateState(
       return boot;
     },
     enabled: desktopReady && !exchangingTicket && !offlineEnabledBlock,
-    retry: isNavigatorOffline ? 0 : 1,
+    retry: (failureCount, error) => {
+      if (isNavigatorOffline) return false;
+      if (error instanceof InkadeApiError && error.status === 403) return false;
+      return failureCount < 1;
+    },
   });
 
   const cachedWhoamiQuery = useQuery<WhoAmIScopeResponse>({
@@ -181,6 +185,19 @@ function useAuthGateState(
       if (!isSameQueryKey(key, whoamiKey) && !isSameQueryKey(key, bootstrapKey)) return;
       const bootQuery = queryClient.getQueryCache().find({ queryKey: sessionBootKey });
       if (bootQuery && bootQuery.state.fetchStatus !== "fetching") {
+        // Cut /api/v1/session/boot 403 -> resource_forbidden -> invalidate(whoami) -> invalidate(sessionBoot) loop.
+        const isBootHttp403 =
+          bootQuery.state.status === "error" &&
+          bootQuery.state.error instanceof InkadeApiError &&
+          bootQuery.state.error.status === 403;
+        const isBootForbidden =
+          bootQuery.state.data !== undefined &&
+          typeof bootQuery.state.data === "object" &&
+          bootQuery.state.data !== null &&
+          "authenticated" in bootQuery.state.data &&
+          (bootQuery.state.data as { readonly authenticated?: unknown; readonly authStatus?: unknown }).authenticated === false &&
+          (bootQuery.state.data as { readonly authenticated?: unknown; readonly authStatus?: unknown }).authStatus === "forbidden";
+        if (isBootHttp403 || isBootForbidden) return;
         void invalidateQueryKey(queryClient, sessionBootKey);
       }
     });

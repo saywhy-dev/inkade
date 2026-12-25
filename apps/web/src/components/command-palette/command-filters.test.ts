@@ -368,4 +368,45 @@ describe("command filters", () => {
     expect(groups.some((g) => g.value === "Notes")).toBe(true);
     expect(groups.flatMap((g) => g.items).some((item) => item.id === "action:go-settings-ai")).toBe(false);
   });
+
+  it("C-P1-32: preserves structured-only remote hits and renders empty groups (CommandEmpty) on zero-match structured filters", () => {
+    const parsedTag = parseSuperCommandQuery("#alpha", "2026-12-08");
+    expect(
+      filterCommandSearchHits({
+        rawHits: [HIT],
+        isCommandMode: false,
+        queryTextLength: 0,
+        hasStructuredFilter: true,
+        effectiveScopeSpace: null,
+        quickTagFilter: null,
+        parsedLive: parsedTag,
+        docById: new Map([[DOC.id, DOC]]),
+        waitingDocIds: new Set(),
+        spaceNameById: new Map([[SPACE.id, SPACE.name]]),
+        spaceSlugById: new Map([[SPACE.id, SPACE.slug]]),
+      }),
+    ).toEqual([HIT]);
+
+    const zeroMatchGroups = buildCommandPaletteGroups({
+      isCommandMode: false,
+      normalizedFilter: "",
+      hasStructuredFilter: true,
+      urlClipAction: null,
+      extraGroups: [],
+      searchHits: [],
+      recentDocuments: [],
+      bypassDocumentFilter: true,
+      actions: [
+        { id: "go-settings-ai", label: "AI Settings", onSelect: () => {} },
+      ],
+      untitledLabel: "Untitled",
+      labels: {
+        groupUrlClip: "URL Clip",
+        groupRecentDocs: "Recent Documents",
+        groupQuickActions: "Quick Actions",
+        entityGroup: (entityType: string) => (entityType === "document" ? "Notes" : entityType),
+      },
+    });
+    expect(zeroMatchGroups).toEqual([]);
+  });
 });

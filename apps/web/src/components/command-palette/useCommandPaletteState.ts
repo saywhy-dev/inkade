@@ -74,10 +74,15 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     [activeSpaces, effectiveScopeSpace],
   );
 
+  const hasStructuredFilter = Boolean(
+    parsedLive.hasStructuredFilters || lockedSpaceId || quickTagFilter,
+  );
   const { searchQuery, semanticFallbackError } = useCommandPaletteSearch({
     open, isCommandMode, searchMode, query: parsedLive.textQuery,
     spaceId: effectiveScopeSpace?.id, kind: parsedLive.kind ?? undefined,
     tag: parsedLive.tags[0] ?? quickTagFilter ?? undefined,
+    unreadOnly: parsedLive.unreadOnly,
+    hasStructuredFilter,
   });
   const defaultTodoSpaceId = useMemo(
     () =>
@@ -115,8 +120,8 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     [activeDocs, effectiveScopeSpace, quickTagFilter, parsedLive, lockedSpace?.slug, recentVisitTimestamps, spaceNameById, spaceSlugById, waitingDocIds],
   );
   const filteredSearchHits = useMemo(
-    () => filterCommandSearchHits({ rawHits: searchQuery.data, isCommandMode, queryTextLength: parsedLive.textQuery.length, effectiveScopeSpace, quickTagFilter, parsedLive, docById, waitingDocIds, spaceNameById, spaceSlugById }),
-    [docById, effectiveScopeSpace, isCommandMode, parsedLive, quickTagFilter, searchQuery.data, spaceNameById, spaceSlugById, waitingDocIds],
+    () => filterCommandSearchHits({ rawHits: searchQuery.data, isCommandMode, queryTextLength: parsedLive.textQuery.length, hasStructuredFilter, effectiveScopeSpace, quickTagFilter, parsedLive, docById, waitingDocIds, spaceNameById, spaceSlugById }),
+    [docById, effectiveScopeSpace, hasStructuredFilter, isCommandMode, parsedLive, quickTagFilter, searchQuery.data, spaceNameById, spaceSlugById, waitingDocIds],
   );
   const activeFilters = useMemo(
     () => buildCommandActiveFilterChips({ parsedLive, quickTagFilter, resolvedSpace, formatters: { tag: (tag) => t("command.filterChipTag", { tag }), space: (space) => t("command.filterChipSpace", { space }), kind: (kind) => t("command.filterChipKind", { kind }), unread: t("command.filterChipUnread"), waiting: t("command.filterChipWaiting") } }),

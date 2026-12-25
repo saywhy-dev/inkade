@@ -275,16 +275,8 @@ async function runOnlineSessionReverify(options: {
         return;
       }
       if (boot.authStatus === "forbidden") {
-        const handled = await reportNonRevocationAuthEvent({
-          kind: "resource_forbidden",
-          status: 403,
-          code: authErr.code,
-          message: authErr.message,
-          resourceType: "workspace",
-          identity: capturedIdentity,
-          generation: capturedGeneration,
-        });
-        if (!mountedRef.current || !handled) return;
+        // session/boot itself is an unauthenticated entry denial: reconcile local caches without
+        // emitting resource_forbidden -> invalidate(whoami) -> invalidate(sessionBoot) self-loop.
         setActiveWorkspaceId(null);
       } else if (!isCapturedSessionCurrent(capturedGeneration, capturedIdentity)) {
         return;
@@ -335,16 +327,11 @@ async function runOnlineSessionReverify(options: {
         if (!mountedRef.current || !handled) return;
         sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(err) });
       } else if (isInkadeApiError(err) && err.status === 403) {
-        const handled = await reportNonRevocationAuthEvent({
-          kind: "resource_forbidden",
-          status: 403,
-          code: err.code,
-          message: err.message,
-          resourceType: "workspace",
-          identity: capturedIdentity,
-          generation: capturedGeneration,
-        });
-        if (!mountedRef.current || !handled) return;
+        // Stop on entry-point 403 instead of looping invalidate(whoami) -> refetch(sessionBoot).
+        seededOfflineRef.current = false;
+        reconcileForbiddenAccessLocalState(snapshotOrigin, queryClient);
+        setOfflineSnapshot(null);
+        return;
       } else if (!isCapturedSessionCurrent(capturedGeneration, capturedIdentity)) {
         return;
       }
@@ -455,6 +442,17 @@ function useSyncAuthSnapshotEffect(options: {
       }
 
       if (whoamiError instanceof InkadeApiError && whoamiError.status === 403) {
+        if (bootstrapIsError && isInkadeApiError(bootstrapError) && bootstrapError.status === 403) {
+          // Entry-point /api/v1/session/boot 403 has no established session: reconcile local auth
+          // state directly so we never emit resource_forbidden -> invalidate(whoami) loop.
+          seededOfflineRef.current = false;
+          setOfflineSnapshot(null);
+          reconcileForbiddenAccessLocalState(snapshotOrigin, queryClient);
+          setActiveWorkspaceId(null);
+          return () => {
+            effectActive = false;
+          };
+        }
         void (async () => {
           const handled = await reportNonRevocationAuthEvent({
             kind: "resource_forbidden",

@@ -1356,6 +1356,12 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       expect(harness.window.localStorage.getItem(`inkade:doc-emergency-draft:v1:${scope}:doc_local_1`)).not.toBeNull();
 
       authMode = "403";
+      let forbiddenBootCalls = 0;
+      const prevSessionBoot = client.bootstrap.sessionBoot.bind(client.bootstrap);
+      client.bootstrap.sessionBoot = () => {
+        forbiddenBootCalls += 1;
+        return prevSessionBoot();
+      };
       writeCachedSessionSnapshot(
         { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: true, workspace: null },
         aliceWhoami as never,
@@ -1370,6 +1376,14 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       await waitForCondition(() => readCachedSessionSnapshot(scope) === null, {
         label: "403 reconciles auth without physical wipe",
       });
+      // C-P1-13: observe 550ms+ to ensure no self-exciting sessionBoot -> whoami -> sessionBoot 403 loop.
+      await new Promise((resolve) => setTimeout(resolve, 550));
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="auth-forbidden-card"]') !== null,
+        { label: "readable forbidden card rendered without blank skeleton" },
+      );
+      expect(forbiddenBootCalls).toBeLessThanOrEqual(2);
+      client.bootstrap.sessionBoot = prevSessionBoot;
       await h403.unmount();
       expect(deletedDbs).toEqual([]);
       expect(harness.window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).not.toBeNull();

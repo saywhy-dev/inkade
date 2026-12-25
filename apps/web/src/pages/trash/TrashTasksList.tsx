@@ -8,7 +8,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Spinner,
+  Skeleton,
 } from "@inkade/ui";
 import { RotateCcwIcon, TrashIcon, WifiOffIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -60,8 +60,23 @@ export function TrashTasksList({
 
   if (isPending) {
     return (
-      <div className="flex items-center justify-center py-12" data-testid="trash-tasks-loading">
-        <Spinner className="size-5 text-muted-foreground" />
+      <div
+        aria-busy="true"
+        className="divide-y divide-border/60 rounded-xl border border-border/60 bg-card"
+        data-testid="trash-tasks-loading"
+      >
+        {[0, 1, 2].map((idx) => (
+          <div className="flex items-center justify-between gap-3 px-4 py-3" key={idx}>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-48 max-w-full" />
+              <Skeleton className="h-3 w-32 max-w-full" />
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Skeleton className="h-7 w-16 rounded-md" />
+              <Skeleton className="h-7 w-16 rounded-md" />
+            </div>
+          </div>
+        ))}
       </div>
     );
   }
@@ -95,7 +110,7 @@ export function TrashTasksList({
   return (
     <div className="flex flex-col gap-2" data-testid="trash-tasks-list">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
+        <span className="tabular-nums">
           {t("trash.tasksLoadedCounter", {
             loaded: trashedTasks.length,
             total: totalTrashedCount,
@@ -182,7 +197,10 @@ export function TrashTasksList({
         onConfirm={() => {
           if (!confirmTarget) return;
           const targetId = confirmTarget.id;
-          void onHardDelete(targetId).finally(() => setConfirmTarget(null));
+          void onHardDelete(targetId).then(
+            () => setConfirmTarget(null),
+            () => undefined,
+          );
         }}
         onOpenChange={(open) => {
           if (!open && deletingId === null) setConfirmTarget(null);

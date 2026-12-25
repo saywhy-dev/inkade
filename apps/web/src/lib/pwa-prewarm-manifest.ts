@@ -1,5 +1,5 @@
 const CORE_PREWARM_CHUNK_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
+  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|QuickCaptureDrawer|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
   /(?:^|\/)assets\/(?:vendor-(?:mermaid|katex|calendar|temporal|pdf|graph|tokenizer|shiki-)|(?:Settings[^/]*|OfflineSyncSettings|SyncAndMirrorSettings)-|icon-pack-|pdf\.worker|locale-en-us-)/;

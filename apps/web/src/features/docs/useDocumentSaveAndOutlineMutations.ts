@@ -1,7 +1,9 @@
 import { invalidateDocumentRevisionCaches, invalidateQueryKey, invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { EditableDocumentKind } from "@inkade/core";
 import {
+  CORE_ENTITY_TYPES,
   resolveDocumentDisplayTitle,
+  stripLeadingDuplicateTitle,
   type DocumentId,
   type DocumentRecord,
   type OutlineBatchOperation,
@@ -22,13 +24,15 @@ import {
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { resolveCurrentDraftOwnerKey } from "../../lib/draft-owner-key.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
+  clearWebArticleEmergencyDraft,
   clearWebArticleEmergencyDraftIfUnchanged,
+  clearWebOutlineEmergencyOps,
   readWebArticleEmergencyDraft,
 } from "../shell/web-draft-safety-store.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
@@ -38,6 +42,10 @@ import {
   type SaveAttemptSessionMeta,
 } from "./document-session-conflict.ts";
 import { saveDocumentContentWithConflictHeal } from "./document-mutation-helpers.ts";
+import {
+  SYNC_CONFLICT_RESOLVED_EVENT,
+  type SyncConflictResolvedEventDetail,
+} from "../sync/WorkspaceSyncOverlays.tsx";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
 import { useDocumentOutlineBatchMutations } from "./useDocumentOutlineBatchMutations.ts";
 import { useDocumentTitleMutations } from "./useDocumentTitleMutations.ts";
@@ -413,6 +421,92 @@ export function useDocumentSaveAndOutlineMutations(options: UseDocumentSaveAndOu
   const { updateTitleMutation, commitTitle } = useDocumentTitleMutations(options);
   const trashMutation = useDocumentTrashMutation(options);
 
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
+  const latestOptionsRef = useRef(options);
+  useLayoutEffect(() => {
+    latestOptionsRef.current = options;
+  });
+
+  useEffect(() => {
+    const activeDocId = options.documentId;
+    if (!activeDocId || typeof window === "undefined") return;
+    let cancelled = false;
+    const handleResolved = (evt: Event): void => {
+      const detail = (evt as CustomEvent<SyncConflictResolvedEventDetail>).detail;
+      if (!detail) return;
+      if (detail.entityId !== activeDocId && detail.documentId !== activeDocId) return;
+      const current = latestOptionsRef.current;
+      const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+      const ownerKey = resolveCurrentDraftOwnerKey(workspaceScope);
+      clearWebArticleEmergencyDraft(workspaceScope, activeDocId);
+      clearWebOutlineEmergencyOps(workspaceScope, activeDocId);
+      clearConflictedEmergencyDraftMarker(workspaceScope, activeDocId, ownerKey);
+
+      const isFullDocumentConflict = detail.entityType === CORE_ENTITY_TYPES.byKey.Document;
+      const cachedDoc =
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(activeDocId)) ??
+        (current.doc && current.doc.id === activeDocId ? current.doc : null);
+      const resolvedAt = new Date().toISOString();
+
+      // Apply full-document resolution synchronously so an immediate F5 / pagehide never
+      // sees stale dirty refs, and never overwrite an Outline document's body with a node text.
+      if (isFullDocumentConflict && detail.resolvedMarkdown !== undefined) {
+        const nextBody = cachedDoc
+          ? stripLeadingDuplicateTitle(detail.resolvedMarkdown, cachedDoc.title)
+          : detail.resolvedMarkdown;
+        current.latestDraftRef.current = nextBody;
+        if (cachedDoc) {
+          const updatedDoc: DocumentRecord = {
+            ...cachedDoc,
+            contentMarkdown: detail.resolvedMarkdown,
+            updatedAt: resolvedAt,
+          };
+          queryClient.setQueryData(inkadeQueryKeys.document(activeDocId), updatedDoc);
+          current.onSaveSuccess?.(updatedDoc);
+        }
+      }
+      current.setConflict(null);
+      current.setIsDirty(false);
+      current.setAutosaveStatus("saved");
+
+      if (isFullDocumentConflict && syncCtx?.replicaStore) {
+        void syncCtx.replicaStore
+          .getEntity<DocumentRecord>("document", activeDocId)
+          .then((entry) => {
+            if (cancelled) return;
+            const replicaDoc = entry?.data;
+            if (!replicaDoc) return;
+            const latest = latestOptionsRef.current;
+            const nextDoc: DocumentRecord =
+              detail.resolvedMarkdown !== undefined
+                ? {
+                    ...replicaDoc,
+                    contentMarkdown: detail.resolvedMarkdown,
+                    updatedAt: replicaDoc.updatedAt > resolvedAt ? replicaDoc.updatedAt : resolvedAt,
+                  }
+                : replicaDoc;
+            const nextBody = stripLeadingDuplicateTitle(nextDoc.contentMarkdown, nextDoc.title);
+            latest.latestDraftRef.current = nextBody;
+            queryClient.setQueryData(inkadeQueryKeys.document(activeDocId), nextDoc);
+            latest.onSaveSuccess?.(nextDoc);
+            latest.setConflict(null);
+            latest.setIsDirty(false);
+            latest.setAutosaveStatus("saved");
+          })
+          .catch((err: unknown) => {
+            console.warn("[doc-mutations] replica refresh after conflict resolution failed", err);
+          });
+      }
+    };
+    window.addEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    };
+  }, [client, options.documentId, queryClient, syncCtx?.replicaStore]);
+
   return {
     handlePrimaryOutlineBatch,
     saveMutation,
@@ -420,4 +514,102 @@ export function useDocumentSaveAndOutlineMutations(options: UseDocumentSaveAndOu
     commitTitle,
     trashMutation,
   };
+}
+
+export interface UseConflictResolvedUnloadGuardOptions {
+  readonly documentId: DocumentId | undefined;
+  readonly draftMarkdown: string;
+  readonly isDirty: boolean;
+  readonly workspaceScope: string;
+  readonly currentDocRef: React.RefObject<DocumentRecord | null>;
+  readonly latestDraftRef: React.MutableRefObject<string>;
+  readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastScheduledDraftSignatureRef: React.MutableRefObject<string | null>;
+  readonly lastUnloadFlushSignatureRef: React.MutableRefObject<string | null>;
+  readonly recoveredCommittedMarkdownRef: React.MutableRefObject<string | null>;
+  readonly cancelDebouncedAutosave: () => void;
+  readonly clearLargeThrottleTimer: () => void;
+  readonly clearDraftSafetyKeys: (docId: DocumentId) => void;
+  readonly setDraftMarkdown: React.Dispatch<React.SetStateAction<string>>;
+  readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<DocumentAutosaveStatus>>;
+}
+
+/**
+ * Synchronously cancels autosave and suppresses unload emergency-draft resurrection when a sync
+ * conflict resolves (e.g. pressing F5 10ms after Manual Merge / Accept Server / Keep Local).
+ */
+export function useConflictResolvedUnloadGuard(
+  opts: UseConflictResolvedUnloadGuardOptions,
+): React.MutableRefObject<boolean> {
+  const {
+    documentId, draftMarkdown, isDirty, workspaceScope, currentDocRef, latestDraftRef,
+    lastCleanServerBodyRef, lastScheduledDraftSignatureRef, lastUnloadFlushSignatureRef,
+    recoveredCommittedMarkdownRef, cancelDebouncedAutosave, clearLargeThrottleTimer,
+    clearDraftSafetyKeys, setDraftMarkdown, setConflict, setIsDirty, setAutosaveStatus,
+  } = opts;
+  const suppressRef = useRef(false);
+  const suppressedDraftRef = useRef<string | null>(null);
+  const prevDocIdRef = useRef(documentId);
+
+  useEffect(() => {
+    if (prevDocIdRef.current !== documentId) {
+      prevDocIdRef.current = documentId;
+      suppressRef.current = false;
+      suppressedDraftRef.current = null;
+    }
+  }, [documentId]);
+
+  useEffect(() => {
+    if (!documentId || typeof window === "undefined") return;
+    const handleResolved = (evt: Event): void => {
+      const detail = (evt as CustomEvent<SyncConflictResolvedEventDetail>).detail;
+      if (!detail || (detail.entityId !== documentId && detail.documentId !== documentId)) return;
+      cancelDebouncedAutosave();
+      clearLargeThrottleTimer();
+      lastScheduledDraftSignatureRef.current = null;
+      lastUnloadFlushSignatureRef.current = null;
+      recoveredCommittedMarkdownRef.current = null;
+      suppressRef.current = true;
+      suppressedDraftRef.current = draftMarkdown;
+      clearDraftSafetyKeys(documentId);
+      if (detail.entityType === CORE_ENTITY_TYPES.byKey.Document && detail.resolvedMarkdown !== undefined) {
+        const currentDoc = currentDocRef.current;
+        const nextBody = currentDoc
+          ? stripLeadingDuplicateTitle(detail.resolvedMarkdown, currentDoc.title)
+          : detail.resolvedMarkdown;
+        lastCleanServerBodyRef.current = nextBody;
+        latestDraftRef.current = nextBody;
+        suppressedDraftRef.current = nextBody;
+        setDraftMarkdown(nextBody);
+        setConflict(null);
+        setIsDirty(false);
+        setAutosaveStatus("saved");
+      }
+    };
+    window.addEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    return () => {
+      window.removeEventListener(SYNC_CONFLICT_RESOLVED_EVENT, handleResolved);
+    };
+  }, [
+    cancelDebouncedAutosave, clearDraftSafetyKeys, clearLargeThrottleTimer, currentDocRef,
+    documentId, draftMarkdown, lastCleanServerBodyRef, lastScheduledDraftSignatureRef,
+    lastUnloadFlushSignatureRef, latestDraftRef, recoveredCommittedMarkdownRef,
+    setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope,
+  ]);
+
+  useEffect(() => {
+    if (
+      suppressRef.current &&
+      isDirty &&
+      suppressedDraftRef.current !== null &&
+      draftMarkdown !== suppressedDraftRef.current
+    ) {
+      suppressRef.current = false;
+      suppressedDraftRef.current = null;
+    }
+  }, [draftMarkdown, isDirty]);
+
+  return suppressRef;
 }

@@ -961,4 +961,77 @@ describe("QuickCapturePage desktop chromeless polish (M2g, D4)", () => {
     }
     expect(seenOrigins).toHaveLength(0);
   });
+
+  it("C-P1-20 & C-P2-15: chromeless header stays outside scroll body, formats shortcut, and avoids composer autofocus while settings are open", async () => {
+    window.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem("inkade:auth-token");
+    globalThis.fetch = (() => Promise.resolve(jsonResponse({ ok: false }, 401))) as unknown as typeof fetch;
+
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await flushUi(8);
+
+    const scrollBody = harness!.container.querySelector<HTMLElement>('[data-testid="quick-capture-scroll-body"]');
+    const header = harness!.container.querySelector<HTMLElement>("header");
+    expect(scrollBody).not.toBeNull();
+    expect(header).not.toBeNull();
+    expect(scrollBody!.contains(header)).toBe(false);
+    expect(header!.textContent ?? "").not.toContain("CommandOrControl+");
+
+    const pm = await waitForProseMirror(harness!.container);
+    expect(document.activeElement).not.toBe(pm);
+  });
+
+  it("C-P1-24: pure Web probes same-origin session with cookies, hides token settings, and hydrates spaces", async () => {
+    window.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem("inkade:auth-token");
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, window.location.origin);
+
+    let whoamiCredentials: RequestCredentials | undefined;
+    let whoamiCalls = 0;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        whoamiCalls += 1;
+        whoamiCredentials = init?.credentials;
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_web_cookie",
+            tokenName: "Web Session",
+            workspaceId: "ws_default",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+            visibleSpaces: [makeTestSpace({ id: asSpaceId("spc_web"), name: "Web Space", slug: "web" })],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }) as unknown as typeof fetch;
+
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => whoamiCredentials === "include" && harness!.container.querySelector('input[type="password"]') === null,
+      2000,
+    );
+    await flushUi(6);
+    expect(whoamiCredentials).toBe("include");
+    expect(whoamiCalls).toBe(1);
+    expect(harness!.container.querySelector('input[type="password"]')).toBeNull();
+  });
 });

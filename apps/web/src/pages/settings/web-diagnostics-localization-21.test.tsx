@@ -501,6 +501,117 @@ describe("#21 & R10 web bilingual diagnostics localization", () => {
     expect(retryDeadLetterBtn?.disabled).toBe(true);
     expect(retryDeadLetterBtn?.getAttribute("data-allow-blind-retry")).toBe("false");
 
+    await mounted.unmount();
+    const trashConflictDeadLetters: DeadLetterRecord[] = [
+      {
+        mutationId: "mut_trash_conflict_1",
+        clientId: "cli_trash",
+        clientSeq: 2,
+        partitionKey: "doc:doc_trash_1",
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: asDocumentId("doc_trash_1"),
+          baseVersion: 1,
+          baseContentSha256: "a".repeat(64),
+          contentMarkdown: "local draft",
+          contentSha256: "b".repeat(64),
+          referencedAttachmentIds: [],
+        },
+        errorCode: "CONFLICT",
+        errorMessage: "Document is in trash and must be restored before updating",
+        failedAt: WEB_TEST_ISO,
+        retryable: false,
+      },
+    ];
+    const retriedIds: string[] = [];
+    mounted = await renderWithApp(
+      <SyncDeadLettersCard
+        deadLetters={trashConflictDeadLetters}
+        syncProps={{
+          state: makeSyncState({ deadLetterCount: 1 }),
+          deadLetters: trashConflictDeadLetters,
+          diagnostics: [],
+          onRetryDeadLetter: (id) => {
+            retriedIds.push(id);
+          },
+        }}
+      />,
+      { container: harness.container },
+    );
+    await flushUi(3);
+    const trashRetryBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="dead-letter-retry-btn-mut_trash_conflict_1"]',
+    );
+    expect(trashRetryBtn).not.toBeNull();
+    expect(trashRetryBtn?.disabled).toBe(false);
+    expect(trashRetryBtn?.getAttribute("data-allow-blind-retry")).toBe("true");
+    await act(async () => {
+      trashRetryBtn?.click();
+      await Promise.resolve();
+    });
+    expect(retriedIds).toEqual(["mut_trash_conflict_1"]);
+    await mounted.unmount();
+
+    mounted = await renderWithApp(
+      <div>
+        <SyncStatusPill
+          onSyncNow={() => undefined}
+          state={makeSyncState({ lastError: "504 Gateway Timeout" })}
+        />
+        <div data-section="sync-card-normal">
+          <SyncEngineStatusCard
+            bucketMeterCapacity={1024}
+            engineState={makeSyncState({ lastError: "504 Gateway Timeout" })}
+            highlightedSettingId={null}
+            onRequestPersist={() => undefined}
+            onRequestRebuild={() => undefined}
+            onVerify={() => undefined}
+            persistPending={false}
+            rebuildDisabled={false}
+            showVerifyDone={false}
+            snapshot={{ supported: true, usage: 100, quota: 1024, persisted: true, storageEngine: "sqlite-opfs", sqliteVfsKind: "opfs", sqliteJournalMode: "wal", replicaEntityCount: 1, outboxMutationCount: 0 }}
+            snapshotPending={false}
+            syncBucketSegments={[]}
+            syncProps={{ state: makeSyncState({ lastError: "504 Gateway Timeout" }), deadLetters: [], diagnostics: [], onSyncNow: () => undefined }}
+            usagePercent={10}
+            verifyPending={false}
+          />
+        </div>
+        <div data-section="sync-card-degraded">
+          <SyncEngineStatusCard
+            bucketMeterCapacity={1024}
+            engineState={makeSyncState({ lastError: "504 Gateway Timeout" })}
+            highlightedSettingId={null}
+            onRequestPersist={() => undefined}
+            onRequestRebuild={() => undefined}
+            onVerify={() => undefined}
+            persistPending={false}
+            rebuildDisabled={false}
+            showVerifyDone={false}
+            snapshot={{ supported: true, usage: 100, quota: 1024, persisted: true, storageEngine: "sqlite-opfs", sqliteVfsKind: "opfs", sqliteJournalMode: "wal", replicaEntityCount: 1, outboxMutationCount: 0 }}
+            snapshotPending={false}
+            syncBucketSegments={[]}
+            syncProps={{ state: makeSyncState({ lastError: "504 Gateway Timeout" }), deadLetters: [], diagnostics: [], degraded: { degraded: true, kind: "opfs_locked", errorName: "TimeoutError", errorMessage: "504 Gateway Timeout", directOnlineFallback: true }, onRetryStart: () => undefined }}
+            usagePercent={10}
+            verifyPending={false}
+          />
+        </div>
+        <ViewErrorBoundary resetKey="r10">
+          <ThrowingView message={RAW_COMBINED_DIAGNOSTIC} />
+        </ViewErrorBoundary>
+        <ViewLoadErrorCard
+          description={String(t("common.errorDesc"))}
+          detail={RAW_COMBINED_DIAGNOSTIC}
+          testId="r10-load-error-card"
+          title={String(t("common.errorTitle"))}
+        />
+        <FormMessageProbe errorMessage={RAW_COMBINED_DIAGNOSTIC} />
+      </div>,
+      { container: harness.container },
+    );
+    await flushUi(4);
+
     const pillBtn = harness.container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
     await act(async () => {
       pillBtn?.click();

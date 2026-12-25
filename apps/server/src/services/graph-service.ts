@@ -659,20 +659,33 @@ export class GraphService {
     const linkPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_link");
     if (!linkPushdown.isEmpty) {
       const rawEdges = await this.deps.kernel.object.listWorkspaceEdges(principal.workspaceId, linkPushdown.filter);
+      const explicitEdgeById = new Map<string, WorkspaceGraphEdge>();
       for (const e of rawEdges) {
         const srcKey = entityNodeKey(e.srcType, e.srcId);
         const dstKey = entityNodeKey(e.dstType, e.dstId);
         if (!rawNodes.has(srcKey) || !rawNodes.has(dstKey) || srcKey === dstKey) continue;
         explicitPairs.add(makeUndirectedPairKey(srcKey, dstKey));
+        const edgeId = `${srcKey}->${dstKey}:${e.relationKind}`;
         const anchorText = e.anchor?.anchorText ?? e.anchor?.quote ?? null;
         const evidenceQuote = e.anchor?.quote ?? null;
-        edges.push({
-          id: `${srcKey}->${dstKey}:${e.relationKind}`, sourceType: e.srcType, source: e.srcId,
+        const existing = explicitEdgeById.get(edgeId);
+        if (existing) {
+          explicitEdgeById.set(edgeId, {
+            ...existing,
+            weight: existing.weight + 1,
+            ...(existing.anchorText === undefined && anchorText !== null ? { anchorText } : {}),
+            ...(existing.evidenceQuote === undefined && evidenceQuote !== null ? { evidenceQuote } : {}),
+          });
+          continue;
+        }
+        explicitEdgeById.set(edgeId, {
+          id: edgeId, sourceType: e.srcType, source: e.srcId,
           targetType: e.dstType, target: e.dstId, relationKind: e.relationKind, kind: WORKSPACE_GRAPH_EDGE_KINDS.byKey.Explicit, weight: 1,
           ...(anchorText !== null ? { anchorText } : {}),
           ...(evidenceQuote !== null ? { evidenceQuote } : {}),
         });
       }
+      edges.push(...explicitEdgeById.values());
     }
     const mirrorPairs = await this.deps.kernel.proseTree.listWorkspaceMirrorNodePairs(principal.workspaceId);
     const seenMirrorPairs = new Set<string>();

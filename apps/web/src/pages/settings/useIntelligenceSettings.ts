@@ -40,7 +40,6 @@ import {
 import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
 function useIntelligenceMutations(
-  aiForm: ReturnType<typeof useForm<AiFormValues>>,
   setLastResult: (r: ReindexSearchResult | null) => void,
   setLastEmbTest: (r: TestEmbeddingResult | null) => void,
   setPollIndexActive: (active: boolean) => void,
@@ -164,37 +163,6 @@ function deriveIntelligenceMetrics(params: {
   };
 }
 
-type AiForm = ReturnType<typeof useForm<AiFormValues>>;
-type AiSaveMutation = ReturnType<typeof useUpdateAiSettingsMutation>;
-
-/**
- * Instant AI gateway switch: optimistic paint, honest rollback on failure, and — critically —
- * never `reset(...)` the form so unsaved Base URL / model / API key drafts survive the toggle.
- */
-function createInstantAiToggle(
-  aiForm: AiForm,
-  mutate: AiSaveMutation["mutate"],
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): (enabled: boolean) => void {
-  return (enabled) => {
-    const previousEnabled = aiForm.getValues("enabled");
-    aiForm.setValue("enabled", enabled, { shouldDirty: false });
-    mutate(
-      { enabled },
-      {
-        onSuccess: (saved) => {
-          aiForm.resetField("enabled", { defaultValue: saved.enabled });
-          inkadeNotifier.success(t("settings.aiInstantToggleToast"));
-        },
-        onError: (err) => {
-          aiForm.setValue("enabled", previousEnabled, { shouldDirty: false });
-          inkadeNotifier.error(t("settings.aiToggleFailedToast"), err);
-        },
-      },
-    );
-  };
-}
-
 export function useIntelligenceSettings() {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -230,7 +198,6 @@ export function useIntelligenceSettings() {
   }, [aiForm, aiSettingsQuery.data]);
 
   const { updateAiMutation, testEmbMutation, reindexMutation } = useIntelligenceMutations(
-    aiForm,
     setLastResult,
     setLastEmbTest,
     setReindexRequested,
@@ -239,7 +206,11 @@ export function useIntelligenceSettings() {
     if (!aiForm.formState.isDirty) return true;
     if (!(await aiForm.trigger())) return false;
     try {
-      const saved = await updateAiMutation.mutateAsync(buildUpdateAiPayload(aiForm.getValues()));
+      const saved = await updateAiMutation.mutateAsync(
+        buildUpdateAiPayload(aiForm.getValues(), {
+          baseUrlDirty: Boolean(aiForm.formState.dirtyFields.baseUrl),
+        }),
+      );
       aiForm.reset(toAiFormValues(saved));
       inkadeNotifier.success(t("settings.aiSaveSuccessToast"));
       return true;
@@ -307,10 +278,16 @@ export function useIntelligenceSettings() {
         ...(embModelVal.trim() ? { embeddingModel: embModelVal.trim() } : {}),
         ...(embKeyDraftVal.trim() ? { embeddingApiKey: embKeyDraftVal.trim() } : {}),
       }),
-    onToggleAiEnabled: createInstantAiToggle(aiForm, updateAiMutation.mutate, t),
+    onToggleAiEnabled: (enabled: boolean) => {
+      aiForm.setValue("enabled", enabled, { shouldDirty: true });
+    },
     saveAiDraftForLeave,
     onAiSubmit: aiForm.handleSubmit((values) =>
-      updateAiMutation.mutate(buildUpdateAiPayload(values), {
+      updateAiMutation.mutate(
+        buildUpdateAiPayload(values, {
+          baseUrlDirty: Boolean(aiForm.formState.dirtyFields.baseUrl),
+        }),
+        {
         onSuccess: (saved) => {
           aiForm.reset(toAiFormValues(saved));
           inkadeNotifier.success(t("settings.aiSaveSuccessToast"));

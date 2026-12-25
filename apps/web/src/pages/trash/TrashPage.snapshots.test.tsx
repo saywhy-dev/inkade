@@ -10,7 +10,7 @@ import {
   type PaginatedTaskListResponse,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { readPendingDocumentLifecycleIds, SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
@@ -598,6 +598,100 @@ describe("TrashPage generation snapshots and scoped pending restores", () => {
     } finally {
       successSpy.mockRestore();
       errorSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("C-P1-14/47/48: online SyncEngineProvider with empty task replica fetches remote soft-deleted tasks and handles hard-delete 403 without unhandledrejection", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const trashedTask = makeTestTask({
+      id: asTaskId("tsk_online_trash_1"),
+      title: "Online Soft Deleted Task",
+      trashedAt: "2026-12-05T00:00:00.000Z",
+    });
+    const client = createTestInkadeClient(() => Promise.resolve(new Response("{}", { status: 200 })));
+    client.documents.listPage = () =>
+      Promise.resolve({ documents: [], total: 0, hasMore: false, nextCursor: null });
+    client.tasks.listPage = () =>
+      Promise.resolve({ tasks: [trashedTask], total: 1, hasMore: false, nextCursor: null });
+    client.tasks.delete = () =>
+      Promise.reject(new InkadeApiError(403, "HARD_DELETE_BLOCKED", "Hard delete forbidden"));
+
+    const outboxStore = new MemoryOutboxStore("ns_trash_tasks_online");
+    const replicaStore = new MemoryReplicaStore("ns_trash_tasks_online");
+    await replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "epoch_1",
+      lastSeq: 1,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "idle",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: null,
+      protocolVersion: 4,
+      workspaceSchemaVersion: 1,
+      entityTypeManifestHash: null,
+      lastError: null,
+      schemaDigest: null,
+      pendingRebootstrapReason: null,
+    } as never);
+    const engine = new SyncEngine({
+      namespace: "ns_trash_tasks_online",
+      replicaStore,
+      outboxStore,
+      initialOnline: true,
+      transport: createSdkSyncTransport(client),
+    });
+
+    const rejections: unknown[] = [];
+    const onUnhandled = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <TrashPage />
+      </SyncEngineProvider>,
+      { container: harness.container, client, queryClient },
+    );
+    try {
+      const tasksTab = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="trash-tab-tasks"]'),
+        { label: "tasks tab online" },
+      );
+      act(() => tasksTab.click());
+      const row = await waitForCondition(
+        () => harness!.container.querySelector(`[data-testid="trash-task-row-${trashedTask.id}"]`),
+        { label: "online soft-deleted task fetched via forceRemote" },
+      );
+      expect(row.textContent).toContain("Online Soft Deleted Task");
+
+      const hardDeleteBtn = row.querySelector<HTMLButtonElement>(
+        `[data-testid="trash-task-hard-delete-${trashedTask.id}"]`,
+      );
+      act(() => hardDeleteBtn?.click());
+      const dialog = await waitForCondition(
+        () => harness!.document.querySelector('[data-testid="trash-task-hard-delete-confirm"]'),
+        { label: "single task hard delete confirm dialog" },
+      );
+      const confirmBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes(t("trash.taskHardDelete")),
+      );
+      await act(async () => {
+        confirmBtn?.click();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(rejections).toHaveLength(0);
+      expect(
+        harness.document.querySelector('[data-testid="trash-task-hard-delete-confirm"]'),
+      ).not.toBeNull();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await engine.stop();
       await queryClient.cancelQueries();
       await handle.unmount();
     }

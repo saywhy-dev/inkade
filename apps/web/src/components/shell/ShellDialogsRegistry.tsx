@@ -21,12 +21,12 @@ import {
 } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type React from "react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Component, Suspense, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { buildWorkspaceContextPackExportRequest } from "../../features/context-pack/context-pack-export-requests.ts";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { SessionExitGuardHost } from "../../features/sync/SessionExitGuardHost.tsx";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { SidePeekDrawer } from "../../features/shell/SidePeekDrawer.tsx";
@@ -37,30 +37,92 @@ import {
   readDesktopDataDirPreference,
   readDesktopModePreference,
 } from "../../lib/desktop-runtime.ts";
-import { lazyNamed } from "../../router/lazy-named.ts";
+import { createLazyNamedLoader } from "../../router/lazy-named.ts";
 
-const LazySettingsModal = lazyNamed(() => import("../SettingsModal.tsx"), "SettingsModal");
-const LazyGlobalCommandPalette = lazyNamed(() => import("../GlobalCommandPalette.tsx"), "GlobalCommandPalette");
-const LazyQuickCaptureDrawer = lazyNamed(() => import("../QuickCaptureDrawer.tsx"), "QuickCaptureDrawer");
-const LazyCreateSpaceDialog = lazyNamed(() => import("../CreateSpaceDialog.tsx"), "CreateSpaceDialog");
-const LazySpaceEntitySchemaDialog = lazyNamed(
+const settingsModalLoader = createLazyNamedLoader(() => import("../SettingsModal.tsx"), "SettingsModal");
+const globalCommandPaletteLoader = createLazyNamedLoader(() => import("../GlobalCommandPalette.tsx"), "GlobalCommandPalette");
+const quickCaptureDrawerLoader = createLazyNamedLoader(() => import("../QuickCaptureDrawer.tsx"), "QuickCaptureDrawer");
+const createSpaceDialogLoader = createLazyNamedLoader(() => import("../CreateSpaceDialog.tsx"), "CreateSpaceDialog");
+const spaceEntitySchemaDialogLoader = createLazyNamedLoader(
   () => import("../../features/spaces/SpaceEntitySchemaDialog.tsx"),
   "SpaceEntitySchemaDialog",
 );
-const LazySavedViewCreateDialog = lazyNamed(() => import("../SavedViewCreateDialog.tsx"), "SavedViewCreateDialog");
-const LazyDigitalGardenDialog = lazyNamed(() => import("../DigitalGardenDialog.tsx"), "DigitalGardenDialog");
-const LazyGlobalShortcutsDrawer = lazyNamed(() => import("../GlobalShortcutsDrawer.tsx"), "GlobalShortcutsDrawer");
-const LazyOnboardingGuideCard = lazyNamed(() => import("../OnboardingGuideCard.tsx"), "OnboardingGuideCard");
-const LazyDesktopModeOnboarding = lazyNamed(() => import("../../features/desktop/DesktopModeOnboarding.tsx"), "DesktopModeOnboarding");
-const LazyDispatchAdeDialog = lazyNamed(() => import("../../features/shell/DispatchAdeDialog.tsx"), "DispatchAdeDialog");
-const LazyBriefingsDialog = lazyNamed(() => import("../../features/inbox/BriefingsDialog.tsx"), "BriefingsDialog");
-const LazyContextPackExportDialog = lazyNamed(() => import("../../features/context-pack/ContextPackExportDialog.tsx"), "ContextPackExportDialog");
+const savedViewCreateDialogLoader = createLazyNamedLoader(() => import("../SavedViewCreateDialog.tsx"), "SavedViewCreateDialog");
+const digitalGardenDialogLoader = createLazyNamedLoader(() => import("../DigitalGardenDialog.tsx"), "DigitalGardenDialog");
+const globalShortcutsDrawerLoader = createLazyNamedLoader(() => import("../GlobalShortcutsDrawer.tsx"), "GlobalShortcutsDrawer");
+const onboardingGuideCardLoader = createLazyNamedLoader(() => import("../OnboardingGuideCard.tsx"), "OnboardingGuideCard");
+const desktopModeOnboardingLoader = createLazyNamedLoader(() => import("../../features/desktop/DesktopModeOnboarding.tsx"), "DesktopModeOnboarding");
+const dispatchAdeDialogLoader = createLazyNamedLoader(() => import("../../features/shell/DispatchAdeDialog.tsx"), "DispatchAdeDialog");
+const briefingsDialogLoader = createLazyNamedLoader(() => import("../../features/inbox/BriefingsDialog.tsx"), "BriefingsDialog");
+const contextPackExportDialogLoader = createLazyNamedLoader(() => import("../../features/context-pack/ContextPackExportDialog.tsx"), "ContextPackExportDialog");
 
-function LazyDialogGate({ open, children }: { readonly open: boolean; readonly children: React.ReactNode }): React.ReactElement | null {
+interface DialogLazyErrorBoundaryProps {
+  readonly open: boolean;
+  readonly errorTitle: string;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+  readonly onResetLazy?: (() => void) | undefined;
+  readonly children: React.ReactNode;
+}
+
+interface DialogLazyErrorBoundaryState {
+  readonly hasError: boolean;
+}
+
+class DialogLazyErrorBoundary extends Component<
+  DialogLazyErrorBoundaryProps,
+  DialogLazyErrorBoundaryState
+> {
+  override state: DialogLazyErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): DialogLazyErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  override componentDidUpdate(prevProps: DialogLazyErrorBoundaryProps): void {
+    if (!prevProps.open && this.props.open && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  override componentDidCatch(error: unknown): void {
+    // Reset the cached React.lazy instance so the next open retries the dynamic import,
+    // and close the dialog state so the user can reopen cleanly after reconnecting.
+    this.props.onResetLazy?.();
+    this.props.onOpenChange?.(false);
+    inkadeNotifier.error(this.props.errorTitle, error);
+  }
+
+  override render(): React.ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
+export function LazyDialogGate({
+  open,
+  onOpenChange,
+  onResetLazy,
+  children,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+  readonly onResetLazy?: (() => void) | undefined;
+  readonly children: React.ReactNode;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
   const [hasOpened, setHasOpened] = useState(open);
   useEffect(() => { if (open) setHasOpened(true); }, [open]);
   if (!hasOpened && !open) return null;
-  return <Suspense fallback={null}>{children}</Suspense>;
+  return (
+    <DialogLazyErrorBoundary
+      errorTitle={t("common.unknownError")}
+      onOpenChange={onOpenChange}
+      onResetLazy={onResetLazy}
+      open={open}
+    >
+      <Suspense fallback={null}>{children}</Suspense>
+    </DialogLazyErrorBoundary>
+  );
 }
 
 export interface ShellUnsavedBlockerState {
@@ -95,12 +157,22 @@ function OnboardingModalDialog({
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
 
+  const LazyOnboardingGuideCard = onboardingGuideCardLoader.get();
+  const LazyDesktopModeOnboarding = desktopModeOnboardingLoader.get();
+
   return (
     <Dialog onOpenChange={setOnboardingOpen} open={onboardingOpen}>
       <DialogPopup anchor={anchor} className="max-w-2xl p-0" paperSepia={paperSepia} showCloseButton={false}>
         <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
-        <LazyDialogGate open={onboardingOpen}>
+        <LazyDialogGate
+          onOpenChange={setOnboardingOpen}
+          onResetLazy={() => {
+            onboardingGuideCardLoader.reset();
+            desktopModeOnboardingLoader.reset();
+          }}
+          open={onboardingOpen}
+        >
           <LazyOnboardingGuideCard
             className="border-0 shadow-none" forceVisible onAfterDismiss={() => setOnboardingOpen(false)}
             onCaptureLink={() => { setOnboardingOpen(false); openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox }); }}
@@ -199,6 +271,7 @@ export function ShellDialogsRegistry({
   const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
   const contextPackExportDraft = useWorkspaceShellStore((s) => s.contextPackExportDraft);
   const openContextPackExport = useWorkspaceShellStore((s) => s.openContextPackExport);
+  const closeContextPackExport = useWorkspaceShellStore((s) => s.closeContextPackExport);
 
   const spacesQuery = useInkadeSpaces();
   const savedViewsQuery = useInkadeSavedViews();
@@ -219,19 +292,31 @@ export function ShellDialogsRegistry({
     );
   };
 
+  const LazyGlobalCommandPalette = globalCommandPaletteLoader.get();
+  const LazyQuickCaptureDrawer = quickCaptureDrawerLoader.get();
+  const LazyCreateSpaceDialog = createSpaceDialogLoader.get();
+  const LazySpaceEntitySchemaDialog = spaceEntitySchemaDialogLoader.get();
+  const LazySavedViewCreateDialog = savedViewCreateDialogLoader.get();
+  const LazyDigitalGardenDialog = digitalGardenDialogLoader.get();
+  const LazyGlobalShortcutsDrawer = globalShortcutsDrawerLoader.get();
+  const LazyDispatchAdeDialog = dispatchAdeDialogLoader.get();
+  const LazyBriefingsDialog = briefingsDialogLoader.get();
+  const LazyContextPackExportDialog = contextPackExportDialogLoader.get();
+  const LazySettingsModal = settingsModalLoader.get();
+
   const dialogsContent = (
     <>
       <SessionExitGuardHost />
-      <LazyDialogGate open={commandOpen}>
+      <LazyDialogGate onOpenChange={setCommandOpen} onResetLazy={globalCommandPaletteLoader.reset} open={commandOpen}>
         <LazyGlobalCommandPalette effectiveTheme={effectiveTheme} onNewDocument={() => navigation.openNewDocument?.()} onExportContextPack={handleExportContextPack} onOpenChange={setCommandOpen} onQuickCapture={() => openQuickCapture()} onToggleTheme={toggleLightDark} open={commandOpen} />
       </LazyDialogGate>
-      <LazyDialogGate open={quickCaptureOpen}>
+      <LazyDialogGate onOpenChange={setQuickCaptureOpen} onResetLazy={quickCaptureDrawerLoader.reset} open={quickCaptureOpen}>
         <LazyQuickCaptureDrawer onOpenChange={setQuickCaptureOpen} open={quickCaptureOpen} prefill={quickCapturePrefill} spaces={spaces} />
       </LazyDialogGate>
-      <LazyDialogGate open={spaceDialog.open}>
+      <LazyDialogGate onOpenChange={setSpaceDialogOpen} onResetLazy={createSpaceDialogLoader.reset} open={spaceDialog.open}>
         <LazyCreateSpaceDialog defaultParentId={spaceDialog.defaultParentId} editingSpace={spaceDialog.editingSpace} onOpenChange={setSpaceDialogOpen} open={spaceDialog.open} spaces={spaces} />
       </LazyDialogGate>
-      <LazyDialogGate open={spaceSchemaDialog.open && Boolean(activeSchemaSpace)}>
+      <LazyDialogGate onOpenChange={(next) => { if (!next) closeSpaceSchemaDialog(); }} onResetLazy={spaceEntitySchemaDialogLoader.reset} open={spaceSchemaDialog.open && Boolean(activeSchemaSpace)}>
         {activeSchemaSpace ? (
           <LazySpaceEntitySchemaDialog
             defaultEntityType={spaceSchemaDialog.defaultEntityType}
@@ -247,7 +332,7 @@ export function ShellDialogsRegistry({
           />
         ) : null}
       </LazyDialogGate>
-      <LazyDialogGate open={savedViewDialogOpen}>
+      <LazyDialogGate onOpenChange={setSavedViewDialogOpen} onResetLazy={savedViewCreateDialogLoader.reset} open={savedViewDialogOpen}>
         <LazySavedViewCreateDialog
           existingCount={savedViewsCount}
           initialDraft={savedViewDialogDraft}
@@ -256,23 +341,23 @@ export function ShellDialogsRegistry({
           spaces={spaces}
         />
       </LazyDialogGate>
-      <LazyDialogGate open={gardenDialog.open}>
+      <LazyDialogGate onOpenChange={setGardenDialogOpen} onResetLazy={digitalGardenDialogLoader.reset} open={gardenDialog.open}>
         <LazyDigitalGardenDialog onOpenChange={setGardenDialogOpen} open={gardenDialog.open} presetSource={gardenDialog.presetSource} />
       </LazyDialogGate>
-      <LazyDialogGate open={shortcutsOpen}>
+      <LazyDialogGate onOpenChange={setShortcutsOpen} onResetLazy={globalShortcutsDrawerLoader.reset} open={shortcutsOpen}>
         <LazyGlobalShortcutsDrawer onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
       </LazyDialogGate>
-      <LazyDialogGate open={dispatchDialogTarget !== null}>
+      <LazyDialogGate onOpenChange={(next) => { if (!next) openDispatchAdeDialog(null); }} onResetLazy={dispatchAdeDialogLoader.reset} open={dispatchDialogTarget !== null}>
         <LazyDispatchAdeDialog onClose={() => openDispatchAdeDialog(null)} target={dispatchDialogTarget} />
       </LazyDialogGate>
-      <LazyDialogGate open={briefingsDialogOpen}>
+      <LazyDialogGate onOpenChange={setBriefingsDialogOpen} onResetLazy={briefingsDialogLoader.reset} open={briefingsDialogOpen}>
         <LazyBriefingsDialog onOpenChange={setBriefingsDialogOpen} open={briefingsDialogOpen} />
       </LazyDialogGate>
-      <LazyDialogGate open={contextPackExportDraft !== null}>
+      <LazyDialogGate onOpenChange={(next) => { if (!next) closeContextPackExport(); }} onResetLazy={contextPackExportDialogLoader.reset} open={contextPackExportDraft !== null}>
         <LazyContextPackExportDialog open={contextPackExportDraft !== null} />
       </LazyDialogGate>
       <OnboardingModalDialog anchor={anchor} paperSepia={paperSepia} />
-      <LazyDialogGate open={settingsModalOpen}>
+      <LazyDialogGate onOpenChange={setSettingsModalOpen} onResetLazy={settingsModalLoader.reset} open={settingsModalOpen}>
         <LazySettingsModal initialSection={settingsModalSection} onOpenChange={setSettingsModalOpen} open={settingsModalOpen} />
       </LazyDialogGate>
       <SidePeekDrawer />

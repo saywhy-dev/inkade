@@ -350,4 +350,38 @@ describe("graph edge evidence and scope projection", () => {
     expect(afterRollback.nodes.some((node) => node.id === phantomId)).toBe(false);
     expect(afterRollback.nodes.some((node) => node.title === "Rolled Back Phantom")).toBe(false);
   });
+
+  test("merges duplicate explicit wikilink edges between the same pair into a single weighted edge (C-P1-33)", async () => {
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-graph-dup-wikilink-",
+    });
+    const owner = makeOwnerPrincipal();
+    const target = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Dup Target",
+      contentMarkdown: "# Dup Target",
+    });
+    const source = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Dup Source",
+      contentMarkdown: "First [[Dup Target]] mention.\n\nSecond [[Dup Target]] mention.",
+    });
+
+    const graph = await instance.services.graph.getWorkspaceGraph(owner, {
+      includeSemantic: false,
+      includeIsolated: true,
+    });
+    const matchingEdges = graph.edges.filter(
+      (edge) =>
+        edge.kind === "explicit" &&
+        edge.source === source.id &&
+        edge.target === target.id &&
+        edge.relationKind === "wikilink",
+    );
+    expect(matchingEdges).toHaveLength(1);
+    expect(matchingEdges[0]!.weight).toBeGreaterThanOrEqual(2);
+  });
 });
