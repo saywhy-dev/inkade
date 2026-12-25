@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { toString as mdastToString } from "mdast-util-to-string";
-import { parseAst } from "./ast.ts";
+import { parseAst, parseAstWithoutFrontmatter } from "./ast.ts";
 import { stripLeadingDuplicateExcerptTitle } from "./inline-tokenizer.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
 import {
@@ -14,6 +14,7 @@ import {
   splitOversizedMarkdownForParse,
 } from "./parse-once.ts";
 import { resolveBoundedMarkdownPlan } from "./split-ranges.ts";
+import { hasCandidateLinkRefDef, stripBlockquotePrefix } from "./split-scanners.ts";
 
 describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => {
   test("joins heading and following paragraph with middle dot in excerpt while keeping plainText space-joined", () => {
@@ -587,5 +588,202 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(got.plainText).toContain("[Missing][m]");
     expect(got.plainText).toContain("Paren");
     expect(got.plainText).not.toContain("[Paren][p]");
+  });
+
+  test("[P3c-L] hasCandidateLinkRefDef stays strictly O(N) on adversarial bracket inputs and matches CommonMark rules", () => {
+    const sample1 = "[a\n".repeat(15_000) + "x".repeat(100_000);
+    const sample2 = "[a\n".repeat(45_000);
+    const sample1WithColon = `${sample1}:`;
+    const sample2WithColon = `${sample2}tail:1`;
+
+    const t0 = performance.now();
+    const p1 = resolveBoundedMarkdownPlan(sample1);
+    const p2 = resolveBoundedMarkdownPlan(sample2);
+    const d1 = performance.now() - t0;
+
+    const t1 = performance.now();
+    expect(hasCandidateLinkRefDef(sample1WithColon)).toBe(false);
+    expect(hasCandidateLinkRefDef(sample2WithColon)).toBe(false);
+    const d2 = performance.now() - t1;
+
+    const t2 = performance.now();
+    parseDocumentOnce(sample1);
+    parseDocumentOnce(sample2);
+    const d3 = performance.now() - t2;
+
+    expect(p1).not.toBeNull();
+    expect(p2).not.toBeNull();
+    expect(d1).toBeLessThan(100);
+    expect(d2).toBeLessThan(100);
+    expect(d3).toBeLessThan(1_000);
+
+    expect(hasCandidateLinkRefDef("[foo\nbar]: https://example.com")).toBe(true);
+    expect(hasCandidateLinkRefDef("> [foo\n> bar]: https://example.com")).toBe(true);
+    expect(hasCandidateLinkRefDef(">\t[ref]: https://example.com")).toBe(true);
+    expect(hasCandidateLinkRefDef("[foo\n\nbar]: https://example.com")).toBe(false);
+    expect(hasCandidateLinkRefDef(`[${"a".repeat(1_000)}]: https://example.com`)).toBe(false);
+  });
+
+  test("[P3c-L] chunk 2+ starting with --- preserves body instead of swallowing it as YAML frontmatter", () => {
+    const pad = "word\n\n".repeat(10_922);
+    const doc = `${pad}---\nkey: value\n---\n\n${"more ".repeat(14_000)}`;
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const withoutFm = parseAstWithoutFrontmatter("---\nkey: value\n---\n\nbody");
+    expect(withoutFm.children.some((n) => n.type === "yaml")).toBe(false);
+    expect(parseAst("---\nkey: value\n---\n\nbody").children.some((n) => n.type === "yaml")).toBe(true);
+
+    const plan = resolveBoundedMarkdownPlan(doc);
+    expect(plan).not.toBeNull();
+    expect(plan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    const secondRange = plan?.ranges[1];
+    expect(secondRange?.start ?? 0).toBeGreaterThan(0);
+    expect(doc.slice(secondRange?.start ?? 0).startsWith("---\nkey: value\n---")).toBe(true);
+
+    const parsed = parseDocumentOnce(doc);
+    const fullTree = parseAst(doc);
+    const fullPlainSegs: string[] = [];
+    for (const child of fullTree.children) {
+      if (child.type === "heading" || child.type === "paragraph") {
+        const text = mdastToString(child).trim();
+        if (text) fullPlainSegs.push(text);
+      }
+    }
+    expect(parsed.plainText).toContain("key: value");
+    expect(parsed.plainText).toBe(fullPlainSegs.join(" ").replace(/\s+/g, " ").trim());
+  });
+
+  test("[P3c-L] GFM footnote definition interrupting a paragraph forces full-document parse fallback", () => {
+    const doc =
+      "[a]: https://example.com\n\n" +
+      "hello world\n".repeat(11_500) +
+      "paragraph line\n[^1]: footnote body\n\nref [^1] and [link][a].\n";
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+    expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
+    expect(parseDocumentOnce(doc).plainText).toContain("footnote body");
+  });
+
+  test("[P3c-L] blockquote tab expansion (T11/T24b) and multiline label prefix stripping (T3)", () => {
+    expect(stripBlockquotePrefix(">\t[ref]: url")).toEqual({
+      depth: 1,
+      content: "  [ref]: url",
+      offset: 2,
+      virtualLeadingSpaces: 2,
+    });
+    expect(stripBlockquotePrefix(" >\tfoo")).toEqual({
+      depth: 1,
+      content: " foo",
+      offset: 3,
+      virtualLeadingSpaces: 1,
+    });
+    expect(stripBlockquotePrefix("  >\tfoo")).toEqual({
+      depth: 1,
+      content: "foo",
+      offset: 4,
+      virtualLeadingSpaces: 0,
+    });
+    expect(stripBlockquotePrefix("   >\tfoo")).toEqual({
+      depth: 1,
+      content: "   foo",
+      offset: 5,
+      virtualLeadingSpaces: 3,
+    });
+    expect(stripBlockquotePrefix(">\t> [ref]: url")).toEqual({
+      depth: 2,
+      content: "[ref]: url",
+      offset: 4,
+      virtualLeadingSpaces: 0,
+    });
+
+    const filler = "Plain paragraph text across chunks without headings.\n\n".repeat(1_300);
+
+    // T11: >\t[ref]: https://example.com
+    const t11DefLine = ">\t[ref]: https://example.com";
+    const t11Doc = `Intro [click][ref].\n\n${filler}${t11DefLine}\n\n${filler}`;
+    const t11Plan = resolveBoundedMarkdownPlan(t11Doc);
+    expect(t11Plan).not.toBeNull();
+    expect(t11Plan?.linkRefs?.rawLabelById.has("REF")).toBe(true);
+    const t11Def = t11Plan?.linkRefs?.defs.find((d) => d.id === "REF");
+    expect(t11Def?.start).toBe(t11Doc.indexOf("[ref]:"));
+    const t11Parsed = parseDocumentOnce(t11Doc);
+    expect(t11Parsed.plainText).toContain("click");
+    expect(t11Parsed.plainText).not.toContain("[click][ref]");
+
+    // T3: > [foo\n> bar]: https://example.com
+    const t3Doc = `Intro [link][foo bar].\n\n${filler}> [foo\n> bar]: https://example.com\n\n${filler}`;
+    const t3Plan = resolveBoundedMarkdownPlan(t3Doc);
+    expect(t3Plan).not.toBeNull();
+    expect(t3Plan?.linkRefs?.rawLabelById.has("FOO BAR")).toBe(true);
+    expect(t3Plan?.linkRefs?.rawLabelById.has("FOO > BAR")).toBe(false);
+    expect(t3Plan?.linkRefs?.rawLabelById.get("FOO BAR")).not.toContain(">");
+    const t3Parsed = parseDocumentOnce(t3Doc);
+    expect(t3Parsed.plainText).toContain("link");
+    expect(t3Parsed.plainText).not.toContain("[link][foo bar]");
+
+    // T24b: >\t```\n>\thello\n>\t```
+    const beforeFence = "Paragraph line with [[RealLink]] #realt.\n\n".repeat(1_550);
+    const fenceBody = Array.from(
+      { length: 400 },
+      (_, i) => `>\thello ${i} [[phantom-${i}]] #phantom-${i}`,
+    ).join("\n");
+    const t24bDoc = `${beforeFence}>\t\`\`\`\n${fenceBody}\n>\t\`\`\`\n\n${beforeFence}`;
+    const t24bSplits = splitOversizedMarkdownForParse(t24bDoc);
+    expect(t24bSplits).not.toBeNull();
+    const fenceStart = t24bDoc.indexOf(">\t```");
+    const fenceEnd = t24bDoc.indexOf("\n>\t```\n", fenceStart) + 7;
+    for (const range of t24bSplits ?? []) {
+      expect(range.end <= fenceStart || range.end >= fenceEnd).toBe(true);
+    }
+    const t24bParsed = parseDocumentOnce(t24bDoc);
+    expect(t24bParsed.inlineTags).toEqual(["realt"]);
+    expect(t24bParsed.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
+  });
+
+  test("[P3c-L] 64 KiB boundary preserves Setext headings and avoids cutting GFM tables unnecessarily", () => {
+    const pad = "x\n".repeat(32_762);
+    const setextDoc = `${pad}SetextTitle\n====\n${"body\n".repeat(15_000)}`;
+    expect(setextDoc.length).toBeGreaterThan(128 * 1024);
+
+    const setextPlan = resolveBoundedMarkdownPlan(setextDoc);
+    expect(setextPlan).not.toBeNull();
+    expect(setextPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    const setextLineEnd = setextDoc.indexOf("====\n");
+    for (const range of setextPlan?.ranges ?? []) {
+      expect(range.end).not.toBe(setextLineEnd);
+    }
+    const parsedSetext = parseDocumentOnce(setextDoc);
+    expect(parsedSetext.sections.some((s) => s.text === "SetextTitle" && s.depth === 1)).toBe(true);
+
+    // GFM table crossing 64 KiB stays intact in one chunk when a prior break exists.
+    const tablePrefix = `${"Plain filler line before the table.\n\n".repeat(1_715)}`;
+    const tableHeader = "| Col A | Col B |\n";
+    const tableDelim = "| --- | --- |\n";
+    const tableRows = Array.from({ length: 120 }, (_, i) => `| row-${i} | val-${i} |\n`).join("");
+    const tableDoc = `${tablePrefix}${tableHeader}${tableDelim}${tableRows}\n\n${"Trailing line.\n\n".repeat(4_500)}`;
+    const tableStart = tableDoc.indexOf(tableHeader);
+    const tableEnd = tableStart + tableHeader.length + tableDelim.length + tableRows.length;
+    expect(tableStart).toBeLessThan(64 * 1024);
+    expect(tableEnd).toBeGreaterThan(64 * 1024);
+
+    const tablePlan = resolveBoundedMarkdownPlan(tableDoc);
+    expect(tablePlan).not.toBeNull();
+    for (const range of tablePlan?.ranges ?? []) {
+      expect(range.end <= tableStart || range.end >= tableEnd).toBe(true);
+    }
+
+    // Oversized GFM table (> 64 KiB) with no prior break still stays bounded and keeps header+delim together.
+    const hugeHeader = "| Key | Value |\n";
+    const hugeDelim = "| --- | --- |\n";
+    const hugeRows = Array.from({ length: 3_000 }, (_, i) => `| k_${String(i).padStart(4, "0")} | ${"v".repeat(40)} |\n`).join("");
+    const hugeTableDoc = `${hugeHeader}${hugeDelim}${hugeRows}`;
+    expect(hugeTableDoc.length).toBeGreaterThan(128 * 1024);
+    const hugePlan = resolveBoundedMarkdownPlan(hugeTableDoc);
+    expect(hugePlan).not.toBeNull();
+    expect(hugePlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    const headerEnd = hugeHeader.length + hugeDelim.length;
+    expect(hugePlan?.ranges[0]?.end ?? 0).toBeGreaterThan(headerEnd);
+    for (const range of hugePlan?.ranges ?? []) {
+      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    }
   });
 });

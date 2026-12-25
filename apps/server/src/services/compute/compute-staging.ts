@@ -11,8 +11,9 @@ import {
   realpathSync,
   rmSync,
   unlinkSync,
+  type Stats,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   computeUtf8ByteLength,
   isPlainProseWithoutMarkdownSyntax,
@@ -62,6 +63,7 @@ const SAFE_CHILD_ENV_ALLOWLIST = [
 const DEFAULT_STAGING_READ_CHUNK_BYTES = 64 * 1024;
 const EXIT_CODE_SIGKILL = 137;
 const ESRCH_CODES: ReadonlySet<string> = new Set(["ESRCH"]);
+const ENOENT_CODES: ReadonlySet<string> = new Set(["ENOENT"]);
 const O_NOFOLLOW_FLAG = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
 
 export class ComputeJobError extends Error {
@@ -177,6 +179,29 @@ function binaryNameForPlatform(platform: NodeJS.Platform): string {
   return platform === "win32" ? "inkade-compute.exe" : "inkade-compute";
 }
 
+function resolveTripleSiblingBinary(
+  execPath: string,
+  platform: NodeJS.Platform,
+): string | null {
+  const ext = platform === "win32" ? ".exe" : "";
+  const rawBase = basename(execPath);
+  const stripped =
+    ext.length > 0 && rawBase.endsWith(ext) ? rawBase.slice(0, -ext.length) : rawBase;
+  const sidecarPrefix = "inkade-sidecar-";
+  if (stripped.startsWith(sidecarPrefix) && stripped.length > sidecarPrefix.length) {
+    const triple = stripped.slice(sidecarPrefix.length);
+    return join(dirname(execPath), `inkade-compute-${triple}${ext}`);
+  }
+  const tripleMatch =
+    /-((?:aarch64|x86_64)-(?:apple-darwin|pc-windows-msvc|unknown-linux-gnu|unknown-linux-musl))$/.exec(
+      stripped,
+    );
+  if (tripleMatch?.[1] !== undefined) {
+    return join(dirname(execPath), `inkade-compute-${tripleMatch[1]}${ext}`);
+  }
+  return null;
+}
+
 function findScriptEntrypoint(
   kind: ComputeJobKind,
   scriptDir: string | undefined,
@@ -208,6 +233,8 @@ export function resolveComputeInvocation(
   const moduleUrl = options?.moduleUrl ?? import.meta.url;
   const platform = options?.platform ?? process.platform;
   const siblingBinary = join(dirname(execPath), binaryNameForPlatform(platform));
+  const isCompiled = moduleUrl.includes("/$bunfs/") || moduleUrl.includes("/~BUN/");
+  const tripleSibling = isCompiled ? resolveTripleSiblingBinary(execPath, platform) : null;
   const explicitBinary = options?.computeBinaryPath;
 
   if (mode === "binary") {
@@ -227,20 +254,36 @@ export function resolveComputeInvocation(
         command: [explicitBinary, kind, reqPath],
       };
     }
-    if (moduleUrl.includes("/$bunfs/") && existsSync(siblingBinary)) {
-      return {
-        mode: "binary",
-        entrypoint: siblingBinary,
-        command: [siblingBinary, kind, reqPath],
-      };
+    if (isCompiled) {
+      if (existsSync(siblingBinary)) {
+        return {
+          mode: "binary",
+          entrypoint: siblingBinary,
+          command: [siblingBinary, kind, reqPath],
+        };
+      }
+      if (tripleSibling !== null && existsSync(tripleSibling)) {
+        return {
+          mode: "binary",
+          entrypoint: tripleSibling,
+          command: [tripleSibling, kind, reqPath],
+        };
+      }
     }
   }
 
-  const scriptPath = findScriptEntrypoint(kind, options?.scriptDir, moduleDir);
+  const scriptPath =
+    isCompiled && options?.scriptDir === undefined
+      ? null
+      : findScriptEntrypoint(kind, options?.scriptDir, moduleDir);
   if (scriptPath === null) {
+    const expectedSuffix =
+      tripleSibling !== null
+        ? ` (expected sibling binary at ${siblingBinary} or ${tripleSibling})`
+        : ` (expected sibling binary at ${siblingBinary})`;
     throw new ComputeJobError(
       COMPUTE_ERROR_CODES.Unavailable,
-      `No compute entrypoint found for kind "${kind}"`,
+      `No compute entrypoint found for kind "${kind}"${expectedSuffix}`,
       { retryable: true },
     );
   }
@@ -282,11 +325,20 @@ export function ensureComputeStagingDir(stagingDir: string): string {
   return realpathSync(stagingDir);
 }
 
+function lstatIfExists(targetPath: string): Stats | null {
+  try {
+    return lstatSync(targetPath);
+  } catch (err) {
+    if (hasErrnoCode(err, ENOENT_CODES)) return null;
+    throw err;
+  }
+}
+
 export function assertPathInsideStaging(stagingDir: string, targetPath: string): string {
   const rootReal = ensureComputeStagingDir(stagingDir);
   const resolvedTarget = resolve(targetPath);
-  if (existsSync(resolvedTarget)) {
-    const targetStat = lstatSync(resolvedTarget);
+  const targetStat = lstatIfExists(resolvedTarget);
+  if (targetStat !== null) {
     if (targetStat.isSymbolicLink()) {
       throw new ComputeJobError(
         COMPUTE_ERROR_CODES.StagingError,
@@ -303,9 +355,10 @@ export function assertPathInsideStaging(stagingDir: string, targetPath: string):
     return targetReal;
   }
   const parentPath = dirname(resolvedTarget);
-  const candidate = existsSync(parentPath)
-    ? join(realpathSync(parentPath), relative(parentPath, resolvedTarget))
-    : resolvedTarget;
+  const candidate =
+    lstatIfExists(parentPath) !== null
+      ? join(realpathSync(parentPath), relative(parentPath, resolvedTarget))
+      : resolvedTarget;
   if (!isPathInsideRoot(rootReal, candidate)) {
     throw new ComputeJobError(
       COMPUTE_ERROR_CODES.StagingError,
@@ -347,10 +400,12 @@ export function cleanupComputeStagingEntries(
 }
 
 export function removeStagingJobDirSafe(stagingDir: string, jobDir: string): void {
-  if (!existsSync(jobDir)) return;
+  const stat = lstatIfExists(jobDir);
+  if (stat === null) return;
   const rootReal = ensureComputeStagingDir(stagingDir);
-  const stat = lstatSync(jobDir);
   if (stat.isSymbolicLink()) {
+    const parentReal = realpathSync(dirname(jobDir));
+    if (!isPathInsideRoot(rootReal, parentReal)) return;
     unlinkSync(jobDir);
     return;
   }
@@ -371,46 +426,68 @@ export function readOptionalFileUtf8Bounded(filePath: string, maxBytes: number):
   }
 }
 
+function parseJsonlDraftLine(line: string, invalidMessage: string): ChunkJsonlDraftRecord {
+  let raw: unknown;
+  try {
+    raw = parseJsonUnknown(line);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new ComputeJobError(
+      COMPUTE_ERROR_CODES.InvalidEnvelope,
+      `${invalidMessage}: ${detail}`,
+      { retryable: true },
+    );
+  }
+  const parsed = guardChunkJsonlDraftRecord(raw);
+  if (parsed === null) {
+    throw new ComputeJobError(COMPUTE_ERROR_CODES.InvalidEnvelope, invalidMessage, {
+      retryable: true,
+    });
+  }
+  return parsed;
+}
+
 export function parseJsonlFileStream(
   filePath: string,
   onRecord: (record: ChunkJsonlDraftRecord) => void,
 ): void {
   const fd = openSync(filePath, constants.O_RDONLY | O_NOFOLLOW_FLAG);
   try {
+    const decoder = new TextDecoder("utf-8", { fatal: false });
     const chunk = Buffer.alloc(DEFAULT_STAGING_READ_CHUNK_BYTES);
     let carry = "";
-    for (;;) {
-      const bytesRead = readSync(fd, chunk, 0, chunk.byteLength, null);
-      if (bytesRead <= 0) break;
-      carry += chunk.subarray(0, bytesRead).toString("utf8");
+    const flushLines = (finalFlush: boolean): void => {
       let nl = carry.indexOf("\n");
       while (nl !== -1) {
         const line = carry.slice(0, nl).trim();
         carry = carry.slice(nl + 1);
         if (line.length > 0) {
-          const parsed = guardChunkJsonlDraftRecord(parseJsonUnknown(line));
-          if (parsed === null) {
-            throw new ComputeJobError(
-              COMPUTE_ERROR_CODES.InvalidEnvelope,
-              "Compute chunk_and_embed emitted an invalid JSONL record",
-            );
-          }
-          onRecord(parsed);
+          onRecord(
+            parseJsonlDraftLine(line, "Compute chunk_and_embed emitted an invalid JSONL record"),
+          );
         }
         nl = carry.indexOf("\n");
       }
-    }
-    const tail = carry.trim();
-    if (tail.length > 0) {
-      const parsed = guardChunkJsonlDraftRecord(parseJsonUnknown(tail));
-      if (parsed === null) {
-        throw new ComputeJobError(
-          COMPUTE_ERROR_CODES.InvalidEnvelope,
-          "Compute chunk_and_embed emitted an invalid trailing JSONL record",
-        );
+      if (finalFlush) {
+        const tail = carry.trim();
+        if (tail.length > 0) {
+          onRecord(
+            parseJsonlDraftLine(
+              tail,
+              "Compute chunk_and_embed emitted an invalid trailing JSONL record",
+            ),
+          );
+        }
       }
-      onRecord(parsed);
+    };
+    for (;;) {
+      const bytesRead = readSync(fd, chunk, 0, chunk.byteLength, null);
+      if (bytesRead <= 0) break;
+      carry += decoder.decode(chunk.subarray(0, bytesRead), { stream: true });
+      flushLines(false);
     }
+    carry += decoder.decode();
+    flushLines(true);
   } finally {
     closeSync(fd);
   }

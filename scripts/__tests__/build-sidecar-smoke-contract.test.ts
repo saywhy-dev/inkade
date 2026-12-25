@@ -51,6 +51,8 @@ describe("sidecar dual-binary build contract (Gate S0 S4 Pivot)", () => {
     expect(source).not.toContain("large-doc-worker-entry.ts");
     expect(source).not.toContain("falling back to main thread");
     expect(source).not.toContain("Large document worker error");
+    expect(source).toContain("No compute entrypoint found");
+    expect(source).toContain("inkade-compute");
   });
 
   test("resolves target-specific dual binary names and default Tauri output paths", () => {

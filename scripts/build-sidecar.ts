@@ -713,7 +713,10 @@ async function assertCleanSidecarShutdown(
   if (exitCode !== 0) {
     throw new Error(`Expected sidecar exit code 0, got ${exitCode}. stderr:\n${stderrText}`);
   }
-  if (stderrText.includes("inkade-compute") && stderrText.includes("ENOENT")) {
+  if (
+    stderrText.includes("inkade-compute") &&
+    (stderrText.includes("ENOENT") || stderrText.includes("No compute entrypoint found"))
+  ) {
     throw new Error(
       `Compiled sidecar failed to locate sibling inkade-compute binary:\n${stderrText}`,
     );

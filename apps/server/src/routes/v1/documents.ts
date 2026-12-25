@@ -65,7 +65,8 @@ import type {
   VerifiedParsedDocument,
 } from "../../services/document-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
-import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+import { authorizeDocumentCreatePreflight } from "../../services/document/write-validation.ts";
+import { getAllWorkspaceSpaces, rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { Principal, InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
@@ -138,7 +139,28 @@ function createDocumentRouteCommands(services: InkadeServices) {
       auditAction: "create_document",
       mutatesSync: true,
       auditTarget: ({ input }) => ({ spaceId: input.input.spaceId }),
-      prepare: async ({ input }) => prepareDocumentBody(services, input.input.contentMarkdown),
+      prepare: async ({ kernel, principal, input }) => {
+        const contentMarkdown = input.input.contentMarkdown;
+        if (contentMarkdown === undefined) return undefined;
+        const allSpaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
+        await authorizeDocumentCreatePreflight(
+          kernel,
+          principal,
+          {
+            spaceId: input.input.spaceId,
+            kind: input.input.kind,
+            title: input.input.title,
+            tags: input.input.tags,
+            properties: input.input.properties,
+            sourceUrl: input.input.sourceUrl,
+            sourceMeta: input.input.sourceMeta,
+            actorType: principal.actorType,
+            allSpaces,
+          },
+          { deferInlineOnlyTags: contentMarkdown.length > 0 },
+        );
+        return prepareDocumentBody(services, contentMarkdown);
+      },
       idempotency: ({ principal, input }) => {
         if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
         return {
@@ -233,8 +255,13 @@ function createDocumentRouteCommands(services: InkadeServices) {
       auditTarget: ({ input }) => ({ documentId: input.documentId }),
       prepare: async ({ principal, input }) => {
         const { documentId, ...patch } = input;
-        const preparedMarkdown = await prepareDocumentBody(services, patch.contentMarkdown);
-        return document.prepareUpdateDocument(principal, documentId, patch, preparedMarkdown);
+        if (patch.contentMarkdown !== undefined) {
+          const { contentMarkdown: _deferredMarkdown, ...headerPatch } = patch;
+          await document.prepareUpdateDocument(principal, documentId, headerPatch);
+          const preparedMarkdown = await prepareDocumentBody(services, patch.contentMarkdown);
+          return document.prepareUpdateDocument(principal, documentId, patch, preparedMarkdown);
+        }
+        return document.prepareUpdateDocument(principal, documentId, patch);
       },
       commit: async ({ principal, input, prepared, execCtx }) => {
         const { documentId, ...patch } = input;

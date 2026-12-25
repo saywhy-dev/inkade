@@ -38,6 +38,7 @@ const UNUSED_WORKSPACE_DIRS = [
   "apps/desktop",
   "packages/ui",
   "packages/editor",
+  "packages/editor-host",
   "packages/sdk",
   "packages/client-runtime",
   "packages/sync-engine",
@@ -47,8 +48,19 @@ const UNUSED_WORKSPACE_DIRS = [
   "packages/ade-kit",
 ] as const;
 
+const PRUNED_SOURCE_DIRS = [
+  "apps/server/src",
+  "packages/core/src",
+  "packages/db/src",
+  "packages/clipper-core/src",
+] as const;
+
 const UNREACHABLE_DRIZZLE_DIR = "packages/db/drizzle";
 const EXTERNAL_MANIFEST_REL_PATH = "apps/server/dist/external-manifest.json";
+
+export interface PruneDockerRunnerOptions {
+  readonly requireExternalManifest?: boolean | undefined;
+}
 
 export interface PeerDependencyMeta {
   readonly optional?: boolean | undefined;
@@ -187,9 +199,17 @@ export function parseExternalManifestPackages(value: unknown): Set<string> | nul
   return sawPackageList ? packages : null;
 }
 
-function readExternalManifestPackages(rootDir: string): Set<string> {
+function readExternalManifestPackages(
+  rootDir: string,
+  requireExternalManifest: boolean,
+): Set<string> {
   const manifestPath = join(rootDir, EXTERNAL_MANIFEST_REL_PATH);
-  if (!existsSync(manifestPath)) return new Set<string>();
+  if (!existsSync(manifestPath)) {
+    if (requireExternalManifest) {
+      throw new Error(`Missing required external manifest at ${manifestPath}`);
+    }
+    return new Set<string>();
+  }
   const raw: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
   const packages = parseExternalManifestPackages(raw);
   if (packages === null) {
@@ -369,9 +389,22 @@ function removeUnusedWorkspacesAndWebSources(rootDir: string): void {
       rmSync(join(webDir, dirent.name), { recursive: true, force: true });
     }
   }
+  for (const srcRel of PRUNED_SOURCE_DIRS) {
+    const full = join(rootDir, srcRel);
+    if (existsSync(full)) {
+      rmSync(full, { recursive: true, force: true });
+    }
+  }
 }
 
-export function pruneDockerRunnerModules(rootDir: string): PruneRunnerResult {
+export function pruneDockerRunnerModules(
+  rootDir: string,
+  options?: PruneDockerRunnerOptions,
+): PruneRunnerResult {
+  const externalManifestPackages = readExternalManifestPackages(
+    rootDir,
+    options?.requireExternalManifest === true,
+  );
   const rootNm = join(rootDir, "node_modules");
   const bunStoreRoot = join(rootNm, ".bun");
   if (!existsSync(bunStoreRoot)) {
@@ -380,11 +413,10 @@ export function pruneDockerRunnerModules(rootDir: string): PruneRunnerResult {
       removedStoreEntries: 0,
       removedDanglingLinks: 0,
       removedDrizzleMigrations: false,
-      externalManifestPackages: 0,
+      externalManifestPackages: externalManifestPackages.size,
     };
   }
   const canonicalBunStoreRoot = realpathSync(bunStoreRoot);
-  const externalManifestPackages = readExternalManifestPackages(rootDir);
 
   const reachable = new Set<string>();
   const queue: string[] = [];
@@ -479,7 +511,7 @@ export function pruneDockerRunnerModules(rootDir: string): PruneRunnerResult {
 
 if (import.meta.main) {
   const targetRoot = resolve(process.argv[2] ?? process.cwd());
-  const summary = pruneDockerRunnerModules(targetRoot);
+  const summary = pruneDockerRunnerModules(targetRoot, { requireExternalManifest: true });
   console.log(
     `[prune-docker-runner] kept=${summary.keptStoreEntries} removed=${summary.removedStoreEntries} danglingLinks=${summary.removedDanglingLinks} externalManifest=${summary.externalManifestPackages} removedDrizzle=${String(summary.removedDrizzleMigrations)}`,
   );

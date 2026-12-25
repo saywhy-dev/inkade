@@ -4,6 +4,7 @@ import {
   fstatSync,
   openSync,
   readFileSync,
+  readSync,
   writeSync,
 } from "node:fs";
 
@@ -19,6 +20,10 @@ export const COMPUTE_ENVELOPE_FD_ENV = "INKADE_COMPUTE_ENVELOPE_FD" as const;
 export const COMPUTE_ENVELOPE_PATH_ENV = "INKADE_COMPUTE_ENVELOPE_PATH" as const;
 
 const FD_UNAVAILABLE_ERRNOS: ReadonlySet<string> = new Set(["EBADF", "EINVAL", "EPIPE", "ENXIO"]);
+const PROC_UNAVAILABLE_ERRNOS: ReadonlySet<string> = new Set(["ENOENT", "EACCES", "ENOTDIR"]);
+const ENOENT_ERRNOS: ReadonlySet<string> = new Set(["ENOENT"]);
+const PROC_STATUS_PATH = "/proc/self/status";
+const VM_HWM_RE = /^VmHWM:\s*(\d+)\s*kB$/m;
 const O_NOFOLLOW_FLAG = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
 
 export interface ComputeEnvelopeWirePayload {
@@ -40,8 +45,29 @@ export function parseJsonUnknown(raw: string): unknown {
   return JSON.parse(raw);
 }
 
+export function parseLinuxVmHwmBytes(statusText: string): number | null {
+  const match = VM_HWM_RE.exec(statusText);
+  if (match?.[1] === undefined) return null;
+  const kb = Number(match[1]);
+  return Number.isFinite(kb) && kb >= 0 ? kb * 1024 : null;
+}
+
+function readLinuxVmHwmBytes(): number | null {
+  if (process.platform !== "linux") return null;
+  try {
+    return parseLinuxVmHwmBytes(readFileSync(PROC_STATUS_PATH, "utf8"));
+  } catch (err) {
+    if (hasErrnoCode(err, PROC_UNAVAILABLE_ERRNOS)) return null;
+    throw err;
+  }
+}
+
 export function readPeakRssBytes(): number {
   const currentRss = process.memoryUsage.rss();
+  const linuxVmHwm = readLinuxVmHwmBytes();
+  if (linuxVmHwm !== null) {
+    return Math.max(currentRss, linuxVmHwm);
+  }
   const ruMax = process.resourceUsage().maxRSS;
   // macOS reports `maxRSS` in bytes; Linux reports KiB.
   const ruBytes = process.platform === "darwin" ? ruMax : ruMax * 1024;
@@ -72,6 +98,35 @@ export function readFileNoFollowBytes(filePath: string): Uint8Array {
       throw new Error(`Compute input path is not a regular file: ${filePath}`);
     }
     return new Uint8Array(readFileSync(fd));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function readFileNoFollowBytesBounded(
+  filePath: string,
+  maxBytes: number,
+): Uint8Array | null {
+  let fd: number;
+  try {
+    fd = openSync(filePath, constants.O_RDONLY | O_NOFOLLOW_FLAG);
+  } catch (err) {
+    if (hasErrnoCode(err, ENOENT_ERRNOS)) return null;
+    throw err;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxBytes) {
+      return null;
+    }
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const readBytes = readSync(fd, buf, offset, stat.size - offset, offset);
+      if (readBytes <= 0) break;
+      offset += readBytes;
+    }
+    return new Uint8Array(buf.buffer, buf.byteOffset, offset);
   } finally {
     closeSync(fd);
   }

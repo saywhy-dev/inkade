@@ -13,9 +13,13 @@ function createTempRoot(prefix: string): string {
 }
 
 describe("Dockerfile runner pruning (L4-02 / P3a zero-zod)", () => {
-  test("Dockerfile builds 5 server bundles and invokes zero-zod prune script after frozen production install", () => {
+  test("Dockerfile builds 5 server bundles, copies only workspace manifests, avoids chown -R /app, and invokes zero-zod prune script", () => {
     const dockerfile = readFileSync(join(process.cwd(), "Dockerfile"), "utf8");
     expect(dockerfile).toContain("bun run build:server");
+    expect(dockerfile).toContain("/runner-manifests/");
+    expect(dockerfile).not.toContain("COPY --chown=bun:bun --from=builder /app/apps ./apps");
+    expect(dockerfile).not.toContain("chown -R bun:bun /app /data");
+    expect(dockerfile).toContain("chown bun:bun /data");
     expect(dockerfile).toContain("bun install --frozen-lockfile --production --filter '@inkade/server'");
     expect(dockerfile).toContain("bun run scripts/prune-docker-runner-modules.ts");
     expect(dockerfile).toContain('CMD ["bun", "apps/server/dist/index.js"]');
@@ -100,17 +104,25 @@ describe("Dockerfile runner pruning (L4-02 / P3a zero-zod)", () => {
   test("pruneDockerRunnerModules keeps runtime closure + external-manifest packages while dropping optional peers, sibling workspaces, and packages/db/drizzle", () => {
     const root = createTempRoot("inkade-prune-unit");
     try {
-      // Workspaces + server dist manifest + unreachable drizzle dir
+      // Workspaces + server dist manifest + unreachable drizzle dir + src dirs to prune
       mkdirSync(join(root, "apps/server/node_modules"), { recursive: true });
       mkdirSync(join(root, "apps/server/dist"), { recursive: true });
+      mkdirSync(join(root, "apps/server/src"), { recursive: true });
       mkdirSync(join(root, "apps/mobile/src"), { recursive: true });
       mkdirSync(join(root, "apps/web/dist"), { recursive: true });
       mkdirSync(join(root, "apps/web/src"), { recursive: true });
       mkdirSync(join(root, "packages/core/node_modules"), { recursive: true });
+      mkdirSync(join(root, "packages/core/src"), { recursive: true });
       mkdirSync(join(root, "packages/clipper-core/node_modules"), { recursive: true });
+      mkdirSync(join(root, "packages/clipper-core/src"), { recursive: true });
       mkdirSync(join(root, "packages/db/node_modules"), { recursive: true });
+      mkdirSync(join(root, "packages/db/src"), { recursive: true });
       mkdirSync(join(root, "packages/db/drizzle/meta"), { recursive: true });
       mkdirSync(join(root, "packages/ui/src"), { recursive: true });
+      writeFileSync(join(root, "apps/server/src/index.ts"), "export {};");
+      writeFileSync(join(root, "packages/core/src/index.test.ts"), "export {};");
+      writeFileSync(join(root, "packages/db/src/index.ts"), "export {};");
+      writeFileSync(join(root, "packages/clipper-core/src/index.ts"), "export {};");
 
       writeFileSync(
         join(root, "apps/server/package.json"),
@@ -202,7 +214,14 @@ describe("Dockerfile runner pruning (L4-02 / P3a zero-zod)", () => {
       expect(existsSync(join(bunDir, "hermes-compiler@26.0.0"))).toBe(false);
       expect(existsSync(join(bunDir, "typescript@5.9.0"))).toBe(false);
       expect(existsSync(join(root, "packages/db/drizzle"))).toBe(false);
+      expect(existsSync(join(root, "apps/server/src"))).toBe(false);
+      expect(existsSync(join(root, "packages/core/src"))).toBe(false);
+      expect(existsSync(join(root, "packages/db/src"))).toBe(false);
+      expect(existsSync(join(root, "packages/clipper-core/src"))).toBe(false);
       expect(existsSync(join(root, "packages/core/package.json"))).toBe(true);
+      expect(existsSync(join(root, "packages/db/package.json"))).toBe(true);
+      expect(existsSync(join(root, "packages/clipper-core/package.json"))).toBe(true);
+      expect(existsSync(join(root, "apps/server/package.json"))).toBe(true);
       expect(existsSync(join(root, "apps/mobile"))).toBe(false);
       expect(existsSync(join(root, "packages/ui"))).toBe(false);
       expect(existsSync(join(root, "apps/web/src"))).toBe(false);
@@ -212,11 +231,15 @@ describe("Dockerfile runner pruning (L4-02 / P3a zero-zod)", () => {
     }
   });
 
-  test("pruneDockerRunnerModules fails closed when external-manifest.json is malformed", () => {
+  test("pruneDockerRunnerModules fails closed when external-manifest.json is malformed or required and missing", () => {
     const root = createTempRoot("inkade-prune-bad-manifest");
     try {
       mkdirSync(join(root, "node_modules/.bun"), { recursive: true });
       mkdirSync(join(root, "apps/server/dist"), { recursive: true });
+      expect(() => pruneDockerRunnerModules(root, { requireExternalManifest: true })).toThrow(
+        /Missing required external manifest/,
+      );
+      expect(pruneDockerRunnerModules(root, { requireExternalManifest: false }).externalManifestPackages).toBe(0);
       writeFileSync(join(root, "apps/server/dist/external-manifest.json"), JSON.stringify({ broken: true }));
       expect(() => pruneDockerRunnerModules(root)).toThrow(/Invalid external manifest/);
     } finally {

@@ -496,30 +496,50 @@ async function prepareMergeMarkdown(
 
 async function prepareSyncDocumentMarkdown(
   kernel: SyncPushServiceDeps["kernel"],
-  workspaceId: WorkspaceId,
+  principal: Principal,
   computeJobRunner: SyncPushServiceDeps["computeJobRunner"],
   op: SyncMutationOp,
   stagedBody: PreparedStagedBody,
+  groupContext?: SyncGroupPrepareContext,
 ): Promise<PreparedParsedMarkdown | undefined> {
   if (!computeJobRunner) return undefined;
-  const isDocUpsert = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document;
-  const isProsePatch = op.op === SYNC_OP_NAMES.byKey.ProsePatch;
-  if (!isDocUpsert && !isProsePatch) return undefined;
+  const extracted = extractStagedDocumentOp(op);
+  if (!extracted) return undefined;
+  const targetOp = extracted.op;
   let markdown: string | undefined;
   if (stagedBody.kind === "resolved") {
     markdown = stagedBody.markdown;
   } else if (stagedBody.kind === "none") {
-    markdown = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ? op.payload.contentMarkdown : op.contentMarkdown;
+    markdown =
+      targetOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert
+        ? targetOp.payload.contentMarkdown
+        : targetOp.contentMarkdown;
   }
   if (typeof markdown !== "string" || markdown.length === 0) return undefined;
+  if (stagedBody.kind === "none") {
+    const preflight = await preflightStagedDocumentOp(kernel, principal, targetOp, groupContext);
+    if (preflight.kind !== "authorized") return undefined;
+  }
   const parsed = await computeJobRunner.parseDocument(markdown);
   const dailyRedirect =
-    op.op === SYNC_OP_NAMES.byKey.ObjectUpsert
-      ? await prepareDailyRedirectMarkdown(kernel, computeJobRunner, workspaceId, op, markdown)
+    targetOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert
+      ? await prepareDailyRedirectMarkdown(
+          kernel,
+          computeJobRunner,
+          principal.workspaceId,
+          targetOp,
+          markdown,
+        )
       : undefined;
   const mergePreview =
-    op.op === SYNC_OP_NAMES.byKey.ProsePatch
-      ? await prepareMergeMarkdown(kernel, computeJobRunner, workspaceId, op, markdown)
+    targetOp.op === SYNC_OP_NAMES.byKey.ProsePatch
+      ? await prepareMergeMarkdown(
+          kernel,
+          computeJobRunner,
+          principal.workspaceId,
+          targetOp,
+          markdown,
+        )
       : undefined;
   return {
     markdown,
@@ -601,10 +621,11 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       });
       const parsedMarkdown = await prepareSyncDocumentMarkdown(
         kernel,
-        principal.workspaceId,
+        principal,
         runtime.deps.computeJobRunner,
         rewrittenOp,
         stagedBody,
+        input.groupContext,
       );
       const taskOp = await prepareSyncTaskOp(principal, rewrittenOp);
       return {

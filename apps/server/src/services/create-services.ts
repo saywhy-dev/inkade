@@ -114,15 +114,15 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     deps.vectorIndexBudgetBytes ?? deps.memoryProfile?.vectorIndexBudgetBytes;
   const centroidCacheMaxEntries =
     deps.centroidCacheMaxEntries ?? deps.memoryProfile?.centroidCacheMaxEntries;
+  const maxConcurrentHeavyJobs =
+    deps.maxConcurrentHeavyJobs ?? deps.memoryProfile?.maxConcurrentHeavyJobs;
   const vectorIndex = new CompactVectorIndex(
     vectorIndexBudgetBytes !== undefined ? { maxBudgetBytes: vectorIndexBudgetBytes } : undefined,
   );
   const computeJobRunner = new ComputeJobRunner({
     dataDir: deps.dataDir,
     logger: deps.logger,
-    ...(deps.memoryProfile?.maxConcurrentHeavyJobs !== undefined
-      ? { maxConcurrentHeavyJobs: deps.memoryProfile.maxConcurrentHeavyJobs }
-      : {}),
+    ...(maxConcurrentHeavyJobs !== undefined ? { maxConcurrentHeavyJobs } : {}),
   });
   const jobNotifier = createJobActivityNotifier({
     tx: kernel.tx,
@@ -205,9 +205,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     blobStore: deps.blobStore,
     pdfExtract: async (bytes, opts) =>
       toPdfExtractionTaskResult(await computeJobRunner.extractPdf(bytes, opts)),
-    ...(deps.memoryProfile?.maxConcurrentHeavyJobs !== undefined
-      ? { maxConcurrentHeavyJobs: deps.memoryProfile.maxConcurrentHeavyJobs }
-      : {}),
+    ...(maxConcurrentHeavyJobs !== undefined ? { maxConcurrentHeavyJobs } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
     commitSink: { sseHub, onDocumentChanged: notifyDocumentChanged },
     ...(deps.now !== undefined ? { now: deps.now } : {}),

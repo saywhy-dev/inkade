@@ -33,13 +33,17 @@ import {
 } from "./compute-job-runner.ts";
 import { dispatchComputeEntry } from "./job-entry.ts";
 import {
-  COMPUTE_ERROR_CODES,
-  COMPUTE_PROTOCOL_VERSION,
   guardComputeJobEnvelope,
   guardExportJobRequest,
   guardParseJobRequest,
   guardPdfJobRequest,
+  parseLinuxVmHwmBytes,
+  readEnvelopeFromFile,
+  COMPUTE_ERROR_CODES,
+  COMPUTE_PROTOCOL_VERSION,
 } from "./job-protocol.ts";
+import { guardGardenHighlightOutput } from "./compute-job-guards.ts";
+import { parseJsonlFileStream, removeStagingJobDirSafe } from "./compute-staging.ts";
 
 const tempDirs: string[] = [];
 const activeRunners: ComputeJobRunner[] = [];
@@ -209,6 +213,120 @@ describe("protocol runtime guards and environment sanitization", () => {
     });
     expect(autoBinInv.mode).toBe("binary");
     expect(autoBinInv.command).toEqual([binPath, "export", "/tmp/req.json"]);
+
+    // Compiled mode (/$bunfs/ and /~BUN/) falls back to inkade-compute-<triple>[.exe].
+    const tripleDir = makeTempDir("inkade-compute-triple-");
+    const tripleBin = join(tripleDir, "inkade-compute-aarch64-apple-darwin");
+    writeFileSync(tripleBin, "");
+    const tripleInv = resolveComputeInvocation("parse", "/tmp/req.json", {
+      mode: "auto",
+      execPath: join(tripleDir, "inkade-sidecar-aarch64-apple-darwin"),
+      moduleUrl: "file:///$bunfs/root/index.js",
+      platform: "darwin",
+    });
+    expect(tripleInv.mode).toBe("binary");
+    expect(tripleInv.entrypoint).toBe(tripleBin);
+
+    const winDir = makeTempDir("inkade-compute-win-");
+    const winTripleBin = join(winDir, "inkade-compute-x86_64-pc-windows-msvc.exe");
+    writeFileSync(winTripleBin, "");
+    const winInv = resolveComputeInvocation("pdf", "/tmp/req.json", {
+      mode: "auto",
+      execPath: join(winDir, "inkade-sidecar-x86_64-pc-windows-msvc.exe"),
+      moduleUrl: "file:///~BUN/root/index.js",
+      platform: "win32",
+    });
+    expect(winInv.mode).toBe("binary");
+    expect(winInv.entrypoint).toBe(winTripleBin);
+
+    // Missing compiled binary reports Unavailable containing expected siblingBinary path.
+    const emptyDir = makeTempDir("inkade-compute-missing-");
+    const expectedSibling = join(emptyDir, "inkade-compute");
+    let unavailableErr: unknown = null;
+    try {
+      resolveComputeInvocation("export", "/tmp/req.json", {
+        mode: "auto",
+        execPath: join(emptyDir, "inkade-sidecar-aarch64-apple-darwin"),
+        moduleUrl: "file:///$bunfs/root/index.js",
+        platform: "darwin",
+      });
+    } catch (err) {
+      unavailableErr = err;
+    }
+    expect(unavailableErr).toBeInstanceOf(ComputeJobError);
+    expect((unavailableErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Unavailable);
+    expect((unavailableErr as ComputeJobError).message).toContain(expectedSibling);
+  });
+
+  test("parseSummary skips prototype-pollution keys and parseLinuxVmHwmBytes reads VmHWM in KiB", () => {
+    const rawEnvelope = JSON.parse(
+      '{"v":1,"ok":true,"jobId":"j-proto","kind":"export","op":"noop","summary":{"ok":true,"__proto__":{"polluted":true},"constructor":"bad","prototype":"bad"},"peakRssBytes":1024,"durationMs":1}',
+    ) as unknown;
+    const parsed = guardComputeJobEnvelope(rawEnvelope);
+    expect(parsed).not.toBeNull();
+    if (parsed && parsed.ok && parsed.summary) {
+      expect(parsed.summary.ok).toBe(true);
+      expect(Object.hasOwn(parsed.summary, "__proto__")).toBe(false);
+      expect(Object.hasOwn(parsed.summary, "constructor")).toBe(false);
+      expect(Object.hasOwn(parsed.summary, "prototype")).toBe(false);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    }
+
+    const statusSample = "Name:\tbun\nVmPeak:\t99999 kB\nVmHWM:\t49152 kB\nVmRSS:\t20480 kB\n";
+    expect(parseLinuxVmHwmBytes(statusSample)).toBe(49152 * 1024);
+    expect(parseLinuxVmHwmBytes("Name:\tbun\nVmRSS:\t20480 kB\n")).toBeNull();
+  });
+
+  test("guardGardenHighlightOutput preserves HAST tree & style properties, bounds depth, and rejects unsafe keys", () => {
+    const valid = guardGardenHighlightOutput({
+      hast: {
+        type: "root",
+        children: [
+          {
+            type: "element",
+            tagName: "pre",
+            properties: { class: "shiki github-light", style: "background-color:#fff;color:#24292e" },
+            children: [
+              {
+                type: "element",
+                tagName: "code",
+                properties: {},
+                children: [
+                  {
+                    type: "element",
+                    tagName: "span",
+                    properties: { style: "color:#d73a49" },
+                    children: [{ type: "text", value: "const" }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(valid?.hast?.type).toBe("root");
+    const pre = valid?.hast?.children[0];
+    expect(pre?.tagName).toBe("pre");
+    expect(pre?.properties?.style).toBe("background-color:#fff;color:#24292e");
+    const code = pre?.children?.[0];
+    expect(code?.tagName).toBe("code");
+    const span = code?.children?.[0];
+    expect(span?.properties?.style).toBe("color:#d73a49");
+    expect(span?.children?.[0]?.value).toBe("const");
+
+    // Rejects prototype pollution keys.
+    const polluted = JSON.parse(
+      '{"hast":{"type":"root","children":[{"type":"element","tagName":"span","properties":{"__proto__":{"x":1}}}]}}',
+    ) as unknown;
+    expect(guardGardenHighlightOutput(polluted)).toBeNull();
+
+    // Rejects nesting deeper than 16.
+    let deep: Record<string, unknown> = { type: "text", value: "leaf" };
+    for (let i = 0; i < 18; i += 1) {
+      deep = { type: "element", tagName: "span", children: [deep] };
+    }
+    expect(guardGardenHighlightOutput({ hast: { type: "root", children: [deep] } })).toBeNull();
   });
 });
 
@@ -313,7 +431,17 @@ process.exit(code);
 
     const highlighted = await runner.highlightGardenCode("const answer: number = 42;", "ts");
     expect(highlighted.hast).not.toBeNull();
-    expect((highlighted.hast?.children.length ?? 0)).toBeGreaterThan(0);
+    const preNode = highlighted.hast?.children[0];
+    expect(preNode?.tagName).toBe("pre");
+    expect(typeof preNode?.properties?.style).toBe("string");
+    const codeNode = preNode?.children?.[0];
+    expect(codeNode?.tagName).toBe("code");
+    const collectText = (node: typeof preNode): string => {
+      if (!node) return "";
+      if (node.type === "text") return node.value ?? "";
+      return (node.children ?? []).map(collectText).join("");
+    };
+    expect(collectText(codeNode)).toContain("const answer: number = 42;");
 
     const docx = await runner.exportDocx({
       title: "Compute Export",
@@ -559,5 +687,178 @@ await new Promise((resolve) => setTimeout(resolve, 10_000));
       if (prevEnv === undefined) delete process.env.INKADE_COMPUTE_ENVELOPE_PATH;
       else process.env.INKADE_COMPUTE_ENVELOPE_PATH = prevEnv;
     }
+  });
+
+  test("parseJsonlFileStream decodes CJK and Emoji across 64 KiB boundaries without U+FFFD and maps bad JSON to retryable InvalidEnvelope", () => {
+    const dir = makeTempDir("inkade-compute-jsonl-");
+    const jsonlPath = join(dir, "chunks.jsonl");
+    const baseRecord = {
+      entityType: "document",
+      entityId: "doc_1",
+      scopeRootType: "document",
+      scopeRootId: "doc_1",
+      trustTier: "owner_authored",
+      chunkIndex: 0,
+      headingPath: null,
+      nodeId: null,
+      tokenCount: 10,
+      snippet: "摘要🚀中文",
+      contentHash: "abc123",
+    };
+    const prefix = JSON.stringify({ ...baseRecord, contentText: "" });
+    const contentPrefix = `${prefix.slice(0, prefix.indexOf('"contentText":""') + '"contentText":"'.length)}`;
+    const padLen = Math.max(0, 65_535 - Buffer.byteLength(contentPrefix, "utf8"));
+    const expectedText = `${"a".repeat(padLen)}中🚀汉`;
+    const fullLine = JSON.stringify({ ...baseRecord, contentText: expectedText });
+    const splitBytes = Buffer.from(fullLine, "utf8");
+    // Byte 65535..65537 splits the 3-byte UTF-8 sequence for "中" across the 64 KiB read chunk.
+    expect(splitBytes.byteLength).toBeGreaterThan(65_536);
+    writeFileSync(jsonlPath, `${fullLine}\n`);
+
+    const records: Array<{ readonly contentText: string }> = [];
+    parseJsonlFileStream(jsonlPath, (rec) => {
+      records.push(rec);
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]?.contentText).toBe(expectedText);
+    expect(records[0]?.contentText).not.toContain("\uFFFD");
+
+    const badPath = join(dir, "bad.jsonl");
+    writeFileSync(badPath, "{half-written\n");
+    let badErr: unknown = null;
+    try {
+      parseJsonlFileStream(badPath, () => undefined);
+    } catch (err) {
+      badErr = err;
+    }
+    expect(badErr).toBeInstanceOf(ComputeJobError);
+    expect((badErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.InvalidEnvelope);
+    expect((badErr as ComputeJobError).retryable).toBe(true);
+  });
+
+  test("half-written corrupt envelope with SIGKILL/137 prefers COMPUTE_OOM and >64KiB envelope returns null", async () => {
+    const dir = makeTempDir("inkade-compute-oom-env-");
+    const bigEnvPath = join(dir, "big.envelope.json");
+    writeFileSync(bigEnvPath, "x".repeat(65 * 1024));
+    expect(readEnvelopeFromFile(bigEnvPath)).toBeNull();
+
+    const corruptEnvPath = join(dir, "corrupt.envelope.json");
+    writeFileSync(corruptEnvPath, '{"v":1,"ok":tru');
+    expect(readEnvelopeFromFile(corruptEnvPath)).toBeNull();
+
+    const jobScript = join(dir, "job-export.ts");
+    writeFileSync(
+      jobScript,
+      `
+import { writeFileSync } from "node:fs";
+const envPath = process.env.INKADE_COMPUTE_ENVELOPE_PATH;
+if (envPath) writeFileSync(envPath, '{"v":1,"ok":tru');
+process.exit(137);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    const err = await runner.probeExportHealth().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComputeJobError);
+    expect((err as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Oom);
+    expect((err as ComputeJobError).retryable).toBe(false);
+  });
+
+  test("assertSafeStagingPath failure never leaks concurrency slot and dangling symlink is removed", async () => {
+    const dir = makeTempDir("inkade-compute-slot-");
+    const jobScript = join(dir, "job-export.ts");
+    writeFileSync(
+      jobScript,
+      `
+import { writeEnvelopeFdOrFallback, readPeakRssBytes } from ${JSON.stringify(join(import.meta.dir, "job-protocol.ts"))};
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: "slot-ok",
+  kind: "export",
+  op: "noop",
+  summary: { ok: true },
+  peakRssBytes: readPeakRssBytes(),
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      maxConcurrentHeavyJobs: 1,
+    });
+    const originalAssert = runner.assertSafeStagingPath.bind(runner);
+    let failOnce = true;
+    runner.assertSafeStagingPath = (targetPath: string): string => {
+      if (failOnce) {
+        failOnce = false;
+        throw new ComputeJobError(COMPUTE_ERROR_CODES.StagingError, "injected staging failure");
+      }
+      return originalAssert(targetPath);
+    };
+
+    const firstErr = await runner.probeExportHealth().catch((e: unknown) => e);
+    expect(firstErr).toBeInstanceOf(ComputeJobError);
+    expect((firstErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.StagingError);
+    expect(runner.getDiagnostics().active).toBe(0);
+
+    const secondRes = await runner.probeExportHealth();
+    expect(secondRes.ok).toBe(true);
+    expect(runner.getDiagnostics().active).toBe(0);
+
+    // Dangling symlink inside staging is unlinked by removeStagingJobDirSafe.
+    const stagingDir = runner.getStagingDir();
+    const danglingLink = join(stagingDir, "dangling-job");
+    symlinkSync(join(dir, "does-not-exist-target"), danglingLink);
+    removeStagingJobDirSafe(stagingDir, danglingLink);
+    let stillExists = true;
+    try {
+      statSync(danglingLink);
+    } catch {
+      // lstatSync would also fail with ENOENT after unlink.
+      stillExists = false;
+    }
+    expect(stillExists).toBe(false);
+    // Double-check with Bun.spawnSync test -L (follows neither link nor target).
+    const checkLink = Bun.spawnSync(["test", "-L", danglingLink]);
+    expect(checkLink.exitCode).not.toBe(0);
+  });
+
+  test("invalid JSON artifacts and missing FTS output converge to retryable COMPUTE_INVALID_ENVELOPE", async () => {
+    const dir = makeTempDir("inkade-compute-badart-");
+    const parseScript = join(dir, "job-parse.ts");
+    writeFileSync(
+      parseScript,
+      `
+import { readFileSync, writeFileSync } from "node:fs";
+import { writeEnvelopeFdOrFallback, readPeakRssBytes } from ${JSON.stringify(join(import.meta.dir, "job-protocol.ts"))};
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+if (req.op === "parse") {
+  writeFileSync(req.outputPath, "{not-json");
+}
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: req.jobId,
+  kind: "parse",
+  op: req.op,
+  resultPath: req.outputPath,
+  peakRssBytes: readPeakRssBytes(),
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    const parseErr = await runner.parseDocument(`# ${"中".repeat(50_000)}`).catch((e: unknown) => e);
+    expect(parseErr).toBeInstanceOf(ComputeJobError);
+    expect((parseErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.InvalidEnvelope);
+    expect((parseErr as ComputeJobError).retryable).toBe(true);
+
+    const ftsErr = await runner.tokenizeForFts("汉".repeat(700_000)).catch((e: unknown) => e);
+    expect(ftsErr).toBeInstanceOf(ComputeJobError);
+    expect((ftsErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.InvalidEnvelope);
+    expect((ftsErr as ComputeJobError).retryable).toBe(true);
   });
 });

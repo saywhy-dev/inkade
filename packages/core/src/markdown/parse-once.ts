@@ -3,7 +3,7 @@ import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
 import type { ExtractedWikilink, TocEntry } from "../types/index.ts";
 import { parseInkadeArtifactPayload } from "./artifact.ts";
-import { parseAst } from "./ast.ts";
+import { parseAst, parseAstWithoutFrontmatter } from "./ast.ts";
 import { classifyInkadeFenceLang } from "./fence.ts";
 import { collectInlineTagsFromText, collectWikilinksFromText } from "./links.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
@@ -176,9 +176,10 @@ function parseChunkSliceForPlan(
   defCursor: { index: number },
 ): { readonly chunkText: string; readonly tree: Root } {
   const chunkText = markdown.slice(range.start, range.end);
+  const parse = range.start > 0 ? parseAstWithoutFrontmatter : parseAst;
   const linkRefs = plan.linkRefs;
   if (linkRefs === null) {
-    return { chunkText, tree: parseAst(chunkText) };
+    return { chunkText, tree: parse(chunkText) };
   }
   const defs = linkRefs.defs;
   while (defCursor.index < defs.length && (defs[defCursor.index]?.start ?? range.end) < range.start) {
@@ -193,7 +194,7 @@ function parseChunkSliceForPlan(
   }
   const stubSuffix = buildLinkRefStubSuffix(chunkText, linkRefs.rawLabelById, localDefIds);
   const parseInput = stubSuffix.length > 0 ? `${chunkText}${stubSuffix}` : chunkText;
-  return { chunkText, tree: parseAst(parseInput) };
+  return { chunkText, tree: parse(parseInput) };
 }
 
 /**

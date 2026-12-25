@@ -26,7 +26,9 @@ import {
   hasErrnoCode,
   openWriteMode0600,
   parseJsonUnknown,
+  parseLinuxVmHwmBytes,
   readFileNoFollowBytes,
+  readFileNoFollowBytesBounded,
   readFileNoFollowUtf8,
   readPeakRssBytes,
   writeComputeErrorEnvelope,
@@ -44,7 +46,9 @@ export {
   hasErrnoCode,
   openWriteMode0600,
   parseJsonUnknown,
+  parseLinuxVmHwmBytes,
   readFileNoFollowBytes,
+  readFileNoFollowBytesBounded,
   readFileNoFollowUtf8,
   readPeakRssBytes,
   writeComputeErrorEnvelope,
@@ -517,10 +521,19 @@ function parseOutlineNode(value: unknown): ComputeOutlineNode | null {
   };
 }
 
+const FORBIDDEN_RECORD_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+const MAX_ENVELOPE_BYTES = 64 * 1024;
+
 function parseSummary(value: unknown): ComputeSummary | null {
   if (!isPlainRecord(value)) return null;
   const out: Record<string, ComputeScalar> = {};
-  for (const [key, entry] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_RECORD_KEYS.has(key) || !Object.hasOwn(value, key)) continue;
+    const entry = value[key];
     if (
       entry === null ||
       typeof entry === "string" ||
@@ -884,8 +897,22 @@ export function guardDocxExportInput(value: unknown): DocxExportInputPayload | n
 }
 
 export function readEnvelopeFromFile(filePath: string): ComputeJobEnvelope | null {
-  const rawText = readFileNoFollowUtf8(filePath).trim();
+  const rawBytes = readFileNoFollowBytesBounded(filePath, MAX_ENVELOPE_BYTES);
+  if (rawBytes === null) return null;
+  const rawText = Buffer.from(
+    rawBytes.buffer,
+    rawBytes.byteOffset,
+    rawBytes.byteLength,
+  )
+    .toString("utf8")
+    .trim();
   if (rawText.length === 0) return null;
-  const parsedUnknown: unknown = parseJsonUnknown(rawText);
+  let parsedUnknown: unknown;
+  try {
+    parsedUnknown = parseJsonUnknown(rawText);
+  } catch (err) {
+    if (err instanceof SyntaxError) return null;
+    throw err;
+  }
   return guardComputeJobEnvelope(parsedUnknown);
 }

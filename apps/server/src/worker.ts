@@ -128,7 +128,7 @@ function createRunnerFromConfig(
     logger,
     deps: {
       // The worker process is dedicated compute: no Bun Worker thread is needed to stay responsive.
-      extractPdf: (bytes) => extractPdfTaskResult(bytes),
+      extractPdf: (bytes, options) => extractPdfTaskResult(bytes, options),
       tokenizeFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)),
     },
   });

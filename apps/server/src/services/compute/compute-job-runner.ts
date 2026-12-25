@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   chunkEntityContent,
@@ -169,6 +169,45 @@ interface ExecutedJobOutput {
   readonly signalCode: string | null;
 }
 
+function parseJsonArtifact<T>(
+  jobId: string,
+  label: string,
+  outputPath: string,
+  guard: (value: unknown) => T | null,
+): T {
+  let rawText: string;
+  try {
+    rawText = readFileNoFollowUtf8(outputPath);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new ComputeJobError(
+      COMPUTE_ERROR_CODES.InvalidEnvelope,
+      `${label} job ${jobId} output is missing or unreadable: ${detail}`,
+      { retryable: true },
+    );
+  }
+  let rawJson: unknown;
+  try {
+    rawJson = parseJsonUnknown(rawText);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new ComputeJobError(
+      COMPUTE_ERROR_CODES.InvalidEnvelope,
+      `${label} job ${jobId} emitted invalid JSON output: ${detail}`,
+      { retryable: true },
+    );
+  }
+  const parsed = guard(rawJson);
+  if (parsed === null) {
+    throw new ComputeJobError(
+      COMPUTE_ERROR_CODES.InvalidEnvelope,
+      `${label} job ${jobId} produced an invalid result payload`,
+      { retryable: true },
+    );
+  }
+  return parsed;
+}
+
 export class ComputeJobRunner {
   private readonly stagingDir: string;
   private readonly logger: ServerLogger | undefined;
@@ -214,7 +253,8 @@ export class ComputeJobRunner {
     this.oomRssThresholdMb = options.oomRssThresholdMb;
     this.mode = options.mode ?? "auto";
     this.scriptDir = options.scriptDir;
-    this.computeBinaryPath = options.computeBinaryPath;
+    this.computeBinaryPath =
+      options.computeBinaryPath !== undefined ? resolve(options.computeBinaryPath) : undefined;
     this.childEnvOverrides = options.childEnvOverrides;
     this.stagingDir = ensureComputeStagingDir(join(resolve(options.dataDir), "compute-staging"));
     if (options.cleanupStagingOnInit !== false) {
@@ -471,8 +511,8 @@ export class ComputeJobRunner {
         `Unsafe compute jobId: "${options.jobId}"`,
       );
     }
-    await this.acquireSlot(options.jobId, options.kind, options.signal);
     const jobDir = this.assertSafeStagingPath(join(this.stagingDir, options.jobId));
+    await this.acquireSlot(options.jobId, options.kind, options.signal);
     try {
       if (this.shuttingDown) {
         throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, "ComputeJobRunner is shutting down", {
@@ -553,7 +593,7 @@ export class ComputeJobRunner {
         );
       }
 
-      const envelope = existsSync(envelopePath) ? readEnvelopeFromFile(envelopePath) : null;
+      const envelope = readEnvelopeFromFile(envelopePath);
       const peakRssBytes = envelope?.peakRssBytes ?? 0;
       if (peakRssBytes > 0) this.recordPeakRss(peakRssBytes);
       if (
@@ -638,14 +678,7 @@ export class ComputeJobRunner {
       setup: () => writeFileMode0600(inputPath, bytes),
       outputPath,
       consumeOutput: () => {
-        const parsed = guardPdfExtractionWireResult(parseJsonUnknown(readFileNoFollowUtf8(outputPath)));
-        if (parsed === null) {
-          throw new ComputeJobError(
-            COMPUTE_ERROR_CODES.InvalidEnvelope,
-            `PDF job ${jobId} produced an invalid result payload`,
-          );
-        }
-        result = parsed;
+        result = parseJsonArtifact(jobId, "PDF", outputPath, guardPdfExtractionWireResult);
       },
     });
     if (result === null) {
@@ -686,14 +719,7 @@ export class ComputeJobRunner {
       setup: () => writeFileMode0600(inputPath, markdown),
       outputPath,
       consumeOutput: () => {
-        const parsed = guardParsedMarkdownDocument(parseJsonUnknown(readFileNoFollowUtf8(outputPath)));
-        if (parsed === null) {
-          throw new ComputeJobError(
-            COMPUTE_ERROR_CODES.InvalidEnvelope,
-            `Parse job ${jobId} produced an invalid ParsedMarkdownDocument`,
-          );
-        }
-        result = parsed;
+        result = parseJsonArtifact(jobId, "Parse", outputPath, guardParsedMarkdownDocument);
       },
     });
     if (result === null) {
@@ -751,7 +777,16 @@ export class ComputeJobRunner {
       setup: () => writeFileMode0600(inputPath, text),
       outputPath,
       consumeOutput: () => {
-        tokenized = readFileNoFollowUtf8(outputPath);
+        try {
+          tokenized = readFileNoFollowUtf8(outputPath);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          throw new ComputeJobError(
+            COMPUTE_ERROR_CODES.InvalidEnvelope,
+            `FTS tokenize job ${jobId} output is missing or unreadable: ${detail}`,
+            { retryable: true },
+          );
+        }
       },
     });
     return tokenized;
@@ -881,14 +916,12 @@ export class ComputeJobRunner {
         writeFileMode0600(inputPath, JSON.stringify({ code, ...(lang !== undefined ? { lang } : {}) })),
       outputPath,
       consumeOutput: () => {
-        const parsed = guardGardenHighlightOutput(parseJsonUnknown(readFileNoFollowUtf8(outputPath)));
-        if (parsed === null) {
-          throw new ComputeJobError(
-            COMPUTE_ERROR_CODES.InvalidEnvelope,
-            `Garden highlight job ${jobId} produced an invalid output`,
-          );
-        }
-        result = parsed;
+        result = parseJsonArtifact(
+          jobId,
+          "Garden highlight",
+          outputPath,
+          guardGardenHighlightOutput,
+        );
       },
     });
     return result;

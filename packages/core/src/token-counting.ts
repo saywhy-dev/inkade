@@ -45,6 +45,22 @@ function isSplitWhitespace(code: number): boolean {
   return code === 0x20 || code === 0x0a || code === 0x09 || code === 0x0d;
 }
 
+function collectBpeAnchorUrls(baseUrl: string): readonly string[] {
+  const anchors = [baseUrl];
+  const seen = new Set<string>(anchors);
+  for (const rel of [
+    "../../../packages/core/package.json",
+    "../../packages/core/package.json",
+  ]) {
+    const url = new URL(rel, baseUrl).href;
+    if (!seen.has(url)) {
+      seen.add(url);
+      anchors.push(url);
+    }
+  }
+  return anchors;
+}
+
 function loadDefaultBpeCodec(): BpeCodecApi | null {
   // `gpt-tokenizer` constructs `new TextDecoder` / `new TextEncoder` at import time;
   // guard on their existence so stripped runtimes (e.g. Hermes) fail cleanly instead of crashing.
@@ -57,22 +73,33 @@ function loadDefaultBpeCodec(): BpeCodecApi | null {
   try {
     const hostProcess = (globalThis as { readonly process?: BuiltinModuleHost }).process;
     const nodeModule = hostProcess?.getBuiltinModule?.("module");
-    const req = nodeModule?.createRequire?.(import.meta.url);
-    if (typeof req !== "function") {
+    const createRequire = nodeModule?.createRequire;
+    if (typeof createRequire !== "function") {
       lastBpeLoadError = new Error(
         "Node/Bun module loader (process.getBuiltinModule('module').createRequire) is unavailable.",
       );
       return null;
     }
-    const loaded: unknown = req(TOKENIZER_SPECIFIER);
-    if (!isValidBpeCodec(loaded)) {
-      lastBpeLoadError = new Error(
-        `Loaded "${TOKENIZER_SPECIFIER}" module does not expose countTokens/encode/decode functions.`,
-      );
-      return null;
+    let firstError: unknown;
+    for (const anchorUrl of collectBpeAnchorUrls(import.meta.url)) {
+      try {
+        const req = createRequire(anchorUrl);
+        const loaded: unknown = req(TOKENIZER_SPECIFIER);
+        if (!isValidBpeCodec(loaded)) {
+          firstError ??= new Error(
+            `Loaded "${TOKENIZER_SPECIFIER}" module does not expose countTokens/encode/decode functions.`,
+          );
+          continue;
+        }
+        lastBpeLoadError = undefined;
+        return loaded;
+      } catch (err) {
+        firstError ??= err;
+      }
     }
-    lastBpeLoadError = undefined;
-    return loaded;
+    lastBpeLoadError =
+      firstError ?? new Error(`Unable to resolve "${TOKENIZER_SPECIFIER}" from any anchor URL.`);
+    return null;
   } catch (err) {
     lastBpeLoadError = err;
     return null;

@@ -212,5 +212,7 @@ export interface CreateInkadeServicesDeps {
   readonly vectorIndexBudgetBytes?: number | undefined;
   /** Explicit override taking precedence over `memoryProfile.centroidCacheMaxEntries`. */
   readonly centroidCacheMaxEntries?: number | undefined;
+  /** Explicit override taking precedence over `memoryProfile.maxConcurrentHeavyJobs`. */
+  readonly maxConcurrentHeavyJobs?: number | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
 }

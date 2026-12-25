@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chunkEntityContent } from "./chunking.ts";
@@ -403,5 +403,112 @@ process.stdout.write(JSON.stringify({
     expect(segments.length).toBeGreaterThan(1);
     const rejoined = segments.join(" ").split(/\s+/).filter(Boolean);
     expect(rejoined).toEqual(words);
+  });
+
+  test("[P3c-L] loadDefaultBpeCodec resolves cl100k_base via packages/core/package.json anchors from isolated dist layouts", async () => {
+    const tokenEntry = resolve(CORE_SRC_DIR, "token-counting.ts");
+    const realTokenizerPkg = realpathSync(resolve(CORE_SRC_DIR, "../node_modules/gpt-tokenizer"));
+    const tempRoot = mkdtempSync(join(tmpdir(), "inkade-bpe-dist-"));
+    try {
+      const distDir = join(tempRoot, "apps/server/dist");
+      const serverDir = join(tempRoot, "apps/server");
+      const coreDir = join(tempRoot, "packages/core");
+      const emptyCacheDir = join(tempRoot, "empty-bun-cache");
+      mkdirSync(distDir, { recursive: true });
+      mkdirSync(join(coreDir, "node_modules"), { recursive: true });
+      mkdirSync(emptyCacheDir, { recursive: true });
+      writeFileSync(join(tempRoot, "package.json"), JSON.stringify({ name: "isolated-dist-test", private: true }), "utf8");
+      writeFileSync(join(coreDir, "package.json"), JSON.stringify({ name: "@inkade/core", type: "module" }), "utf8");
+      symlinkSync(realTokenizerPkg, join(coreDir, "node_modules/gpt-tokenizer"));
+
+      const isolatedEnv = {
+        ...process.env,
+        HOME: emptyCacheDir,
+        BUN_INSTALL: emptyCacheDir,
+        BUN_INSTALL_CACHE_DIR: emptyCacheDir,
+        NODE_ENV: "production",
+      };
+      const runIsolated = async (entry: string) => {
+        const proc = Bun.spawn([process.execPath, "--no-install", entry], {
+          cwd: tempRoot,
+          env: isolatedEnv,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(proc.stdout).text(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        return { stdout, stderr, exitCode };
+      };
+
+      const buildRes = await Bun.build({
+        entrypoints: [tokenEntry],
+        outdir: distDir,
+        target: "bun",
+        format: "esm",
+      });
+      expect(buildRes.success).toBe(true);
+      const bundledPath = join(distDir, "token-counting.js");
+
+      // 3-level anchor: <root>/apps/server/dist/probe.mjs -> ../../../packages/core/package.json
+      const distProbe = join(distDir, "probe.mjs");
+      writeFileSync(
+        distProbe,
+        `import { configureTokenCountingMode, countBpeTokens } from "./token-counting.js";
+const mode = configureTokenCountingMode("bpe");
+process.stdout.write(JSON.stringify({ mode, count: countBpeTokens("hello world") }));\n`,
+        "utf8",
+      );
+      const distRes = await runIsolated(distProbe);
+      expect(distRes.exitCode).toBe(0);
+      expect(distRes.stderr).toBe("");
+      expect(JSON.parse(distRes.stdout)).toEqual({ mode: "bpe", count: 2 });
+
+      // 2-level anchor: <root>/apps/server/probe.mjs -> ../../packages/core/package.json
+      const serverBundlePath = join(serverDir, "token-counting.js");
+      writeFileSync(serverBundlePath, await Bun.file(bundledPath).text(), "utf8");
+      const serverProbe = join(serverDir, "probe.mjs");
+      writeFileSync(
+        serverProbe,
+        `import { configureTokenCountingMode, countBpeTokens } from "./token-counting.js";
+const mode = configureTokenCountingMode("bpe");
+process.stdout.write(JSON.stringify({ mode, count: countBpeTokens("hello world") }));\n`,
+        "utf8",
+      );
+      const serverRes = await runIsolated(serverProbe);
+      expect(serverRes.exitCode).toBe(0);
+      expect(serverRes.stderr).toBe("");
+      expect(JSON.parse(serverRes.stdout)).toEqual({ mode: "bpe", count: 2 });
+
+      // Fail-closed when no anchor can resolve gpt-tokenizer/encoding/cl100k_base.
+      rmSync(coreDir, { recursive: true, force: true });
+      const failProbe = join(distDir, "fail-probe.mjs");
+      writeFileSync(
+        failProbe,
+        `import { configureTokenCountingMode } from "./token-counting.js";
+try {
+  configureTokenCountingMode("bpe");
+  process.stdout.write(JSON.stringify({ threw: false }));
+} catch (err) {
+  process.stdout.write(JSON.stringify({
+    threw: true,
+    message: err instanceof Error ? err.message : String(err),
+    hasCause: err instanceof Error && err.cause !== undefined,
+  }));
+}\n`,
+        "utf8",
+      );
+      const failRes = await runIsolated(failProbe);
+      expect(failRes.exitCode).toBe(0);
+      expect(failRes.stderr).toBe("");
+      const failParsed = JSON.parse(failRes.stdout) as { threw: boolean; message: string; hasCause: boolean };
+      expect(failParsed.threw).toBe(true);
+      expect(failParsed.message).toContain("gpt-tokenizer/encoding/cl100k_base");
+      expect(failParsed.hasCause).toBe(true);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

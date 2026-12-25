@@ -9,11 +9,21 @@ function createMarkdownParser() {
   return unified().use(remarkParse).use(remarkFrontmatter, ["yaml"]).use(remarkGfm);
 }
 
+function createMarkdownParserWithoutFrontmatter() {
+  return unified().use(remarkParse).use(remarkGfm);
+}
+
 let cachedMarkdownParser: ReturnType<typeof createMarkdownParser> | null = null;
+let cachedMarkdownParserWithoutFrontmatter: ReturnType<typeof createMarkdownParserWithoutFrontmatter> | null = null;
 
 export function parseAst(markdown: string): Root {
   cachedMarkdownParser ??= createMarkdownParser();
   return cachedMarkdownParser.parse(markdown);
+}
+
+export function parseAstWithoutFrontmatter(markdown: string): Root {
+  cachedMarkdownParserWithoutFrontmatter ??= createMarkdownParserWithoutFrontmatter();
+  return cachedMarkdownParserWithoutFrontmatter.parse(markdown);
 }
 
 export function walkNonCodeTextNodes(node: Nodes, visitText: (value: string) => void): void {

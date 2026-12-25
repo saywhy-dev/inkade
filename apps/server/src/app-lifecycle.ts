@@ -20,7 +20,8 @@ import type { WorkerMode } from "./services/worker/worker-mode.ts";
 import { startWorkerModeLoops } from "./worker-surface.ts";
 
 const APP_SHUTDOWN_GRACE_MS = 5_000;
-const COMPUTE_SHUTDOWN_GRACE_MS = 2_500;
+const COMPUTE_SHUTDOWN_GRACE_MS = 3_500;
+const POST_COMPUTE_DRAIN_GRACE_MS = 500;
 
 export interface ShutdownableComputeRunner {
   beginShutdown(): Promise<void>;
@@ -66,12 +67,15 @@ function resolveAppShutdownGraceMs(explicitGraceMs: number | undefined): number 
   return Math.max(0, explicitGraceMs ?? defaultGraceMs);
 }
 
-async function waitBoundedByDeadline(task: Promise<unknown>, deadline: number): Promise<void> {
+async function waitBoundedByDeadline(task: Promise<unknown>, deadline: number): Promise<boolean> {
   // Always attach a settlement consumer before any early return so a rejected `task` (e.g. `ready`
   // during `shutdown({ graceMs: 0 })`) can never escape as an unhandled promise rejection.
-  const settled = Promise.allSettled([task]);
+  let completed = false;
+  const settled = Promise.allSettled([task]).then(() => {
+    completed = true;
+  });
   const remaining = deadline - Date.now();
-  if (remaining <= 0) return;
+  if (remaining <= 0) return completed;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -82,6 +86,85 @@ async function waitBoundedByDeadline(task: Promise<unknown>, deadline: number): 
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+  return completed;
+}
+
+async function executeAppShutdown(input: {
+  readonly ready: Promise<void>;
+  readonly deadline: number;
+  readonly startupBlocked: () => boolean;
+  readonly waitForInFlightRequests: () => Promise<void>;
+  readonly services: InkadeServices;
+  readonly calendarRefreshScheduler: CalendarRefreshScheduler;
+  readonly objectsRootBackfill: ReturnType<typeof createObjectsRootBackfillRunner>;
+  readonly computeJobRunner: ShutdownableComputeRunner | undefined;
+  readonly teardown: () => void;
+}): Promise<void> {
+  const {
+    ready,
+    deadline,
+    startupBlocked,
+    waitForInFlightRequests,
+    services,
+    calendarRefreshScheduler,
+    objectsRootBackfill,
+    computeJobRunner,
+    teardown,
+  } = input;
+  const semanticDrain = services.semanticSearch.drainPendingJobs();
+  const blobDrain = services.blobProcessors.drainPendingJobs();
+  let ftsStop: Promise<void> | null = null;
+  let localStop: Promise<void> | null = null;
+  let needsPostComputeDrain = false;
+  try {
+    await waitBoundedByDeadline(ready, deadline);
+    const pipelineDrain = (
+      services.commandPipeline as Partial<DrainableCommandPipeline>
+    ).drainPendingFlushes?.();
+    const outerDone = await waitBoundedByDeadline(
+      Promise.allSettled([
+        waitForInFlightRequests(),
+        pipelineDrain ?? Promise.resolve(),
+        services.briefing.drainActiveJobs(),
+        calendarRefreshScheduler.drainActiveTick(),
+        services.ftsIndexJobRunner.drain(),
+        services.localJobLoop.drain(),
+        semanticDrain,
+        blobDrain,
+        objectsRootBackfill.drain(),
+      ]),
+      deadline,
+    );
+    ftsStop = services.ftsIndexJobRunner.stop();
+    localStop = services.localJobLoop.stop();
+    const ftsStopped = await waitBoundedByDeadline(ftsStop, deadline);
+    const localStopped = await waitBoundedByDeadline(localStop, deadline);
+    needsPostComputeDrain = !outerDone || !ftsStopped || !localStopped;
+    if (!startupBlocked()) {
+      await waitBoundedByDeadline(services.syncBlobStore.pruneExpiredBlobs(), deadline);
+    }
+  } finally {
+    try {
+      if (computeJobRunner !== undefined) {
+        // Ensure active compute subprocesses are killed and staging cleaned before closing SQLite.
+        const computeDeadline = Math.max(deadline, Date.now() + COMPUTE_SHUTDOWN_GRACE_MS);
+        await waitBoundedByDeadline(computeJobRunner.beginShutdown(), computeDeadline);
+      }
+      if (needsPostComputeDrain) {
+        await waitBoundedByDeadline(
+          Promise.allSettled([
+            ftsStop ?? Promise.resolve(),
+            localStop ?? Promise.resolve(),
+            semanticDrain,
+            blobDrain,
+          ]),
+          Date.now() + POST_COMPUTE_DRAIN_GRACE_MS,
+        );
+      }
+    } finally {
+      teardown();
+    }
   }
 }
 
@@ -235,6 +318,7 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     services.localJobLoop.dispose();
     services.jobNotifier.dispose();
     services.semanticSearch.dispose();
+    services.blobProcessors.dispose();
     computeJobRunner?.dispose?.();
     services.wake.stopBackgroundSweep();
     services.wake.dispose();
@@ -261,43 +345,19 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();
     services.semanticSearch.beginShutdown();
+    services.blobProcessors.beginShutdown();
     const deadline = Date.now() + graceMs;
-    shutdownPromise = (async () => {
-      try {
-        await waitBoundedByDeadline(ready, deadline);
-        const pipelineDrain = (
-          services.commandPipeline as Partial<DrainableCommandPipeline>
-        ).drainPendingFlushes?.();
-        await waitBoundedByDeadline(
-          Promise.allSettled([
-            waitForInFlightRequests(),
-            pipelineDrain ?? Promise.resolve(),
-            services.briefing.drainActiveJobs(),
-            calendarRefreshScheduler.drainActiveTick(),
-            services.ftsIndexJobRunner.drain(),
-            services.localJobLoop.drain(),
-            services.semanticSearch.drainPendingJobs(),
-            objectsRootBackfill.drain(),
-          ]),
-          deadline,
-        );
-        await waitBoundedByDeadline(services.ftsIndexJobRunner.stop(), deadline);
-        await waitBoundedByDeadline(services.localJobLoop.stop(), deadline);
-        if (!startupBlocked) {
-          await waitBoundedByDeadline(services.syncBlobStore.pruneExpiredBlobs(), deadline);
-        }
-      } finally {
-        try {
-          if (computeJobRunner !== undefined) {
-            // Ensure active compute subprocesses are killed and staging cleaned before closing SQLite.
-            const computeDeadline = Math.max(deadline, Date.now() + COMPUTE_SHUTDOWN_GRACE_MS);
-            await waitBoundedByDeadline(computeJobRunner.beginShutdown(), computeDeadline);
-          }
-        } finally {
-          teardown();
-        }
-      }
-    })();
+    shutdownPromise = executeAppShutdown({
+      ready,
+      deadline,
+      startupBlocked: () => startupBlocked,
+      waitForInFlightRequests,
+      services,
+      calendarRefreshScheduler,
+      objectsRootBackfill,
+      computeJobRunner,
+      teardown,
+    });
     return shutdownPromise;
   };
 

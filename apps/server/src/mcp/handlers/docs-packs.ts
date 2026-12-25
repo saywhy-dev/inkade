@@ -1,8 +1,11 @@
 import {
+  CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   extractPendingBlocks,
   InkadeError,
+  normalizeDocumentSlug,
   SEMANTIC_SEARCH_MODES,
+  stripControlPlaneProperties,
   type DocumentId,
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
@@ -19,6 +22,12 @@ import {
   deriveDocumentTrustTier,
 } from "../../lib/trust.ts";
 import { listRevisionSummariesPageOp } from "../../services/document/revisions.ts";
+import { assertCreateScope } from "../../services/document/write-validation.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  isWorkspaceOwnerPrincipal,
+} from "../../services/scope-guard.ts";
 import {
   projectDocumentReadForMcp,
   projectDocumentReceiptForMcp,
@@ -90,6 +99,115 @@ function toPatchDocumentSectionInput(args: InkadeToolArgsMap["patch_document_sec
   };
 }
 
+function buildMcpUpsertHeaderPatch(
+  args: InkadeToolArgsMap["upsert_document"],
+  spaceId?: Parameters<typeof assertCreateScope>[1]["spaceId"],
+) {
+  return {
+    ...(spaceId !== undefined ? { spaceId } : {}),
+    ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
+    ...(args.properties !== undefined ? { properties: args.properties } : {}),
+    ...(args.sourceUrl !== undefined ? { sourceUrl: args.sourceUrl } : {}),
+  };
+}
+
+async function preflightMcpUpsertDocument(
+  deps: McpToolExecutionDeps,
+  principal: Principal,
+  args: InkadeToolArgsMap["upsert_document"],
+): Promise<void> {
+  const { services, kernel } = deps;
+  const resolvedSpaceId = args.spaceId
+    ? await resolveSpaceRefForMcp(services, principal, args.spaceId)
+    : undefined;
+  if (args.documentId) {
+    await services.document.prepareUpdateDocument(
+      principal,
+      args.documentId,
+      buildMcpUpsertHeaderPatch(args, resolvedSpaceId),
+    );
+    return;
+  }
+  if (!resolvedSpaceId) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Either `documentId` (for direct update) or `spaceId` (for create / slug upsert) is required.",
+    );
+  }
+  if (args.slug !== undefined) {
+    const parsedSlug = normalizeDocumentSlug(args.slug);
+    if (parsedSlug === null) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "Document slug must contain at least one URL-safe character",
+      );
+    }
+    const matched = await services.document.findActiveDocumentsBySlug(
+      principal,
+      parsedSlug,
+      resolvedSpaceId,
+    );
+    if (matched.length > 1) {
+      throw new InkadeError("CONFLICT", "Document slug is already in use in this space");
+    }
+    if (matched.length === 1 && matched[0]) {
+      await services.document.prepareUpdateDocument(
+        principal,
+        matched[0].id,
+        buildMcpUpsertHeaderPatch(args),
+      );
+      return;
+    }
+  }
+  const allSpaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
+  const targetSpace = allSpaces.find((space) => space.id === resolvedSpaceId);
+  const kind = args.kind ?? targetSpace?.defaultKind ?? DOCUMENT_KINDS.byKey.Article;
+  const sanitizedProps = stripControlPlaneProperties(args.properties);
+  const trustTier = deriveDocumentTrustTier(
+    {
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
+      kind,
+      sourceUrl: args.sourceUrl ?? null,
+      sourceMeta: null,
+      properties: sanitizedProps ?? null,
+      lastEditedByType: principal.actorType,
+    },
+    { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
+  );
+  const explicitTags = args.tags ? [...new Set(args.tags)] : [];
+  const allowlist = principal.scope.tagAllowlist;
+  const deferTagMatch =
+    (args.contentMarkdown?.length ?? 0) > 0 &&
+    explicitTags.length === 0 &&
+    allowlist !== undefined &&
+    allowlist.length > 0;
+  if (deferTagMatch) {
+    const { tagAllowlist: _deferredTagAllowlist, ...headerScope } = principal.scope;
+    assertScope(
+      headerScope,
+      "write",
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: resolvedSpaceId, trustTier },
+      allSpaces,
+    );
+  } else {
+    assertCreateScope(
+      principal,
+      {
+        spaceId: resolvedSpaceId,
+        kind,
+        title: args.title,
+        tags: explicitTags,
+        properties: sanitizedProps,
+        sourceUrl: args.sourceUrl ?? undefined,
+        actorType: principal.actorType,
+        allSpaces,
+      },
+      explicitTags,
+      trustTier,
+    );
+  }
+}
+
 /**
  * Lock-free Markdown parse + transactional commit split for MCP `upsert_document`.
  * Large bodies parse off-thread in `prepare` before `CommandPipeline` acquires SQLite's write lock.
@@ -109,10 +227,11 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
 } {
   const { services } = deps;
   return {
-    prepare: async (_principal, args) => {
+    prepare: async (principal, args) => {
       if (args.contentMarkdown === undefined) {
         return {};
       }
+      await preflightMcpUpsertDocument(deps, principal, args);
       const parsed = await services.computeJobRunner.parseDocument(args.contentMarkdown);
       return { preparedMarkdown: { markdown: args.contentMarkdown, parsed } };
     },

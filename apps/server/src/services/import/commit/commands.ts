@@ -31,7 +31,10 @@ import {
   assertOutlineNodeLimits,
   DOCUMENT_TITLE_MAX_LENGTH,
 } from "@inkade/core/validators";
-import { resolveEffectiveDocumentTags } from "../../document/write-validation.ts";
+import {
+  authorizeDocumentCreatePreflight,
+  resolveEffectiveDocumentTags,
+} from "../../document/write-validation.ts";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { CommandCommitContext } from "../../../application/command-contract.ts";
 import {
@@ -307,6 +310,22 @@ async function planImportCreate(
     { title: candidate.title, contentMarkdown: previewMarkdown },
     "Imported document contentMarkdown",
   );
+  await authorizeDocumentCreatePreflight(
+    kernel,
+    principal,
+    {
+      spaceId: input.targetSpaceId,
+      kind: candidate.kind,
+      title: candidate.title,
+      tags: candidate.tags,
+      properties: candidate.properties,
+      sourceUrl: candidate.sourceUrl,
+      sourceMeta: candidate.sourceMeta,
+      actorType: principal.actorType,
+      allSpaces: ctx.allSpaces,
+    },
+    { deferInlineOnlyTags: input.markdownBody.length > 0 },
+  );
   const parseAsync = async (md: string): Promise<ParsedMarkdownDocument | undefined> =>
     md.length > 0 && ctx.deps.computeJobRunner && !kernel.tx.isInTransaction()
       ? await ctx.deps.computeJobRunner.parseDocument(md)
@@ -361,10 +380,10 @@ async function planImportCreate(
           frontmatter: properties,
         });
   let parsedDocument: ParsedMarkdownDocument;
-  if (markdown === input.markdownBody) {
-    parsedDocument = guarded.parsedDocument;
-  } else if (markdown === previewMarkdown && preParsedPreview !== undefined) {
+  if (markdown === previewMarkdown && preParsedPreview !== undefined) {
     parsedDocument = preParsedPreview;
+  } else if (markdown === input.markdownBody) {
+    parsedDocument = guarded.parsedDocument;
   } else {
     parsedDocument = (await parseAsync(markdown)) ?? parseDocumentOnceCached(markdown);
   }

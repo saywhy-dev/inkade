@@ -24,7 +24,7 @@ import type { Principal } from "../../types.ts";
 import { applyInlineBlobRefs, prepareInlineBlobRefs } from "../inline-blob-refs.ts";
 import { getAllWorkspaceSpaces, resolvePrincipalActorKey } from "../scope-guard.ts";
 import { publishDocumentChangeAfterCommit, type DocumentServiceDeps } from "./types.ts";
-import { planDocumentCreateWrite } from "./write-validation.ts";
+import { authorizeDocumentCreatePreflight, planDocumentCreateWrite } from "./write-validation.ts";
 
 export interface CreateDocumentAuditMeta {
   readonly changeSummary?: string | undefined;
@@ -52,6 +52,25 @@ export async function createDocumentInternalOp(
       title: input.title,
       contentMarkdown: input.contentMarkdown,
     });
+    await authorizeDocumentCreatePreflight(
+      deps.kernel,
+      principal,
+      {
+        spaceId: input.spaceId,
+        kind: input.kind,
+        title: input.title,
+        tags: input.tags,
+        properties: input.properties,
+        sourceUrl: input.sourceUrl,
+        sourceMeta: input.sourceMeta,
+        actorType: principal.actorType,
+        allSpaces,
+        ...(auditMeta?.requiredAction !== undefined
+          ? { requiredAction: auditMeta.requiredAction }
+          : {}),
+      },
+      { deferInlineOnlyTags: true },
+    );
     parsedDocument =
       deps.computeJobRunner && !deps.kernel.tx.isInTransaction()
         ? await deps.computeJobRunner.parseDocument(input.contentMarkdown)
