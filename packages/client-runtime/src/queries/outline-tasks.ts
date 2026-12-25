@@ -1,15 +1,17 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import type {
+  CalendarEventInstance,
+  CalendarSubscription,
+  DocumentId,
+  ListCalendarEventsQuery,
+  OutlineNode,
+  WhoAmIResponse,
+} from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   matchesEntityTypePattern,
   TOKEN_PERMISSIONS,
-  type CalendarEventInstance,
-  type CalendarSubscription,
-  type DocumentId,
-  type ListCalendarEventsQuery,
-  type OutlineNode,
-  type WhoAmIResponse,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { SessionBootResponse } from "@inkade/core/contracts";
 import type { DailyOutlineResponse, InkadeClient } from "@inkade/sdk";
 import { inkadeQueryKeys } from "@inkade/sdk";

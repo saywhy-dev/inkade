@@ -651,27 +651,31 @@ export class ClipperService {
       );
     }
     const activeStaged = staged ?? (await this.stageClipAttachments(principal, prepared, ctx));
+    const cleanupBestEffort = async (
+      message: string,
+      failedAttachmentIds?: Parameters<ClipperService["cleanupStagedAttachments"]>[1],
+    ): Promise<void> => {
+      try {
+        await this.cleanupStagedAttachments(activeStaged, failedAttachmentIds);
+      } catch (cleanupErr) {
+        this.deps.logger?.warn({ err: cleanupErr }, message);
+        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+      }
+    };
     let committed: Awaited<ReturnType<ClipperService["commitClipDocument"]>>;
     try {
       committed = await this.deps.kernel.withTx(() =>
         this.commitClipDocument(principal, prepared, activeStaged, ctx),
       );
     } catch (err) {
-      try {
-        await this.cleanupStagedAttachments(activeStaged);
-      } catch (cleanupErr) {
-        this.deps.logger?.warn({ err: cleanupErr }, "Failed to clean up rolled-back clip attachments");
-        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-      }
+      await cleanupBestEffort("Failed to clean up rolled-back clip attachments");
       throw err;
     }
     if (committed.failedAttachmentIds.length > 0) {
-      try {
-        await this.cleanupStagedAttachments(activeStaged, committed.failedAttachmentIds);
-      } catch (cleanupErr) {
-        this.deps.logger?.warn({ err: cleanupErr }, "Failed to clean up unbound clip attachments");
-        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-      }
+      await cleanupBestEffort(
+        "Failed to clean up unbound clip attachments",
+        committed.failedAttachmentIds,
+      );
     }
     return { document: committed.document, mirroredImages: committed.mirroredImages };
   }

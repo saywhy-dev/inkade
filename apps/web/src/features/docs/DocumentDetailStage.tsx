@@ -333,6 +333,10 @@ function DocumentArticleEditBridge(
           effectiveTheme: stage.effectiveTheme,
           findOpen: stage.findOpen,
           hasConflict: review.hasConflict,
+          conflictServerVersion: review.conflictServerDoc?.version,
+          suppressConflictBanner: Boolean(
+            review.hasConflict && review.conflictServerDoc && review.conflictDiff,
+          ),
           isDirty: draft.isDirty,
           isReadOnly: state.isReadOnly,
           saving: review.saveMutation.isPending,

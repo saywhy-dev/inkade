@@ -250,6 +250,37 @@ describe("ColorSwatchPicker", () => {
     expect(actionHtml).not.toContain("aria-checked");
     expect(actionHtml).toContain('data-color="indigo"');
     expect(actionHtml).toContain('data-slot="color-swatch-item"');
+    // C-P2-12: non-radio button modes keep all enabled swatches focusable via Tab.
+    expect(toggleHtml).not.toContain('tabindex="-1"');
+    expect(actionHtml).not.toContain('tabindex="-1"');
+
+    // C-P2-04: 400-tier light swatches render dark high-contrast checkmarks.
+    const lightHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        onChange: () => {},
+        options: [{ value: "amber", label: "Amber", swatchClassName: "bg-amber-400" }],
+        value: "amber",
+      }),
+    );
+    expect(lightHtml).toContain("text-black/85");
+    expect(lightHtml).not.toContain("text-white");
+
+    // Do not misclassify 500-tier light swatches as light just because of dark:bg-*-400.
+    const darkVariantHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        onChange: () => {},
+        options: [
+          {
+            value: "indigo",
+            label: "Indigo",
+            swatchClassName: "bg-indigo-500 dark:bg-indigo-400",
+          },
+        ],
+        value: "indigo",
+      }),
+    );
+    expect(darkVariantHtml).toContain("text-white");
+    expect(darkVariantHtml).not.toContain("text-black/85");
   });
 
   it("navigates and selects options via Arrow keys, Home, and End", () => {

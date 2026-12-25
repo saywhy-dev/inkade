@@ -378,4 +378,83 @@ test.describe("Zero-CLS Document Canvas & Async Block Stability (Wave 3)", () =>
       await context.close();
     }
   });
+
+  test("applies content-visibility containment and composite intrinsic sizes to large-doc code blocks and tables", async ({
+    page,
+    seeder,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = uniqueSuffix("large-cv");
+    const section = (i: number): string =>
+      [
+        `## Section ${i} ${suffix}`,
+        "",
+        `Paragraph ${i} with **bold** and \`code_${i}\` for large document containment verification.`,
+        "",
+        "```ts",
+        `export function metric_${i}(x: number): number { return Math.sqrt(x * ${i} + 1); }`,
+        "```",
+        "",
+        "| Col A | Col B | Col C |",
+        "| --- | --- | --- |",
+        `| Row ${i}-1 | ${i * 10} | ${"x".repeat(24)} |`,
+        "",
+      ].join("\n");
+    const parts: string[] = [`# Large Doc CV Gate ${suffix}\n\n`];
+    let total = parts[0]!.length;
+    for (let i = 1; total < 28_000; i += 1) {
+      const s = section(i);
+      parts.push(s);
+      total += s.length;
+    }
+
+    const doc = await seeder.createDocument<{ readonly id: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `Large Doc CV Gate ${suffix}`,
+      contentMarkdown: parts.join(""),
+    });
+
+    await resetClientAppearanceAndLocale(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/docs/${doc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
+    const host = page.locator('.inkade-prose-host[data-large-doc="true"]');
+    await expect(host).toBeVisible({ timeout: 20_000 });
+    await waitForVisualSettle(page);
+
+    const stats = await page.evaluate(() => {
+      const pm = document.querySelector(".inkade-prose-host[data-large-doc='true'] .ProseMirror");
+      if (!pm) return null;
+      const reactNodes = Array.from(pm.querySelectorAll(":scope > .react-renderer"));
+      const tableWrappers = Array.from(pm.querySelectorAll(":scope > .tableWrapper"));
+      const paragraphs = Array.from(pm.querySelectorAll(":scope > p"));
+      const checkCv = (els: Element[]) =>
+        els.map((el) => {
+          const cs = getComputedStyle(el);
+          return {
+            cv: cs.contentVisibility,
+            size: cs.containIntrinsicBlockSize,
+          };
+        });
+      return {
+        reactCount: reactNodes.length,
+        tableCount: tableWrappers.length,
+        pCount: paragraphs.length,
+        uncontainedReact: checkCv(reactNodes).filter((item) => item.cv !== "auto").length,
+        uncontainedTables: checkCv(tableWrappers).filter((item) => item.cv !== "auto").length,
+        reactSampleSize: checkCv(reactNodes)[0]?.size ?? "",
+        tableSampleSize: checkCv(tableWrappers)[0]?.size ?? "",
+        pSampleSize: checkCv(paragraphs)[0]?.size ?? "",
+      };
+    });
+
+    expect(stats).not.toBeNull();
+    expect(stats!.reactCount).toBeGreaterThan(0);
+    expect(stats!.tableCount).toBeGreaterThan(0);
+    expect(stats!.uncontainedReact).toBe(0);
+    expect(stats!.uncontainedTables).toBe(0);
+    expect(stats!.reactSampleSize).toContain("192px");
+    expect(stats!.tableSampleSize).toContain("192px");
+    expect(stats!.pSampleSize).toContain("48px");
+  });
 });

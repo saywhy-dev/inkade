@@ -1075,10 +1075,15 @@
 }
 
 /* Large document (>20k chars) top-level block containment for smooth scrolling */
-.inkade-prose-host[data-large-doc="true"] .ProseMirror.inkade-prose > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, [data-type]):not(.ProseMirror-selectednode),
-.inkade-prose[data-large-doc="true"] > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, [data-type]) {
+.inkade-prose-host[data-large-doc="true"] .ProseMirror.inkade-prose > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, .react-renderer, .tableWrapper, [data-type]):not(.ProseMirror-selectednode),
+.inkade-prose[data-large-doc="true"] > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr, .react-renderer, .tableWrapper, [data-type]) {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 2rem;
+  contain-intrinsic-block-size: auto 3rem;
+}
+
+.inkade-prose-host[data-large-doc="true"] .ProseMirror.inkade-prose > :where(.react-renderer, .tableWrapper, pre, table):not(.ProseMirror-selectednode),
+.inkade-prose[data-large-doc="true"] > :where(.react-renderer, .tableWrapper, pre, table) {
+  contain-intrinsic-block-size: auto 12rem;
 }
 
 /* In-document Find & Replace match highlights (beats generic .inkade-prose mark) */

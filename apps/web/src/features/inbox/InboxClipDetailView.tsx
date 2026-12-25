@@ -53,7 +53,7 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
   const safeOriginUrl = resolveSafeDocOriginUrl(doc);
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      {props.metaControls}
+      <div className="flex min-w-0 items-center">{props.metaControls}</div>
       {!isReadOnly ? props.handoffMenu : null}
       {!isReadOnly ? props.moveToSpaceMenu : null}
       {!isReadOnly ? props.quickEditButton : null}
@@ -67,7 +67,7 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
           variant="ghost"
         >
           <ArchiveIcon />
-          <span className="hidden lg:inline">{t("inbox.archiveOut")}</span>
+          <span className="hidden 2xl:inline">{t("inbox.archiveOut")}</span>
           {dismissShortcut ? <Kbd className="hidden 2xl:inline-flex">{dismissShortcut}</Kbd> : null}
         </Button>
       ) : null}

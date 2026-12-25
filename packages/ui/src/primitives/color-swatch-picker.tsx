@@ -38,6 +38,12 @@ export interface ColorSwatchPickerProps<T extends string = string> {
   readonly selectOnKeyboardNav?: boolean | undefined;
 }
 
+const LIGHT_SWATCH_TIER_RE = /(?:^|\s)bg-[a-z]+-(?:50|100|200|300|400)\b/;
+
+function isLightSwatchClass(swatchClassName: string): boolean {
+  return LIGHT_SWATCH_TIER_RE.test(swatchClassName);
+}
+
 const SIZE_CLASSES: Readonly<
   Record<ColorSwatchSize, { readonly gap: string; readonly button: string; readonly check: string }>
 > = {
@@ -139,7 +145,10 @@ export function ColorSwatchPicker<T extends string = string>({
     >
       {options.map((option, index) => {
         const selected = option.value === value;
-        const tabIndex = !disabled && index === tabbableIndex ? 0 : -1;
+        let tabIndex = 0;
+        if (disabled || (isRadio && index !== tabbableIndex)) {
+          tabIndex = -1;
+        }
         const itemTestId = itemTestIdPrefix ? `${itemTestIdPrefix}${option.value}` : undefined;
         let content: React.ReactNode = null;
         if (layout === "labeled") {
@@ -162,7 +171,9 @@ export function ColorSwatchPicker<T extends string = string>({
               aria-hidden="true"
               className={cn(
                 sizing.check,
-                "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]",
+                isLightSwatchClass(option.swatchClassName)
+                  ? "text-black/85"
+                  : "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]",
               )}
             />
           );

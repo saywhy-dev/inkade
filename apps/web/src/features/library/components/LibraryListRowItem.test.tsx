@@ -189,6 +189,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     });
     const waitingDot = waitingContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
     expect(waitingDot?.getAttribute("data-tone")).toBe("warning");
+    expect(waitingDot?.getAttribute("role")).toBe("img");
     expect(waitingDot?.getAttribute("aria-label")).toBe("1 waiting");
 
     const failedContainer = await renderWithAde({
@@ -199,6 +200,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     });
     const failedDot = failedContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
     expect(failedDot?.getAttribute("data-tone")).toBe("danger");
+    expect(failedDot?.getAttribute("role")).toBe("img");
     expect(failedDot?.getAttribute("aria-label")).toBe("1 failed");
 
     const bothContainer = await renderWithAde({
@@ -209,6 +211,7 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     });
     const bothDot = bothContainer.querySelector('[data-testid="library-row-ade-attention-dot"]');
     expect(bothDot?.getAttribute("data-tone")).toBe("warning");
+    expect(bothDot?.getAttribute("role")).toBe("img");
     expect(bothDot?.getAttribute("aria-label")).toBe("1 waiting · 2 failed");
   });
 

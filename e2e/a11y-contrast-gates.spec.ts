@@ -76,8 +76,50 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       ].join("\n"),
     });
     const docId = doc.id;
+    await seeder.createBinding({
+      target: { entityType: "document", entityId: docId },
+      adeKind: "codex",
+      externalThreadId: `a11y-wait-${suffix}`,
+      title: `A11y Waiting Binding ${suffix}`,
+      status: "waiting_input",
+    });
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: `A11y Inbox Clip ${suffix}`,
+      sourceUrl: "https://example.test/a11y-clip",
+      contentMarkdown: "# A11y Clip\n\nInbox clip body for WCAG 2.5.3 verification.",
+    });
 
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Verify IntegrationsSettings active connection Tab focus y-order never jumps upward (C-P1-10)
+    await gotoAndWaitReady(page, "/settings/integrations", page.locator("[data-skin] main").first());
+    await expect(
+      page.getByText(/优先显示已连接工具|Prioritizes connected tools/i).first(),
+    ).toBeVisible({ timeout: 15_000 });
+    const tabYs: number[] = [];
+    const mainHandle = page.locator("[data-skin] main").first();
+    for (let i = 0; i < 6; i += 1) {
+      await page.keyboard.press("Tab");
+      const metrics = await mainHandle.evaluate((main) => {
+        const active = document.activeElement;
+        if (!active || !main.contains(active)) return null;
+        return Math.round(active.getBoundingClientRect().top);
+      });
+      if (metrics !== null) {
+        tabYs.push(metrics);
+      }
+    }
+    expect(
+      tabYs.length,
+      `IntegrationsSettings Tab loop should focus >= 2 controls inside main, got ${JSON.stringify(tabYs)}`,
+    ).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < tabYs.length; i += 1) {
+      expect(tabYs[i]!, `IntegrationsSettings Tab focus jumped upward: ${JSON.stringify(tabYs)}`).toBeGreaterThanOrEqual(
+        tabYs[i - 1]! - 8,
+      );
+    }
 
     // /docs parent route must redirect cleanly to /library rather than rendering an empty shell
     await page.goto("/docs", { waitUntil: "domcontentloaded" });
@@ -153,6 +195,20 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
         "```",
       ].join("\n"),
     });
+    await seeder.createBinding({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: `skin-a11y-wait-${suffix}`,
+      title: `Skin A11y Waiting Binding ${suffix}`,
+      status: "waiting_input",
+    });
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: `Skin A11y Clip ${suffix}`,
+      sourceUrl: "https://example.test/skin-a11y-clip",
+      contentMarkdown: "# Skin A11y Clip\n\nClip body for reader & inbox axe scan.",
+    });
     test.setTimeout(420_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const trigger = page.getByTestId("ui-skin-select-trigger");
@@ -172,7 +228,13 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       { id: "dark-dimmed", dark: true, surface: "dark-dimmed", paper: "none" },
       { id: "sepia", dark: false, surface: "light", paper: "sepia" },
     ] as const;
-    const routes = ["/settings/appearance", "/library", `/docs/${doc.id}`] as const;
+    const routes = [
+      "/settings/appearance",
+      "/library",
+      "/inbox",
+      `/docs/${doc.id}`,
+      `/docs/${doc.id}?mode=read`,
+    ] as const;
     const failures: Array<{ skin: string; route: string; surfaceMode: string; violations: FormattedViolation[] }> = [];
 
     const applySurfaceMode = async (
@@ -210,6 +272,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
             .withRules([
               "color-contrast",
               "aria-command-name",
+              "aria-prohibited-attr",
               "button-name",
               "label-content-name-mismatch",
               "aria-valid-attr-value",

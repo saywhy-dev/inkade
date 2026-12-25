@@ -304,4 +304,95 @@ test.describe("Enterprise Agenda calendar", () => {
       "true",
     );
   });
+
+  test("all-day end resizer handle center extends scheduledEndDate without shifting scheduledDate", async ({
+    page,
+    request,
+    seeder,
+  }) => {
+    test.setTimeout(90_000);
+    const today = getTodayLocalDate();
+    const parseUtc = (iso: string): Date => {
+      const [y, m, d] = iso.split("-").map((n) => Number.parseInt(n, 10));
+      return new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1));
+    };
+    const shiftIso = (iso: string, deltaDays: number): string => {
+      const dt = parseUtc(iso);
+      dt.setUTCDate(dt.getUTCDate() + deltaDays);
+      return dt.toISOString().slice(0, 10);
+    };
+    // Anchor the multi-day task on Tuesday of the current ISO week so the end handle has room to drag right.
+    const todayDow = parseUtc(today).getUTCDay();
+    const mondayOffset = todayDow === 0 ? -6 : 1 - todayDow;
+    const startDate = shiftIso(today, mondayOffset + 1);
+    const endDate = shiftIso(startDate, 1);
+    const expectedNewEnd = shiftIso(startDate, 2);
+    const title = `AllDayResize-${uniqueSuffix("resizer")}`;
+    const createRes = await apiJson<{ task: AgendaTaskDto & { readonly scheduledEndDate: string | null } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title,
+          scheduledDate: startDate,
+          scheduledEndDate: endDate,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(createRes.status).toBe(201);
+    const taskId = createRes.body.task.id;
+    seeder.trackTask(taskId);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/tasks?view=agenda");
+    await expect(page.getByTestId("tasks-agenda-view")).toBeVisible();
+    await page.getByText(/周视图|Week/i).first().click();
+    const eventPill = page.locator(".inkade-fc-untimed-event, .inkade-fc-task-event").filter({ hasText: title }).first();
+    await expect(eventPill).toBeVisible();
+    await eventPill.hover();
+    await waitForTwoFrames(page);
+
+    const handleInfo = await page.evaluate((targetTitle) => {
+      const pill = Array.from(
+        document.querySelectorAll(".inkade-fc-untimed-event, .inkade-fc-task-event"),
+      ).find((el) => (el.textContent ?? "").includes(targetTitle));
+      const resizer = pill?.querySelector<HTMLElement>(".inkade-fc-allday-resizer-end") ?? null;
+      if (!resizer) return null;
+      const r = resizer.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const dayCols = Array.from(document.querySelectorAll("th"))
+        .map((th) => th.getBoundingClientRect().width)
+        .filter((w) => w > 60 && w < 260);
+      return {
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2,
+        width: r.width,
+        hitIsResizer: hit === resizer,
+        colW: dayCols.length > 0 ? dayCols[dayCols.length - 1]! : 122,
+      };
+    }, title);
+
+    expect(handleInfo).not.toBeNull();
+    expect(handleInfo!.hitIsResizer).toBe(true);
+
+    await page.mouse.move(handleInfo!.x, handleInfo!.y);
+    await page.mouse.down();
+    await page.mouse.move(handleInfo!.x + handleInfo!.colW, handleInfo!.y, { steps: 12 });
+    await page.mouse.up();
+
+    await expect
+      .poll(
+        async () => {
+          const res = await apiJson<{
+            task: { readonly scheduledDate: string | null; readonly scheduledEndDate: string | null };
+          }>(request, "GET", `/api/v1/tasks/${taskId}`);
+          return `${res.body.task.scheduledDate ?? ""}..${res.body.task.scheduledEndDate ?? ""}`;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(`${startDate}..${expectedNewEnd}`);
+  });
 });

@@ -48,6 +48,8 @@ export interface DocumentArticleEditSessionProps {
   readonly autosaveStatus: DocumentAutosaveStatus;
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
+  readonly conflictServerVersion?: number | undefined;
+  readonly suppressConflictBanner?: boolean | undefined;
   readonly isDirty: boolean;
   readonly isReadOnly: boolean;
   readonly saving: boolean;
@@ -243,6 +245,8 @@ function EditArticleEditorSurface({
       defaultShowToolbar={false} document={doc}
       editorSessionKey={session.editorSessionKey} findOpen={session.findOpen}
       fontSize={session.typographyPrefs.fontSize} hasVersionConflict={session.hasConflict}
+      conflictServerVersion={session.conflictServerVersion}
+      suppressConflictBanner={session.suppressConflictBanner}
       hideTopChrome isDirty={session.isDirty} mentionDocuments={workspace.workspaceDocs}
       mode={session.editorMode} onAiLookupStream={actions.onAiLookupStream} onAiMenuActiveChange={actions.onAiMenuActiveChange} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
       onBindAdeThread={actions.onBindAdeThread} onChangeMarkdown={actions.onChangeMarkdown}

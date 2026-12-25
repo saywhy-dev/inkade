@@ -176,7 +176,7 @@ async function main(): Promise<void> {
 
   instance.services.aiRewrite.setTestTransport({
     resolveDns: async (hostname) => {
-      if (hostname === E2E_FIXTURE_HOST || hostname === "api.openai.com") {
+      if (hostname === E2E_FIXTURE_HOST) {
         return ["93.184.216.34"];
       }
       return defaultDnsResolver(hostname);

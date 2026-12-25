@@ -38,6 +38,8 @@ import { ImageInsertDialog } from "../menus/ImageInsertDialog.tsx";
 export interface ArticleEditorTopChromeProps {
   readonly docVersion: number;
   readonly hasVersionConflict: boolean;
+  readonly conflictServerVersion?: number | undefined;
+  readonly suppressConflictBanner?: boolean | undefined;
   readonly hideTopChrome: boolean;
   readonly borderless: boolean;
   readonly mode: "rich" | "source";
@@ -60,6 +62,8 @@ export interface ArticleEditorTopChromeProps {
 export function ArticleEditorTopChrome({
   docVersion,
   hasVersionConflict,
+  conflictServerVersion,
+  suppressConflictBanner = false,
   hideTopChrome,
   borderless,
   mode,
@@ -82,7 +86,7 @@ export function ArticleEditorTopChrome({
 
   return (
     <>
-      {hasVersionConflict && (
+      {hasVersionConflict && !suppressConflictBanner && (
         <InlineCallout
           actions={
             onResolveConflict ? (
@@ -96,7 +100,7 @@ export function ArticleEditorTopChrome({
           role="alert"
           tone="warning"
         >
-          {t("editor.conflictBanner", { version: docVersion })}
+          {t("editor.conflictBanner", { version: conflictServerVersion ?? docVersion })}
         </InlineCallout>
       )}
 

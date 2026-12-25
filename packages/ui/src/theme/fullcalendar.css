@@ -183,6 +183,22 @@
   width: 32px;
 }
 
+.inkade-fc-container .inkade-fc-allday-resizer {
+  cursor: ew-resize;
+  inset-block: 0;
+  position: absolute;
+  width: 8px;
+  z-index: 3;
+}
+
+.inkade-fc-container .inkade-fc-allday-resizer-start {
+  left: 0;
+}
+
+.inkade-fc-container .inkade-fc-allday-resizer-end {
+  right: 0;
+}
+
 /* --- External read-only meetings: neutral body + faint diagonal hatch ------ */
 
 .inkade-fc-container .inkade-fc-external-event {

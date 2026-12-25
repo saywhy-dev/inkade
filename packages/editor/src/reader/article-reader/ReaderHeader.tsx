@@ -313,8 +313,9 @@ export function ReaderHeader({
               <PopoverTrigger
                 render={
                   <Button
-                    aria-label={t("reader.readingPrefsAria")}
+                    aria-label={t("reader.readingPrefs")}
                     size="xs"
+                    title={t("reader.readingPrefsAria")}
                     variant="ghost"
                   />
                 }

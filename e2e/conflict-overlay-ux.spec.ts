@@ -448,4 +448,148 @@ test.describe("P1-14 conflict overlay layering, focus cycling & readable identit
     }
     await page.unroute("**/api/v1/sync/push");
   });
+
+  test("manual merge clears emergency draft and prevents reload resurrection (C-P0-03)", async ({
+    page,
+    context,
+    request,
+    seeder,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = uniqueSuffix("mm-draft");
+    const title = `ManualMergeDraft ${suffix}`;
+    const staleDraftMarker = `STALE-EMERGENCY-DRAFT-${suffix}`;
+    const mergedMarker = `MANUAL-MERGED-FINAL-${suffix}`;
+    const doc = await seeder.createDocument<{ readonly id: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title,
+      contentMarkdown: `# ${title}\n\n${BASELINE_LINE}\n\nsecond stable paragraph`,
+    });
+
+    await seedBrowserConflict(page, context, request, {
+      documentId: doc.id,
+      title,
+      marker: suffix,
+    });
+
+    // Trigger the REAL editor unload emergency-draft persistence path (pagehide) so localStorage
+    // receives a genuine draft carrying the active workspace scope (@@ws=...) and session ownerKey.
+    const editorBeforeMerge = page.locator(".ProseMirror[contenteditable='true']").first();
+    await editorBeforeMerge.click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(` ${staleDraftMarker}`);
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    });
+
+    const readEmergencyDraftEntries = (targetDocId: string) =>
+      page.evaluate((docId) => {
+        const prefix = "inkade:doc-emergency-draft:v1:";
+        const suffix = `:${docId}`;
+        const matches: Array<{
+          readonly key: string;
+          readonly ownerKey: string | null;
+          readonly contentMarkdown: string;
+          readonly snapshotId: string | null;
+        }> = [];
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i);
+          if (!key || !key.startsWith(prefix) || !key.endsWith(suffix)) continue;
+          const raw = window.localStorage.getItem(key) ?? "";
+          try {
+            const parsed = JSON.parse(raw) as {
+              readonly ownerKey?: unknown;
+              readonly contentMarkdown?: unknown;
+              readonly snapshotId?: unknown;
+            };
+            matches.push({
+              key,
+              ownerKey: typeof parsed.ownerKey === "string" ? parsed.ownerKey : null,
+              contentMarkdown: typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "",
+              snapshotId: typeof parsed.snapshotId === "string" ? parsed.snapshotId : null,
+            });
+          } catch {
+            // Skip malformed test-unrelated entries.
+          }
+        }
+        return matches;
+      }, targetDocId);
+
+    let emergencyDraftKey = "";
+    await expect
+      .poll(
+        async () => {
+          const entries = await readEmergencyDraftEntries(doc.id);
+          const hit = entries.find((entry) => entry.contentMarkdown.includes(staleDraftMarker));
+          if (hit) {
+            emergencyDraftKey = hit.key;
+            return {
+              found: true,
+              hasSnapshotId: Boolean(hit.snapshotId),
+              hasDocId: hit.key.endsWith(`:${doc.id}`),
+            };
+          }
+          return { found: false, hasSnapshotId: false, hasDocId: false };
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual({ found: true, hasSnapshotId: true, hasDocId: true });
+
+    expect(emergencyDraftKey).toContain(`:${doc.id}`);
+
+    // Reload after pagehide so SyncEngine resumes cleanly while the genuine emergency draft remains
+    // persisted in localStorage, mirroring a real tab crash/reopen before manual merge.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForReplicaReady(page);
+    await expect
+      .poll(
+        async () => (await readEmergencyDraftEntries(doc.id)).some((entry) => entry.key === emergencyDraftKey),
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+
+    await openConflictLayerFromPill(page);
+    const drawer = page.locator(DRAWER);
+    await drawer.getByRole("button", { name: /手动合并|Manual merge/ }).click();
+    const textarea = drawer.getByTestId("conflict-manual-textarea");
+    await expect(textarea).toBeVisible();
+    await textarea.fill(`# ${title}\n\n${mergedMarker}`);
+    await drawer.getByRole("button", { name: /保存手动合并|Save manual merge/ }).click();
+
+    await expect
+      .poll(
+        async () => {
+          const snap = await inspectSyncSqlite(page);
+          return snap.outboxMutations.filter((m) => m.entityId === doc.id).length;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(0);
+
+    // Assert the genuine emergency draft key was explicitly deleted from localStorage.
+    await expect
+      .poll(
+        async () =>
+          page.evaluate((key) => window.localStorage.getItem(key), emergencyDraftKey),
+        { timeout: 10_000 },
+      )
+      .toBeNull();
+    expect(await readEmergencyDraftEntries(doc.id)).toEqual([]);
+
+    // Immediately reload and verify stale emergency draft never resurrects over merged body.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const editorAfterReload = page.locator(".ProseMirror[contenteditable='true']").first();
+    await expect(editorAfterReload).toContainText(mergedMarker, { timeout: 20_000 });
+    await expect(editorAfterReload).not.toContainText(staleDraftMarker);
+
+    const finalDoc = await apiJson<{ readonly document: { readonly contentMarkdown: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/${doc.id}`,
+    );
+    expect(finalDoc.status).toBe(200);
+    expect(finalDoc.body.document.contentMarkdown).toContain(mergedMarker);
+    expect(finalDoc.body.document.contentMarkdown).not.toContain(staleDraftMarker);
+  });
 });

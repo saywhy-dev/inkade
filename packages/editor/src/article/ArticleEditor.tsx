@@ -27,6 +27,8 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       bridgeSessions = [],
       templates = [],
       hasVersionConflict = false,
+      conflictServerVersion,
+      suppressConflictBanner = false,
       saving = false,
       autosaveStatus = "idle",
       onSave,
@@ -75,6 +77,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         <ArticleEditorTopChrome
           autosaveStatus={autosaveStatus}
           borderless={borderless}
+          conflictServerVersion={conflictServerVersion}
           docVersion={doc.version}
           editor={ctrl.editor}
           hasSaveHandler={Boolean(onSave)}
@@ -94,6 +97,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           saving={saving}
           showAiShortcuts={showAiShortcuts}
           showToolbar={ctrl.showToolbar}
+          suppressConflictBanner={suppressConflictBanner}
           uploading={ctrl.sync.uploading}
         />
 

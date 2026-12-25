@@ -78,11 +78,16 @@ function extractSchemaUndoFromAudit(undoPayload: unknown): ImportSchemaRollbackE
   };
 }
 
-async function runBestEffortCleanup(fn: () => Promise<unknown>): Promise<void> {
+async function runBestEffortCleanup<T>(
+  fn: () => Promise<T>,
+  onError?: () => void,
+): Promise<T | undefined> {
   try {
-    await fn();
+    return await fn();
   } catch (err) {
     ignoreExpectedError(err, "cleanup_best_effort");
+    onError?.();
+    return undefined;
   }
 }
 
@@ -119,12 +124,10 @@ export async function rollbackImportBatch(input: {
   } = input;
   const workspaceId = principal.workspaceId;
 
-  const batchLogs = await kernel.syncAudit
-    .listAuditLogsByBatch(workspaceId, batchId)
-    .catch((logErr: unknown) => {
-      ignoreExpectedError(logErr, "cleanup_best_effort");
-      return [];
-    });
+  const batchLogs =
+    (await runBestEffortCleanup(() =>
+      kernel.syncAudit.listAuditLogsByBatch(workspaceId, batchId),
+    )) ?? [];
 
   const createdDocIds: DocumentId[] = [
     ...new Set(
@@ -189,12 +192,12 @@ export async function rollbackImportBatch(input: {
 
   let remainingDocs = 0;
   for (const docId of [...createdDocIds].reverse()) {
-    try {
-      await kernel.proseTree.hardDeleteDocument(workspaceId, docId);
-    } catch (cleanupErr) {
-      remainingDocs += 1;
-      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-    }
+    await runBestEffortCleanup(
+      () => kernel.proseTree.hardDeleteDocument(workspaceId, docId),
+      () => {
+        remainingDocs += 1;
+      },
+    );
   }
   for (const spaceId of [...createdSpaceIds].reverse()) {
     await runBestEffortCleanup(() => kernel.workspaceAuth.deleteSpaceIfEmpty(workspaceId, spaceId));

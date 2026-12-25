@@ -47,23 +47,23 @@ function isNonNegativeSafeInt(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+async function runCleanupStep(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (cleanupErr) {
+    ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+  }
+}
+
 /** Best-effort cleanup after a primary write error; secondary cleanup failures never mask it. */
 export async function cleanupWriteTempAfterError(
   tmpPath: string,
   handle?: { close(): Promise<void> },
 ): Promise<void> {
   if (handle !== undefined) {
-    try {
-      await handle.close();
-    } catch (closeErr) {
-      ignoreExpectedError(closeErr, "cleanup_best_effort");
-    }
+    await runCleanupStep(() => handle.close());
   }
-  try {
-    await rm(tmpPath, { force: true });
-  } catch (cleanupErr) {
-    ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-  }
+  await runCleanupStep(() => rm(tmpPath, { force: true }));
 }
 
 /** Loops until every byte is written; fails closed on zero-byte writes or invalid offsets. */

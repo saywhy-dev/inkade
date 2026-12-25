@@ -9,7 +9,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
-import { expectZeroHorizontalOverflow, selectTextRange } from "./helpers/ui.ts";
+import { expectZeroHorizontalOverflow, selectTextRange, waitForTwoFrames } from "./helpers/ui.ts";
 
 /**
  * `⌘,` opens the lightweight personal-preferences modal on the `general` section; the compact
@@ -360,23 +360,28 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await recurCard.getByRole("checkbox").click();
     await expect(page.getByText(new RegExp(`已完成「${recurTitle}」并生成下一次`))).toBeVisible();
 
-    const tasksAfterComplete = await apiJson<{
-      tasks: Array<{
-        id: string;
-        title: string;
-        scheduledDate?: string | null;
-        completedAt: string | null;
-      }>;
-    }>(request, "GET", "/api/v1/tasks?includeCompleted=false");
     const nextWeekDate = shiftDateString(today, 7);
-    expect(
-      tasksAfterComplete.body.tasks.some(
-        (item) =>
-          item.title.includes(recurTitle) &&
-          item.scheduledDate === nextWeekDate &&
-          item.completedAt === null,
-      ),
-    ).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const tasksAfterComplete = await apiJson<{
+            tasks: Array<{
+              id: string;
+              title: string;
+              scheduledDate?: string | null;
+              completedAt: string | null;
+            }>;
+          }>(request, "GET", "/api/v1/tasks?includeCompleted=false&limit=200");
+          return tasksAfterComplete.body.tasks.some(
+            (item) =>
+              item.title.includes(recurTitle) &&
+              item.scheduledDate === nextWeekDate &&
+              item.completedAt === null,
+          );
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
 
     // Click Undo toast button -> restores original completion
     await page.getByRole("button", { name: "撤销" }).first().click();
@@ -441,24 +446,44 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       });
     });
 
-    // 1) Configure AI Gateway on /settings/rag -> saves & masks API key
+    // 1) Configure AI Gateway on /settings/rag following saveMode="form":
+    //    inputs are directly editable while disabled (no inert collapse), toggling the switch does
+    //    NOT fire an immediate PUT, and clicking Save submits atomically using E2E_FIXTURE_HOST.
+    const aiPutUrls: string[] = [];
+    const onAiPutRequest = (req: import("@playwright/test").Request): void => {
+      if (req.url().includes("/api/v1/ai/settings") && req.method() === "PUT") {
+        aiPutUrls.push(req.url());
+      }
+    };
+    page.on("request", onAiPutRequest);
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/settings/rag");
     await expect(page.getByText("服务端 AI 改写网关")).toBeVisible();
     await expect(page.getByText("未启用").or(page.getByText("已启用")).first()).toBeVisible();
+
+    const baseUrlInput = page.getByLabel("Base URL", { exact: true });
+    const modelInput = page.getByLabel("模型 ID");
+    const apiKeyInput = page.getByLabel("API 密钥与采样温度");
+    await expect(baseUrlInput).toBeVisible();
+    await expect(baseUrlInput).toBeEditable();
+    await baseUrlInput.fill("https://e2e-fixture.inkade.test/v1");
+    await modelInput.fill("gpt-4o-mini");
+    await apiKeyInput.fill("sk-v5-test-secret-8899");
 
     const aiSwitch = page.getByRole("switch", { name: "启用 AI 改写代理" });
     if ((await aiSwitch.getAttribute("aria-checked")) !== "true") {
       await aiSwitch.click();
     }
     await expect(aiSwitch).toHaveAttribute("aria-checked", "true");
-    await page.getByLabel("Base URL", { exact: true }).fill("https://api.openai.com/v1");
-    await page.getByLabel("模型 ID").fill("gpt-4o-mini");
-    await page.getByLabel("API 密钥与采样温度").fill("sk-v5-test-secret-8899");
+    await waitForTwoFrames(page);
+    expect(aiPutUrls).toEqual([]);
+
     const [putRes] = await Promise.all([
       page.waitForResponse((r) => r.url().includes("/api/v1/ai/settings") && r.request().method() === "PUT"),
       page.getByRole("button", { name: "保存网关配置" }).click(),
     ]);
+    page.off("request", onAiPutRequest);
     expect(putRes.status()).toBe(200);
     await expect(page.getByText("已启用")).toBeVisible();
     await page.reload();

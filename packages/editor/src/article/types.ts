@@ -169,6 +169,8 @@ export interface ArticleEditorProps {
   readonly mentionDocuments?: readonly import("../core/triggers/types.ts").MentionDocumentCandidate[] | undefined;
   readonly templates?: readonly DocumentTemplate[] | undefined;
   readonly hasVersionConflict?: boolean | undefined;
+  readonly conflictServerVersion?: number | undefined;
+  readonly suppressConflictBanner?: boolean | undefined;
   readonly isDirty?: boolean | undefined;
   readonly serverSyncToken?: string | number | undefined;
   readonly saving?: boolean | undefined;

@@ -24,6 +24,7 @@ import {
 } from "./emergency-draft-markers.ts";
 import { useDocumentReviewState } from "./useDocumentReviewState.ts";
 import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
+import { saveDocumentContentWithConflictHeal } from "./document-mutation-helpers.ts";
 import { useDocumentSaveAndOutlineMutations } from "./useDocumentSaveAndOutlineMutations.ts";
 import { useDocumentSingleFlightAutosave } from "./useDocumentSingleFlightAutosave.ts";
 import { useDocumentSyncAndConflictActions } from "./useDocumentSyncAndConflictActions.ts";
@@ -1188,5 +1189,82 @@ describe("ADV-04 overwrite save session resolution and isolation", () => {
     });
     expect(readStoredEmergencyArticleDraft(scopeA, DOCUMENT_ID)?.contentMarkdown).toBe("alpha-body");
     expect(readStoredEmergencyArticleDraft(scopeB, DOCUMENT_ID)?.contentMarkdown).toBe("beta-body");
+  });
+
+  it("C-P1-26: waits for in-flight SyncEngine push before REST PATCH and heals equivalent self-409 without throwing", async () => {
+    const events: string[] = [];
+    let listeners: Array<(state: { inFlightCount: number; phase: string }) => void> = [];
+    let engineState = { inFlightCount: 1, phase: "syncing" };
+    const fakeEngine = {
+      getState: () => engineState,
+      subscribe: (listener: (state: { inFlightCount: number; phase: string }) => void) => {
+        listeners.push(listener);
+        return () => {
+          listeners = listeners.filter((l) => l !== listener);
+        };
+      },
+    } as Parameters<typeof saveDocumentContentWithConflictHeal>[0]["engine"];
+
+    const serverV2 = makeTestDoc({
+      id: DOCUMENT_ID,
+      version: 2,
+      contentMarkdown: "# Saved\n\nself-pushed-body",
+    });
+    const client = createTestInkadeClient((input: RequestInfo | URL, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (method === "PATCH" && url.includes(`/api/v1/documents/${DOCUMENT_ID}`)) {
+        events.push("patch");
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "VERSION_CONFLICT",
+                message: "version conflict",
+              },
+            }),
+            { status: 409, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (method === "GET" && url.includes(`/api/v1/documents/${DOCUMENT_ID}`)) {
+        events.push("get");
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: serverV2 }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    const healPromise = saveDocumentContentWithConflictHeal({
+      client,
+      engine: fakeEngine,
+      payload: {
+        targetDocId: DOCUMENT_ID,
+        markdown: "# Saved\n\nself-pushed-body",
+        expectedVersion: 1,
+        baseCleanMarkdown: "# Saved\n\nold-body",
+      },
+      runLocalFirst: () => Promise.resolve(null),
+      conflictLatestDocMap: new WeakMap(),
+    });
+
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    engineState = { inFlightCount: 0, phase: "idle" };
+    events.push("push-settled");
+    for (const listener of [...listeners]) listener(engineState);
+
+    const resolved = await healPromise;
+    expect(events).toEqual(["push-settled", "patch", "get"]);
+    expect(resolved.version).toBe(2);
   });
 });

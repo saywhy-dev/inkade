@@ -13,6 +13,47 @@ import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 
+function isPushBusy(state: { readonly inFlightCount: number; readonly phase: string }): boolean {
+  return state.inFlightCount > 0 || state.phase === "syncing";
+}
+
+async function waitForInFlightSyncPush(
+  engine: SyncEngine | null | undefined,
+  timeoutMs = 5_000,
+): Promise<void> {
+  if (!engine || typeof engine.getState !== "function" || typeof engine.subscribe !== "function") {
+    return;
+  }
+  if (!isPushBusy(engine.getState())) return;
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = engine.subscribe((next) => {
+      if (!isPushBusy(next)) {
+        finish();
+      }
+    });
+    const timer = setTimeout(finish, timeoutMs);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      timer.unref();
+    }
+    if (!isPushBusy(engine.getState())) {
+      finish();
+    }
+  });
+}
+
+function isSameNormalizedMarkdown(a: string, b: string, docTitle: string): boolean {
+  if (a === b) return true;
+  return stripLeadingDuplicateTitle(a, docTitle) === stripLeadingDuplicateTitle(b, docTitle);
+}
+
 export async function saveDocumentContentWithConflictHeal({
   client,
   engine,
@@ -35,6 +76,8 @@ export async function saveDocumentContentWithConflictHeal({
     const queued = await runLocalFirst();
     if (queued) return queued;
   }
+  // Serialize direct REST PATCH behind any in-flight SyncEngine push to avoid self-409 races.
+  await waitForInFlightSyncPush(engine);
   try {
     return await client.documents.update(payload.targetDocId, {
       contentMarkdown: payload.markdown,
@@ -48,13 +91,12 @@ export async function saveDocumentContentWithConflictHeal({
     if (err instanceof InkadeApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
       const latest = await client.documents.get(payload.targetDocId).catch(() => null);
       if (latest) {
-        const normalizedLatest = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
-        if (latest.contentMarkdown === payload.markdown || normalizedLatest === payload.markdown) {
+        if (isSameNormalizedMarkdown(latest.contentMarkdown, payload.markdown, latest.title)) {
           return latest;
         }
         if (
           payload.baseCleanMarkdown !== undefined &&
-          latest.contentMarkdown === payload.baseCleanMarkdown
+          isSameNormalizedMarkdown(latest.contentMarkdown, payload.baseCleanMarkdown, latest.title)
         ) {
           return await client.documents.update(payload.targetDocId, {
             contentMarkdown: payload.markdown,

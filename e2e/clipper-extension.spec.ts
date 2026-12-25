@@ -296,6 +296,22 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         "false",
       );
       await expect(popupPage.getByTestId("clip-body-tabs")).toHaveCount(0);
+      // C-P1-18: header connection status pill/trigger must never carry data-icon-only="true"
+      await expect(popupPage.locator("header [data-control-family='badge']").first()).toBeVisible();
+      await expect(popupPage.locator("header [data-control-family='badge'][data-icon-only='true']")).toHaveCount(0);
+      await expect(popupPage.locator("header button[data-icon-only='true']:has([data-control-family='badge'])")).toHaveCount(0);
+      const statusTrigger = popupPage.getByTestId("clipper-connection-status-trigger");
+      if ((await statusTrigger.count()) > 0) {
+        await expect(statusTrigger).not.toHaveAttribute("data-icon-only", "true");
+      }
+      // C-P1-17: Popup at 210px (200% zoom) must have zero horizontal overflow
+      await popupPage.setViewportSize({ width: 210, height: 600 });
+      const popupOverflow = await popupPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(popupOverflow.scrollWidth).toBeLessThanOrEqual(popupOverflow.clientWidth + 1);
+      await popupPage.setViewportSize({ width: 420, height: 600 });
       const submitBtn = popupPage.getByRole("button", {
         name: /剪藏整页到 Inkade|Clip Page to Inkade/,
       });

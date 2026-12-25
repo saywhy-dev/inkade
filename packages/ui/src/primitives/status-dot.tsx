@@ -37,6 +37,7 @@ export function StatusDot({
   color,
   pulse = false,
   className,
+  role,
   "aria-label": ariaLabel,
   ...props
 }: StatusDotProps): React.ReactElement {
@@ -56,6 +57,7 @@ export function StatusDot({
       data-size={size}
       data-slot="status-dot"
       data-tone={color ?? tone}
+      role={role ?? (ariaLabel ? "img" : undefined)}
       {...props}
     />
   );

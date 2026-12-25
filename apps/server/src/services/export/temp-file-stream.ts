@@ -7,6 +7,10 @@ import { ignoreExpectedError } from "@inkade/core";
 
 const DEFAULT_STREAM_CHUNK_BYTES = 64 * 1024;
 
+function ignoreBestEffortCleanupError(err: unknown): void {
+  ignoreExpectedError(err, "cleanup_best_effort");
+}
+
 /**
  * Ensures and returns a private directory (`0700`) used for temporary export ZIP and staging
  * files. Uses `<dataDir>/tmp` when configured so large exports stay off small `/tmp` tmpfs, or
@@ -86,9 +90,7 @@ export async function readFixedLengthTempFileBody(
       timer = null;
     }
     signal?.removeEventListener("abort", runCleanup);
-    void cleanup().catch((err) => {
-      ignoreExpectedError(err, "cleanup_best_effort");
-    });
+    void cleanup().then(undefined, ignoreBestEffortCleanupError);
   };
   signal?.addEventListener("abort", runCleanup, { once: true });
   const delayMs = process.platform === "win32" ? 10_000 : 250;
@@ -139,7 +141,7 @@ export function createTempFileReadableStream(
       fn(streamController);
       return true;
     } catch (err) {
-      ignoreExpectedError(err, "cleanup_best_effort");
+      ignoreBestEffortCleanupError(err);
       return false;
     }
   };

@@ -164,6 +164,7 @@ function useDocumentSaveContentMutation(
   const conflictLatestDocMapRef = useRef(new WeakMap<object, DocumentRecord>());
   const saveAttemptMetaRef = useRef(new WeakMap<object, SaveAttemptSessionMeta>());
   const latestAttemptSeqByDocRef = useRef(new Map<DocumentId, number>());
+  const inFlightSaveChainByDocRef = useRef(new Map<DocumentId, Promise<void>>());
 
   return useInkadeMutation<DocumentRecord, SaveDocumentVariables>(
     {
@@ -194,7 +195,17 @@ function useDocumentSaveContentMutation(
           queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(payload.targetDocId)) ??
           (doc && doc.id === payload.targetDocId ? doc : null);
         let queuedMutationId: string | null = null;
-        const updated = await saveDocumentContentWithConflictHeal({
+        const previousSave = inFlightSaveChainByDocRef.current.get(payload.targetDocId) ?? Promise.resolve();
+        let releaseSaveChain: () => void = () => undefined;
+        const currentSaveGate = new Promise<void>((resolve) => {
+          releaseSaveChain = resolve;
+        });
+        const chainedSave = previousSave.then(() => currentSaveGate);
+        inFlightSaveChainByDocRef.current.set(payload.targetDocId, chainedSave);
+        await previousSave;
+        let updated: DocumentRecord;
+        try {
+          updated = await saveDocumentContentWithConflictHeal({
           client: apiClient,
           engine: syncCtx?.engine,
           payload,
@@ -236,7 +247,13 @@ function useDocumentSaveContentMutation(
             }
             return res.document ?? preSaveDoc;
           },
-        });
+          });
+        } finally {
+          releaseSaveChain();
+          if (inFlightSaveChainByDocRef.current.get(payload.targetDocId) === chainedSave) {
+            inFlightSaveChainByDocRef.current.delete(payload.targetDocId);
+          }
+        }
         saveAttemptMetaRef.current.set(payload, {
           ...attemptBase,
           queuedMutationId,

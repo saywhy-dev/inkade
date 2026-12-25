@@ -662,6 +662,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       for (const vp of [
         { width: 1440, height: 900 },
         { width: 1280, height: 800 },
+        { width: 1024, height: 768 },
       ]) {
         await page.setViewportSize(vp);
 
@@ -706,6 +707,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         const btnBox = await openFullBtn.boundingBox();
         expect(btnBox).not.toBeNull();
         expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(vp.width - 1);
+        const moreActionsBtn = page.getByTestId("inbox-clip-more-actions");
+        await expect(moreActionsBtn).toBeVisible();
+        const moreBox = await moreActionsBtn.boundingBox();
+        expect(moreBox).not.toBeNull();
+        expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(vp.width - 1);
 
         // 2. Library list defaults to split preview (LibrarySplitMasterDetail); toggling Display -> showSplitPreview reveals full-width single column
         await page.goto("/library?view=list");
@@ -718,6 +724,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await page.getByTestId("library-filter-trigger").click();
         await page.locator('[data-filter-dimension="kind"]').click();
         await page.locator('[data-filter-value="article"]').click();
+        await page.keyboard.press("Escape");
         await expect(page).toHaveURL(/kind=article/);
         await expect(page.getByTestId("library-active-filter-chips")).toBeVisible();
         await page.locator('[data-filter-chip-remove="kind"]').click();

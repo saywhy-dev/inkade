@@ -199,7 +199,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await bubbleMenu.getByRole("button", { name: "高亮" }).click();
     const highlightPanel = page.locator('[data-slot="editor-bubble-highlight-panel"]');
     await expect(highlightPanel).toBeVisible();
-    await highlightPanel.getByRole("button", { name: "琥珀高亮" }).click();
+    await highlightPanel.getByRole("radio", { name: "琥珀高亮" }).click();
     await expect(pm.locator("mark[data-comment-id]").first()).toBeVisible();
 
     // Table column-resize hover must show resize handle without spawning vertical/horizontal scrollbars

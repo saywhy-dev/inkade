@@ -1,5 +1,15 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { asDocumentId, CORE_ENTITY_TYPES, DOCUMENT_KINDS, ignoreExpectedError, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary } from "@inkade/core";
+import {
+  asDocumentId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  INBOX_FEED_KINDS,
+  jsonRecordSchema,
+  normalizeClipUrl,
+  parseJsonWithSchema,
+  type DocumentId,
+  type DocumentSummary,
+} from "@inkade/core";
 import { documents, entityComments } from "../../../../schema/sqlite.ts";
 import type {
   FindDocumentBySourceUrlOptions,
@@ -51,15 +61,9 @@ const FRAGMENT_EXTRACTORS: ReadonlySet<string> = new Set([
 
 function isFragmentClipRow(row: typeof documents.$inferSelect): boolean {
   if (row.kind !== DOCUMENT_KINDS.byKey.Clip || !row.sourceMetaJson) return false;
-  try {
-    const parsed: unknown = JSON.parse(row.sourceMetaJson);
-    if (typeof parsed !== "object" || parsed === null) return false;
-    const extractor = (parsed as { extractor?: unknown }).extractor;
-    return typeof extractor === "string" && FRAGMENT_EXTRACTORS.has(extractor);
-  } catch (err) {
-    ignoreExpectedError(err, "parse_invalid");
-    return false;
-  }
+  const parsed = parseJsonWithSchema(row.sourceMetaJson, jsonRecordSchema.nullable(), null);
+  const extractor = parsed?.extractor;
+  return typeof extractor === "string" && FRAGMENT_EXTRACTORS.has(extractor);
 }
 
 function selectPreferredSourceUrlRowSync(

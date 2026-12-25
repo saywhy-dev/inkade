@@ -88,6 +88,14 @@ function buildInboxFilterTabs(
   ];
 }
 
+function buildInboxTabAriaLabel(tab: InboxFilterTabDescriptor): string {
+  const hasDetail = tab.label !== tab.fullLabel;
+  if (tab.count > 0) {
+    return hasDetail ? `${tab.label} ${tab.count} (${tab.fullLabel})` : `${tab.label} ${tab.count}`;
+  }
+  return hasDetail ? `${tab.label} (${tab.fullLabel})` : tab.label;
+}
+
 function InboxQueuePillTabs({
   filterTabs,
   activeTab,
@@ -123,7 +131,7 @@ function InboxQueuePillTabs({
           const active = primaryActive && activeTab === tab.id;
           return (
             <SegmentedControlItem
-              aria-label={tab.fullLabel}
+              aria-label={buildInboxTabAriaLabel(tab)}
               className="shrink-0 gap-1 whitespace-nowrap px-2 text-[11px] sm:h-6"
               data-testid={`inbox-pill-tab-${tab.id}`}
               key={tab.id}
@@ -133,9 +141,12 @@ function InboxQueuePillTabs({
             >
               <span>{tab.label}</span>
               {tab.count > 0 ? (
-                <span aria-hidden="true" className="text-[11px] tabular-nums opacity-70">
-                  {tab.count}
-                </span>
+                <>
+                  {" "}
+                  <span aria-hidden="true" className="text-[11px] tabular-nums opacity-70">
+                    {tab.count}
+                  </span>
+                </>
               ) : null}
             </SegmentedControlItem>
           );
@@ -147,7 +158,7 @@ function InboxQueuePillTabs({
           const isSystemAlert = tab.id === "system" && tab.count > 0;
           return (
             <Button
-              aria-label={tab.fullLabel}
+              aria-label={buildInboxTabAriaLabel(tab)}
               aria-pressed={active}
               className={cn(
                 "shrink-0 gap-1 whitespace-nowrap px-1.5 text-[11px]",
@@ -163,9 +174,12 @@ function InboxQueuePillTabs({
             >
               <span>{tab.label}</span>
               {tab.count > 0 ? (
-                <span aria-hidden="true" className="text-[11px] tabular-nums opacity-75">
-                  {tab.count}
-                </span>
+                <>
+                  {" "}
+                  <span aria-hidden="true" className="text-[11px] tabular-nums opacity-75">
+                    {tab.count}
+                  </span>
+                </>
               ) : null}
             </Button>
           );

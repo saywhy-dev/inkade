@@ -200,7 +200,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.goto("/settings/ai");
     await expect(page.getByRole("heading", { name: "内置智能" })).toBeVisible();
     await page.locator('[data-setting-id="rag-tech-diagnostics"] button[aria-expanded]').click();
-    await expect(page.getByText("Orama 混合检索引擎")).toBeVisible();
+    await expect(page.getByText("紧凑向量混合检索引擎")).toBeVisible();
     await expect(page.getByText(/\d+ 篇文档 · \d+ 个空间 · \d+ 个标签/)).toBeVisible();
 
     // Trigger POST /api/v1/search/reindex (button is surfaced directly when unindexed docs exist,
