@@ -80,6 +80,11 @@ const RECOVERY_ACTIONS: readonly ProtocolMismatchRecoveryAction[] = [
   "confirm_discard_and_reset_replica",
 ];
 
+const DOWNGRADE_RECOVERY_ACTIONS: readonly ProtocolMismatchRecoveryAction[] = [
+  "sync_with_legacy_client",
+  "export_escape_bundle",
+];
+
 function hasLegacyKindProperty(op: Record<string, unknown>): boolean {
   return typeof op.kind === "string" || ("kind" in op && op.kind !== undefined);
 }
@@ -151,6 +156,19 @@ function countIncompatibleMutations(
   return { incompatibleMutationCount, incompatibleConflictCount };
 }
 
+function countIncompatibleDeadLetters(
+  deadLetters: readonly { readonly op: unknown }[],
+  forceVersionMismatch: boolean,
+): number {
+  let count = 0;
+  for (const deadLetter of deadLetters) {
+    if (forceVersionMismatch || !isCompatibleSyncOp(deadLetter.op)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function countActivePendingBlobs(blobs: readonly LocalPendingBlobSummary[]): number {
   let count = 0;
   for (const blob of blobs) {
@@ -167,6 +185,7 @@ function collectBlockedReasons(counts: {
   readonly uncommittedDraftCount: number;
   readonly pendingBlobCount: number;
   readonly hasExplicitVersionMismatch: boolean;
+  readonly isStorageDowngrade: boolean;
 }): ProtocolMismatchBlockedReason[] {
   const reasons: ProtocolMismatchBlockedReason[] = [];
   if (counts.incompatibleMutationCount > 0) {
@@ -181,7 +200,7 @@ function collectBlockedReasons(counts: {
   if (counts.pendingBlobCount > 0) {
     reasons.push("legacy_pending_blobs");
   }
-  if (reasons.length > 0 && counts.hasExplicitVersionMismatch) {
+  if ((reasons.length > 0 && counts.hasExplicitVersionMismatch) || counts.isStorageDowngrade) {
     reasons.push("protocol_version_mismatch");
   }
   return reasons;
@@ -205,12 +224,21 @@ function resolveVersionMismatchFlags(
 ): {
   readonly detectedProtocolVersion: number | null;
   readonly hasExplicitVersionMismatch: boolean;
+  readonly isStorageDowngrade: boolean;
   readonly hasLegacyUnversionedReplicaMeta: boolean;
   readonly forceVersionMismatch: boolean;
 } {
   const detectedProtocolVersion = resolveDetectedProtocolVersion(source, replicaMeta);
+  const replicaProtocolVersion =
+    replicaMeta?.protocolVersion !== undefined && replicaMeta?.protocolVersion !== null
+      ? replicaMeta.protocolVersion
+      : null;
+  const isStorageDowngrade =
+    (detectedProtocolVersion !== null && detectedProtocolVersion > expectedProtocolVersion) ||
+    (replicaProtocolVersion !== null && replicaProtocolVersion > expectedProtocolVersion);
   const hasExplicitVersionMismatch =
-    detectedProtocolVersion !== null && detectedProtocolVersion !== expectedProtocolVersion;
+    (detectedProtocolVersion !== null && detectedProtocolVersion !== expectedProtocolVersion) ||
+    isStorageDowngrade;
   const hasUnstampedLegacyInactiveNamespace =
     !active && detectedProtocolVersion !== expectedProtocolVersion;
   const hasLegacyUnversionedReplicaMeta = hasLegacyUnversionedReplicaMetaFlags(replicaMeta);
@@ -221,9 +249,23 @@ function resolveVersionMismatchFlags(
   return {
     detectedProtocolVersion,
     hasExplicitVersionMismatch,
+    isStorageDowngrade,
     hasLegacyUnversionedReplicaMeta,
     forceVersionMismatch,
   };
+}
+
+/**
+ * Returns true when the source or replica metadata was written by a newer storage version
+ * than the currently running client supports (downgrade must fail closed without discarding data).
+ */
+export async function isNamespaceStorageDowngrade(
+  source: PersistedNamespaceSnapshotSource,
+  expectedProtocolVersion: number = LOCAL_SYNC_STORAGE_VERSION,
+): Promise<boolean> {
+  const replicaMeta = source.replicaStore ? await source.replicaStore.getMeta() : null;
+  return resolveVersionMismatchFlags(source, replicaMeta, true, expectedProtocolVersion)
+    .isStorageDowngrade;
 }
 
 async function inspectSingleNamespace(
@@ -232,10 +274,12 @@ async function inspectSingleNamespace(
   expectedProtocolVersion: number,
 ): Promise<{
   readonly report: ProtocolMismatchNamespaceReport;
+  readonly isStorageDowngrade: boolean;
   readonly needsDisposableReplicaReset: boolean;
 }> {
-  const [mutations, blobSummaries, replicaMeta] = await Promise.all([
+  const [mutations, deadLetters, blobSummaries, replicaMeta] = await Promise.all([
     source.outboxStore.listMutations(),
+    source.outboxStore.listDeadLetters(),
     source.outboxStore.listPendingBlobSummaries(),
     source.replicaStore ? source.replicaStore.getMeta() : Promise.resolve(null),
   ]);
@@ -243,14 +287,19 @@ async function inspectSingleNamespace(
   const {
     detectedProtocolVersion,
     hasExplicitVersionMismatch,
+    isStorageDowngrade,
     hasLegacyUnversionedReplicaMeta,
     forceVersionMismatch,
   } = resolveVersionMismatchFlags(source, replicaMeta, active, expectedProtocolVersion);
 
-  const { incompatibleMutationCount, incompatibleConflictCount } = countIncompatibleMutations(
-    mutations,
+  const mutationCounts = countIncompatibleMutations(mutations, forceVersionMismatch);
+  const incompatibleDeadLetterCount = countIncompatibleDeadLetters(
+    deadLetters,
     forceVersionMismatch,
   );
+  const incompatibleMutationCount =
+    mutationCounts.incompatibleMutationCount + incompatibleDeadLetterCount;
+  const incompatibleConflictCount = mutationCounts.incompatibleConflictCount;
 
   const drafts = source.uncommittedDrafts ?? [];
   let uncommittedDraftCount = 0;
@@ -272,17 +321,20 @@ async function inspectSingleNamespace(
     uncommittedDraftCount,
     pendingBlobCount,
     hasExplicitVersionMismatch,
+    isStorageDowngrade,
   });
 
+  // Never auto-wipe a replica written by a newer storage version; fail closed instead.
   const needsDisposableReplicaReset =
     active &&
+    !isStorageDowngrade &&
     blockedReasons.length === 0 &&
     replicaMeta !== null &&
     (hasExplicitVersionMismatch ||
       hasLegacyUnversionedReplicaMeta ||
       (replicaMeta.protocolVersion !== undefined &&
         replicaMeta.protocolVersion !== null &&
-        replicaMeta.protocolVersion !== expectedProtocolVersion));
+        replicaMeta.protocolVersion < expectedProtocolVersion));
 
   return {
     report: {
@@ -295,6 +347,7 @@ async function inspectSingleNamespace(
       pendingBlobCount,
       blockedReasons,
     },
+    isStorageDowngrade,
     needsDisposableReplicaReset,
   };
 }
@@ -344,6 +397,13 @@ export async function scanPersistedNamespacesForProtocolMismatch(input: {
   const primaryReason = activeReport.blockedReasons[0] ?? null;
   const blocked = primaryReason !== null;
 
+  let recoveryActions: readonly ProtocolMismatchRecoveryAction[] = [];
+  if (blocked) {
+    recoveryActions = activeResult.isStorageDowngrade
+      ? DOWNGRADE_RECOVERY_ACTIONS
+      : RECOVERY_ACTIONS;
+  }
+
   return {
     blocked,
     expectedProtocolVersion,
@@ -353,14 +413,15 @@ export async function scanPersistedNamespacesForProtocolMismatch(input: {
     totalUncommittedDrafts: activeReport.uncommittedDraftCount,
     totalPendingBlobs: activeReport.pendingBlobCount,
     namespaces,
-    recoveryActions: blocked ? RECOVERY_ACTIONS : [],
+    recoveryActions,
     needsDisposableReplicaReset: !blocked && activeResult.needsDisposableReplicaReset,
   };
 }
 
 /**
  * Discards protocol-incompatible records in a single namespace ONLY after explicit user confirmation.
- * Compatible Sync V3 pending work in the outbox is left intact.
+ * Compatible Sync V4 pending work in the outbox is left intact.
+ * Refuses to discard data stamped by a newer storage version (downgrade protection).
  */
 export async function discardIncompatibleWorkInNamespaceAfterConfirmation(input: {
   readonly source: PersistedNamespaceSnapshotSource;
@@ -374,19 +435,32 @@ export async function discardIncompatibleWorkInNamespaceAfterConfirmation(input:
   const replicaMeta = input.source.replicaStore
     ? await input.source.replicaStore.getMeta()
     : null;
-  const { forceVersionMismatch } = resolveVersionMismatchFlags(
-    input.source,
-    replicaMeta,
-    input.active,
-    expectedProtocolVersion,
-  );
+  const { detectedProtocolVersion, isStorageDowngrade, forceVersionMismatch } =
+    resolveVersionMismatchFlags(
+      input.source,
+      replicaMeta,
+      input.active,
+      expectedProtocolVersion,
+    );
+  if (isStorageDowngrade) {
+    throw new Error(
+      `Refusing to discard pending work from a newer storage version (detected=${String(detectedProtocolVersion)}, expected=${expectedProtocolVersion})`,
+    );
+  }
 
+  const deadLetters = await input.source.outboxStore.listDeadLetters();
   const droppedMutationCount = await input.source.outboxStore.runAtomicOutboxTx(async (tx) => {
     const all = await tx.getAllMutations();
     let dropped = 0;
     for (const mutation of all) {
       if (forceVersionMismatch || !isCompatibleSyncOp(mutation.op)) {
         await tx.deleteMutation(mutation.mutationId);
+        dropped += 1;
+      }
+    }
+    for (const deadLetter of deadLetters) {
+      if (forceVersionMismatch || !isCompatibleSyncOp(deadLetter.op)) {
+        await tx.deleteDeadLetter(deadLetter.mutationId);
         dropped += 1;
       }
     }

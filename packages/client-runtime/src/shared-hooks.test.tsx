@@ -69,6 +69,7 @@ import {
   useInkadeWorkspaceInvitations,
   useInkadeWorkspaceMembers,
   useInkadeWorkspaces,
+  useLocalFirstProjectMutations,
   usePreferencesBidirectionalSync,
   useRevokeAccountSessionMutation,
   useSessionCapabilities,
@@ -1011,5 +1012,344 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     }
     expect(box.current?.documents.map((d) => d.id)).toEqual([d1.id, d2.id, d3.id, d4.id, d5.id]);
     expect(receivedCursors.every((cur) => cur !== replicaCursorAfterD2)).toBe(true);
+  });
+
+  test("C-P1-29: useInkadeProjects with includeArchived=true forces remote fetch even when online replica is fresh", async () => {
+    const spaceId = asSpaceId("spc_p1_29_arch");
+    const activeProj = makeTestProject({
+      id: asProjectId("prj_p1_29_active"),
+      spaceId,
+      name: "Active Project",
+      keyPrefix: "ACT",
+      archivedAt: null,
+    });
+    const archivedProj = makeTestProject({
+      id: asProjectId("prj_p1_29_archived"),
+      spaceId,
+      name: "Archived Project",
+      keyPrefix: "ARC",
+      archivedAt: FIXED_TEST_ISO,
+    });
+
+    const replicaStore = new MemoryReplicaStore("test_p1_29_online");
+    await replicaStore.putMeta(makeBootstrappedMeta(10));
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", activeProj.id, activeProj, {
+        spaceId,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    const outboxStore = new MemoryOutboxStore("test_p1_29_online");
+    const onlineEngine = new SyncEngine({
+      namespace: "test_p1_29_online",
+      clientId: "cli_p1_29",
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      transport: {
+        whoami: () => Promise.reject(new Error("unused")),
+        pull: () => Promise.reject(new Error("unused")),
+        push: () => Promise.reject(new Error("unused")),
+        checksums: () => Promise.reject(new Error("unused")),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      },
+    });
+    await onlineEngine.start();
+
+    const requestedUrls: string[] = [];
+    const fetchArchived: FetchLike = (input) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(rawUrl);
+      return Promise.resolve(jsonResponse({ projects: [activeProj, archivedProj] }));
+    };
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: fetchArchived,
+    });
+    const qc = makeQueryClient();
+    const box: { current: { readonly data: readonly ProjectWithTaskStats[] | undefined } | null } = {
+      current: null,
+    };
+
+    function Harness() {
+      const projects = useInkadeProjects({ includeArchived: true });
+      useEffect(() => {
+        box.current = projects;
+      });
+      return null;
+    }
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client} queryClient={qc}>
+          <SyncEngineProvider
+            engine={onlineEngine}
+            replicaStore={replicaStore}
+            outboxStore={outboxStore}
+            queryClient={qc}
+          >
+            <Harness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitForCondition(
+      () => box.current?.data?.some((p) => p.id === archivedProj.id) === true,
+      { label: "remote archived project visible" },
+    );
+    expect(requestedUrls.some((url) => url.includes("includeArchived=true"))).toBe(true);
+    await onlineEngine.stop();
+  });
+
+  test("C-P1-29 (R1): local-first project create/update preserves remote archived projects in includeArchived=true cache", async () => {
+    const spaceId = asSpaceId("spc_p1_29_preserve");
+    const activeProj = makeTestProject({
+      id: asProjectId("prj_p1_29_p_active"),
+      spaceId,
+      name: "Active P",
+      keyPrefix: "APA",
+      archivedAt: null,
+    });
+    const archivedProj: ProjectWithTaskStats = {
+      ...makeTestProject({
+        id: asProjectId("prj_p1_29_p_archived"),
+        spaceId,
+        name: "Remote Archived P",
+        keyPrefix: "RPA",
+        archivedAt: FIXED_TEST_ISO,
+      }),
+      taskStats: { totalTaskCount: 2, completedTaskCount: 1 },
+    };
+
+    const replicaStore = new MemoryReplicaStore("test_p1_29_preserve");
+    await replicaStore.putMeta(makeBootstrappedMeta(5));
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", activeProj.id, activeProj, {
+        spaceId,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    const offlineEngine = createOfflineEngine(replicaStore);
+    const qc = makeQueryClient();
+    const archivedKey = inkadeQueryKeys.projects({ includeArchived: true });
+    qc.setQueryData(archivedKey, [
+      { ...activeProj, taskStats: { totalTaskCount: 0, completedTaskCount: 0 } },
+      archivedProj,
+    ]);
+
+    let mutations!: ReturnType<typeof useLocalFirstProjectMutations>;
+    function Harness() {
+      mutations = useLocalFirstProjectMutations();
+      return null;
+    }
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client} queryClient={qc}>
+          <SyncEngineProvider engine={offlineEngine} replicaStore={replicaStore} queryClient={qc}>
+            <Harness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await mutations.create.mutateAsync({
+        id: asProjectId("prj_p1_29_p_new"),
+        input: { spaceId, name: "Created Offline P" },
+      });
+    });
+
+    const cachedAfterCreate = qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey) ?? [];
+    expect(cachedAfterCreate.some((p) => p.id === archivedProj.id)).toBe(true);
+    expect(cachedAfterCreate.some((p) => p.name === "Created Offline P")).toBe(true);
+
+    // Explicitly removing an archived project still evicts it from includeArchived=true cache.
+    await act(async () => {
+      await mutations.remove.mutateAsync(archivedProj.id);
+    });
+    const cachedAfterRemove = qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey) ?? [];
+    expect(cachedAfterRemove.some((p) => p.id === archivedProj.id)).toBe(false);
+  });
+
+  test("C-P1-29 (R3): online local-first remove/archive/unarchive update caches deterministically without pre-push GET races", async () => {
+    const spaceId = asSpaceId("spc_p1_29_r3");
+    const activeProj = makeTestProject({
+      id: asProjectId("prj_p1_29_r3_active"),
+      spaceId,
+      name: "R3 Active",
+      keyPrefix: "R3A",
+      archivedAt: null,
+    });
+    const remoteArchivedDelete: ProjectWithTaskStats = {
+      ...makeTestProject({
+        id: asProjectId("prj_p1_29_r3_del"),
+        spaceId,
+        name: "R3 Remote Archived Delete",
+        keyPrefix: "R3D",
+        archivedAt: FIXED_TEST_ISO,
+      }),
+      taskStats: { totalTaskCount: 1, completedTaskCount: 0 },
+    };
+    const remoteArchivedRestore: ProjectWithTaskStats = {
+      ...makeTestProject({
+        id: asProjectId("prj_p1_29_r3_res"),
+        spaceId,
+        name: "R3 Remote Archived Restore",
+        keyPrefix: "R3R",
+        archivedAt: FIXED_TEST_ISO,
+      }),
+      taskStats: { totalTaskCount: 0, completedTaskCount: 0 },
+    };
+
+    const replicaStore = new MemoryReplicaStore("test_p1_29_r3");
+    await replicaStore.putMeta(makeBootstrappedMeta(5));
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", activeProj.id, activeProj, {
+        spaceId,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    const outboxStore = new MemoryOutboxStore("test_p1_29_r3");
+    const onlineEngine = new SyncEngine({
+      namespace: "test_p1_29_r3",
+      clientId: "cli_p1_29_r3",
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      transport: {
+        whoami: () => Promise.reject(new Error("unused")),
+        pull: () => Promise.reject(new Error("unused")),
+        push: () => Promise.reject(new Error("unused")),
+        checksums: () => Promise.reject(new Error("unused")),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      },
+    });
+    await onlineEngine.start();
+
+    let remoteGetCount = 0;
+    const staleRemoteList = [
+      { ...activeProj, taskStats: { totalTaskCount: 0, completedTaskCount: 0 } },
+      remoteArchivedDelete,
+      remoteArchivedRestore,
+    ];
+    const fetchR3: FetchLike = () => {
+      remoteGetCount += 1;
+      return Promise.resolve(jsonResponse({ projects: staleRemoteList }));
+    };
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4311", fetch: fetchR3 });
+    const qc = makeQueryClient();
+    const activeKey = inkadeQueryKeys.projects({ includeArchived: false });
+    const archivedKey = inkadeQueryKeys.projects({ includeArchived: true });
+    const scopedArchivedKey = inkadeQueryKeys.projects({ spaceId, includeArchived: true });
+
+    let mutations!: ReturnType<typeof useLocalFirstProjectMutations>;
+    function Harness() {
+      useInkadeProjects({ includeArchived: true });
+      mutations = useLocalFirstProjectMutations();
+      return null;
+    }
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client} queryClient={qc}>
+          <SyncEngineProvider engine={onlineEngine} replicaStore={replicaStore} outboxStore={outboxStore} queryClient={qc}>
+            <Harness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitForCondition(
+      () => qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey)?.length === 3,
+      { label: "initial remote archived list loaded" },
+    );
+    qc.setQueryData(scopedArchivedKey, staleRemoteList);
+    qc.setQueryData(activeKey, [{ ...activeProj, taskStats: { totalTaskCount: 0, completedTaskCount: 0 } }]);
+    const getsBeforeMutations = remoteGetCount;
+
+    // 1. Online delete of remote-archived project MUST NOT fire a pre-push GET or resurrect it.
+    await act(async () => {
+      await mutations.remove.mutateAsync(remoteArchivedDelete.id);
+      await flushTick();
+    });
+    expect(remoteGetCount).toBe(getsBeforeMutations);
+    expect(
+      (qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey) ?? []).some(
+        (p) => p.id === remoteArchivedDelete.id,
+      ),
+    ).toBe(false);
+    expect(
+      (qc.getQueryData<readonly ProjectWithTaskStats[]>(scopedArchivedKey) ?? []).some(
+        (p) => p.id === remoteArchivedDelete.id,
+      ),
+    ).toBe(false);
+
+    // 2. Online archive of active project removes it from includeArchived=false and keeps it archived in includeArchived=true.
+    await act(async () => {
+      await mutations.update.mutateAsync({ projectId: activeProj.id, patch: { archived: true } });
+      await flushTick();
+    });
+    expect(remoteGetCount).toBe(getsBeforeMutations);
+    expect(
+      (qc.getQueryData<readonly ProjectWithTaskStats[]>(activeKey) ?? []).some(
+        (p) => p.id === activeProj.id,
+      ),
+    ).toBe(false);
+    expect(
+      (qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey) ?? []).find(
+        (p) => p.id === activeProj.id,
+      )?.archivedAt,
+    ).not.toBeNull();
+
+    // 3. Online unarchive of remote-archived project (never in replicaStore or detail cache) immediately enters includeArchived=false.
+    expect(await replicaStore.getEntity("project", remoteArchivedRestore.id)).toBeNull();
+    expect(qc.getQueryData(inkadeQueryKeys.project(remoteArchivedRestore.id))).toBeUndefined();
+    await act(async () => {
+      await mutations.update.mutateAsync({
+        projectId: remoteArchivedRestore.id,
+        patch: { archived: false },
+      });
+      await flushTick();
+    });
+    expect(remoteGetCount).toBe(getsBeforeMutations);
+    expect(
+      (qc.getQueryData<readonly ProjectWithTaskStats[]>(activeKey) ?? []).some(
+        (p) => p.id === remoteArchivedRestore.id,
+      ),
+    ).toBe(true);
+    const archivedAfterRestore = qc.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey) ?? [];
+    expect(archivedAfterRestore.filter((p) => p.id === remoteArchivedRestore.id)).toHaveLength(1);
+    expect(
+      archivedAfterRestore.find((p) => p.id === remoteArchivedRestore.id)?.archivedAt,
+    ).toBeNull();
+
+    await onlineEngine.stop();
   });
 });

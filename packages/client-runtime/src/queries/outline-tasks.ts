@@ -1,11 +1,16 @@
-import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import type {
-  CalendarEventInstance,
-  CalendarSubscription,
-  DocumentId,
-  ListCalendarEventsQuery,
-  OutlineNode,
+import { queryOptions, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  CORE_ENTITY_TYPES,
+  matchesEntityTypePattern,
+  TOKEN_PERMISSIONS,
+  type CalendarEventInstance,
+  type CalendarSubscription,
+  type DocumentId,
+  type ListCalendarEventsQuery,
+  type OutlineNode,
+  type WhoAmIResponse,
 } from "@inkade/core";
+import type { SessionBootResponse } from "@inkade/core/contracts";
 import type { DailyOutlineResponse, InkadeClient } from "@inkade/sdk";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
@@ -93,10 +98,40 @@ export function useInkadeOutlineNodes(
   });
 }
 
+function readCachedWhoAmI(queryClient: QueryClient): WhoAmIResponse | undefined {
+  const fromWhoAmI = queryClient.getQueryData<WhoAmIResponse>(inkadeQueryKeys.whoami());
+  if (fromWhoAmI) return fromWhoAmI;
+  const sessionBoot = queryClient.getQueryData<SessionBootResponse>(inkadeQueryKeys.sessionBoot());
+  if (sessionBoot && sessionBoot.authenticated) {
+    return sessionBoot.whoami;
+  }
+  return undefined;
+}
+
+function shouldUsePureGetForDaily(whoami: WhoAmIResponse | undefined): boolean {
+  if (!whoami) return false;
+  const permission = whoami.scope?.permission ?? whoami.effectiveSummary?.permission;
+  if (permission === TOKEN_PERMISSIONS.byKey.Read) {
+    return true;
+  }
+  const allowedEntityTypes =
+    whoami.scope?.allowedEntityTypes ?? whoami.effectiveSummary?.allowedEntityTypes;
+  if (allowedEntityTypes) {
+    const canAccessDocument = allowedEntityTypes.some((pattern) =>
+      matchesEntityTypePattern(CORE_ENTITY_TYPES.byKey.Document, pattern),
+    );
+    if (!canAccessDocument) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function useInkadeDailyOutline(
   date: string,
   options?: BaseQueryOptions,
 ): UseQueryResult<DailyOutlineResponse> {
+  const queryClient = useQueryClient();
   const sdkCtx = useOptionalInkadeSdkContext();
   const syncCtx = useOptionalSyncEngine();
   const client = sdkCtx?.client ?? null;
@@ -122,7 +157,13 @@ export function useInkadeDailyOutline(
       executeReplicaFirstQuery<DailyOutlineResponse>({
         syncCtx,
         entityType: "document",
-        fetchRemote: () => requireInkadeClient(client).documents.getDaily(date),
+        fetchRemote: () => {
+          const api = requireInkadeClient(client);
+          const cachedWhoami = readCachedWhoAmI(queryClient);
+          return shouldUsePureGetForDaily(cachedWhoami)
+            ? api.documents.readDaily(date)
+            : api.documents.ensureDaily(date);
+        },
         readReplica: (replicaStore) => readReplicaDailyOutline(replicaStore, date),
         emptyErrorMessage: `Daily outline ${date} is not available offline`,
       }),

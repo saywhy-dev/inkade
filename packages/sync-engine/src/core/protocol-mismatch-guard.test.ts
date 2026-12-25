@@ -362,4 +362,185 @@ describe("protocol-mismatch-guard unit coverage", () => {
     expect(inactiveDrop).toEqual({ droppedMutationCount: 1, droppedBlobCount: 1 });
     expect(await outbox.listMutations()).toEqual([]);
   });
+
+  test("C-P1-28: fails closed on storage version downgrade (future replica) even when outbox is empty", async () => {
+    const futureVersion = LOCAL_SYNC_STORAGE_VERSION + 1;
+    const outbox = new MemoryOutboxStore("ns_future_downgrade");
+    const replica = new MemoryReplicaStore("ns_future_downgrade");
+    await replica.putMeta(makeMeta({ protocolVersion: futureVersion }));
+
+    const report = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_future_downgrade",
+        protocolVersion: futureVersion,
+        outboxStore: outbox,
+        replicaStore: replica,
+      },
+    });
+    expect(report.blocked).toBe(true);
+    expect(report.primaryReason).toBe("protocol_version_mismatch");
+    expect(report.needsDisposableReplicaReset).toBe(false);
+    expect(report.recoveryActions).toEqual(["sync_with_legacy_client", "export_escape_bundle"]);
+    expect(report.namespaces[0]?.blockedReasons).toEqual(["protocol_version_mismatch"]);
+
+    // Also blocks when source claims current version but replica meta itself is stamped newer.
+    const metaOnlyReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_future_downgrade",
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+        outboxStore: outbox,
+        replicaStore: replica,
+      },
+    });
+    expect(metaOnlyReport.blocked).toBe(true);
+    expect(metaOnlyReport.primaryReason).toBe("protocol_version_mismatch");
+    expect(metaOnlyReport.needsDisposableReplicaReset).toBe(false);
+    expect(metaOnlyReport.recoveryActions).toEqual(["sync_with_legacy_client", "export_escape_bundle"]);
+
+    // Downgrade must also refuse destructive discard so future-version outbox/dead-letters/blobs stay intact.
+    await outbox.enqueue(
+      makeOutboxMutation("mut_future_keep", {
+        op: "object.patch",
+        entityType: "document",
+        entityId: DOC_ID,
+        patch: { title: "Future mutation" },
+      }),
+    );
+    await outbox.putDeadLetter({
+      mutationId: "dl_future_keep",
+      clientId: "cli_v5",
+      clientSeq: 2,
+      partitionKey: `doc:${DOC_ID}`,
+      dependsOn: [],
+      op: { op: "object.patch", entityType: "document", entityId: DOC_ID, patch: { title: "Future DL" } },
+      errorCode: "CONFLICT",
+      errorMessage: "future",
+      failedAt: "2026-12-12T00:00:00.000Z",
+      retryable: true,
+    });
+    await outbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5F01", "pending_upload"));
+
+    let discardErr: unknown = null;
+    try {
+      await discardIncompatibleWorkInNamespaceAfterConfirmation({
+        source: {
+          namespace: "ns_future_downgrade",
+          protocolVersion: futureVersion,
+          outboxStore: outbox,
+          replicaStore: replica,
+        },
+        active: true,
+      });
+    } catch (err) {
+      discardErr = err;
+    }
+    expect(discardErr).toBeInstanceOf(Error);
+    expect(await outbox.listMutations()).toHaveLength(1);
+    expect(await outbox.listDeadLetters()).toHaveLength(1);
+    expect(await outbox.listPendingBlobSummaries()).toHaveLength(1);
+  });
+
+  test("C-P2-27: counts incompatible dead letters during version mismatch preflight and discard", async () => {
+    const legacyVersion = LOCAL_SYNC_STORAGE_VERSION - 1;
+    const outbox = new MemoryOutboxStore("ns_dlq_mismatch");
+    const replica = new MemoryReplicaStore("ns_dlq_mismatch");
+    await replica.putMeta(makeMeta({ protocolVersion: legacyVersion }));
+    await outbox.putDeadLetter({
+      mutationId: "dl_legacy_1",
+      clientId: "cli_legacy",
+      clientSeq: 1,
+      partitionKey: `doc:${DOC_ID}`,
+      dependsOn: [],
+      op: { kind: "legacy.document.update", documentId: DOC_ID } as never,
+      errorCode: "CONFLICT",
+      errorMessage: "Legacy dead letter",
+      failedAt: "2026-12-12T00:00:00.000Z",
+      retryable: true,
+    });
+
+    const report = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_dlq_mismatch",
+        protocolVersion: legacyVersion,
+        outboxStore: outbox,
+        replicaStore: replica,
+      },
+    });
+    expect(report.blocked).toBe(true);
+    expect(report.totalIncompatibleMutations).toBe(1);
+    expect(report.needsDisposableReplicaReset).toBe(false);
+    expect(report.namespaces[0]?.blockedReasons).toEqual([
+      "legacy_outbox_mutations",
+      "protocol_version_mismatch",
+    ]);
+
+    const dropped = await discardIncompatibleWorkInNamespaceAfterConfirmation({
+      source: {
+        namespace: "ns_dlq_mismatch",
+        protocolVersion: legacyVersion,
+        outboxStore: outbox,
+        replicaStore: replica,
+      },
+      active: true,
+    });
+    expect(dropped.droppedMutationCount).toBe(1);
+    expect(await outbox.listDeadLetters()).toEqual([]);
+
+    // Current-version valid dead letters do not falsely trigger mismatch block.
+    const currentOutbox = new MemoryOutboxStore("ns_dlq_current");
+    const currentReplica = new MemoryReplicaStore("ns_dlq_current");
+    await currentReplica.putMeta(makeMeta({ protocolVersion: LOCAL_SYNC_STORAGE_VERSION }));
+    await currentOutbox.putDeadLetter({
+      mutationId: "dl_valid_v4",
+      clientId: "cli_v4",
+      clientSeq: 1,
+      partitionKey: `doc:${DOC_ID}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: DOC_ID,
+        patch: { title: "Valid V4" },
+      },
+      errorCode: "VALIDATION_ERROR",
+      errorMessage: "Bad field",
+      failedAt: "2026-12-12T00:00:00.000Z",
+      retryable: false,
+    });
+    const currentReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_dlq_current",
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+        outboxStore: currentOutbox,
+        replicaStore: currentReplica,
+      },
+    });
+    expect(currentReport.blocked).toBe(false);
+    expect(currentReport.totalIncompatibleMutations).toBe(0);
+
+    // On current protocolVersion (forceVersionMismatch=false), discard deletes ONLY incompatible dead letters.
+    await currentOutbox.putDeadLetter({
+      mutationId: "dl_bad_in_current_v4",
+      clientId: "cli_v4",
+      clientSeq: 2,
+      partitionKey: `doc:${DOC_ID}`,
+      dependsOn: [],
+      op: { kind: "legacy.bad.op", documentId: DOC_ID } as never,
+      errorCode: "VALIDATION_ERROR",
+      errorMessage: "Legacy op",
+      failedAt: "2026-12-12T00:00:00.000Z",
+      retryable: false,
+    });
+    const currentDrop = await discardIncompatibleWorkInNamespaceAfterConfirmation({
+      source: {
+        namespace: "ns_dlq_current",
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+        outboxStore: currentOutbox,
+        replicaStore: currentReplica,
+      },
+      active: true,
+    });
+    expect(currentDrop.droppedMutationCount).toBe(1);
+    expect((await currentOutbox.listDeadLetters()).map((d) => d.mutationId)).toEqual(["dl_valid_v4"]);
+  });
 });

@@ -1769,4 +1769,128 @@ describe("Desktop Sync V3 open-objects, object_blob, and negative boundaries", (
     );
     expect(result.reconciliation.verified).toBe(true);
   });
+
+  test("C-P1-41: Mode C migration tolerates server-derived inline object_blob rows created from PDF/attachment markdown", async () => {
+    const spcId = asSpaceId("spc_pdf_01abcdefghijklmno");
+    const docId = asDocumentId("doc_pdf_01abcdefghijklmno");
+    const attId = asAttachmentId("att_pdf_01abcdefghijklmno");
+
+    const local = makeV3Store("ws_pdf_local");
+    local.spaces = [
+      {
+        id: spcId,
+        workspaceId: local.workspace.id,
+        parentId: null,
+        slug: "research",
+        name: "Research",
+        defaultKind: "article",
+        sortOrder: 0,
+        icon: null,
+        color: null,
+        guidanceDocId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    local.documents = [
+      {
+        id: docId,
+        workspaceId: local.workspace.id,
+        spaceId: spcId,
+        kind: "article",
+        visibility: "user",
+        trustTier: "owner_authored",
+        title: "PDF Doc",
+        slug: "pdf-doc",
+        dailyDate: null,
+        icon: null,
+        docStatus: null,
+        excerpt: "",
+        contentMarkdown: `See [pdf](/api/v1/attachments/${attId}/download)`,
+        contentText: "See pdf",
+        sourceUrl: null,
+        sourceMeta: null,
+        properties: {},
+        triage: null,
+        tags: [],
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        version: 1,
+        trashedAt: null,
+        trashGeneration: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    const pdfBytes = new Uint8Array([37, 80, 68, 70]);
+    local.attachments = [
+      {
+        meta: {
+          id: attId,
+          workspaceId: local.workspace.id,
+          filename: "sample.pdf",
+          mimeType: "application/pdf",
+          byteSize: pdfBytes.byteLength,
+          sha256: sha256Hex(pdfBytes),
+          storageKey: "local/sample.pdf",
+          extractedText: null,
+          createdAt: NOW,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
+        },
+        bytes: pdfBytes,
+      },
+    ];
+    local.objectBlobs = [];
+
+    const remote = makeV3Store("ws_pdf_remote");
+    const baseRemoteClient = createV3Client(remote);
+    const wrappedRemoteClient = {
+      ...baseRemoteClient,
+      sync: {
+        ...baseRemoteClient.sync,
+        async push(req: Parameters<typeof baseRemoteClient.sync.push>[0]) {
+          const res = await baseRemoteClient.sync.push(req);
+          // Simulate server-side inline attachment ref derivation adding an extra object_blob row.
+          if (
+            req.mutations.some(
+              (m) => m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docId,
+            ) &&
+            !remote.objectBlobs.some((b) => b.blobId === attId)
+          ) {
+            remote.objectBlobs.push({
+              id: asEntityAttachmentId("eat_srv_inline_pdf_01abcd"),
+              workspaceId: remote.workspace.id,
+              spaceId: spcId,
+              objectType: "document",
+              objectId: asObjectId(docId),
+              blobId: attId,
+              role: "inline",
+              source: "inline_ref",
+              sourceRefId: "",
+              createdAt: NOW,
+              deletedAt: null,
+            });
+          }
+          return res;
+        },
+      },
+    };
+
+    const result = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: createV3Client(local),
+      remoteClient: wrappedRemoteClient,
+    });
+    expect(result.reconciliation.verified).toBe(true);
+    expect(result.reconciliation.byEntityType.object_blob.matched).toBe(true);
+    expect(remote.objectBlobs).toHaveLength(1);
+  });
 });

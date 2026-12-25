@@ -789,4 +789,111 @@ describe("engine-lifecycle boundaries", () => {
     leaderTimers.clearAllTimers();
     followerTimers.clearAllTimers();
   });
+
+  test("C-P1-28 + C-P3-05: downgrade guard blocks without wiping future replica and reports Sync V4", async () => {
+    const futureVersion = LOCAL_SYNC_STORAGE_VERSION + 1;
+    const replica = new MemoryReplicaStore("ns_downgrade_v5");
+    const outbox = new MemoryOutboxStore("ns_downgrade_v5");
+    const timers = new EngineTimerController();
+    const docId = asDocumentId("doc_future_keep");
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: null,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: 7,
+          version: 2,
+          updatedAt: "2026-12-20T00:00:00.000Z",
+          data: { id: docId, title: "Keep Future Doc", kind: "article" },
+        },
+      ],
+      [],
+      {
+        key: "primary",
+        syncEpoch: "ep_future",
+        lastSeq: 7,
+        scopeHash: "sh_future",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapStartSeq: 7,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: null,
+        lastPushAt: null,
+        serverInstanceId: "srv_future",
+        protocolVersion: futureVersion,
+        workspaceSchemaVersion: 2,
+      },
+    );
+
+    const ctx = createEngineContext(
+      {
+        namespace: "ns_downgrade_v5",
+        namespaceProtocolVersion: futureVersion,
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: makeStubTransport(),
+        initialOnline: false,
+      },
+      timers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+
+    await startEngineLifecycle(ctx, timers, () => Promise.resolve(), () => undefined);
+    expect(ctx.state.protocolMismatchBlocked).toBe(true);
+    expect(ctx.state.blockedReason).toBe("protocol_version_mismatch");
+    expect(ctx.state.lastError).toContain("Sync V4 blocked");
+    expect(ctx.state.lastError).toContain("before activating V4.");
+    expect(ctx.state.lastError).not.toMatch(/Sync V3|activating V3/);
+    expect(await replica.getEntity("document", docId)).not.toBeNull();
+
+    // Downgrade must also refuse confirmDiscardProtocolMismatchAndReset before discarding local drafts.
+    let draftsDiscarded = false;
+    ctx.discardLocalDrafts = () => {
+      draftsDiscarded = true;
+    };
+    await outbox.enqueue({
+      mutationId: "mut_v5_keep",
+      clientId: "cli_v5",
+      clientSeq: 1,
+      partitionKey: `doc:${docId}`,
+      dependsOn: [],
+      op: { op: "object.patch", entityType: "document", entityId: docId, patch: { title: "v5" } },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+      groupId: null,
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
+    });
+    let discardErr: unknown = null;
+    try {
+      await confirmDiscardProtocolMismatchAndReset(ctx, timers, () => Promise.resolve(), {
+        confirmDiscard: true,
+      });
+    } catch (err) {
+      discardErr = err;
+    }
+    expect(discardErr).toBeInstanceOf(SyncEngineOperationError);
+    expect(draftsDiscarded).toBe(false);
+    expect(await outbox.listMutations()).toHaveLength(1);
+    expect(await replica.getEntity("document", docId)).not.toBeNull();
+    timers.clearAllTimers();
+  });
 });

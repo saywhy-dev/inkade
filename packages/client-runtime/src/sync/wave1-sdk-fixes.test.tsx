@@ -181,9 +181,12 @@ describe("Wave 1 SDK correctness regressions", () => {
       title: "Day 1",
     });
     let resolveDay2!: (val: Response) => void;
-    const fetchMock: FetchLike = (input) => {
+    const requests: string[] = [];
+    const fetchMock: FetchLike = (input, init) => {
       const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const url = new URL(rawUrl);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      requests.push(`${method.toUpperCase()} ${url.pathname}`);
       if (url.pathname === `/api/v1/documents/daily/${day1}`) {
         return Promise.resolve(jsonResponse({ document: doc1, nodes: [], created: false }));
       }
@@ -212,6 +215,8 @@ describe("Wave 1 SDK correctness regressions", () => {
       await new Promise((r) => setTimeout(r, 25));
     });
     expect(observedByDate.some((o) => o.date === day1 && o.renderedDate === day1)).toBe(true);
+    // Writable/uncached session calls idempotent POST ensureDaily directly (zero GET 404, zero extra whoami fetch).
+    expect(requests).toEqual([`POST /api/v1/documents/daily/${day1}`]);
 
     observedByDate.length = 0;
     await act(async () => {
@@ -236,6 +241,79 @@ describe("Wave 1 SDK correctness regressions", () => {
       );
       await new Promise((r) => setTimeout(r, 25));
     });
+    expect(requests).toContain(`POST /api/v1/documents/daily/${day2}`);
+    expect(requests.some((r) => r.includes("/api/v1/whoami"))).toBe(false);
+
+    // Cached read-only whoami uses pure GET readDaily on uncreated 404 dates (ZERO POST, ZERO 403, ZERO extra whoami).
+    const readonlyDay = "2026-12-12";
+    const roRequests: string[] = [];
+    const roFetchMock: FetchLike = (input, init) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(rawUrl);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      roRequests.push(`${method.toUpperCase()} ${url.pathname}`);
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "Daily not found" } }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const roClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4501",
+      fetch: roFetchMock,
+    });
+    const readonlyWhoami = {
+      workspaceId: asWorkspaceId("ws_default"),
+      principalKind: "token",
+      tokenId: "tok_ro",
+      tokenName: "RO",
+      userId: null,
+      scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "read",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        allowedTrustTiers: null,
+        denyHardDelete: true,
+      },
+    };
+    const roQc = makeQueryClient();
+    roQc.setQueryData(inkadeQueryKeys.whoami(), readonlyWhoami);
+    await mountComponent(
+      <QueryClientProvider client={roQc}>
+        <InkadeSdkProvider client={roClient}>
+          <Probe date={readonlyDay} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    expect(roRequests).toEqual([`GET /api/v1/documents/daily/${readonlyDay}`]);
+
+    // When whoami() cache is empty, fall back to sessionBoot.whoami synchronously (still ZERO POST/whoami).
+    const bootDay = "2026-12-13";
+    roRequests.length = 0;
+    const bootQc = makeQueryClient();
+    bootQc.setQueryData(inkadeQueryKeys.sessionBoot(), {
+      authenticated: true,
+      whoami: readonlyWhoami,
+    });
+    await mountComponent(
+      <QueryClientProvider client={bootQc}>
+        <InkadeSdkProvider client={roClient}>
+          <Probe date={bootDay} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+    expect(roRequests).toEqual([`GET /api/v1/documents/daily/${bootDay}`]);
   });
 
   test("MA4-03 + M-P0-01: local-first daily append verifies explicitDocId matches date and creates offline placeholder doc", async () => {

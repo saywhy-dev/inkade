@@ -270,4 +270,51 @@ describe("packages/sdk resources/ai streaming", () => {
     expect(isAbortError(streamAbortErr)).toBe(true);
     expect(cancelCount).toBe(2);
   });
+
+  test("C-P1-45: rejects truncated HTTP 200 SSE streams that hit EOF without a done event", async () => {
+    const rewriteAi = createAiResource(
+      new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        fetch: () =>
+          Promise.resolve(
+            makeChunkedSseResponse([
+              'event: delta\ndata: {"type":"delta","text":"HALF_REWRITE "}\n\n',
+            ]),
+          ),
+      }),
+    );
+
+    let rewriteErr: unknown;
+    try {
+      await rewriteAi.rewriteStream({ action: "polish", selectedText: "source" });
+    } catch (err) {
+      rewriteErr = err;
+    }
+    expect(isInkadeApiError(rewriteErr)).toBe(true);
+    expect((rewriteErr as InkadeApiError).status).toBe(502);
+    expect((rewriteErr as InkadeApiError).code).toBe("AI_STREAM_INCOMPLETE");
+
+    const askAi = createAiResource(
+      new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        fetch: () =>
+          Promise.resolve(
+            makeChunkedSseResponse([
+              'data: {"type":"meta","retrievalCount":1,"provider":"openai","model":"gpt-4.1-mini","fallbackMode":false,"citations":[]}\n\n',
+              'data: {"type":"delta","text":"HALF_ANSWER "}\n\n',
+            ]),
+          ),
+      }),
+    );
+
+    let askErr: unknown;
+    try {
+      await askAi.askStream({ question: "Complete?" });
+    } catch (err) {
+      askErr = err;
+    }
+    expect(isInkadeApiError(askErr)).toBe(true);
+    expect((askErr as InkadeApiError).status).toBe(502);
+    expect((askErr as InkadeApiError).code).toBe("ASK_STREAM_INCOMPLETE");
+  });
 });

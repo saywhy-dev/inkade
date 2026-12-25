@@ -275,7 +275,14 @@ async function runAiRewriteStream(
       },
     );
 
-    return state.finalDoneText ?? state.fullText;
+    if (state.finalDoneText === null) {
+      throw new InkadeApiError(
+        502,
+        "AI_STREAM_INCOMPLETE",
+        "AI rewrite stream ended before completion",
+      );
+    }
+    return state.finalDoneText;
   } finally {
     composed.cleanup();
   }
@@ -338,13 +345,20 @@ async function runAiAskStream(
       },
     );
 
+    if (state.done === null) {
+      throw new InkadeApiError(
+        502,
+        "ASK_STREAM_INCOMPLETE",
+        "Ask stream ended before completion",
+      );
+    }
     return {
-      fullText: state.done?.fullText ?? state.fullText,
-      citations: state.done?.citations ?? state.meta?.citations ?? [],
-      fallbackMode: state.done?.fallbackMode ?? state.meta?.fallbackMode ?? false,
-      provider: state.done?.provider ?? state.meta?.provider ?? "",
-      model: state.done?.model ?? state.meta?.model ?? "",
-      retrievalCount: state.meta?.retrievalCount ?? state.done?.citations.length ?? 0,
+      fullText: state.done.fullText,
+      citations: state.done.citations,
+      fallbackMode: state.done.fallbackMode,
+      provider: state.done.provider,
+      model: state.done.model,
+      retrievalCount: state.meta?.retrievalCount ?? state.done.citations.length,
     };
   } finally {
     composed.cleanup();

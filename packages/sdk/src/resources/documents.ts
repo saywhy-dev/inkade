@@ -93,6 +93,9 @@ export interface DocumentsResource {
   listPage(params?: ListDocumentsParams): Promise<PaginatedDocumentListResponse>;
   get(documentId: DocumentId): Promise<DocumentRecord>;
   getDaily(date: string): Promise<DailyOutlineResponse>;
+  /** Pure read (`GET`) that rejects with 404 when uncreated and never falls back to `POST`. */
+  readDaily(date: string): Promise<DailyOutlineResponse>;
+  ensureDaily(date: string): Promise<DailyOutlineResponse>;
   create(
     input: CreateDocumentInput,
     options?: CreateDocumentRequestOptions,
@@ -176,6 +179,8 @@ function createDocumentCrudMethods(
   | "listPage"
   | "get"
   | "getDaily"
+  | "readDaily"
+  | "ensureDaily"
   | "create"
   | "scaffold"
   | "update"
@@ -213,6 +218,10 @@ function createDocumentCrudMethods(
       return res.document;
     },
     getDaily: (date) => fetchOrEnsureDailyDocument(transport, date),
+    readDaily: (date) =>
+      transport.requestContract(GET_DAILY_DOCUMENT_ENDPOINT, { params: { date } }),
+    ensureDaily: (date) =>
+      transport.requestContract(ENSURE_DAILY_DOCUMENT_ENDPOINT, { params: { date } }),
     async create(input, options) {
       const res = await transport.requestContract(
         CREATE_DOCUMENT_ENDPOINT,

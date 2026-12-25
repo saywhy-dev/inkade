@@ -367,7 +367,9 @@ async function executeDesktopMigration(params: {
     blankRemoteSeedPolicy: input.blankRemoteSeedPolicy,
     pushConcurrency: 1, attachmentConcurrency: 1,
     maxBatchSize: SYNC_MAX_PUSH_BATCH_SIZE, maxBatchBytes: SAFE_PUSH_BATCH_BYTES,
-    ignoreEntityTypes: sourcePlan.ignoreEntityTypes, nowIso: () => nowIso, checkpointKey,
+    ignoreEntityTypes: sourcePlan.ignoreEntityTypes,
+    extraToleratedEntityTypes: new Set<string>([CORE_ENTITY_TYPES.byKey.ObjectBlob]),
+    nowIso: () => nowIso, checkpointKey,
     checkpointStore: createCoreCheckpointStoreAdapter({
       runId: checkpointKey, state, desktopStore: input.checkpointStore, desktopKey: checkpointKey,
       nowIso: () => nowIso, hasPriorCheckpoint: true, buildSnapshot: () => createSnapshotCheckpoint(state),

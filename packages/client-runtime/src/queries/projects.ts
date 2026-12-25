@@ -9,6 +9,7 @@ import type { InkadeClient, ListProjectsParams } from "@inkade/sdk";
 import { inkadeQueryKeys, type ProjectListFilter } from "@inkade/sdk";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
+  DEFAULT_REPLICA_FALLBACK_STALE_TIME,
   executeReplicaFirstQuery,
   requireInkadeClient,
   resolveReplicaFirstStaleTime,
@@ -76,13 +77,14 @@ export function useInkadeProjects(
   }
 
   const filter = pickDefinedProjectFilter(params);
+  const includeArchived = filter.includeArchived === true;
   const queryKey = inkadeQueryKeys.projects(filter);
   const enabled = options?.enabled ?? true;
   const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
-    enabled,
+    enabled: enabled && !includeArchived,
     syncCtx,
     readReplica: (replicaStore) => readReplicaProjectsWithTaskStats(replicaStore, filter),
     shouldSeed: (projects, hasBootstrap) => hasBootstrap || projects.length > 0,
@@ -94,13 +96,16 @@ export function useInkadeProjects(
       executeReplicaFirstQuery<readonly ProjectWithTaskStats[]>({
         syncCtx,
         entityType: "project",
+        forceRemote: includeArchived,
         fetchRemote: () => requireInkadeClient(client).projects.list(params),
         readReplica: (replicaStore) => readReplicaProjectsWithTaskStats(replicaStore, filter),
       }),
     ...applyBaseOptions(
       options,
       true,
-      resolveReplicaFirstStaleTime(isReplicaFresh, "project"),
+      includeArchived
+        ? DEFAULT_REPLICA_FALLBACK_STALE_TIME
+        : resolveReplicaFirstStaleTime(isReplicaFresh, "project"),
     ),
   });
 }

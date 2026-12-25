@@ -3,6 +3,7 @@ import {
   asBridgeSessionId,
   asDocumentId,
   asEntityCommentId,
+  asLinkId,
   asProjectId,
   asSpaceId,
   asTaskId,
@@ -3626,5 +3627,406 @@ describe("sync-push-comments-links & sync-push-outline-ops direct invariants", (
     ).toBe(true);
     expect(nodeMapA.get(targetParentId)?.deletedAt).toBeNull();
     expect(nodeMapA.get(targetParentId)?.mirrorOfNodeId).toBe(srcNodeId);
+  });
+
+  test("C-P1-40: entity_link.create converges server-derived lnk_w_* slots in place without duplicates", async () => {
+    const { instance } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const wsId = owner.workspaceId;
+    const deps = {
+      kernel: instance.kernel,
+      sseHub: instance.sseHub,
+      documentService: instance.services.document,
+      outlineService: instance.services.outline,
+    };
+
+    const target = await instance.kernel.proseTree.createDocument(wsId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Slot Target",
+      contentMarkdown: "target body",
+    });
+    const otherTarget = await instance.kernel.proseTree.createDocument(wsId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Other Target",
+      contentMarkdown: "other body",
+    });
+    const src = await instance.kernel.proseTree.createDocument(wsId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Slot Source",
+      contentMarkdown: "First [[Slot Target]] and second [[Slot Target]] and [[Other Target]]",
+    });
+
+    // Preserve a manual non-wikilink-prefixed link pointing to the same target.
+    const manualId = createClientDeterministicId(ID_PREFIXES.link);
+    await instance.kernel.object.createLink(wsId, {
+      id: manualId,
+      srcType: "document",
+      srcId: src.id,
+      srcSpaceId: src.spaceId,
+      dstType: "document",
+      dstId: target.id,
+      dstSpaceId: target.spaceId,
+      dstUnresolvedKey: "Slot Target",
+      relationKind: "wikilink",
+      anchor: { anchorText: "manual", contextSnippet: "manual ctx" },
+    });
+    const relatesId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("relates_keep").slice(0, 20)}`);
+    await instance.kernel.object.createLink(wsId, {
+      id: relatesId,
+      srcType: "document",
+      srcId: src.id,
+      srcSpaceId: src.spaceId,
+      dstType: "document",
+      dstId: target.id,
+      dstSpaceId: target.spaceId,
+      dstUnresolvedKey: "Slot Target",
+      relationKind: "relates_to",
+    });
+
+    const initialDerived = (await instance.kernel.object.listOutgoingLinks(wsId, "document", src.id))
+      .filter((row) => row.relationKind === "wikilink" && row.id.startsWith(`${ID_PREFIXES.link}_w_`));
+    const slotTargetDerived = initialDerived.filter((row) => row.dstId === target.id);
+    const otherTargetDerived = initialDerived.filter((row) => row.dstId === otherTarget.id);
+    expect(slotTargetDerived).toHaveLength(2);
+    expect(otherTargetDerived).toHaveLength(1);
+
+    // 1. Incoming non-lnk_w_* wikilink and lnk_w_* relates_to MUST NOT replace server-derived lnk_w_* rows.
+    const secondDerived = slotTargetDerived[1]!;
+    const firstDerived = slotTargetDerived[0]!;
+    const manualSameTargetId = createClientDeterministicId(ID_PREFIXES.link);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: manualSameTargetId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        dstUnresolvedKey: "Slot Target",
+        relationKind: "wikilink",
+        anchor: secondDerived.anchor ?? undefined,
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, secondDerived.id)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, firstDerived.id)).not.toBeNull();
+
+    const relatesPrefixedId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("relates_prefixed_keep").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: relatesPrefixedId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        dstUnresolvedKey: "Slot Target",
+        relationKind: "relates_to",
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, secondDerived.id)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, firstDerived.id)).not.toBeNull();
+
+    // 2. Incoming edited lnk_w_* with exact anchor (reversed key order!) matching the SECOND derived slot replaces ONLY that slot.
+    const clientOldSecondId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_old_second").slice(0, 20)}`);
+    const reversedSecondAnchor = secondDerived.anchor
+      ? {
+          contextSnippet: secondDerived.anchor.contextSnippet,
+          anchorText: secondDerived.anchor.anchorText,
+          headingPath: "Extra",
+        }
+      : undefined;
+    const resSecond = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientOldSecondId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        dstUnresolvedKey: "Slot Target",
+        relationKind: "wikilink",
+        anchor: reversedSecondAnchor,
+      },
+    });
+    expect(resSecond.status).toBe("applied");
+    expect(resSecond.canonicalEntityId).toBe(clientOldSecondId);
+    expect(await instance.kernel.object.getLinkById(wsId, secondDerived.id)).toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, firstDerived.id)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, manualId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, relatesId)).not.toBeNull();
+
+    // 2. Incoming edited lnk_w_* with a different (non-canonical/partial) anchor replaces the FIRST derived slot
+    //    and never touches the already-converged clientOldSecondId row.
+    const clientOldFirstId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_old_first").slice(0, 20)}`);
+    const resFirst = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientOldFirstId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        dstUnresolvedKey: "Slot Target",
+        relationKind: "wikilink",
+        anchor: { anchorText: "Edited" },
+      },
+    });
+    expect(resFirst.status).toBe("applied");
+    expect(resFirst.canonicalEntityId).toBe(clientOldFirstId);
+    expect(await instance.kernel.object.getLinkById(wsId, firstDerived.id)).toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, clientOldSecondId)).not.toBeNull();
+
+    // 3. Incoming lnk_w_* matched solely by dstId (no dstUnresolvedKey, no anchor) replaces otherTargetDerived.
+    const clientOldOtherId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_old_other").slice(0, 20)}`);
+    const resOther = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientOldOtherId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: otherTarget.id,
+        relationKind: "wikilink",
+      },
+    });
+    expect(resOther.status).toBe("applied");
+    expect(resOther.canonicalEntityId).toBe(clientOldOtherId);
+    expect(await instance.kernel.object.getLinkById(wsId, otherTargetDerived[0]!.id)).toBeNull();
+
+    // 4. Non-matching target creates a fresh row without deleting any existing converged/manual links.
+    const clientFreshId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_fresh_unresolved").slice(0, 20)}`);
+    const resFresh = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientFreshId,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstUnresolvedKey: "Non Existent Target",
+        relationKind: "wikilink",
+      },
+    });
+    expect(resFresh.status).toBe("applied");
+    expect(await instance.kernel.object.getLinkById(wsId, clientOldFirstId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, clientOldSecondId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, clientOldOtherId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, clientFreshId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, manualId)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, relatesId)).not.toBeNull();
+
+    // 5. Creating an outgoing non-lnk_w_* row with empty dstUnresolvedKey must not be treated as server-derived.
+    const nonDerivedManualId = createClientDeterministicId(ID_PREFIXES.link);
+    await instance.kernel.object.createLink(wsId, {
+      id: nonDerivedManualId,
+      srcType: "document",
+      srcId: src.id,
+      srcSpaceId: src.spaceId,
+      dstType: "document",
+      dstId: target.id,
+      dstSpaceId: target.spaceId,
+      relationKind: "wikilink",
+    });
+    const clientUnrelatedToManual = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_no_clobber").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientUnrelatedToManual,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        relationKind: "wikilink",
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, nonDerivedManualId)).not.toBeNull();
+
+    // 6. A lnk_w_* row with empty dstUnresolvedKey is never treated as server-derived either.
+    const emptyKeyDerivedLikeId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("empty_key_keep").slice(0, 20)}`);
+    await instance.kernel.object.createLink(wsId, {
+      id: emptyKeyDerivedLikeId,
+      srcType: "document",
+      srcId: src.id,
+      srcSpaceId: src.spaceId,
+      dstType: "document",
+      dstId: target.id,
+      dstSpaceId: target.spaceId,
+      relationKind: "wikilink",
+    });
+    const clientAfterEmptyKey = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("client_after_empty_key").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientAfterEmptyKey,
+      input: {
+        srcType: "document",
+        srcId: src.id,
+        dstType: "document",
+        dstId: target.id,
+        relationKind: "wikilink",
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, emptyKeyDerivedLikeId)).not.toBeNull();
+
+    // 7. Patch expectedVersion wins over top-level expectedVersion and omitting dstId preserves dstSpaceId.
+    const linkUpdatedNoDst = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "update",
+      entityId: clientOldSecondId,
+      expectedVersion: 99,
+      patch: { expectedVersion: 1, relationKind: "relates_to" },
+    });
+    expect(linkUpdatedNoDst.status).toBe("applied");
+    expect((await instance.kernel.object.getLinkById(wsId, clientOldSecondId))?.dstSpaceId).toBe(target.spaceId);
+
+    const cPatchId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cPatchId,
+      targetType: "document",
+      targetId: src.id,
+      spaceId: src.spaceId,
+      input: { targetType: "document", targetId: src.id, bodyMarkdown: "v1" },
+    });
+    const cPatchRes = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "update",
+      entityId: cPatchId,
+      expectedVersion: 99,
+      patch: { expectedVersion: 1, bodyMarkdown: "v2" },
+    });
+    expect(cPatchRes.status).toBe("applied");
+
+    // 8. Unresolved wikilink (dstId: null) converges strictly via dstUnresolvedKey without clobbering unrelated unresolved rows.
+    const unresolvedSrc = await instance.kernel.proseTree.createDocument(wsId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Unresolved Slot Source",
+      contentMarkdown: "Pending [[Future A]] and [[Future B]]",
+    });
+    const unresolvedDerived = (await instance.kernel.object.listOutgoingLinks(wsId, "document", unresolvedSrc.id))
+      .filter((row) => row.relationKind === "wikilink" && row.id.startsWith(`${ID_PREFIXES.link}_w_`));
+    const futureA = unresolvedDerived.find((r) => r.dstUnresolvedKey === "Future A")!;
+    const futureB = unresolvedDerived.find((r) => r.dstUnresolvedKey === "Future B")!;
+    expect(futureA.dstId).toBeNull();
+    expect(futureB.dstId).toBeNull();
+
+    // Unrelated wikilink with dstUnresolvedKey "Future C" and omitted dstId must NOT clobber Future A or Future B.
+    const futureCId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("future_c").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: futureCId,
+      input: {
+        srcType: "document",
+        srcId: unresolvedSrc.id,
+        dstType: "document",
+        dstUnresolvedKey: "Future C",
+        relationKind: "wikilink",
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, futureA.id)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, futureB.id)).not.toBeNull();
+
+    // Matching unresolved wikilink with dstId: null replaces ONLY Future A.
+    const clientOldFutureA = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("old_future_a").slice(0, 20)}`);
+    const resFutureA = await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: clientOldFutureA,
+      input: {
+        srcType: "document",
+        srcId: unresolvedSrc.id,
+        dstType: "document",
+        dstId: null,
+        dstUnresolvedKey: "Future A",
+        relationKind: "wikilink",
+      },
+    });
+    expect(resFutureA.status).toBe("applied");
+    expect(resFutureA.canonicalEntityId).toBe(clientOldFutureA);
+    expect(await instance.kernel.object.getLinkById(wsId, futureA.id)).toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, futureB.id)).not.toBeNull();
+
+    // 9. Different dstType with identical dstUnresolvedKey MUST NOT delete server-derived document wikilink.
+    const taskTypeMismatchId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("task_dst_type_keep").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: taskTypeMismatchId,
+      input: {
+        srcType: "document",
+        srcId: unresolvedSrc.id,
+        dstType: "task",
+        dstUnresolvedKey: "Future B",
+        relationKind: "wikilink",
+      },
+    });
+    expect(await instance.kernel.object.getLinkById(wsId, futureB.id)).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, taskTypeMismatchId)).not.toBeNull();
+
+    // 10. Two identical-anchor wikilinks to the same target: replacing slot 1 preserves unedited occ=0 deterministically.
+    const dupSrc = await instance.kernel.proseTree.createDocument(wsId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Dup Identical Anchor Source",
+      contentMarkdown: "[[Future Dup]] [[Future Dup]]",
+    });
+    const dupDerived = (await instance.kernel.object.listOutgoingLinks(wsId, "document", dupSrc.id))
+      .filter((row) => row.relationKind === "wikilink" && row.id.startsWith(`${ID_PREFIXES.link}_w_`));
+    expect(dupDerived).toHaveLength(2);
+    const dupAnchorJson = JSON.stringify({
+      anchorText: dupDerived[0]!.anchor?.anchorText ?? null,
+      contextSnippet: dupDerived[0]!.anchor?.contextSnippet ?? null,
+    });
+    const occ0Id = `${ID_PREFIXES.link}_w_${sha256Hex(`document\x00${dupSrc.id}\x00wikilink\x00future dup\x00${dupAnchorJson}\x00${0}`).slice(0, 20)}`;
+    const occ1Id = `${ID_PREFIXES.link}_w_${sha256Hex(`document\x00${dupSrc.id}\x00wikilink\x00future dup\x00${dupAnchorJson}\x00${1}`).slice(0, 20)}`;
+    expect(await instance.kernel.object.getLinkById(wsId, asLinkId(occ0Id))).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, asLinkId(occ1Id))).not.toBeNull();
+
+    const editedOcc1OldId = asLinkId(`${ID_PREFIXES.link}_w_${sha256Hex("edited_occ1_old").slice(0, 20)}`);
+    await handleCommentLinkSyncOp(deps, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: editedOcc1OldId,
+      input: {
+        srcType: "document",
+        srcId: dupSrc.id,
+        dstType: "document",
+        dstId: null,
+        dstUnresolvedKey: "Future Dup",
+        relationKind: "wikilink",
+        anchor: dupDerived[0]!.anchor ?? undefined,
+      },
+    });
+    // occ=0 MUST stay intact; occ=1 is replaced by editedOcc1OldId.
+    expect(await instance.kernel.object.getLinkById(wsId, asLinkId(occ0Id))).not.toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, asLinkId(occ1Id))).toBeNull();
+    expect(await instance.kernel.object.getLinkById(wsId, editedOcc1OldId)).not.toBeNull();
   });
 });

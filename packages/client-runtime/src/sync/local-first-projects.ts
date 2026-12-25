@@ -89,18 +89,91 @@ interface ProjectRunnerDeps {
   readonly queryClient: QueryClient;
 }
 
+function matchesProjectListFilter(
+  project: ProjectWithTaskStats,
+  filter: Record<string, unknown>,
+): boolean {
+  if (filter.includeArchived !== true && project.archivedAt !== null) return false;
+  if (typeof filter.spaceId === "string" && project.spaceId !== filter.spaceId) return false;
+  if (typeof filter.status === "string" && project.status !== filter.status) return false;
+  return true;
+}
+
+function findCachedProjectById(
+  queryClient: QueryClient,
+  projectId: ProjectId,
+): ProjectRecord | null {
+  const direct = queryClient.getQueryData<ProjectRecord>(inkadeQueryKeys.project(projectId));
+  if (direct) return direct;
+  const listQueries = queryClient.getQueriesData<readonly ProjectWithTaskStats[]>({
+    queryKey: inkadeQueryKeys.projectsPrefix(),
+  });
+  for (const [, list] of listQueries) {
+    if (!list) continue;
+    const match = list.find((p) => p.id === projectId);
+    if (match) {
+      const { taskStats: _taskStats, ...record } = match;
+      return record;
+    }
+  }
+  return null;
+}
+
 async function syncProjectListCaches(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore | null,
+  options?: {
+    readonly deletedProjectId?: ProjectId | undefined;
+  },
 ): Promise<void> {
   if (!replicaStore) return;
   const [active, all] = await Promise.all([
     readReplicaProjectsWithTaskStats(replicaStore, { includeArchived: false }),
     readReplicaProjectsWithTaskStats(replicaStore, { includeArchived: true }),
   ]);
-  queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: false }), active);
-  queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: true }), all);
-  queryClient.setQueryData(inkadeQueryKeys.projects({}), active);
+  // Remote-archived projects are excluded from Sync V4 replica hydration; merge them
+  // deterministically without firing pre-push `invalidateQueries` that race against outbox push.
+  const archivedKey = inkadeQueryKeys.projects({ includeArchived: true });
+  const activeKey = inkadeQueryKeys.projects({ includeArchived: false });
+  const emptyKey = inkadeQueryKeys.projects({});
+  const replicaIds = new Set(all.map((p) => p.id));
+  const mergeWithPreservedArchived = (
+    prev: readonly ProjectWithTaskStats[] | undefined,
+  ): readonly ProjectWithTaskStats[] => {
+    if (!prev || prev.length === 0) return all;
+    const preserved = prev.filter(
+      (p) =>
+        p.archivedAt !== null &&
+        !replicaIds.has(p.id) &&
+        p.id !== options?.deletedProjectId,
+    );
+    return preserved.length > 0 ? [...all, ...preserved] : all;
+  };
+  const mergedAll = mergeWithPreservedArchived(
+    queryClient.getQueryData<readonly ProjectWithTaskStats[]>(archivedKey),
+  );
+  queryClient.setQueryData(activeKey, active);
+  queryClient.setQueryData(archivedKey, mergedAll);
+  queryClient.setQueryData(emptyKey, active);
+
+  const canonicalKeys = new Set([
+    JSON.stringify(activeKey),
+    JSON.stringify(archivedKey),
+    JSON.stringify(emptyKey),
+  ]);
+  const listQueries = queryClient.getQueriesData<readonly ProjectWithTaskStats[]>({
+    queryKey: inkadeQueryKeys.projectsPrefix(),
+  });
+  for (const [queryKey, prev] of listQueries) {
+    if (canonicalKeys.has(JSON.stringify(queryKey))) continue;
+    const rawFilter = queryKey[2];
+    const filter = isPlainRecord(rawFilter) ? rawFilter : {};
+    const merged = mergeWithPreservedArchived(prev);
+    queryClient.setQueryData(
+      queryKey,
+      merged.filter((p) => matchesProjectListFilter(p, filter)),
+    );
+  }
 }
 
 async function runCreateProject(
@@ -283,8 +356,7 @@ async function runUpdateProject(
     : null;
   const existing =
     (existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null) ??
-    deps.queryClient.getQueryData<ProjectRecord>(inkadeQueryKeys.project(vars.projectId)) ??
-    null;
+    findCachedProjectById(deps.queryClient, vars.projectId);
   const nowIso = new Date().toISOString();
   const updated = buildOptimisticProjectUpdate(existing, vars.patch, nowIso);
 
@@ -349,7 +421,9 @@ async function runRemoveProject(
       : {}),
   });
   if (replicaStore) {
-    await syncProjectListCaches(deps.queryClient, replicaStore);
+    await syncProjectListCaches(deps.queryClient, replicaStore, {
+      deletedProjectId: projectId,
+    });
   }
   deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.project(projectId) });
   return { mutationId: record.mutationId };

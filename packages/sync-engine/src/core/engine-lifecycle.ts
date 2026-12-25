@@ -49,6 +49,7 @@ import { SingleTabLeaderElector } from "./memory-outbox-store.ts";
 import {
   discardIncompatibleWorkInNamespaceAfterConfirmation,
   closePersistedNamespaceSources,
+  isNamespaceStorageDowngrade,
   scanPersistedNamespacesForProtocolMismatch,
   type PersistedNamespaceSnapshotSource,
   type ProtocolMismatchNamespaceReport,
@@ -417,7 +418,7 @@ async function runProtocolMismatchPreflight(
     ctx.state.blockedReason = report.primaryReason;
     ctx.state.protocolMismatchReport = report;
     ctx.state.lastError =
-      `Sync V3 blocked (${report.primaryReason}): incompatible pending local work must be synced on the prior version, exported as an escape bundle, or explicitly discarded before activating V3.`;
+      `Sync V4 blocked (${report.primaryReason}): incompatible pending local work must be synced on the prior version, exported as an escape bundle, or explicitly discarded before activating V4.`;
     await ctx.recordDiagnostic(
       "warn",
       "storage",
@@ -497,26 +498,41 @@ export async function confirmDiscardProtocolMismatchAndReset(
     );
   }
   const activeSource = buildActiveNamespaceSource(ctx);
-  await discardIncompatibleWorkInNamespaceAfterConfirmation({
-    source: activeSource,
-    active: true,
-    expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
-  });
-  ctx.discardLocalDrafts?.();
-  ctx.uncommittedDrafts = undefined;
-
-  if (options.includeInactiveNamespaces === true) {
-    const inactive = await resolveInactiveNamespaceSources(ctx);
-    try {
-      for (const ns of inactive) {
-        await discardIncompatibleWorkInNamespaceAfterConfirmation({
-          source: ns,
-          active: false,
-          expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
-        });
+  if (await isNamespaceStorageDowngrade(activeSource, LOCAL_SYNC_STORAGE_VERSION)) {
+    throw new SyncEngineOperationError(
+      "PROTOCOL_MISMATCH_BLOCKED",
+      "Cannot discard pending local work from a newer storage version; export an escape bundle or upgrade the client instead.",
+    );
+  }
+  const inactiveSources =
+    options.includeInactiveNamespaces === true ? await resolveInactiveNamespaceSources(ctx) : [];
+  try {
+    for (const ns of inactiveSources) {
+      if (await isNamespaceStorageDowngrade(ns, LOCAL_SYNC_STORAGE_VERSION)) {
+        throw new SyncEngineOperationError(
+          "PROTOCOL_MISMATCH_BLOCKED",
+          `Cannot discard pending local work from a newer storage version in namespace "${ns.namespace}".`,
+        );
       }
-    } finally {
-      await closePersistedNamespaceSources(inactive);
+    }
+    await discardIncompatibleWorkInNamespaceAfterConfirmation({
+      source: activeSource,
+      active: true,
+      expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+    });
+    ctx.discardLocalDrafts?.();
+    ctx.uncommittedDrafts = undefined;
+
+    for (const ns of inactiveSources) {
+      await discardIncompatibleWorkInNamespaceAfterConfirmation({
+        source: ns,
+        active: false,
+        expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+      });
+    }
+  } finally {
+    if (inactiveSources.length > 0) {
+      await closePersistedNamespaceSources(inactiveSources);
     }
   }
 

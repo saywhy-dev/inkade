@@ -13,6 +13,7 @@ export interface ReconcileMigrationCountsInput {
   readonly pushedCountByType?: ReadonlyMap<string, number> | undefined;
   readonly entityTypeManifestHash?: string | undefined; readonly protocolVersion?: number | undefined;
   readonly ignoreEntityTypes?: ReadonlySet<string> | undefined; readonly strictExtraEntities?: boolean | undefined;
+  readonly extraToleratedEntityTypes?: ReadonlySet<string> | undefined;
 }
 export interface EntityTypeReconciliationEntry {
   readonly entityType: string; readonly syncClass: Exclude<EntitySyncClass, "derived">;
@@ -79,7 +80,8 @@ export function reconcileMigrationCounts(input: ReconcileMigrationCountsInput): 
     let mappedToExistingCount = 0;
     for (const id of mappedExistingIds) if (expectedIds.has(id)) mappedToExistingCount += 1;
     const missingIds = [...expectedIds].sort((a, b) => a.localeCompare(b)).filter((id) => !afterIds.has(id));
-    const extraIds = strictExtra ? [...afterIds].sort((a, b) => a.localeCompare(b)).filter((id) => !expectedIds.has(id) && !beforeIds.has(id)) : [];
+    const allowExtra = !strictExtra || (input.extraToleratedEntityTypes?.has(entityType) ?? false);
+    const extraIds = allowExtra ? [] : [...afterIds].sort((a, b) => a.localeCompare(b)).filter((id) => !expectedIds.has(id) && !beforeIds.has(id));
     const targetExpectedCount = Math.max(0, expectedIds.size - mappedToExistingCount);
     const targetVerifiedCount = expectedIds.size - missingIds.length;
     const rawPushed = input.pushedCountByType?.get(entityType);

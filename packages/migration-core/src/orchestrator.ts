@@ -88,7 +88,7 @@ export interface RunMigrationOrchestratorInput {
   readonly minSupportedSchemaVersion?: number | undefined; readonly maxSupportedSchemaVersion?: number | undefined;
   readonly extraBlockingFields?: readonly MigrationFieldIssue[] | undefined; readonly extraLossyFields?: readonly MigrationFieldIssue[] | undefined;
   readonly markdownRewriteOptions?: RewriteMarkdownReferencesOptions | undefined;
-  readonly ignoreEntityTypes?: ReadonlySet<string> | undefined; readonly nowIso?: (() => string) | undefined;
+  readonly ignoreEntityTypes?: ReadonlySet<string> | undefined; readonly extraToleratedEntityTypes?: ReadonlySet<string> | undefined; readonly nowIso?: (() => string) | undefined;
   readonly onPhaseChange?: ((phase: MigrationPhase, checkpoint: MigrationCheckpoint) => void) | undefined;
 }
 export interface MigrationOrchestratorResult {
@@ -668,6 +668,7 @@ export async function runMigrationOrchestrator(input: RunMigrationOrchestratorIn
       sourceEntities: toSnapshots(sorted), targetBeforeEntities: toSnapshots(targetBefore),
       targetAfterEntities: toSnapshots(await input.target.listEntities()), idMap: plan.idMap,
       mappedExistingIdsByType: plan.mappedExistingIdsByType, ignoreEntityTypes: input.ignoreEntityTypes,
+      extraToleratedEntityTypes: input.extraToleratedEntityTypes,
     });
     if (!reconciliation.verified) {
       const diff = Object.values(reconciliation.byEntityType).filter((e) => !e.matched).map((e) => `${e.entityType} (${e.detail ?? "diff"})`).join("; ");

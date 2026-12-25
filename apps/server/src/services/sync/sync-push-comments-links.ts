@@ -10,13 +10,18 @@ import {
   createEntityCommentInputSchema,
   createEntityLinkInputSchema,
   createNormalizedTextIndex,
+  ENTITY_LINK_RELATION_KINDS,
   ID_PREFIXES,
   InkadeError,
   matchHighlightAnchorContextualWithIndex,
+  sha256Hex,
   updateEntityCommentInputSchema,
   updateEntityLinkInputSchema,
   type CommentAuthorType,
   type ContentTrustTier,
+  type CreateEntityLinkInput,
+  type EntityLinkAnchor,
+  type EntityLinkRecord,
   type ThreadBindingId,
   SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
@@ -334,6 +339,75 @@ async function handleEntityCommentDelete(
   return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
+function buildCanonicalWikilinkAnchorJson(
+  anchor: EntityLinkAnchor | null | undefined,
+): string {
+  if (!anchor) return "";
+  return JSON.stringify({
+    anchorText: anchor.anchorText ?? null,
+    contextSnippet: anchor.contextSnippet ?? null,
+  });
+}
+
+/** Mirrors `deriveOutgoingEntityLinkId` in `packages/db/src/repositories/sqlite/helpers/links.ts`. */
+function findServerDerivedOccurrenceIndex(
+  row: EntityLinkRecord,
+  maxOccurrenceIndex: number,
+): number | null {
+  const wikilinkPrefix = `${ID_PREFIXES.link}_w_`;
+  if (
+    row.relationKind !== ENTITY_LINK_RELATION_KINDS.byKey.Wikilink ||
+    !row.id.startsWith(wikilinkPrefix)
+  ) {
+    return null;
+  }
+  const normalizedTarget = (row.dstUnresolvedKey ?? "").trim().toLowerCase();
+  if (!normalizedTarget) return null;
+  const anchorJson = buildCanonicalWikilinkAnchorJson(row.anchor);
+  for (let occurrenceIndex = 0; occurrenceIndex <= maxOccurrenceIndex; occurrenceIndex += 1) {
+    const digest = sha256Hex(
+      `${row.srcType}\0${row.srcId}\0${row.relationKind}\0${normalizedTarget}\0${anchorJson}\0${occurrenceIndex}`,
+    ).slice(0, 20);
+    if (row.id === `${wikilinkPrefix}${digest}`) {
+      return occurrenceIndex;
+    }
+  }
+  return null;
+}
+
+function findServerDerivedWikilinkSlot(
+  outgoingLinks: readonly EntityLinkRecord[],
+  parsed: CreateEntityLinkInput,
+  incomingEntityId: string,
+): EntityLinkRecord | null {
+  const incomingTarget = (parsed.dstUnresolvedKey ?? "").trim().toLowerCase();
+  const incomingAnchorJson = buildCanonicalWikilinkAnchorJson(parsed.anchor);
+  const matchingTargets: Array<{ readonly row: EntityLinkRecord; readonly occurrenceIndex: number }> = [];
+  for (const row of outgoingLinks) {
+    if (row.id === incomingEntityId) continue;
+    const occurrenceIndex = findServerDerivedOccurrenceIndex(row, outgoingLinks.length);
+    if (occurrenceIndex === null) continue;
+    const rowTarget = (row.dstUnresolvedKey ?? "").trim().toLowerCase();
+    const targetMatches =
+      row.dstType === parsed.dstType &&
+      ((incomingTarget !== "" && rowTarget === incomingTarget) ||
+        (parsed.dstId !== undefined && parsed.dstId !== null && row.dstId === parsed.dstId));
+    if (targetMatches) {
+      matchingTargets.push({ row, occurrenceIndex });
+    }
+  }
+  if (matchingTargets.length === 0) return null;
+  // Prefer highest occurrenceIndex so unedited slot-0 links retain their deterministic ID.
+  matchingTargets.sort((a, b) => b.occurrenceIndex - a.occurrenceIndex);
+  if (incomingAnchorJson) {
+    const exactAnchor = matchingTargets.find(
+      ({ row }) => buildCanonicalWikilinkAnchorJson(row.anchor) === incomingAnchorJson,
+    );
+    if (exactAnchor) return exactAnchor.row;
+  }
+  return matchingTargets[0]?.row ?? null;
+}
+
 async function handleEntityLinkCreate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
@@ -388,6 +462,20 @@ async function handleEntityLinkCreate(
         { unsupportedContext: "links" },
       )).loaded.spaceId
     : null;
+
+  // Converge a server-derived wikilink row (created during document upsert) to the client's
+  // authoritative `op.entityId` in place; never return `Redirected` for `entity_link`.
+  const wikilinkPrefix = `${ID_PREFIXES.link}_w_`;
+  if (
+    parsed.relationKind === ENTITY_LINK_RELATION_KINDS.byKey.Wikilink &&
+    op.entityId.startsWith(wikilinkPrefix)
+  ) {
+    const outgoing = await deps.kernel.object.listOutgoingLinks(wsId, parsed.srcType, parsed.srcId);
+    const derivedSlot = findServerDerivedWikilinkSlot(outgoing, parsed, op.entityId);
+    if (derivedSlot) {
+      await deps.kernel.object.deleteLink(wsId, derivedSlot.id);
+    }
+  }
 
   const created = await deps.kernel.object.createLink(wsId, {
     ...parsed,

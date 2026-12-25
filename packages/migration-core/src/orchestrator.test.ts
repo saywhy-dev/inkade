@@ -776,4 +776,107 @@ describe("migration-core orchestrator", () => {
     expect(skipWarnings.some((w) => w.includes("doc_daily_a -> doc_canon_a") && w.includes("doc_daily_b -> doc_canon_b"))).toBe(true);
     expect(skipWarnings.some((w) => w.includes("doc_daily_b -> doc_canon_b") && w.includes("doc_daily_a -> doc_canon_a"))).toBe(true);
   });
+
+  test("C-P1-41: extraToleratedEntityTypes tolerates server-derived object_blob extras while keeping missing IDs and entity_link extras strict", async () => {
+    const baseTarget = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            baseTarget.entities.set("object_blob:eat_server_derived_pdf", {
+              entityType: "object_blob",
+              id: "eat_server_derived_pdf",
+            });
+          }
+        }
+      },
+    });
+    const source = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      { entityType: "document", id: "doc_pdf", data: { spaceId: "spc_inbox" }, markdown: "[pdf](/api/v1/attachments/att_1/download)" },
+    ]);
+
+    // Default strict mode fails on server-derived extra object_blob.
+    let strictErr: unknown;
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_strict_blob_fail",
+        source,
+        target: baseTarget.adapter,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+    } catch (err) {
+      strictErr = err;
+    }
+    expect(strictErr).toBeInstanceOf(MigrationOrchestratorError);
+    expect((strictErr as MigrationOrchestratorError).code).toBe("RECONCILIATION_MISMATCH");
+
+    // Tolerating object_blob passes cleanly when zero source entities are missing.
+    const tolerated = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_tolerate_object_blob",
+      extraToleratedEntityTypes: new Set(["object_blob"]),
+      source,
+      target: baseTarget.adapter,
+      nowIso: () => "2026-12-24T00:00:00.000Z",
+    });
+    expect(tolerated.reconciliation.verified).toBe(true);
+    expect(tolerated.reconciliation.byEntityType.object_blob?.matched).toBe(true);
+
+    // Extra entity_link is STILL rejected even when object_blob is tolerated.
+    const linkTarget = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            linkTarget.entities.set("object_blob:eat_derived", { entityType: "object_blob", id: "eat_derived" });
+            linkTarget.entities.set("entity_link:lnk_extra", { entityType: "entity_link", id: "lnk_extra" });
+          }
+        }
+      },
+    });
+    let linkErr: unknown;
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_link_still_strict",
+        extraToleratedEntityTypes: new Set(["object_blob"]),
+        source,
+        target: linkTarget.adapter,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+    } catch (err) {
+      linkErr = err;
+    }
+    expect(linkErr).toBeInstanceOf(MigrationOrchestratorError);
+    expect((linkErr as MigrationOrchestratorError).code).toBe("RECONCILIATION_MISMATCH");
+    expect((linkErr as MigrationOrchestratorError).message).toContain("entity_link");
+
+    // Missing object_blob from source is STILL rejected!
+    const missingBlobTarget = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+    });
+    const missingBlobSource = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      { entityType: "document", id: "doc_pdf", data: { spaceId: "spc_inbox" }, markdown: "" },
+      { entityType: "object_blob", id: "eat_missing_from_target" },
+    ]);
+    let missingErr: unknown;
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_missing_blob_strict",
+        extraToleratedEntityTypes: new Set(["object_blob"]),
+        source: missingBlobSource,
+        target: missingBlobTarget.adapter,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+    } catch (err) {
+      missingErr = err;
+    }
+    expect(missingErr).toBeInstanceOf(MigrationOrchestratorError);
+    expect((missingErr as MigrationOrchestratorError).code).toBe("RECONCILIATION_MISMATCH");
+    expect((missingErr as MigrationOrchestratorError).message).toContain("object_blob");
+  });
 });
