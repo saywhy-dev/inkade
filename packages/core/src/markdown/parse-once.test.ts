@@ -13,8 +13,7 @@ import {
   splitLargeMarkdownAtTopLevelHeadings,
   splitOversizedMarkdownForParse,
 } from "./parse-once.ts";
-import { resolveBoundedMarkdownPlan } from "./split-ranges.ts";
-import { hasCandidateLinkRefDef, stripBlockquotePrefix } from "./split-scanners.ts";
+import { hasCandidateLinkRefDef, resolveBoundedMarkdownPlan } from "./split-ranges.ts";
 
 describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => {
   test("joins heading and following paragraph with middle dot in excerpt while keeping plainText space-joined", () => {
@@ -390,13 +389,21 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       const block = `${open}\n${innerCommentLines}\n${close}\n\n`;
       const doc = `${before}${block}${after}`;
       const splits = splitOversizedMarkdownForParse(doc);
-      expect(splits).not.toBeNull();
       const blockStart = doc.indexOf(open);
       const blockEnd = doc.indexOf(close, blockStart) + close.length;
-      for (const range of splits ?? []) {
-        expect(range.end <= blockStart || range.end >= blockEnd).toBe(true);
+      if (open === "<!--") {
+        expect(splits).not.toBeNull();
+        for (const range of splits ?? []) {
+          expect(range.end <= blockStart || range.end >= blockEnd).toBe(true);
+        }
+      } else {
+        // Non-comment raw HTML blocks conservatively fall back to whole-document parsing.
+        expect(splits).toBeNull();
+        expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
       }
       const parsed = parseDocumentOnce(doc);
+      expect(parsed.plainText).toBe(markdownToPlainText(doc));
+      expect(parsed.excerpt).toBe(extractExcerpt(doc));
       expect(parsed.inlineTags).toEqual(["realt"]);
       expect(parsed.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
     }
@@ -486,15 +493,13 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const parityLinkRefDoc = parityBlocks.join("\n");
     expect(parityLinkRefDoc.length).toBeGreaterThan(128 * 1024);
 
+    // Multiline/blockquote/list link-ref definitions conservatively fall back to full parseAst.
     const parityPlan = resolveBoundedMarkdownPlan(parityLinkRefDoc);
-    expect(parityPlan).not.toBeNull();
-    expect(parityPlan?.linkRefs).not.toBeNull();
-    expect(parityPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
-    for (const range of parityPlan?.ranges ?? []) {
-      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
-    }
+    expect(parityPlan).toBeNull();
 
     const got = parseDocumentOnce(parityLinkRefDoc);
+    expect(got.plainText).toBe(markdownToPlainText(parityLinkRefDoc));
+    expect(got.excerpt).toBe(extractExcerpt(parityLinkRefDoc));
     const fullTree = parseAst(parityLinkRefDoc);
     const refSections = buildSectionIndexFromTree(fullTree, parityLinkRefDoc.length).map(
       ({ depth, text, slug, path, startOffset, endOffset }) => ({
@@ -550,6 +555,58 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const lastIdx = linkRefCount - 1;
     expect(parsedLinkRef.plainText).not.toContain(`[link ${lastIdx}][ref_${lastIdx}]`);
     expect(parsedLinkRef.plainText).toContain(`link ${lastIdx}`);
+  });
+
+  test("[P3a-I] differential parity: chunked single-line link-ref parse matches full parseAst", () => {
+    const blocks: string[] = ["# Differential Top", ""];
+    for (let i = 0; i < 500; i += 1) {
+      blocks.push(`## Section ${i}`, "");
+      blocks.push(
+        `Paragraph ${i} cites [Item ${i}][ref_${i}], collapsed [common][], image ![Fig ${i}][fig_${i}], and \`code_${i}\`.`,
+      );
+      blocks.push("", "Filler ".repeat(30).trim(), "");
+    }
+    blocks.push("[common]: https://example.com/common");
+    for (let i = 0; i < 500; i += 1) {
+      blocks.push(`[ref_${i}]: https://example.com/ref/${i}`);
+      blocks.push(`[fig_${i}]: https://example.com/fig/${i}.png`);
+    }
+    const doc = blocks.join("\n");
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+    const plan = resolveBoundedMarkdownPlan(doc);
+    expect(plan).not.toBeNull();
+    expect(plan?.linkRefs?.rawLabelById.has("COMMON")).toBe(true);
+    expect(plan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    for (const range of plan?.ranges ?? []) {
+      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    }
+
+    const fullTree = parseAst(doc);
+    const got = parseDocumentOnce(doc);
+    const refSections = buildSectionIndexFromTree(fullTree, doc.length).map(
+      ({ depth, text, slug, path, startOffset, endOffset }) => ({
+        depth,
+        text,
+        slug,
+        path,
+        startOffset,
+        endOffset,
+      }),
+    );
+    expect(got.sections).toEqual(refSections);
+
+    const refBlocks: string[] = [];
+    for (const child of fullTree.children) {
+      if (child.type === "heading" || child.type === "paragraph") {
+        const text = mdastToString(child).trim();
+        if (text) refBlocks.push(text);
+      }
+    }
+    expect(got.plainText).toBe(refBlocks.join(" ").replace(/\s+/g, " ").trim());
+    expect(got.excerpt).toBe(finalizeExcerptSegments(refBlocks, 200));
+    expect(got.plainText).toContain("Item 0");
+    expect(got.plainText).not.toContain("[Item 0][ref_0]");
+    expect(got.plainText).not.toContain("![Fig 0][fig_0]");
   });
 
   test("[P3a-I] GFM footnote definitions bail out safely without injecting stub '#', and cross-chunk plainText matches full parseAst", () => {
@@ -663,62 +720,27 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(parseDocumentOnce(doc).plainText).toContain("footnote body");
   });
 
-  test("[P3c-L] blockquote tab expansion (T11/T24b) and multiline label prefix stripping (T3)", () => {
-    expect(stripBlockquotePrefix(">\t[ref]: url")).toEqual({
-      depth: 1,
-      content: "  [ref]: url",
-      offset: 2,
-      virtualLeadingSpaces: 2,
-    });
-    expect(stripBlockquotePrefix(" >\tfoo")).toEqual({
-      depth: 1,
-      content: " foo",
-      offset: 3,
-      virtualLeadingSpaces: 1,
-    });
-    expect(stripBlockquotePrefix("  >\tfoo")).toEqual({
-      depth: 1,
-      content: "foo",
-      offset: 4,
-      virtualLeadingSpaces: 0,
-    });
-    expect(stripBlockquotePrefix("   >\tfoo")).toEqual({
-      depth: 1,
-      content: "   foo",
-      offset: 5,
-      virtualLeadingSpaces: 3,
-    });
-    expect(stripBlockquotePrefix(">\t> [ref]: url")).toEqual({
-      depth: 2,
-      content: "[ref]: url",
-      offset: 4,
-      virtualLeadingSpaces: 0,
-    });
-
+  test("[P3c-L] blockquote/multiline link refs conservatively fall back and blockquote fences stay protected (T11/T3/T24b)", () => {
     const filler = "Plain paragraph text across chunks without headings.\n\n".repeat(1_300);
 
-    // T11: >\t[ref]: https://example.com
+    // T11: >\t[ref]: https://example.com — nested blockquote definition -> full-document fallback.
     const t11DefLine = ">\t[ref]: https://example.com";
     const t11Doc = `Intro [click][ref].\n\n${filler}${t11DefLine}\n\n${filler}`;
-    const t11Plan = resolveBoundedMarkdownPlan(t11Doc);
-    expect(t11Plan).not.toBeNull();
-    expect(t11Plan?.linkRefs?.rawLabelById.has("REF")).toBe(true);
-    const t11Def = t11Plan?.linkRefs?.defs.find((d) => d.id === "REF");
-    expect(t11Def?.start).toBe(t11Doc.indexOf("[ref]:"));
+    expect(resolveBoundedMarkdownPlan(t11Doc)).toBeNull();
     const t11Parsed = parseDocumentOnce(t11Doc);
     expect(t11Parsed.plainText).toContain("click");
     expect(t11Parsed.plainText).not.toContain("[click][ref]");
+    expect(t11Parsed.plainText).toBe(markdownToPlainText(t11Doc));
+    expect(t11Parsed.excerpt).toBe(extractExcerpt(t11Doc));
 
-    // T3: > [foo\n> bar]: https://example.com
+    // T3: > [foo\n> bar]: https://example.com — multiline + blockquote -> full-document fallback.
     const t3Doc = `Intro [link][foo bar].\n\n${filler}> [foo\n> bar]: https://example.com\n\n${filler}`;
-    const t3Plan = resolveBoundedMarkdownPlan(t3Doc);
-    expect(t3Plan).not.toBeNull();
-    expect(t3Plan?.linkRefs?.rawLabelById.has("FOO BAR")).toBe(true);
-    expect(t3Plan?.linkRefs?.rawLabelById.has("FOO > BAR")).toBe(false);
-    expect(t3Plan?.linkRefs?.rawLabelById.get("FOO BAR")).not.toContain(">");
+    expect(resolveBoundedMarkdownPlan(t3Doc)).toBeNull();
     const t3Parsed = parseDocumentOnce(t3Doc);
     expect(t3Parsed.plainText).toContain("link");
     expect(t3Parsed.plainText).not.toContain("[link][foo bar]");
+    expect(t3Parsed.plainText).toBe(markdownToPlainText(t3Doc));
+    expect(t3Parsed.excerpt).toBe(extractExcerpt(t3Doc));
 
     // T24b: >\t```\n>\thello\n>\t```
     const beforeFence = "Paragraph line with [[RealLink]] #realt.\n\n".repeat(1_550);
