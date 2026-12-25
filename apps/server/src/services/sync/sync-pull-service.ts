@@ -3,7 +3,6 @@
  * this module owns the pull engine itself plus its public deps/result surface.
  */
 import {
-  computeScopeHash,
   InkadeError,
   isKnownSyncEntityType,
   isPlainRecord,
@@ -17,6 +16,7 @@ import {
 import type { Principal } from "../../types.ts";
 import { assertCompatibleSyncPullProtocolHeader } from "./protocol-mismatch.ts";
 import {
+  computePullScopeHash,
   isEmptySyncScope,
   negotiateProtocolVersion,
   redactPullEntityData,
@@ -82,7 +82,7 @@ export class SyncPullService {
       protocolVersion,
       serverInstanceId: this.deps.getServerInstanceId(),
       scopeFilter,
-      scopeHash: computeScopeHash(principal.scope),
+      scopeHash: computePullScopeHash(principal.scope),
       maxBytes,
     };
 

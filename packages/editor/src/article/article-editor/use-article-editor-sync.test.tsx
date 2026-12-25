@@ -402,4 +402,97 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
 
     expect(editor.getMarkdown()).toContain("Remote sync payload.");
   });
+
+  it("suppresses ghost emits across debounce, flushMarkdown, and pagehide teardown when only serializer normalization differs", async () => {
+    const rawIncoming = "* Bullet item";
+    const editor = createLiveEditor(rawIncoming);
+    expect(sanitizeSerializedMarkdown(editor.getMarkdown())).not.toBe(rawIncoming);
+    const emitted: string[] = [];
+
+    const mounted = await mountSyncHook({
+      docId: "doc_no_ghost_emit",
+      docVersion: 1,
+      incomingMarkdown: rawIncoming,
+      editor,
+      onChangeMarkdown: (md) => emitted.push(md),
+    });
+
+    // 1. Debounced emit without any real user edit
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
+    await new Promise((r) => setTimeout(r, 310));
+    expect(emitted).toEqual([]);
+
+    // 2. Imperative flushMarkdown without any real user edit
+    expect(mounted.getApi().flushMarkdown()).toBe(rawIncoming);
+    expect(emitted).toEqual([]);
+
+    // 3. pagehide teardown while pendingEmitRef is true
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(emitted).toEqual([]);
+
+    // 4. Real user edit must still emit normally
+    editor.commands.setContent("- Bullet item edited", {
+      contentType: "markdown",
+      emitUpdate: false,
+    });
+    mounted.getApi().flushMarkdown();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]?.trim()).toBe("- Bullet item edited");
+  });
+
+  it("emits undo back to the initial content after a saved edit is echoed back by the server", async () => {
+    const initial = "Initial paragraph";
+    const modified = "Modified paragraph";
+    const editor = createLiveEditor(initial);
+    const emitted: string[] = [];
+
+    const mounted = await mountSyncHook({
+      docId: "doc_undo_after_echo",
+      docVersion: 1,
+      incomingMarkdown: initial,
+      editor,
+      onChangeMarkdown: (md) => emitted.push(md),
+    });
+
+    // User edits -> emit modified
+    editor.commands.setContent(modified, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().flushMarkdown();
+    expect(emitted.map((m) => m.trim())).toEqual([modified]);
+
+    // Server echoes back the saved edit (version 2)
+    await mounted.render({ docVersion: 2, incomingMarkdown: modified, serverSyncToken: "v2" });
+
+    // User presses Undo back to the initial text -> MUST emit across flushMarkdown, debounce, and pagehide
+    emitted.length = 0;
+    editor.commands.setContent(initial, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().flushMarkdown();
+    expect(emitted.map((m) => m.trim())).toEqual([initial]);
+
+    // Reset echo state back to v2 modified, undo again, verify debounced emit fires
+    await mounted.render({ docVersion: 3, incomingMarkdown: modified, serverSyncToken: "v3" });
+    emitted.length = 0;
+    editor.commands.setContent(modified, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().flushMarkdown();
+    await mounted.render({ docVersion: 4, incomingMarkdown: modified, serverSyncToken: "v4" });
+    emitted.length = 0;
+    editor.commands.setContent(initial, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
+    await new Promise((r) => setTimeout(r, 310));
+    expect(emitted.map((m) => m.trim())).toEqual([initial]);
+
+    // Verify pagehide teardown also emits undo after server echo
+    editor.commands.setContent(modified, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().flushMarkdown();
+    await mounted.render({ docVersion: 5, incomingMarkdown: modified, serverSyncToken: "v5" });
+    emitted.length = 0;
+    editor.commands.setContent(initial, { contentType: "markdown", emitUpdate: false });
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(emitted.map((m) => m.trim())).toEqual([initial]);
+  });
 });

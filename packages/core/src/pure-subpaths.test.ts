@@ -557,11 +557,20 @@ describe("@inkade/core zero-zod pure subpaths", () => {
       "parseClipperTemplatePure",
       "parseClipperTemplateFromDocumentTemplate",
       "serializeClipperTemplateToDocumentTemplate",
+      "IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES",
+      "InkadeError",
+      "createInlineTagRegex",
+      "createInlineTagTriggerRegex",
+      "INLINE_TAG_BOUNDARY_BEFORE_RE",
     ] as const;
     for (const key of requiredExports) {
       expect(key in pureMod).toBe(true);
       expect(pureMod[key]).toBeDefined();
     }
+    const { IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES: rootRatioExempt } = await import("./types/import.ts");
+    const { InkadeError: rootInkadeError } = await import("./errors.ts");
+    expect(pureMod.IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES).toBe(rootRatioExempt);
+    expect(pureMod.InkadeError).toBe(rootInkadeError);
   });
 
   test("parseClipperTemplatePure matches clipperTemplateSchema.safeParse 1:1 on valid, boundary, and invalid cases", () => {

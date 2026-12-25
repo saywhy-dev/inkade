@@ -11,11 +11,10 @@ import {
   CORE_ENTITY_TYPES,
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
+import { createInlineTagRegex } from "@inkade/core/pure";
 import { agentBriefingJobs, apiTokens, contextPacks, ingestWebhooks, savedViews } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
-
-const INLINE_TAG_RE = /(^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
 
 /**
  * Rewrites or removes inline `#tag` tokens outside fenced and inline code blocks.
@@ -26,8 +25,8 @@ export function rewriteInlineTagInMarkdown(markdown: string, sourceTag: string, 
   let changed = false;
   const rewritten = mapMarkdownOutsideCode(markdown, (chunk) => {
     if (!chunk.toLowerCase().includes(`#${sourceKey}`)) return chunk;
-    INLINE_TAG_RE.lastIndex = 0;
-    return chunk.replace(INLINE_TAG_RE, (whole, prefix: string, tagName: string) => {
+    const inlineTagRe = createInlineTagRegex("g");
+    return chunk.replace(inlineTagRe, (whole, prefix: string, tagName: string) => {
       if (normalizeTagKey(tagName) !== sourceKey) return whole;
       changed = true;
       if (targetTag !== null) return `${prefix}#${targetTag}`;

@@ -99,6 +99,41 @@ describe("markdown code-mask state machine", () => {
     expect(out).toContain("| a < b | c > d |");
   });
 
+  it("restores escaped intraword underscores outside code/math without breaking double backslashes", () => {
+    const md = [
+      "Identifier FOO\\_BAR\\_BAZ and a\\_b\\_c\\_d and 中文\\_英文.",
+      "Literal backslash foo\\\\_bar stays untouched.",
+      "Inline code `foo\\_bar` and inline math $x\\_{i} + y\\_j$ stay untouched.",
+      "",
+      "```ts",
+      "const kept = 'FOO\\_BAR\\_BAZ';",
+      "```",
+      "",
+      "    const indented = 'A\\_B\\_C';",
+      "",
+      "$$",
+      "m\\_{i} = a\\_b",
+      "$$",
+    ].join("\n");
+    const out = sanitizeSerializedMarkdown(md);
+    expect(out).toContain("Identifier FOO_BAR_BAZ and a_b_c_d and 中文_英文.");
+    expect(out).toContain("Literal backslash foo\\\\_bar stays untouched.");
+    expect(out).toContain("`foo\\_bar`");
+    expect(out).toContain("$x\\_{i} + y\\_j$");
+    expect(out).toContain("const kept = 'FOO\\_BAR\\_BAZ';");
+    expect(out).toContain("    const indented = 'A\\_B\\_C';");
+    expect(out).toContain("m\\_{i} = a\\_b");
+
+    const protectedSpans = [
+      "Math $$ x\\_1 + x\\_2 $$ stays intact.",
+      "Link [FOO\\_BAR](https://example.com/FOO\\_BAR) and <https://example.com/A\\_B> keep URL targets intact.",
+    ].join("\n");
+    const protectedOut = sanitizeSerializedMarkdown(protectedSpans);
+    expect(protectedOut).toContain("$$ x\\_1 + x\\_2 $$");
+    expect(protectedOut).toContain("[FOO_BAR](https://example.com/FOO\\_BAR)");
+    expect(protectedOut).toContain("<https://example.com/A\\_B>");
+  });
+
   it("prevents unclosed tag-like &lt;T in one cell from leaking state into the next cell", () => {
     const md = [
       "| Col1 | Col2 |",

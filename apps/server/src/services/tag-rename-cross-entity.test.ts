@@ -137,4 +137,37 @@ describe("cross-entity tag rename", () => {
     expect(svcResult.tag.tagKey).toBe(svcTarget);
     expect(svcResult.affectedEntityCount).toBe(3);
   });
+
+  test("renames and removes inline #tags immediately following CJK fullwidth punctuation without touching URL fragments", async () => {
+    const dbBundle = createSqliteDatabase(":memory:");
+    bundles.push(dbBundle);
+    const { instance: { services } } = await createTestApp({ dbBundle, localAutoAuth: true });
+    const principal = makeOwnerPrincipal();
+    const doc = await services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "CJK inline tag doc",
+      tags: ["old-cjk-tag"],
+      contentMarkdown:
+        "ASCII #old-cjk-tag and 中文：#old-cjk-tag，（#old-cjk-tag）、#old-cjk-tag；#old-cjk-tag「#old-cjk-tag」 [#old-cjk-tag](https://example.com) [[#old-cjk-tag]] https://a.com/#old-cjk-tag foo#old-cjk-tag",
+    });
+
+    await services.tag.updateTag(principal, "old-cjk-tag", {
+      renameTo: "new-cjk-tag",
+      displayName: "new-cjk-tag",
+    });
+    const renamed = await services.document.getDocument(principal, doc.id);
+    expect(renamed.contentMarkdown).toBe(
+      "ASCII #new-cjk-tag and 中文：#new-cjk-tag，（#new-cjk-tag）、#new-cjk-tag；#new-cjk-tag「#new-cjk-tag」 [#old-cjk-tag](https://example.com) [[#old-cjk-tag]] https://a.com/#old-cjk-tag foo#old-cjk-tag",
+    );
+
+    await services.tag.deleteTag(principal, "new-cjk-tag");
+    const deleted = await services.document.getDocument(principal, doc.id);
+    expect(deleted.contentMarkdown).toContain("中文：，（）");
+    expect(deleted.contentMarkdown).not.toContain("#new-cjk-tag");
+    expect(deleted.contentMarkdown).toContain("[#old-cjk-tag](https://example.com)");
+    expect(deleted.contentMarkdown).toContain("[[#old-cjk-tag]]");
+    expect(deleted.contentMarkdown).toContain("https://a.com/#old-cjk-tag");
+    expect(deleted.contentMarkdown).toContain("foo#old-cjk-tag");
+  });
 });

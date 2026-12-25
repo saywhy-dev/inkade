@@ -361,6 +361,29 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     }
   });
 
+  it("roundtrips intraword underscores idempotently without emitting escaped \\_ in prose", () => {
+    const manager = createRoundtripManager();
+    const input = [
+      "Identifiers: FOO_BAR_BAZ, a_b_c_d, snake_case_token.",
+      "",
+      "Inline code keeps `foo\\_bar` and math keeps $x_{i}$ verbatim.",
+      "",
+      "```ts",
+      "const literal = 'foo\\_bar';",
+      "```",
+    ].join("\n");
+    const first = sanitizeSerializedMarkdown(manager.serialize(manager.parse(input)));
+    const second = sanitizeSerializedMarkdown(manager.serialize(manager.parse(first)));
+    expect(first).toContain("FOO_BAR_BAZ");
+    expect(first).toContain("a_b_c_d");
+    expect(first).toContain("snake_case_token");
+    expect(first).not.toContain("FOO\\_BAR\\_BAZ");
+    expect(first).toContain("`foo\\_bar`");
+    expect(first).toContain("$x_{i}$");
+    expect(first).toContain("const literal = 'foo\\_bar';");
+    expect(second).toBe(first);
+  });
+
   it("preserves Toggle <details>, 2-Columns, Highlights, AdeThreadChip, Images, Code/Mermaid, and Tables losslessly", () => {
     const manager = createRoundtripManager();
 

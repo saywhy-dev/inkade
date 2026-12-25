@@ -489,7 +489,9 @@ describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
     expect(endMeta?.scopeHash).toBe(SCOPE_NEW);
     expect(endMeta?.lastSeq).toBe(12);
     expect(await replica.getEntity("document", page2Revoked)).toBeNull();
-    expect(calls.filter((c) => c.startsWith("cvr_reconcile:null:"))).toHaveLength(2);
+    const cvrPage1Calls = calls.filter((c) => c.startsWith("cvr_reconcile:null:"));
+    expect(cvrPage1Calls).toHaveLength(2);
+    expect(cvrPage1Calls.every((c) => c.endsWith(`:scope=${SCOPE_OLD}`))).toBe(true);
     await engine.stop();
   });
 

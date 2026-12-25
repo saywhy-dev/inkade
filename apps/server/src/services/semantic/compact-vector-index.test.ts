@@ -1270,4 +1270,117 @@ describe("CompactVectorIndex budget calibration, hysteresis, snapshot, NaN & gol
       appOverride.close();
     }
   });
+
+  test("enforces exact byte boundaries, missing/healthy reconcile guards, mid-rebuild eviction/degrade, and searchChunks slot guards", async () => {
+    const dim = 4;
+    const perChunkBytes = estimateVectorEntryBytes(dim * 4);
+    const exactIndex = new CompactVectorIndex({ maxBudgetBytes: perChunkBytes * 2, maxTotalChunks: 1 });
+    const ws = "ws_mut_exact" as typeof DEFAULT_WORKSPACE_ID;
+
+    // L315: missing slot and healthy (non-degraded) slot must both return false without throwing.
+    expect(exactIndex.reconcileDegradedBudget(ws, "local:missing", dim, 0)).toBe(false);
+    expect(
+      await exactIndex.replaceWorkspaceIndex(ws, "local:m", dim, [
+        makeEntry({ chunkId: "chk_e1", entityId: "doc_e1" }),
+      ]),
+    ).toBe(true);
+    expect(exactIndex.reconcileDegradedBudget(ws, "local:m", dim, 0)).toBe(false);
+
+    // L355: totalBytes === maxBudgetBytes with maxTotalChunks=1 must NOT degrade; it evicts oldest entity.
+    await exactIndex.upsertEntityEntries(
+      ws,
+      "local:m",
+      dim,
+      { entityType: "document", entityId: "doc_e2" },
+      [makeEntry({ chunkId: "chk_e2", entityId: "doc_e2" })],
+    );
+    expect(exactIndex.isOverBudgetDegraded(ws, "local:m", dim)).toBe(false);
+    expect(exactIndex.getTotalIndexedChunks()).toBe(1);
+
+    // L564: stagingBucket.estBytes === maxBudgetBytes must succeed (strict `>`, not `>=`).
+    const exactReplace = new CompactVectorIndex({ maxBudgetBytes: perChunkBytes * 2 });
+    expect(
+      await exactReplace.replaceWorkspaceIndex(ws, "local:m", dim, [
+        makeEntry({ chunkId: "chk_x1", entityId: "doc_x1" }),
+        makeEntry({ chunkId: "chk_x2", entityId: "doc_x2" }),
+      ]),
+    ).toBe(true);
+    expect(exactReplace.isOverBudgetDegraded(ws, "local:m", dim)).toBe(false);
+
+    // L530: slot cleared while a second rebuild waits on rebuildTail must return false and stay cleared.
+    const rebuildIndex = new CompactVectorIndex();
+    const p1 = rebuildIndex.replaceWorkspaceIndex(ws, "local:reb", dim, [
+      makeEntry({ chunkId: "chk_r1", entityId: "doc_r1" }),
+    ]);
+    const p2 = rebuildIndex.replaceWorkspaceIndex(ws, "local:reb", dim, [
+      makeEntry({ chunkId: "chk_r2", entityId: "doc_r2" }),
+    ]);
+    rebuildIndex.clearAll();
+    const [, r2] = await Promise.all([p1, p2]);
+    expect(r2).toBe(false);
+    expect(rebuildIndex.hasAnyHydratedForModel(ws, "local:reb")).toBe(false);
+
+    // L579: slot degraded after staging finishes but before opTail commits must return false.
+    const opTailIndex = new CompactVectorIndex();
+    await opTailIndex.replaceWorkspaceIndex(ws, "local:tail", dim, [
+      makeEntry({ chunkId: "chk_t0", entityId: "doc_t0" }),
+    ]);
+    const tailSlot = getInternalSlots(opTailIndex).get(`${ws}::local:tail::${dim}`)!;
+    let releaseOpTail!: () => void;
+    tailSlot.opTail = new Promise<void>((resolve) => {
+      releaseOpTail = resolve;
+    });
+    const rebuildWaitingOnOp = opTailIndex.replaceWorkspaceIndex(ws, "local:tail", dim, [
+      makeEntry({ chunkId: "chk_t1", entityId: "doc_t1" }),
+    ]);
+    try {
+      for (let i = 0; i < 50 && tailSlot.stagingBytes === 0; i += 1) {
+        await Bun.sleep(1);
+      }
+      expect(tailSlot.stagingBytes).toBeGreaterThan(0);
+      opTailIndex.markOverBudgetDegraded(ws, "local:tail", dim, "write_over_budget", 999);
+    } finally {
+      releaseOpTail();
+    }
+    expect(await rebuildWaitingOnOp).toBe(false);
+    expect(opTailIndex.isOverBudgetDegraded(ws, "local:tail", dim)).toBe(true);
+
+    // L781: missing slot, degraded slot, and mismatched query dimension must all return [].
+    expect(
+      await opTailIndex.searchChunks({
+        workspaceId: ws,
+        modelKey: "local:nonexistent",
+        dimensions: dim,
+        mode: "semantic",
+        queryText: "",
+        queryVector: [1, 0, 0, 0],
+        authorizedEntityKeys: [formatVectorEntityKey("document", "doc_t0")],
+        limit: 5,
+      }),
+    ).toEqual([]);
+    expect(
+      await opTailIndex.searchChunks({
+        workspaceId: ws,
+        modelKey: "local:tail",
+        dimensions: dim,
+        mode: "semantic",
+        queryText: "",
+        queryVector: [1, 0, 0, 0],
+        authorizedEntityKeys: [formatVectorEntityKey("document", "doc_t0")],
+        limit: 5,
+      }),
+    ).toEqual([]);
+    expect(
+      await exactReplace.searchChunks({
+        workspaceId: ws,
+        modelKey: "local:m",
+        dimensions: dim,
+        mode: "semantic",
+        queryText: "",
+        queryVector: [1, 0],
+        authorizedEntityKeys: [formatVectorEntityKey("document", "doc_x1")],
+        limit: 5,
+      }),
+    ).toEqual([]);
+  });
 });

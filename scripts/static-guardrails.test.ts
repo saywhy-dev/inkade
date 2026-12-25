@@ -58,7 +58,7 @@ import {
   summarizeCoverageByLongestPrefix,
   type CoverageThreshold,
 } from "./check-coverage-ratchet.ts";
-import { buildStaticCheckSteps } from "./run-static-checks.ts";
+import { buildStaticCheckSteps, parseStaticCheckCli } from "./run-static-checks.ts";
 import {
   auditRatchetLock,
   auditRatchetLockSnapshots,
@@ -4446,6 +4446,88 @@ describe("Stage 1 closing negative probes (CI, AST health, ratchet lock, barrel 
       "--",
       "--require-distinct-base",
     ]);
+    expect(distinctSteps.find((s) => s.label === "check:protected-paths")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:protected-paths",
+      "--",
+      "--require-distinct-base",
+    ]);
+    expect(distinctSteps.find((s) => s.label === "check:test-hygiene")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:test-hygiene",
+    ]);
+    expect(distinctSteps.find((s) => s.label === "check:drizzle-immutability")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:drizzle-immutability",
+    ]);
+
+    const baseSteps = buildStaticCheckSteps(false, false, true, "4a8402caa");
+    expect(baseSteps.find((s) => s.label === "check:test-hygiene")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:test-hygiene",
+      "--",
+      "--base-ref",
+      "4a8402caa",
+    ]);
+    expect(baseSteps.find((s) => s.label === "check:drizzle-immutability")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:drizzle-immutability",
+      "--",
+      "--base-ref",
+      "4a8402caa",
+    ]);
+    expect(baseSteps.find((s) => s.label === "check:protected-paths")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:protected-paths",
+      "--",
+      "--base-ref",
+      "4a8402caa",
+      "--require-distinct-base",
+    ]);
+    expect(baseSteps.find((s) => s.label === "check:ratchet-lock")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:ratchet-lock",
+      "--",
+      "--base-ref",
+      "4a8402caa",
+      "--require-distinct-base",
+    ]);
+
+    expect(
+      parseStaticCheckCli(["--base-ref", "4a8402caa", "--require-distinct-base"], {}, () => undefined),
+    ).toEqual({
+      skipRatchetLock: false,
+      ciAuto: false,
+      requireDistinctBase: true,
+      baseRef: "4a8402caa",
+    });
+    expect(
+      parseStaticCheckCli([], { DIFF_BASE: "deadbeef" }, () => undefined).baseRef,
+    ).toBe("deadbeef");
+    expect(
+      parseStaticCheckCli([], { INKADE_DIFF_BASE: "cafebabe" }, () => undefined).baseRef,
+    ).toBe("cafebabe");
+    expect(
+      parseStaticCheckCli([], {}, () => "upstreamsbase").baseRef,
+    ).toBe("upstreamsbase");
+    expect(() => parseStaticCheckCli(["--base-ref"], {}, () => undefined)).toThrow(/--base-ref/);
+
+    const retiredOrama = DEFAULT_MUTATION_TARGETS.find(
+      (t) => t.file === "apps/server/src/services/orama-index-service.ts",
+    );
+    expect(retiredOrama?.retired).toBe(true);
+    expect(retiredOrama?.replacedBy).toEqual([
+      "apps/server/src/services/semantic/compact-vector-index.ts",
+    ]);
+    expect(retiredOrama?.tier).toBe("core");
+
     expect(buildStaticCheckSteps(false, false, false).find((s) => s.label === "check:ratchet-lock")?.cmd).toEqual([
       "bun",
       "run",

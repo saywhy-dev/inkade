@@ -60,7 +60,7 @@ describe("bench-release-perf helpers", () => {
     expect(() => parseBenchArgs(["--ops", "0"])).toThrow();
   });
 
-  test("evaluatePerfBudgets checks every §6 threshold cleanly", () => {
+  test("evaluatePerfBudgets enforces fixed <800 MiB idle recovery delta and <600 MiB idle3000 hard limits", () => {
     expect(
       evaluatePerfBudgets({
         healthDuringWriteP95Ms: 40,
@@ -80,8 +80,28 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: true,
       concurrentNormalSearchOk: true,
       idle3000RssUnder600MbObservation: true,
-      idleRecoveryDeltaSoftLimitMb: 800,
-      idleRecoveryDeltaSoftWarn: false,
+      idleRecoveryDeltaMb: 40,
+      idleRecoveryDeltaOk: true,
+      rssNoUnboundedGrowthOk: true,
+    });
+    // Real baseline (idle3000=440.58, drain=966.06, afterIdleRecovery=995.19, +554.61 MiB) passes cleanly.
+    expect(
+      evaluatePerfBudgets({
+        healthDuringWriteP95Ms: 42.6,
+        healthDuringSearchP95Ms: 64.39,
+        largeWriteP95Ms: 268.59,
+        largeSearchP95Ms: 176.2,
+        concurrentNormalSearchP95Ms: 58.66,
+        idle3000RssMb: 440.58,
+        afterWriteDrainRssMb: 966.06,
+        afterIdleRecoveryRssMb: 995.19,
+        peakDuringRunRssMb: 1_010,
+        dbBytes: 8_128_188_416,
+      }),
+    ).toMatchObject({
+      idle3000RssUnder600MbObservation: true,
+      idleRecoveryDeltaMb: 554.61,
+      idleRecoveryDeltaOk: true,
       rssNoUnboundedGrowthOk: true,
     });
     expect(
@@ -103,12 +123,11 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: false,
       concurrentNormalSearchOk: false,
       idle3000RssUnder600MbObservation: false,
-      idleRecoveryDeltaSoftLimitMb: 800,
-      idleRecoveryDeltaSoftWarn: true,
+      idleRecoveryDeltaMb: 1_750,
+      idleRecoveryDeltaOk: false,
       rssNoUnboundedGrowthOk: false,
     });
-    // Large DB native/page retention: deltaIdle above static 800 MiB is DB-scaled soft WARN,
-    // while recovery-above-drain (+150 MiB) and peak delta (<2500 MiB) remain hard blocking gates.
+    // Even with a ~9 GiB DB, an unrecovered idle delta >= 800 MiB (+871.67 MiB) must fail closed.
     expect(
       evaluatePerfBudgets({
         healthDuringWriteP95Ms: 59,
@@ -123,9 +142,10 @@ describe("bench-release-perf helpers", () => {
         dbBytes: 9_812_291_584,
       }),
     ).toMatchObject({
-      idleRecoveryDeltaSoftWarn: false,
-      rssNoUnboundedGrowthOk: true,
+      idleRecoveryDeltaOk: false,
+      rssNoUnboundedGrowthOk: false,
     });
+    // Recovery > drain + 150 MiB remains a hard failure.
     expect(
       evaluatePerfBudgets({
         healthDuringWriteP95Ms: 59,
@@ -140,11 +160,12 @@ describe("bench-release-perf helpers", () => {
         dbBytes: 9_812_291_584,
       }),
     ).toMatchObject({
+      idleRecoveryDeltaOk: false,
       rssNoUnboundedGrowthOk: false,
     });
   });
 
-  test("evaluateBlockingPassed rejects any health/write/search errors, timeouts, or missed schedules", () => {
+  test("evaluateBlockingPassed rejects any health/write/search errors, timeouts, missed schedules, or RSS budget failures", () => {
     const okBudgets = {
       healthDuringWriteOk: true,
       healthDuringSearchOk: true,
@@ -152,8 +173,8 @@ describe("bench-release-perf helpers", () => {
       largeSearchOk: true,
       concurrentNormalSearchOk: true,
       idle3000RssUnder600MbObservation: true,
-      idleRecoveryDeltaSoftLimitMb: 800,
-      idleRecoveryDeltaSoftWarn: false,
+      idleRecoveryDeltaMb: 554.61,
+      idleRecoveryDeltaOk: true,
       rssNoUnboundedGrowthOk: true,
     };
     const okHealth = { count: 10, errors: 0, timeouts: 0, missedScheduleCount: 0 };
@@ -215,6 +236,18 @@ describe("bench-release-perf helpers", () => {
         healthDuringSearch: okHealth,
         writesOverall: okOps,
         largeSearch: { errors: 0, timeouts: 1 },
+        concurrentNormalSearch: okOps,
+      }),
+    ).toBe(false);
+    expect(
+      evaluateBlockingPassed({
+        budgets: { ...okBudgets, idle3000RssUnder600MbObservation: false },
+        idleBeforeHealth: okHealth,
+        idleAfterHealth: okHealth,
+        healthDuringWrite: okHealth,
+        healthDuringSearch: okHealth,
+        writesOverall: okOps,
+        largeSearch: okOps,
         concurrentNormalSearch: okOps,
       }),
     ).toBe(false);

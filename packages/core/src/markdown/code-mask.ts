@@ -7,6 +7,8 @@ import { classifyGfmTableLines, findGfmTablePipePositions } from "./gfm-table.ts
 import { parseBlockRefId } from "./syntax-wikilink.ts";
 
 const INKADE_BLOCK_REF_INLINE_RE = /\(\(([^()\n]*)\)\)/g;
+const INTRAWORD_ESCAPED_UNDERSCORE_RE =
+  /(?<=[A-Za-z0-9\u4e00-\u9fa5])\\_(?=[A-Za-z0-9\u4e00-\u9fa5])/g;
 const TABLE_BR_VARIANT_RE = /<br\s*\/?>/gi;
 const TABLE_TAG_START_CHAR_RE = /[A-Za-z/!?]/;
 
@@ -522,14 +524,103 @@ export function maskMarkdownNonCodeLines(lines: readonly string[]): string[] {
  * Also restores `((nodeId))` block references whose `_` was escaped by the serializer
  * (`((blk\_abc123))` -> `((blk_abc123))`) so round-tripping never breaks block refs.
  */
+const AUTOLINK_URL_RE = /^<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]+>/;
+
+function countPrecedingBackslashes(src: string, index: number): number {
+  let bs = 0;
+  for (let b = index - 1; b >= 0 && src[b] === "\\"; b -= 1) bs += 1;
+  return bs;
+}
+
+function findProtectedInlineSpanEnd(chunk: string, i: number): number {
+  const ch = chunk[i];
+  if (ch === "$" && countPrecedingBackslashes(chunk, i) % 2 === 0) {
+    // Single-line display math: `$$ x\_1 + x\_2 $$` (spaces allowed inside).
+    if (chunk[i + 1] === "$") {
+      let close = chunk.indexOf("$$", i + 2);
+      while (close > i + 1) {
+        if (countPrecedingBackslashes(chunk, close) % 2 === 0) return close + 2;
+        close = chunk.indexOf("$$", close + 2);
+      }
+      return -1;
+    }
+    const nextCh = chunk[i + 1];
+    if (nextCh !== undefined && nextCh !== " " && nextCh !== "\t") {
+      let close = chunk.indexOf("$", i + 1);
+      while (close > i) {
+        const prevCh = chunk[close - 1];
+        if (countPrecedingBackslashes(chunk, close) % 2 === 0 && prevCh !== " " && prevCh !== "\t") {
+          return close + 1;
+        }
+        close = chunk.indexOf("$", close + 1);
+      }
+    }
+    return -1;
+  }
+  if (ch === "]" && chunk[i + 1] === "(" && countPrecedingBackslashes(chunk, i) % 2 === 0) {
+    let depth = 1;
+    for (let j = i + 2; j < chunk.length; j += 1) {
+      if (chunk[j] === "\\" && j + 1 < chunk.length) {
+        j += 1;
+        continue;
+      }
+      if (chunk[j] === "(") depth += 1;
+      else if (chunk[j] === ")") {
+        depth -= 1;
+        if (depth === 0) return j + 1;
+      }
+    }
+    return -1;
+  }
+  if (ch === "<" && countPrecedingBackslashes(chunk, i) % 2 === 0) {
+    const m = AUTOLINK_URL_RE.exec(chunk.slice(i));
+    if (m) return i + m[0].length;
+  }
+  return -1;
+}
+
+/**
+ * Restores TipTap-escaped intraword underscores (`FOO\_BAR\_BAZ` -> `FOO_BAR_BAZ`)
+ * while preserving inline `$...$` / single-line `$$...$$` math, link/autolink URL targets,
+ * and literal `\\_` escapes.
+ */
+function unescapeIntrawordUnderscoresInChunk(chunk: string): string {
+  if (!chunk.includes("\\_")) return chunk;
+  if (!chunk.includes("$") && !chunk.includes("](") && !chunk.includes("<")) {
+    return chunk.replace(INTRAWORD_ESCAPED_UNDERSCORE_RE, "_");
+  }
+  let out = "";
+  let runStart = 0;
+  let i = 0;
+  while (i < chunk.length) {
+    const spanEnd = findProtectedInlineSpanEnd(chunk, i);
+    if (spanEnd > i) {
+      if (i > runStart) {
+        out += chunk.slice(runStart, i).replace(INTRAWORD_ESCAPED_UNDERSCORE_RE, "_");
+      }
+      out += chunk.slice(i, spanEnd);
+      i = spanEnd;
+      runStart = spanEnd;
+      continue;
+    }
+    i += 1;
+  }
+  if (runStart < chunk.length) {
+    out += chunk.slice(runStart).replace(INTRAWORD_ESCAPED_UNDERSCORE_RE, "_");
+  }
+  return out;
+}
+
 export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
   const markdown = unescapeSerializedBlockRefs(rawMarkdown);
   const mayHaveTableBr = markdown.includes("<") && /<br\s*\/?>/i.test(markdown);
+  const mayHaveEscapedUnderscore = markdown.includes("\\_");
   if (
     !markdown.includes("&amp;") &&
     !markdown.includes("&lt;") &&
     !markdown.includes("&gt;") &&
-    !mayHaveTableBr
+    !mayHaveTableBr &&
+    !mayHaveEscapedUnderscore
   ) {
     return markdown;
   }
@@ -547,14 +638,21 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
       return rawLine;
     }
     if (wellFormedTableLines.has(lineIndex)) {
-      return sanitizeWellFormedTableLine(rawLine);
+      const sanitizedTableLine = sanitizeWellFormedTableLine(rawLine);
+      return sanitizedTableLine.includes("\\_")
+        ? mapMarkdownOutsideCode(
+            sanitizedTableLine,
+            unescapeIntrawordUnderscoresInChunk,
+            { startsAtLineBoundary: false, singleLineInlineCode: true },
+          )
+        : sanitizedTableLine;
     }
-    if (!rawLine.includes("&amp;")) {
+    if (!rawLine.includes("&amp;") && !rawLine.includes("\\_")) {
       return rawLine;
     }
     return mapMarkdownOutsideCode(
       rawLine,
-      (chunk) => chunk.replace(/&amp;/g, "&"),
+      (chunk) => unescapeIntrawordUnderscoresInChunk(chunk.replace(/&amp;/g, "&")),
       { startsAtLineBoundary: false, singleLineInlineCode: true },
     );
   });

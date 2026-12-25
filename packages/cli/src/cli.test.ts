@@ -347,27 +347,31 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     }
   });
 
-  test("MCP bridge injects X-Inkade-Host, X-Inkade-Session-Id, and X-Inkade-Workspace headers", async () => {
+  test("MCP bridge injects X-Inkade-Host and X-Inkade-Session-Id without emitting X-Inkade-Workspace unless workspaceId is explicit", async () => {
     let capturedHeaders: Record<string, string> = {};
     const headers = buildMcpBridgeHeaders({
       harnessName: "codex",
       sessionId: "thr_mcp_1",
-      workspacePath: "/repo/inkade",
       token: "tok_abc",
       toolsets: "knowledge",
     });
     expect(headers["x-inkade-host"]).toBe("codex");
     expect(headers["x-inkade-session-id"]).toBe("thr_mcp_1");
-    expect(headers["x-inkade-workspace"]).toBe("/repo/inkade");
+    expect(headers["x-inkade-workspace"]).toBeUndefined();
     expect(headers["x-inkade-toolsets"]).toBe("knowledge");
     expect(headers.authorization).toBe("Bearer tok_abc");
+
+    const wsHeaders = buildMcpBridgeHeaders({
+      harnessName: "codex",
+      workspaceId: "ws_target",
+    });
+    expect(wsHeaders["x-inkade-workspace"]).toBe("ws_target");
 
     const forwarded = await forwardMcpJsonRpcLine({
       baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
       profile: SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.codex!,
       sessionId: "thr_mcp_1",
-      workspacePath: "/repo/inkade",
       token: "tok_abc",
       toolsets: "knowledge",
       fetchImpl: (_url, init) => {
@@ -382,6 +386,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     });
     expect(capturedHeaders["x-inkade-session-id"]).toBe("thr_mcp_1");
     expect(capturedHeaders["x-inkade-host"]).toBe("codex");
+    expect(capturedHeaders["x-inkade-workspace"]).toBeUndefined();
     expect(capturedHeaders["x-inkade-toolsets"]).toBe("knowledge");
     expect(forwarded.responses).toHaveLength(1);
   });

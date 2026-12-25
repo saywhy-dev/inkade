@@ -2,10 +2,10 @@ import type { Nodes } from "mdast";
 import { resolveDocumentDisplayTitle } from "../document-text.ts";
 import type { ExtractedWikilink } from "../types/index.ts";
 import { parseAst, walkNonCodeTextNodes } from "./ast.ts";
+import { createInlineTagRegex } from "./inline-tokenizer.ts";
 import { isCssHexColorLiteral } from "./syntax-wikilink.ts";
 
 const WIKILINK_REGEX = /\[\[([^[\]]+?)\]\]/g;
-const INLINE_TAG_REGEX = /(?:^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
 
 export function collectWikilinksFromText(value: string, results: ExtractedWikilink[]): void {
   if (!value.includes("[[")) return;
@@ -45,10 +45,10 @@ export function collectWikilinksFromText(value: string, results: ExtractedWikili
 
 export function collectInlineTagsFromText(value: string, seen: Set<string>): void {
   if (!value.includes("#")) return;
-  INLINE_TAG_REGEX.lastIndex = 0;
+  const regex = createInlineTagRegex("g");
   let match: RegExpExecArray | null;
-  while ((match = INLINE_TAG_REGEX.exec(value)) !== null) {
-    const tag = match[1];
+  while ((match = regex.exec(value)) !== null) {
+    const tag = match[2];
     if (tag && !isCssHexColorLiteral(tag)) {
       seen.add(tag);
     }

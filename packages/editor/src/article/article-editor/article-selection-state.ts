@@ -1,4 +1,8 @@
-import { detectEditorTrigger, MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
+import {
+  createInlineTagTriggerRegex,
+  detectEditorTrigger,
+  MOBILE_CANVAS_TRIGGER_KINDS,
+} from "@inkade/core/pure";
 import type { MobileCanvasSelectionState, MobileCanvasTrigger } from "@inkade/core/pure";
 import type { Editor } from "@tiptap/react";
 import { searchReplacePluginKey } from "../../core/tiptap-search-bridge.ts";
@@ -11,7 +15,6 @@ import type {
 import { blurDocumentActiveElement } from "./article-command-helpers.ts";
 
 const TRACKED_INLINE_MARKS = ["bold", "italic", "strike", "code"] as const;
-const ARTICLE_TAG_TRIGGER_RE = /(?:^|[\s(])#([a-zA-Z0-9_/\-\u4e00-\u9fa5]*)$/;
 
 export function createEmptyArticleSelectionState(isDirty: boolean): MobileCanvasSelectionState {
   return {
@@ -131,7 +134,7 @@ export function detectArticleEditorTrigger(editor: Editor | null): MobileCanvasT
     };
   }
 
-  const tagMatch = ARTICLE_TAG_TRIGGER_RE.exec(textBefore);
+  const tagMatch = createInlineTagTriggerRegex().exec(textBefore);
   if (tagMatch) {
     const hashOffset = tagMatch[0].indexOf("#");
     const startIndex = tagMatch.index + hashOffset;

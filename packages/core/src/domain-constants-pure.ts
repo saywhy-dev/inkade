@@ -305,6 +305,9 @@ export type ObjectQuerySortField = (typeof OBJECT_QUERY_SORT_FIELDS.values)[numb
 export const OBJECT_QUERY_MAX_LIMIT = 500;
 export const OBJECT_QUERY_MAX_FILTERS = 48;
 
+/** Single source of truth for the archive compression-ratio exemption threshold (256 KiB). */
+export const IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES = 256 * 1024;
+
 export const DOCUMENT_AUTOSAVE_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "idle",
   "saving",

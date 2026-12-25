@@ -796,3 +796,124 @@ describe("watch daemon stdin lifetime (no EOF exit for /dev/null)", () => {
     stdin.destroy();
   });
 });
+
+describe("CLI inkade mcp real server handshake (no mock fetch)", () => {
+  test("runCli mcp completes initialize and tools/list with HTTP 200 from a non-ws_* cwd and --workspace path", async () => {
+    const repoRoot = resolve(import.meta.dir, "../../..");
+    const dir = makeTempDir("inkade-cli-real-srv-");
+    const serverDataDir = join(dir, "server-data");
+    const syncStagingDir = join(dir, "sync-staging");
+    const xdgDir = join(dir, "xdg");
+    const nonWsWorkspaceDir = join(dir, "plain-project");
+    mkdirSync(serverDataDir, { recursive: true });
+    mkdirSync(syncStagingDir, { recursive: true });
+    mkdirSync(xdgDir, { recursive: true });
+    mkdirSync(nonWsWorkspaceDir, { recursive: true });
+
+    const portProbe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("ok") });
+    const port = portProbe.port!;
+    await portProbe.stop(true);
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const proc = Bun.spawn(["bun", join(repoRoot, "apps/server/src/index.ts")], {
+      cwd: repoRoot,
+      stdout: "ignore",
+      stderr: "pipe",
+      env: {
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: String(port),
+        TMPDIR: dir,
+        INKADE_DATA_DIR: serverDataDir,
+        INKADE_DB_PATH: join(serverDataDir, "inkade.db"),
+        INKADE_SYNC_STAGING_DIR: syncStagingDir,
+        INKADE_WEB_DIST_DIR: join(repoRoot, "apps/web/dist"),
+        INKADE_LOCAL_AUTO_AUTH: "true",
+        INKADE_LOG_LEVEL: "error",
+      },
+    });
+
+    try {
+      let healthy = false;
+      for (let i = 0; i < 100; i += 1) {
+        try {
+          const res = await fetch(`${baseUrl}/api/v1/health`, { signal: AbortSignal.timeout(1000) });
+          if (res.ok) {
+            healthy = true;
+            break;
+          }
+        } catch {
+          // Wait for startup.
+        }
+        await Bun.sleep(150);
+      }
+      expect(healthy).toBe(true);
+
+      const tokRes = await fetch(`${baseUrl}/api/v1/tokens`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "cli-real-mcp-handshake",
+          scope: { permission: "read", spaceIds: "*", denyHardDelete: true },
+        }),
+      });
+      expect(tokRes.ok).toBe(true);
+      const tokJson = (await tokRes.json()) as { readonly rawToken?: string };
+      expect(typeof tokJson.rawToken).toBe("string");
+
+      const stdin = new PassThrough();
+      const lines: string[] = [];
+      let stdoutBuf = "";
+      stdin.end(
+        [
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-03-26",
+              capabilities: {},
+              clientInfo: { name: "cli-test", version: "1.0" },
+            },
+          }),
+          JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} }),
+          JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+        ].join("\n") + "\n",
+      );
+
+      const exitCode = await runCli(
+        ["mcp", "--url", baseUrl, "--token", tokJson.rawToken!, "--workspace", nonWsWorkspaceDir],
+        {
+          env: { XDG_CONFIG_HOME: xdgDir },
+          stdin,
+          stdout: {
+            write: (chunk) => {
+              stdoutBuf += chunk;
+              let idx = stdoutBuf.indexOf("\n");
+              while (idx >= 0) {
+                const line = stdoutBuf.slice(0, idx).trim();
+                stdoutBuf = stdoutBuf.slice(idx + 1);
+                if (line) lines.push(line);
+                idx = stdoutBuf.indexOf("\n");
+              }
+            },
+          },
+        },
+      );
+      expect(exitCode).toBe(0);
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      const parsed = lines.map((l) => JSON.parse(l) as { id?: number; error?: unknown; result?: Record<string, unknown> });
+      const initResp = parsed.find((m) => m.id === 1);
+      const listResp = parsed.find((m) => m.id === 2);
+      expect(initResp?.error).toBeUndefined();
+      expect(initResp?.result).toBeDefined();
+      expect(listResp?.error).toBeUndefined();
+      expect(Array.isArray(listResp?.result?.tools)).toBe(true);
+    } finally {
+      proc.kill("SIGTERM");
+      await Promise.race([proc.exited, Bun.sleep(2000)]);
+      if (proc.exitCode === null) proc.kill("SIGKILL");
+      await proc.exited;
+    }
+  });
+});

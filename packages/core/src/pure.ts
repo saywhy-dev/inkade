@@ -502,6 +502,12 @@ export {
   matchRaggedTableBlock,
 } from "./markdown/gfm-table.ts";
 export {
+  createInlineTagRegex,
+  createInlineTagTriggerRegex,
+  INLINE_TAG_BODY_PATTERN,
+  INLINE_TAG_BOUNDARY_BEFORE_CHARS,
+  INLINE_TAG_BOUNDARY_BEFORE_RE,
+  INLINE_TAG_TRIGGER_BODY_PATTERN,
   isSafeInlineMarkdownHref,
   tokenizeInlineMarkdown,
 } from "./markdown/inline-tokenizer.ts";

@@ -22,8 +22,31 @@ export type InlineToken =
 
 const WORD_OR_UNDERSCORE_RE = /[\p{L}\p{N}_]/u;
 const WHITESPACE_RE = /\s/;
-const TAG_BODY_RE = /^([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/;
-const TAG_BOUNDARY_BEFORE_RE = /[\s(（【「]/;
+
+/**
+ * Shared single-source-of-truth boundary and pattern definitions for inline `#tag` tokens.
+ * Accepts start-of-string, whitespace, ASCII opening `(`, and CJK fullwidth
+ * punctuation/opening delimiters while rejecting word characters, ASCII `[`
+ * (Markdown link text `[#anchor](url)` and wikilink anchors `[[#section]]`),
+ * URL fragments (`/#frag`), and CSS hex color literals (checked via `isCssHexColorLiteral`).
+ */
+export const INLINE_TAG_BOUNDARY_BEFORE_CHARS = "\\s(，。、；：！？（【「『《“‘";
+export const INLINE_TAG_BOUNDARY_BEFORE_RE = new RegExp(`[${INLINE_TAG_BOUNDARY_BEFORE_CHARS}]`);
+export const INLINE_TAG_BODY_PATTERN =
+  "([a-zA-Z0-9_\\u4e00-\\u9fa5][a-zA-Z0-9_/\\-\\u4e00-\\u9fa5]*)";
+export const INLINE_TAG_TRIGGER_BODY_PATTERN = "([a-zA-Z0-9_/\\-\\u4e00-\\u9fa5]*)";
+const TAG_BODY_RE = new RegExp(`^${INLINE_TAG_BODY_PATTERN}`);
+const TAG_BOUNDARY_BEFORE_RE = INLINE_TAG_BOUNDARY_BEFORE_RE;
+
+/** Creates a fresh inline `#tag` regex so callers never share mutable `lastIndex`. */
+export function createInlineTagRegex(flags = "g"): RegExp {
+  return new RegExp(`(^|[${INLINE_TAG_BOUNDARY_BEFORE_CHARS}])#${INLINE_TAG_BODY_PATTERN}`, flags);
+}
+
+/** Creates a fresh inline `#tag` cursor-trigger regex for autocomplete popovers. */
+export function createInlineTagTriggerRegex(): RegExp {
+  return new RegExp(`(?:^|[${INLINE_TAG_BOUNDARY_BEFORE_CHARS}])#${INLINE_TAG_TRIGGER_BODY_PATTERN}$`);
+}
 
 function isWordBoundaryChar(ch: string | undefined): boolean {
   if (!ch) return true;

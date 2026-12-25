@@ -314,7 +314,7 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       expect(widePull.hasMore, "wide bootstrap must paginate to exercise the stale cursor").toBe(true);
       expect(widePull.nextCursor).toBeTruthy();
       expect(narrowPull.scopeHash).not.toBe(widePull.scopeHash);
-      expect(narrowPull.scopeHash).toBe(computeScopeHash(narrowedWho.scope));
+      expect(narrowPull.scopeHash).toBe(`nr:${computeScopeHash(narrowedWho.scope)}`);
       const narrowIds = visibleIds(narrowPull.entries);
       expect(narrowIds).not.toContain(clipDoc.id);
 

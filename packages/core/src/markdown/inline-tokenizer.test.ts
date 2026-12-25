@@ -71,6 +71,23 @@ describe("packages/core inline-tokenizer & syntax-wikilink", () => {
       { kind: "tag", tag: "design-system" },
       { kind: "tag", tag: "技术调研" },
     ]);
+    const cjkTags = tokenizeInlineMarkdown(
+      "测试，#逗号、#顿号；#分号：#冒号！#感叹？#问号。#句号（#圆）【#方】「#直」『#双直』《#书名》 [#anchor](https://example.com) [[#section]] https://a.com/#frag foo#bar",
+    ).filter((t) => t.kind === "tag");
+    expect(cjkTags).toEqual([
+      { kind: "tag", tag: "逗号" },
+      { kind: "tag", tag: "顿号" },
+      { kind: "tag", tag: "分号" },
+      { kind: "tag", tag: "冒号" },
+      { kind: "tag", tag: "感叹" },
+      { kind: "tag", tag: "问号" },
+      { kind: "tag", tag: "句号" },
+      { kind: "tag", tag: "圆" },
+      { kind: "tag", tag: "方" },
+      { kind: "tag", tag: "直" },
+      { kind: "tag", tag: "双直" },
+      { kind: "tag", tag: "书名" },
+    ]);
     const joinedText = tokens
       .filter((t) => t.kind === "text")
       .map((t) => t.value)

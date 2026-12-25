@@ -189,14 +189,18 @@ function isForbiddenTestDevice(serial: string): boolean {
 export function assertIsolatedTestDevice(serial: string, avdName?: string): void {
   const trimmed = serial.trim();
   if (!trimmed) {
-    throw new Error("Missing Android test device serial");
+    throw new Error(
+      `Missing Android test device serial. Start an isolated emulator with \`emulator -avd ${DEFAULT_ISOLATED_AVD_NAME} -port 5588\` and pass \`--device emulator-5588 --out /tmp/inkade-mobile-evidence.json\`.`,
+    );
   }
   if (trimmed === "emulator-5554" || /(?:^|:)5554$/.test(trimmed)) {
-    throw new Error(`Forbidden Android device serial "${trimmed}": port 5554 is strictly reserved`);
+    throw new Error(
+      `Forbidden Android device serial "${trimmed}": port 5554 is strictly reserved. Start an isolated emulator with \`emulator -avd ${DEFAULT_ISOLATED_AVD_NAME} -port 5588\` and pass \`--device emulator-5588 --out /tmp/inkade-mobile-evidence.json\`.`,
+    );
   }
   if (!EMULATOR_SERIAL_RE.test(trimmed)) {
     throw new Error(
-      `Invalid Android test device "${trimmed}": only isolated emulator-<port> serials are permitted`,
+      `Invalid Android test device "${trimmed}": only isolated emulator-<port> serials are permitted (e.g. \`emulator -avd ${DEFAULT_ISOLATED_AVD_NAME} -port 5588\`).`,
     );
   }
   if (avdName !== undefined) {
@@ -205,6 +209,72 @@ export function assertIsolatedTestDevice(serial: string, avdName?: string): void
       throw new Error(`Invalid AVD name "${avdName}"`);
     }
   }
+}
+
+export function listOnlineAdbDevices(rawDevicesOutput: string): string[] {
+  const online: string[] = [];
+  for (const rawLine of rawDevicesOutput.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("List of devices") || line.startsWith("*")) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length >= 2 && parts[1] === "device" && parts[0]) {
+      online.push(parts[0]);
+    }
+  }
+  return online;
+}
+
+function resolveOptionalAdbPath(): string | null {
+  const explicit = process.env.INKADE_ADB_PATH?.trim();
+  if (explicit) return explicit;
+  const sdkRoot = process.env.ANDROID_HOME?.trim() || process.env.ANDROID_SDK_ROOT?.trim();
+  const exeName = process.platform === "win32" ? "adb.exe" : "adb";
+  if (sdkRoot) {
+    const candidate = join(sdkRoot, "platform-tools", exeName);
+    if (existsSync(candidate)) return candidate;
+  }
+  return Bun.which(exeName);
+}
+
+/**
+ * Resolves an explicit `--device` serial or auto-selects the sole online non-5554 isolated
+ * `emulator-<port>` device. Never selects `emulator-5554` or physical devices.
+ */
+export function resolveIsolatedTestDeviceSerial(
+  explicitSerial?: string,
+  adbDevicesOutput?: string,
+): string {
+  const trimmed = explicitSerial?.trim() ?? "";
+  if (trimmed) {
+    assertIsolatedTestDevice(trimmed);
+    return trimmed;
+  }
+  const raw =
+    adbDevicesOutput ??
+    (() => {
+      const adbBin = resolveOptionalAdbPath();
+      if (!adbBin) return "";
+      const res = spawnSync(adbBin, ["devices"], { encoding: "utf8", timeout: 10_000 });
+      if (res.status !== 0) return "";
+      return res.stdout ?? "";
+    })();
+  const online = listOnlineAdbDevices(raw);
+  const isolated = online.filter((serial) => !isForbiddenTestDevice(serial));
+  if (isolated.length === 1 && isolated[0]) {
+    return isolated[0];
+  }
+  if (isolated.length > 1) {
+    throw new Error(
+      `Multiple isolated Android emulators online (${isolated.join(", ")}). Pass --device <serial> explicitly (e.g. --device ${isolated[0]} --out /tmp/inkade-mobile-evidence.json).`,
+    );
+  }
+  const has5554 = online.some((s) => s === "emulator-5554" || /(?:^|:)5554$/.test(s));
+  const prefix = has5554
+    ? "Only reserved emulator-5554 is online; refusing to target port 5554."
+    : "No isolated non-5554 Android emulator is online.";
+  throw new Error(
+    `${prefix} Start one with \`emulator -avd ${DEFAULT_ISOLATED_AVD_NAME} -port 5588\` and rerun with \`--device emulator-5588 --out /tmp/inkade-mobile-evidence.json\`.`,
+  );
 }
 
 export function parseMobileReleaseEvidence(rawJson: string):
@@ -545,7 +615,9 @@ if (import.meta.main) {
         process.exitCode = passed ? 0 : 1;
       }
     } else {
-      const serial = typeof opts.device === "string" ? opts.device : "";
+      const serial = resolveIsolatedTestDeviceSerial(
+        typeof opts.device === "string" ? opts.device : undefined,
+      );
       const avdName = typeof opts.avd === "string" ? opts.avd : DEFAULT_ISOLATED_AVD_NAME;
       const apkPath =
         typeof opts.apk === "string"

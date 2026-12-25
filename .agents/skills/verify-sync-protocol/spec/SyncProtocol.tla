@@ -152,14 +152,17 @@ P2CvrCascadePurgeSet == {
   e \in cScopedReplica : RootTypeOf(e) \in ((CvrRootTypes \cap Page2CvrRoots) \cup CustomCvrRootTypes)
 }
 
-\* Mirrors apps/server/src/services/sync/pull/scope.ts shouldForceCvrRebootstrapForScope(scope):
-\* forces Mode C CVR to trigger a clean rebootstrap for tagAllowlist (tag_narrow) and
-\* allowedTrustTiers (trust_narrow); restricted allowedEntityTypes is outside this 4-scope model.
+\* Mirrors apps/server/src/services/sync/pull/scope.ts shouldForceCvrRebootstrapForScope(scope)
+\* and W1-B nr: prefix check in pull/cvr.ts: forces rebootstrap when either the target server
+\* scope or the client's previous scope is non-root restricted (tag_narrow / trust_narrow),
+\* while preserving incremental Mode C CVR for pure space_narrow <-> wide transitions.
 ScopeForcesCvrRebootstrap(targetSrvScope) ==
   targetSrvScope \in {"tag_narrow", "trust_narrow"}
 
 ScopeRequiresCvrRebootstrap(targetSrvScope, clientScope) ==
-  ScopeForcesCvrRebootstrap(targetSrvScope) /\ (clientScope /= "none") /\ (clientScope /= targetSrvScope)
+  /\ clientScope /= "none"
+  /\ clientScope /= targetSrvScope
+  /\ (ScopeForcesCvrRebootstrap(targetSrvScope) \/ ScopeForcesCvrRebootstrap(clientScope))
 
 ProtocolOrSchemaMismatch ==
   (srvProtocolVersion /= ClientProtocolVersion) \/ (srvSchemaVersion < cSchemaVersion)
@@ -300,6 +303,19 @@ ServerRevokeTrustScope ==
   /\ faultsLeft > 0
   /\ srvScope \in {"wide", "space_narrow", "tag_narrow"}
   /\ srvScope' = "trust_narrow"
+  /\ faultsLeft' = faultsLeft - 1
+  /\ wasBootedOnCleanManifest' = FALSE
+  /\ UNCHANGED <<srvEpoch, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
+                 srvProtocolVersion, srvSchemaRegressed,
+                 clientCoreVars, partVars, blockVars,
+                 pullRestarts, cvrDone, everAdoptedE2, staleDelta, cCvrEpoch, cCvrScope>>
+
+ServerExpandScope ==
+  /\ ~cProtocolBlocked
+  /\ srvProtocolVersion = ClientProtocolVersion
+  /\ faultsLeft > 0
+  /\ srvScope \in {"space_narrow", "tag_narrow", "trust_narrow"}
+  /\ srvScope' = "wide"
   /\ faultsLeft' = faultsLeft - 1
   /\ wasBootedOnCleanManifest' = FALSE
   /\ UNCHANGED <<srvEpoch, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
@@ -718,9 +734,11 @@ PullDeltaLive ==
                     /\ cLastSeq' = Max(cLastSeq, srvSeq)
                     /\ cSeenManifest' = srvManifest
                     /\ cSchemaVersion' = srvSchemaVersion
-                    /\ cScopedReplica' = IF srvScope = "wide" THEN ScopedEntities ELSE cScopedReplica
+                    /\ cScopedReplica' = IF srvScope = "wide" /\ cLastSeq < srvSeq THEN ScopedEntities ELSE cScopedReplica
                     /\ cHasLowTrustComment' =
-                         IF srvScope = "trust_narrow" THEN cHasLowTrustComment ELSE (cHasLowTrustComment \/ TRUE)
+                         IF srvScope = "trust_narrow"
+                         THEN cHasLowTrustComment
+                         ELSE IF cLastSeq < srvSeq THEN (cHasLowTrustComment \/ TRUE) ELSE cHasLowTrustComment
                     /\ cHasGapDoc' = IF srvGapRevoked /\ cLastSeq < srvSeq THEN FALSE ELSE cHasGapDoc
                     /\ everAdoptedE2' = (everAdoptedE2 \/ (srvEpoch = 2))
                     /\ pc' = "checksum"
@@ -775,6 +793,7 @@ PullCvrPage1 ==
      ELSE IF (srvManifest /= ClientManifest)
              \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
              \/ ScopeForcesCvrRebootstrap(srvScope)
+             \/ ScopeForcesCvrRebootstrap(cScope)
           THEN /\ SelfHealResetToBoot
                /\ UNCHANGED <<srvVars, cOutbox, partVars, blockVars, wasBootedOnCleanManifest, staleDelta>>
           ELSE /\ cScopedReplica' = IF srvScope = "wide"
@@ -814,10 +833,11 @@ PullCvrPage2 ==
              \/ (cCvrEpoch /= 0 /\ srvEpoch /= cCvrEpoch)
              \/ (cCvrScope /= "none" /\ srvScope /= cCvrScope)
              \/ ScopeForcesCvrRebootstrap(srvScope)
+             \/ ScopeForcesCvrRebootstrap(cScope)
           THEN /\ SelfHealResetToBoot
                /\ UNCHANGED <<srvVars, cOutbox, partVars, blockVars, wasBootedOnCleanManifest, staleDelta>>
           ELSE /\ cScopedReplica' = IF srvScope = "wide"
-                                    THEN cScopedReplica
+                                    THEN ScopedEntities
                                     ELSE cScopedReplica \ P2CvrCascadePurgeSet
                /\ cScope' = srvScope
                /\ cEpoch' = srvEpoch
@@ -879,6 +899,7 @@ Next ==
   \/ ServerShrinkScope
   \/ ServerRevokeTagScope
   \/ ServerRevokeTrustScope
+  \/ ServerExpandScope
   \/ ServerCreateType
   \/ ServerDeleteType
   \/ ServerRegressSchema
@@ -1003,6 +1024,14 @@ NoTiny413DeadLetter ==
 \* CVR completion and stale-page restarts never exceed MAX_PULL_CYCLE_RESTARTS (3).
 PullRestartsBounded ==
   pullRestarts <= MaxPullCycleRestarts
+
+\* INV-16 (Non-root scope expansion convergence):
+\* Expanding from a non-root restricted scope (tag_narrow / trust_narrow) to wide must
+\* rebootstrap so non-root child entities (e.g. low-trust comments) converge, while pure
+\* space_narrow -> wide transitions still reconcile roots via incremental Mode C CVR.
+NoNonRootExpansionLoss ==
+  (pc = "idle" /\ cBootComplete /\ srvScope = "wide" /\ cScope = "wide" /\ cEpoch = srvEpoch) =>
+    (cHasLowTrustComment /\ cScopedReplica = ScopedEntities)
 
 \* ==================== 3 Liveness / Non-Starvation Temporal Properties ====================
 

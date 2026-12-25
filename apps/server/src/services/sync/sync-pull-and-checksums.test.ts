@@ -1640,6 +1640,61 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       },
     });
     expect(cvrTag.rebootstrapRequired).toBe(true);
+
+    // Expanding from a non-root-restricted ("nr:") scope back to unrestricted must also rebootstrap
+    // so non-root Class A entities (comments, links, workflow_state, tags) on existing roots converge.
+    const narrowBoot = await ctx.pullService.pull(narrowedEntityTypesTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+    });
+    expect(narrowBoot.scopeHash.startsWith("nr:")).toBe(true);
+    const cvrExpandFromNr = await ctx.pullService.pull(broadTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: narrowBoot.serverCurrentSeq,
+      lastScopeHash: narrowBoot.scopeHash,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spPub.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "document", entityIds: [docPub.id, docPeer.id] },
+          { entityType: "task", entityIds: [task.id] },
+        ],
+      },
+    });
+    expect(cvrExpandFromNr.rebootstrapRequired).toBe(true);
+    expect(cvrExpandFromNr.entries).toEqual([]);
+
+    // Pure space-set transitions (no "nr:" prefix on old or new scopeHash) stay on incremental Mode C CVR.
+    const spOther = await ctx.kernel.workspaceAuth.createSpace(ctx.wsId, { name: "Other CVR Space" });
+    const broadTwoSpacesTok = makeScopedPrincipal(
+      { spaceIds: [spPub.id, spOther.id], allowedEntityTypes: ["*"] },
+      { workspaceId: ctx.wsId },
+    );
+    expect(boot.scopeHash.startsWith("nr:")).toBe(false);
+    const cvrPureSpaceExpand = await ctx.pullService.pull(broadTwoSpacesTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: boot.serverCurrentSeq,
+      lastScopeHash: boot.scopeHash,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spPub.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "document", entityIds: [docPub.id, docPeer.id] },
+          { entityType: "task", entityIds: [task.id] },
+        ],
+      },
+    });
+    expect(cvrPureSpaceExpand.rebootstrapRequired).toBe(false);
+    expect(cvrPureSpaceExpand.scopeHash.startsWith("nr:")).toBe(false);
   });
 
   test("pullRaw, checksumsRaw, and computeChecksums reject incompatible protocol versions before state/cooldown checks", async () => {

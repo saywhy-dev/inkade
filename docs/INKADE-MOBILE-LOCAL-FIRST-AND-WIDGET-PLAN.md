@@ -267,10 +267,10 @@ bun run lint:changed && bun run typecheck && bun run test
 - [ ] **全量测试套件**：`bun run --cwd apps/mobile test && bun run test && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`。
 
 ### 4.2 端侧实机 / 独立模拟器验收清单
-- [ ] **Android 独立模拟器 `emulator-5554` 实机全链路验真（严禁触碰任何物理真机）**：
-  - 构建 QA 签名 Release APK（显式注入 `INKADE_ALLOW_DEBUG_RELEASE_SIGNING=true`）并安装至 `emulator-5554`：
-  1. **断网零服务端冷启**：`adb -s emulator-5554 shell pm clear app.inkade.mobile` + 开启飞行模式冷启动 → 0 阻断直入 `/(tabs)/daily` 并展示极简本地欢迎卡；顶栏无假绿点、无黄色离线警告横幅、logcat 零 401/disconnected 报错；在 Daily 建今日待办并勾选、用 `+` 闪记进 Inbox 并完成归档/推迟、切 Tasks Agenda 与子任务新建勾选、点文档 AI 改写弹友好连接引导 Toast、导出备份 ZIP 成功拉起系统分享面板、导入备份 ZIP 数据完整还原、强杀重开数据 100% 留存。
-  2. **Android 小组件 V2 原地静默勾选 & 杀进程 Drain**：将 Inkade 小组件添加至桌面，拖拽验证 `2×2` 与 `4×2` 自适应排版，切换系统深色/浅色主题验证 Ink 暗色 / Paper 纸色平滑切换无刺眼白块；执行 **`adb -s emulator-5554 shell am force-stop app.inkade.mobile` 强杀主进程**，随后在桌面连续点击勾选 2 条待办：确认 **`<16ms` 原地翻转矢量勾选框并出现删除线，全程零拉起全屏主 App**；接着点击小组件右上角 `+` 秒开 `/capture` 提交一条新待办，回到 Tasks/Daily 验证杀进程期间的勾选已精确 Drain 落库且无重复、无回弹。
+- [ ] **Android 独立模拟器 `emulator-5588` 实机全链路验真（严禁触碰任何物理真机）**：
+  - 构建 QA 签名 Release APK（显式注入 `INKADE_ALLOW_DEBUG_RELEASE_SIGNING=true`）并安装至 `emulator-5588`：
+  1. **断网零服务端冷启**：`adb -s emulator-5588 shell pm clear app.inkade.mobile` + 开启飞行模式冷启动 → 0 阻断直入 `/(tabs)/daily` 并展示极简本地欢迎卡；顶栏无假绿点、无黄色离线警告横幅、logcat 零 401/disconnected 报错；在 Daily 建今日待办并勾选、用 `+` 闪记进 Inbox 并完成归档/推迟、切 Tasks Agenda 与子任务新建勾选、点文档 AI 改写弹友好连接引导 Toast、导出备份 ZIP 成功拉起系统分享面板、导入备份 ZIP 数据完整还原、强杀重开数据 100% 留存。
+  2. **Android 小组件 V2 原地静默勾选 & 杀进程 Drain**：将 Inkade 小组件添加至桌面，拖拽验证 `2×2` 与 `4×2` 自适应排版，切换系统深色/浅色主题验证 Ink 暗色 / Paper 纸色平滑切换无刺眼白块；执行 **`adb -s emulator-5588 shell am force-stop app.inkade.mobile` 强杀主进程**，随后在桌面连续点击勾选 2 条待办：确认 **`<16ms` 原地翻转矢量勾选框并出现删除线，全程零拉起全屏主 App**；接着点击小组件右上角 `+` 秒开 `/capture` 提交一条新待办，回到 Tasks/Daily 验证杀进程期间的勾选已精确 Drain 落库且无重复、无回弹。
   3. **锁屏隐私与首绑非空合并**：开启「小组件锁屏隐私保护」，验证桌面/锁屏快照隐去任务标题与工作区名且禁止盲勾；关闭飞行模式连接一个已有历史文档/任务与同日 Daily 的本地测试服务端，选择「安全合并本机内容」，验证冲突空间与同日 Daily 节点无损合流、双端计数对账一致、桌面小组件平滑切换为远端工作区最新待办快照。
 - [ ] **Desktop Tauri 本地构建实测**：
   - 执行 `bun run build:desktop`（或桌面开发实例）：左键点击菜单栏托盘图标精准在图标正下方弹出 `360×480` Popover，原地勾选今日待办立即同步至主窗口与本地 Sidecar SQLite，顶部输入回车秒建新待办，点击桌面空白处或按 `Escape` 即刻收起；右键托盘菜单功能完好；按 `Cmd/Ctrl+Shift+Space` 呼出悬浮快记窗切至 `Task` 模式创建任务成功。

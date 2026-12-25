@@ -105,17 +105,26 @@ export function useArticleEditorSync({
   });
 
   const pendingEmitRef = useRef(false);
+  const shouldSkipUnchangedEmit = useCallback(
+    (md: string): boolean =>
+      md === lastLoadedEditorMarkdownRef.current &&
+      lastEmittedMarkdownRef.current === lastSyncedServerMarkdownRef.current,
+    [lastEmittedMarkdownRef],
+  );
   const handleDebouncedEmit = useCallback(
     (activeEditor: Editor) => {
       pendingEmitRef.current = false;
       if (activeEditor.isDestroyed) return;
       const md = sanitizeSerializedMarkdown(activeEditor.getMarkdown());
+      if (shouldSkipUnchangedEmit(md)) {
+        return;
+      }
       if (md !== lastEmittedMarkdownRef.current) {
         lastEmittedMarkdownRef.current = md;
         onChangeMarkdownRef.current?.(md);
       }
     },
-    [lastEmittedMarkdownRef, onChangeMarkdownRef],
+    [lastEmittedMarkdownRef, onChangeMarkdownRef, shouldSkipUnchangedEmit],
   );
 
   const rawDebouncedEmit = useDebounceCallback(handleDebouncedEmit, 260);
@@ -156,13 +165,16 @@ export function useArticleEditorSync({
     }
     if (!editor) return lastEmittedMarkdownRef.current;
     const md = sanitizeSerializedMarkdown(editor.getMarkdown());
+    if (shouldSkipUnchangedEmit(md)) {
+      return lastEmittedMarkdownRef.current;
+    }
     if (md !== lastEmittedMarkdownRef.current) {
       lastEmittedMarkdownRef.current = md;
       setSourceDraft(md);
       onChangeMarkdownRef.current?.(md);
     }
     return md;
-  }, [editor, lastEmittedMarkdownRef, markdownEmitter, mode, onChangeMarkdownRef, setSourceDraft, sourceDraft]);
+  }, [editor, lastEmittedMarkdownRef, markdownEmitter, mode, onChangeMarkdownRef, setSourceDraft, shouldSkipUnchangedEmit, sourceDraft]);
 
   const handleFileInsert = useCallback(
     async (file: File, pos?: number): Promise<void> => {
@@ -327,9 +339,15 @@ export function useArticleEditorSync({
     }
 
     if (incomingMarkdown === lastEmittedMarkdownRef.current) {
+      const echoAdvancedServer = incomingMarkdown !== lastSyncedServerMarkdownRef.current;
       lastVersionRef.current = docVersion;
       lastSyncedServerTokenRef.current = serverSyncToken;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
+      if (echoAdvancedServer) {
+        // Once the server confirms an emitted edit, advance the loaded baseline so undoing back
+        // to the pre-edit text is never misclassified as an unedited initial mount.
+        lastLoadedEditorMarkdownRef.current = incomingMarkdown;
+      }
       return;
     }
 
@@ -340,6 +358,7 @@ export function useArticleEditorSync({
         lastSyncedServerTokenRef.current = serverSyncToken;
         lastEmittedMarkdownRef.current = incomingMarkdown;
         lastSyncedServerMarkdownRef.current = incomingMarkdown;
+        lastLoadedEditorMarkdownRef.current = liveMd;
         return;
       }
       if (
@@ -419,6 +438,9 @@ export function useArticleEditorSync({
       }
       markdownEmitter.cancel();
       const md = sanitizeSerializedMarkdown(editor.getMarkdown());
+      if (shouldSkipUnchangedEmit(md)) {
+        return;
+      }
       if (md !== lastEmittedMarkdownRef.current) {
         lastEmittedMarkdownRef.current = md;
         committedArticleEmitRef.current.onChangeMarkdown?.(md);
@@ -433,7 +455,7 @@ export function useArticleEditorSync({
       }
       flushPendingBeforeTeardown();
     };
-  }, [docId, editor, lastEmittedMarkdownRef, markdownEmitter, onChangeMarkdownRef]);
+  }, [docId, editor, lastEmittedMarkdownRef, markdownEmitter, onChangeMarkdownRef, shouldSkipUnchangedEmit]);
 
   // Stable identity: `useArticleEditorController` keeps this object in `useCallback` deps, so a
   // fresh bundle per render rebuilt `handleSwitchMode` and re-fired mode-sync effects.

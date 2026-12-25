@@ -1,9 +1,13 @@
-import { asOutlineNodeId, CORE_ENTITY_TYPES, getOutlineBreadcrumbs } from "@inkade/core/pure";
+import {
+  asOutlineNodeId,
+  CORE_ENTITY_TYPES,
+  createInlineTagRegex,
+  getOutlineBreadcrumbs,
+} from "@inkade/core/pure";
 import type { AdeThreadBinding, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { useMemo } from "react";
 import { buildDocsByKeyIndex } from "../../core/doc-lookup-utils.ts";
 import { computeMentionDateCandidates } from "../../core/triggers/trigger-date-items.ts";
-import { OUTLINE_INLINE_TAG_REGEX } from "../outline-diff-ops.ts";
 import { computePreviewDeferDate } from "./pm-helpers.ts";
 import type { ProseMirrorWorkspaceDocSummary, OutlineLatestState, ProseMirrorOutlineEditorProps } from "./types.ts";
 
@@ -131,7 +135,7 @@ export function useOutlineWorkspaceIndexes(params: {
   const allKnownTags = useMemo(() => {
     const set = new Set<string>(workspaceTags);
     for (const n of activeNodes) {
-      for (const m of n.contentMarkdown.matchAll(OUTLINE_INLINE_TAG_REGEX)) {
+      for (const m of n.contentMarkdown.matchAll(createInlineTagRegex("g"))) {
         if (m[2]) set.add(m[2]);
       }
     }

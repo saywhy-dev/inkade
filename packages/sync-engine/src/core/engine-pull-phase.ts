@@ -199,6 +199,7 @@ async function runCvrReconcile(
       mode: SYNC_PULL_MODES.byKey.CvrReconcile,
       lastSyncSeq: watermark,
       ...(currentMeta.syncEpoch ? { lastSyncEpoch: currentMeta.syncEpoch } : {}),
+      ...(currentMeta.scopeHash ? { lastScopeHash: currentMeta.scopeHash } : {}),
       cvrRoots,
       ...(cursor !== null ? { cursor } : {}),
     });

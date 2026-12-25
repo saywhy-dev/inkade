@@ -4,7 +4,12 @@ import {
   mapMarkdownOutsideCode,
   parseWikilinkInner,
 } from "@inkade/core";
-import { MOBILE_READER_FONT_SIZES, MOBILE_READER_FONTS } from "@inkade/core/pure";
+import {
+  INLINE_TAG_BODY_PATTERN,
+  INLINE_TAG_BOUNDARY_BEFORE_CHARS,
+  MOBILE_READER_FONT_SIZES,
+  MOBILE_READER_FONTS,
+} from "@inkade/core/pure";
 import type React from "react";
 import type { EnrichedMarkdownTextProps, MarkdownStyle } from "react-native-enriched-markdown";
 import type { MobileTheme } from "../../theme/tokens.ts";
@@ -72,8 +77,10 @@ export function resolveReaderProseMetrics(
 }
 
 // Skips existing markdown links `[label](url)` while matching Inkade `#tag` tokens outside links.
-const LINK_OR_INLINE_TAG_RE =
-  /\[[^\]\n]+\]\([^)\n]+\)|(^|[\s(（【「])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/gm;
+const LINK_OR_INLINE_TAG_RE = new RegExp(
+  `\\[[^\\]\\n]+\\]\\([^)\\n]+\\)|(^|[${INLINE_TAG_BOUNDARY_BEFORE_CHARS}])#${INLINE_TAG_BODY_PATTERN}`,
+  "gm",
+);
 
 /**
  * Converts Inkade `[[Target|Alias]]` wikilinks, `((refId))` block references, and `#tag` tokens

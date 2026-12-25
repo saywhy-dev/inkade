@@ -1,3 +1,4 @@
+import { createInlineTagRegex } from "@inkade/core/pure";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Decoration } from "@tiptap/pm/view";
 import { normalizeImageUrl } from "../../core/url-utils.ts";
@@ -7,7 +8,6 @@ import {
   INKADE_WIKILINK_REGEX,
   parseWikilinkInner,
 } from "../../markdown/syntax.ts";
-import { OUTLINE_INLINE_TAG_REGEX } from "../outline-diff-ops.ts";
 
 const HIDDEN_MARKDOWN_DELIMITER_CLASS =
   "text-[0px] leading-none text-transparent opacity-0 select-none pointer-events-none";
@@ -169,7 +169,7 @@ export const INLINE_PREVIEW_RULES: readonly InlinePreviewRule[] = [
   delimitedRule("strike", /~~([^~\n]+)~~/g, "line-through text-muted-foreground", 2),
   {
     id: "tag",
-    regex: new RegExp(OUTLINE_INLINE_TAG_REGEX.source, "g"),
+    regex: createInlineTagRegex("g"),
     resolve: (m) => {
       const tagName = m[2] ?? "";
       if (!tagName) return null;

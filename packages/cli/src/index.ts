@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runAuthSubcommand } from "./auth-reset.ts";
@@ -38,6 +38,7 @@ const CLI_VALUE_FLAGS = new Set([
   "--token",
   "--session",
   "--workspace",
+  "--workspace-id",
   "--toolsets",
   "--timeout",
   "--email",
@@ -77,6 +78,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       token: { type: "string" },
       session: { type: "string" },
       workspace: { type: "string" },
+      "workspace-id": { type: "string" },
       toolsets: { type: "string" },
       timeout: { type: "string" },
       critical: { type: "boolean" },
@@ -110,6 +112,29 @@ function readStringFlag(
 ): string | undefined {
   const val = flags[key];
   return typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
+}
+
+const SERVER_WORKSPACE_ID_RE = /^ws_[A-Za-z0-9_-]+$/;
+
+/**
+ * Resolves an explicit server workspace ID for `x-inkade-workspace` without ever sending a local
+ * filesystem path (such as `process.cwd()` or `--workspace /repo/dir`).
+ */
+export function resolveMcpWorkspaceId(
+  workspaceIdFlag?: string,
+  workspaceFlag?: string,
+): string | undefined {
+  const explicitId = workspaceIdFlag?.trim();
+  if (explicitId) return explicitId;
+  const legacyWorkspace = workspaceFlag?.trim();
+  if (
+    legacyWorkspace &&
+    SERVER_WORKSPACE_ID_RE.test(legacyWorkspace) &&
+    !existsSync(legacyWorkspace)
+  ) {
+    return legacyWorkspace;
+  }
+  return undefined;
 }
 
 function readProfileServerUrl(profile: unknown): string | undefined {
@@ -286,6 +311,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
   const tokenFlag = readStringFlag(parsed.flags, "token");
   const sessionFlag = readStringFlag(parsed.flags, "session");
   const workspaceFlag = readStringFlag(parsed.flags, "workspace");
+  const workspaceIdFlag = readStringFlag(parsed.flags, "workspace-id");
   const toolsetsFlag = readStringFlag(parsed.flags, "toolsets") ?? env.INKADE_MCP_TOOLSETS;
   const conn = resolveInkadeConnectionOptions({ url: urlFlag, token: tokenFlag, env });
 
@@ -311,7 +337,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         sidecarSecret: target.sidecarSecret,
         profile,
         sessionId,
-        workspacePath: workspaceFlag ?? process.cwd(),
+        workspaceId: resolveMcpWorkspaceId(workspaceIdFlag, workspaceFlag),
         toolsets: toolsetsFlag,
         input: io?.stdin,
         output: stdout,
@@ -452,7 +478,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
     default: {
       stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--timeout <ms>] [--critical] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
+        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--timeout <ms>] [--critical] [--session <id>] [--workspace <path>] [--workspace-id <id>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
           "       --harness defaults to \"any\" (generic auto-discovery via local-server.json / env / --url).\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;

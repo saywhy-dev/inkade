@@ -16,7 +16,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
-import { dedupeTaskInstances } from "@inkade/core/pure";
+import { createInlineTagRegex, dedupeTaskInstances } from "@inkade/core/pure";
 import { useMemo } from "react";
 import { filterDocumentsCreatedOnDate } from "../shell/daily-studio.ts";
 import { hasAppliedDailyTemplate, isRolloverDismissedForDoc } from "./daily-storage.ts";
@@ -229,8 +229,9 @@ export function useDailyProjections(params: DailyProjectionsInput) {
   const dailyThemeHints = useMemo(() => {
     const tokens = new Set<string>();
     const extractHints = (raw: string) => {
-      for (const tagMatch of raw.matchAll(/#([a-zA-Z0-9_\u4e00-\u9fff-]{2,24})/g)) {
-        if (tagMatch[1]) tokens.add(tagMatch[1].toLowerCase());
+      for (const tagMatch of raw.matchAll(createInlineTagRegex("g"))) {
+        const tag = tagMatch[2];
+        if (tag && tag.length >= 2 && tag.length <= 24) tokens.add(tag.toLowerCase());
       }
       for (const word of raw
         .replace(/[^\p{L}\p{N}\s-]/gu, " ")

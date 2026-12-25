@@ -63,6 +63,27 @@ describe("inline tag extraction hex color filtering", () => {
     expect(extractInlineTags(huge)).toEqual(["release", "docs"]);
   });
 
+  it("extracts inline tags immediately after CJK fullwidth punctuation while ignoring URL fragments, foo#bar, and bracket anchors", () => {
+    const markdown =
+      "测试，#逗号 #空格 中文：#冒号；#分号。#句号！#感叹？#问号、#顿号（#圆括号）【#方括号】「#直角」『#双直角』《#书名》(#英文圆) [#anchor](https://example.com) [[#section]] https://a.com/#frag foo#bar #fff #123456";
+    expect(extractInlineTags(markdown)).toEqual([
+      "逗号",
+      "空格",
+      "冒号",
+      "分号",
+      "句号",
+      "感叹",
+      "问号",
+      "顿号",
+      "圆括号",
+      "方括号",
+      "直角",
+      "双直角",
+      "书名",
+      "英文圆",
+    ]);
+  });
+
   it("fast single-line path matches full remark AST across tricky CommonMark edge cases", () => {
     const cases = [
       "#tag",

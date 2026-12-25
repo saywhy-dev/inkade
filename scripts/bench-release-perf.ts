@@ -87,7 +87,6 @@ export const PERF_BUDGETS_MS = {
   idle3000RssTargetMb: 600,
   maxPeakRssDeltaMb: 2_500,
   maxIdleRecoveryDeltaMb: 800,
-  idleRecoveryDeltaPerDbGiBMb: 64,
   maxRecoveryAboveDrainMb: 150,
 } as const;
 
@@ -289,23 +288,21 @@ export function evaluatePerfBudgets(metrics: {
     Number.isFinite(metrics.afterIdleRecoveryRssMb) && Number.isFinite(metrics.peakDuringRunRssMb) &&
     metrics.idle3000RssMb > 0;
   const idleRecoveryDeltaMb = round2(metrics.afterIdleRecoveryRssMb - metrics.idle3000RssMb);
-  const idleRecoveryDeltaSoftLimitMb = round2(
-    PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb + Math.max(0, (metrics.dbBytes ?? 0) / 1024 ** 3) * PERF_BUDGETS_MS.idleRecoveryDeltaPerDbGiBMb,
-  );
-  const idleRecoveryDeltaSoftWarn = idleRecoveryDeltaMb >= idleRecoveryDeltaSoftLimitMb;
+  const idleRecoveryDeltaOk = finiteRss && idleRecoveryDeltaMb < PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb;
+  const idle3000RssUnder600MbObservation = finiteRss && metrics.idle3000RssMb < PERF_BUDGETS_MS.idle3000RssTargetMb;
   const rssNoUnboundedGrowthOk =
-    finiteRss && metrics.peakDuringRunRssMb - metrics.idle3000RssMb < PERF_BUDGETS_MS.maxPeakRssDeltaMb &&
+    finiteRss && idleRecoveryDeltaOk &&
+    metrics.peakDuringRunRssMb - metrics.idle3000RssMb < PERF_BUDGETS_MS.maxPeakRssDeltaMb &&
     metrics.afterIdleRecoveryRssMb <= metrics.afterWriteDrainRssMb + PERF_BUDGETS_MS.maxRecoveryAboveDrainMb;
   return {
     healthDuringWriteOk: metrics.healthDuringWriteP95Ms < PERF_BUDGETS_MS.healthDuringWriteP95Ms,
     healthDuringSearchOk: metrics.healthDuringSearchP95Ms < PERF_BUDGETS_MS.healthDuringSearchP95Ms,
     largeWriteOk: metrics.largeWriteP95Ms < PERF_BUDGETS_MS.largeWriteP95Ms,
     largeSearchOk: metrics.largeSearchP95Ms < PERF_BUDGETS_MS.largeSearchP95Ms,
-    concurrentNormalSearchOk:
-      metrics.concurrentNormalSearchP95Ms < PERF_BUDGETS_MS.concurrentNormalSearchP95Ms,
-    idle3000RssUnder600MbObservation: metrics.idle3000RssMb < PERF_BUDGETS_MS.idle3000RssTargetMb,
-    idleRecoveryDeltaSoftLimitMb,
-    idleRecoveryDeltaSoftWarn,
+    concurrentNormalSearchOk: metrics.concurrentNormalSearchP95Ms < PERF_BUDGETS_MS.concurrentNormalSearchP95Ms,
+    idle3000RssUnder600MbObservation,
+    idleRecoveryDeltaMb,
+    idleRecoveryDeltaOk,
     rssNoUnboundedGrowthOk,
   };
 }
@@ -329,6 +326,7 @@ export function evaluateBlockingPassed(input: {
     input.budgets.largeWriteOk &&
     input.budgets.largeSearchOk &&
     input.budgets.concurrentNormalSearchOk &&
+    input.budgets.idle3000RssUnder600MbObservation &&
     input.budgets.rssNoUnboundedGrowthOk &&
     healthOk(input.idleBeforeHealth) &&
     healthOk(input.idleAfterHealth) &&
@@ -880,11 +878,9 @@ async function runDriver(config: BenchConfig): Promise<number> {
       peakDuringRunRssMb: rssHistory.peakRssMb,
       dbBytes: idleAfterRss.dbBytes,
     });
-    const deltaIdleMb = round2(idleAfterRss.rssMb - idleBeforeRss.rssMb);
-    if (deltaIdleMb >= PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb) {
-      console.warn(
-        `[bench:release-perf] WARN idle RSS delta=${deltaIdleMb}MiB (static=${PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb}MiB, dbScaledSoftLimit=${budgets.idleRecoveryDeltaSoftLimitMb}MiB, dbBytes=${idleAfterRss.dbBytes}, heapUsedMb=${idleAfterRss.heapUsedMb})`,
-      );
+    const deltaIdleMb = budgets.idleRecoveryDeltaMb;
+    if (!budgets.idleRecoveryDeltaOk) {
+      console.error(`[bench:release-perf] FAIL idle RSS delta=${deltaIdleMb}MiB >= fixed limit ${PERF_BUDGETS_MS.maxIdleRecoveryDeltaMb}MiB (dbBytes=${idleAfterRss.dbBytes}, heapUsedMb=${idleAfterRss.heapUsedMb})`);
     }
 
     const isCanonicalFull =
@@ -973,10 +969,7 @@ if (import.meta.main) {
   let hardTimeoutMs = 180_000;
   if (config.role === "server") hardTimeoutMs = 1_260_000;
   else if (config.mode === "full") hardTimeoutMs = 1_200_000;
-  const killTimer = setTimeout(() => {
-    console.error(`[bench:release-perf] Hard timeout exceeded (${hardTimeoutMs}ms)`);
-    process.exit(124);
-  }, hardTimeoutMs);
+  const killTimer = setTimeout(() => { console.error(`[bench:release-perf] Hard timeout exceeded (${hardTimeoutMs}ms)`); process.exit(124); }, hardTimeoutMs);
   let exitCode = 0;
   try {
     if (config.role === "server") {

@@ -1,5 +1,6 @@
 import { detectEditorTrigger, TRIGGER_KINDS } from "@inkade/core";
 import {
+  INLINE_TAG_BOUNDARY_BEFORE_CHARS,
   MOBILE_CANVAS_TRIGGER_KINDS,
   MOBILE_CAPTURE_TARGETS,
   type MobileCanvasTriggerKind,
@@ -81,7 +82,9 @@ export function detectCaptureTrigger(
   // Only consider the current line for `#tag` so markdown headings (`# Heading`) do not trigger
   const lineStart = textBefore.lastIndexOf("\n") + 1;
   const currentLineBefore = textBefore.slice(lineStart);
-  const tagMatch = /(?:^|\s)(#([^\s#[\]]*))$/.exec(currentLineBefore);
+  const tagMatch = new RegExp(
+    `(?:^|[${INLINE_TAG_BOUNDARY_BEFORE_CHARS}])(#([^\\s#[\\]]*))$`,
+  ).exec(currentLineBefore);
   if (tagMatch?.[1]) {
     const token = tagMatch[1];
     return {

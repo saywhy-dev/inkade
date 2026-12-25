@@ -26,7 +26,9 @@ import {
 import {
   assertIsolatedTestDevice,
   assessMobileReleaseEvidence,
+  listOnlineAdbDevices,
   MOBILE_RELEASE_SCENARIO_PROBES,
+  resolveIsolatedTestDeviceSerial,
   runIsolatedAndroidDriver,
   type MobileReleaseEvidence,
 } from "./verify-mobile-release.ts";
@@ -617,6 +619,41 @@ describe("verify-mobile-release evidence validation and device guardrails", () =
     expect(() => assertIsolatedTestDevice("", "InkadeA1")).toThrow(/device/i);
     expect(() => assertIsolatedTestDevice("emulator-5588", "InkadeA1")).not.toThrow();
     expect(assessMobileReleaseEvidence(buildValidEvidence({ device: "emulator-5554" }), CANDIDATE, "mobile-android-1", true)).toMatchObject({ status: "BLOCKED", reason: "forbidden-or-invalid-mobile-device" });
+  });
+
+  test("auto-detects a sole non-5554 isolated emulator and prints actionable guidance when only 5554 is online", () => {
+    const mixedOutput = [
+      "List of devices attached",
+      "emulator-5554\tdevice",
+      "R5CR123456X\tdevice",
+      "emulator-5588\tdevice",
+      "",
+    ].join("\n");
+    expect(listOnlineAdbDevices(mixedOutput)).toEqual([
+      "emulator-5554",
+      "R5CR123456X",
+      "emulator-5588",
+    ]);
+    expect(resolveIsolatedTestDeviceSerial(undefined, mixedOutput)).toBe("emulator-5588");
+    expect(resolveIsolatedTestDeviceSerial("emulator-5590", mixedOutput)).toBe("emulator-5590");
+    expect(() => resolveIsolatedTestDeviceSerial("emulator-5554", mixedOutput)).toThrow(/5554/);
+
+    const only5554 = "List of devices attached\nemulator-5554\tdevice\n";
+    expect(() => resolveIsolatedTestDeviceSerial(undefined, only5554)).toThrow(
+      /emulator -avd InkadeA1 -port 5588[\s\S]*--out \/tmp\/inkade-mobile-evidence\.json/,
+    );
+
+    const multiIsolated = [
+      "List of devices attached",
+      "emulator-5588\tdevice",
+      "emulator-5590\tdevice",
+    ].join("\n");
+    expect(() => resolveIsolatedTestDeviceSerial(undefined, multiIsolated)).toThrow(/Multiple isolated/);
+
+    const empty = "List of devices attached\n\n";
+    expect(() => resolveIsolatedTestDeviceSerial(undefined, empty)).toThrow(
+      /emulator -avd InkadeA1 -port 5588/,
+    );
   });
 });
 

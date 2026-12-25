@@ -12,7 +12,7 @@ import type { IsPidAliveFn } from "./nudge.ts";
 export interface McpBridgeHeaderOptions {
   readonly harnessName: string;
   readonly sessionId?: string | undefined;
-  readonly workspacePath?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly token?: string | undefined;
   readonly sidecarSecret?: string | undefined;
   readonly mcpSessionId?: string | undefined;
@@ -34,8 +34,8 @@ export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<s
   if (options.sessionId) {
     headers["x-inkade-session-id"] = options.sessionId;
   }
-  if (options.workspacePath) {
-    headers["x-inkade-workspace"] = options.workspacePath;
+  if (options.workspaceId) {
+    headers["x-inkade-workspace"] = options.workspaceId;
   }
   if (options.mcpSessionId) {
     headers["mcp-session-id"] = options.mcpSessionId;
@@ -227,7 +227,7 @@ export interface ForwardMcpLineOptions {
   readonly line: string;
   readonly profile: Pick<HarnessWakeProfile, "name">;
   readonly sessionId?: string | undefined;
-  readonly workspacePath?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly token?: string | undefined;
   readonly sidecarSecret?: string | undefined;
   readonly mcpSessionId?: string | undefined;
@@ -270,7 +270,7 @@ export async function forwardMcpJsonRpcLine(
   const headers = buildMcpBridgeHeaders({
     harnessName: options.profile.name,
     sessionId: options.sessionId,
-    workspacePath: options.workspacePath,
+    workspaceId: options.workspaceId,
     token: options.token,
     sidecarSecret: options.sidecarSecret,
     mcpSessionId: options.mcpSessionId,
@@ -342,7 +342,7 @@ export interface RunMcpBridgeOptions {
     readonly serverUrl?: string | undefined;
   };
   readonly sessionId?: string | undefined;
-  readonly workspacePath?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly token?: string | undefined;
   readonly sidecarSecret?: string | undefined;
   readonly toolsets?: string | undefined;
@@ -493,7 +493,7 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
         line: trimmed,
         profile: options.profile,
         sessionId: options.sessionId,
-        workspacePath: options.workspacePath,
+        workspaceId: options.workspaceId,
         token: options.token,
         sidecarSecret,
         mcpSessionId,

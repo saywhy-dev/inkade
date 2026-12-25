@@ -274,7 +274,7 @@ bun run lint && bun run typecheck && bun run test && bun run check:static
   2. **`/` 与 `⌘K` 中文全拼与顿号防误触**：在正文连续输入 `第一、第二、第三` 与全角 `／` 零弹窗闪烁；输入 `/biaoge`、`/daima`、`/daiban` 在文章、大纲与 QuickCapture 均即时命中；输入 `/、` 自动干净收起浮层；`⌘K` 输入 `shezhi`、`shoujianxiang` 直达目标页；中文界面无 `Proofread`/`Callout 提示框`/`Local` 等生硬残留英文。
   3. **跨页卡片与日历**：剪藏归档进 Library 后在默认 `showProperties=false` 下仍清晰显示 Favicon + 来源域名 + 阅读时长；带 `coverImageUrl` 的文章与剪藏在 Grid 呈现封面；Highlights 切换「带想法 / 纯引用」准确且色卡层次分明；周视图 3 个 30 分钟并行日程块标题清晰可读，外部拖入时呈现均匀虚线主色落点框（无左竖彩条）。
   4. **顶栏同步状态灯**：正常态显示克制翠绿圆点；模拟停掉本地 Hono 服务制造待传断连时，胶囊准确警告「服务不可达 · N 条未上传」而非误导为普通待同步。
-- [ ] **Mobile（独立模拟器 `emulator-5554`，严禁触碰真机）**：
+- [ ] **Mobile（独立模拟器 `emulator-5588`，严禁触碰真机）**：
   1. 打开 `Daily` 页并切换浅色 / 深色 / `sepia` 暖纸模式，滚动长列表经过底部 `FloatingCapsuleTabBar`：确认暖纸模式下底栏渐隐遮罩与纸面背景严丝合缝无冷白断层，主胶囊 `strong` 毛玻璃上 4 个 Tab 图标与未选中标签在粗体正文滚过时对比度清晰达标（`>= 4.5:1`）。
   2. 在移动文档编辑器输入 `/` 唤起 `DocumentTriggerSheet`，顶部搜索框输入 `表格` 或 `biaoge` / `bg` 即时筛出表格块；Library 列表剪藏行展示来源域名与阅读时长。
 - [ ] **Desktop Tauri & Clipper 扩展**：

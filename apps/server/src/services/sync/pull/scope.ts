@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  computeScopeHash,
   CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   ENTITY_SYNC_CLASSES,
@@ -90,6 +91,18 @@ export function shouldForceCvrRebootstrapForScope(scope: TokenScope): boolean {
     (entityType) =>
       !allowedPatterns.some((pattern) => matchesEntityTypePattern(entityType, pattern)),
   );
+}
+
+/**
+ * Computes the server pull `scopeHash` with an `"nr:"` prefix whenever the scope can hide
+ * non-root Class A entities (`tagAllowlist`, `allowedTrustTiers`, or restricted
+ * `allowedEntityTypes`). Lets `pullCvrReconcileCore` detect scope expansion from a
+ * non-root-restricted scope back to an unrestricted scope while leaving pure space-set
+ * changes on incremental Mode C CVR.
+ */
+export function computePullScopeHash(scope: TokenScope): string {
+  const baseHash = computeScopeHash(scope);
+  return shouldForceCvrRebootstrapForScope(scope) ? `nr:${baseHash}` : baseHash;
 }
 
 export function isEmptySyncScope(scope: SyncScopeFilter): boolean {

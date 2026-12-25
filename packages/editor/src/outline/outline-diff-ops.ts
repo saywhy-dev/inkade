@@ -2,6 +2,7 @@ import {
   buildOutlineChildrenMap,
   collectSubtreeIds,
   compareOrderKeys,
+  createInlineTagTriggerRegex,
   createOrderKeysBetween,
 } from "@inkade/core/pure";
 import type {
@@ -545,9 +546,6 @@ export function isClientTempNodeId(id: string | null | undefined): boolean {
   return Boolean(id && id.startsWith("temp_"));
 }
 
-export const OUTLINE_INLINE_TAG_REGEX =
-  /(^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
-
 /**
  * Detects an active `((blockRef` trigger immediately before `cursorPos`.
  */
@@ -571,7 +569,7 @@ export function extractTagTrigger(
   cursorPos: number,
 ): { readonly query: string; readonly startIndex: number } | null {
   const before = text.slice(0, Math.max(0, cursorPos));
-  const match = /(?:^|[\s(])#([a-zA-Z0-9_/\-\u4e00-\u9fa5]*)$/.exec(before);
+  const match = createInlineTagTriggerRegex().exec(before);
   if (!match) return null;
   const full = match[0];
   const hashOffset = full.indexOf("#");

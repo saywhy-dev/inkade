@@ -295,7 +295,10 @@ export async function pullCvrReconcileCore(
   if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) {
     return buildRebootstrapResponse(ctx, state, "epoch_mismatch");
   }
-  if (shouldForceCvrRebootstrapForScope(principal.scope)) {
+  if (
+    shouldForceCvrRebootstrapForScope(principal.scope) ||
+    req.lastScopeHash?.startsWith("nr:")
+  ) {
     return buildRebootstrapResponse(ctx, state, "epoch_mismatch");
   }
 
