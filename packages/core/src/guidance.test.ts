@@ -669,4 +669,61 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     }
     resetTokenCountingForTests();
   });
+
+  test("[P1-2] omits layers whose non-empty body shrinks to empty instead of leaving a dangling header that crowds out lower rules", () => {
+    const ws = "Always verify auth.";
+    const prjTitle = "Critical Project Policy";
+    const prjBody = "Never deploy on Fridays without full verification.";
+    const hdr = `### [PROJECT · P1] ${prjTitle} — Production Platform Core (prj_long_scope)\n`;
+
+    for (const mode of ["estimate", "bpe"] as const) {
+      resetTokenCountingForTests();
+      configureTokenCountingMode(mode);
+      try {
+        const budget = countBpeTokens(hdr);
+        const wsCandidate = makeCandidate({
+          layerKind: "workspace",
+          scopeId: "ws1",
+          docId: asDocumentId("doc_ws_p12"),
+          title: "WS",
+          contentMarkdown: ws,
+        });
+        const prjCandidate = makeCandidate({
+          layerKind: "project",
+          scopeId: "prj_long_scope",
+          scopeName: "Production Platform Core",
+          docId: asDocumentId("doc_prj_p12"),
+          title: prjTitle,
+          contentMarkdown: prjBody,
+        });
+
+        const res = resolveHierarchicalGuidance([wsCandidate, prjCandidate], {
+          maxTotalTokens: budget,
+          maxTokensPerLayer: 1500,
+        });
+        expect(res.layers.map((layer) => layer.layerKind)).toEqual(["workspace"]);
+        expect(res.layers[0]?.contentMarkdown).toBe(ws);
+        expect(res.renderedMarkdown).toBe(`### [WORKSPACE · P1] WS — ws1\n${ws}`);
+        expect(res.renderedMarkdown.endsWith("\n")).toBe(false);
+        expect(res.totalTokens).toBeLessThanOrEqual(budget);
+        expect(res.totalTokens).toBe(countBpeTokens(res.renderedMarkdown));
+        expect(res.dropped.map((d) => [d.layerKind, d.reason])).toEqual([
+          ["project", "total_budget_exceeded"],
+        ]);
+
+        const singleOnly = resolveHierarchicalGuidance([prjCandidate], {
+          maxTotalTokens: budget,
+          maxTokensPerLayer: 1500,
+        });
+        expect(singleOnly.layers).toEqual([]);
+        expect(singleOnly.renderedMarkdown).toBe("");
+        expect(singleOnly.totalTokens).toBe(0);
+        expect(singleOnly.dropped.map((d) => [d.layerKind, d.reason])).toEqual([
+          ["project", "total_budget_exceeded"],
+        ]);
+      } finally {
+        resetTokenCountingForTests();
+      }
+    }
+  });
 });

@@ -224,4 +224,54 @@ describe("apps/server ask retrieval unified budget ledger", () => {
       }
     }
   });
+
+  test("[P1-1] bpe mode keeps every <ask_untrusted_source_N> block strictly <= default perBlockCap (750/1100) and tight caps", () => {
+    const body =
+      "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau. ".repeat(
+        60,
+      );
+    configureTokenCountingMode("bpe");
+    try {
+      for (const [depth, perBlockCap] of [
+        ["concise", 750],
+        ["detailed", 1100],
+      ] as const) {
+        for (const titleLen of [4, 12, 27, 45, 72]) {
+          const entry = makeTextEntry({
+            index: 1,
+            title: "T".repeat(titleLen),
+            body,
+            trustTier: "external_clip",
+          });
+          const settled = settleAskEvidencePrompt("Summarize", [entry], depth);
+          expect(settled.totalTokens).toBe(countBpeTokens(settled.evidencePrompt));
+          expect(settled.citations).toHaveLength(1);
+          const blockStart = settled.evidencePrompt.indexOf("[1] [document]");
+          const block = settled.evidencePrompt.slice(blockStart);
+          expect(countBpeTokens(block)).toBeLessThanOrEqual(perBlockCap);
+          expectCitationAlignment(settled, [entry]);
+        }
+      }
+
+      for (const tightCap of [73, 74, 75, 76, 77, 78]) {
+        const entry = makeTextEntry({
+          index: 1,
+          title: "Untrusted Block Title",
+          body,
+          trustTier: "external_clip",
+        });
+        const settled = settleAskEvidencePrompt("Q", [entry], "concise", {
+          maxContextTokens: 6000,
+          perBlockCap: tightCap,
+        });
+        expect(settled.totalTokens).toBe(countBpeTokens(settled.evidencePrompt));
+        if (settled.citations.length > 0) {
+          const block = settled.evidencePrompt.slice(settled.evidencePrompt.indexOf("[1] [document]"));
+          expect(countBpeTokens(block)).toBeLessThanOrEqual(tightCap);
+        }
+      }
+    } finally {
+      resetTokenCountingForTests();
+    }
+  });
 });
