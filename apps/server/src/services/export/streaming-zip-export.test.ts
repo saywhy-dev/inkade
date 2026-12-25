@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -629,7 +629,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     const app = await createTestApp({ prefix: "inkade-wal-fds-", inMemory: false });
     const owner = makeOwnerPrincipal();
     const { kernel, services } = app.instance;
-    const dbBase = basename(app.dbPath);
+    const dbBase = realpathSync(app.dbPath);
 
     const doc = await services.document.createDocument(owner, {
       spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
@@ -1218,7 +1218,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     const app = await createTestApp({ prefix: "inkade-wal-finalize-iso-", inMemory: false });
     const owner = makeOwnerPrincipal();
     const { kernel, services } = app.instance;
-    const dbBase = basename(app.dbPath);
+    const dbBase = realpathSync(app.dbPath);
 
     const doc = await services.document.createDocument(owner, {
       spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
