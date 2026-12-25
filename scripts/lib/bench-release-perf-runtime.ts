@@ -61,7 +61,7 @@ export async function runServerChild(dataDir: string): Promise<void> {
       heapUsedMb: round2(usage.heapUsed / (1024 * 1024)),
       externalMb: round2(usage.external / (1024 * 1024)),
       arrayBuffersMb: round2(usage.arrayBuffers / (1024 * 1024)),
-      hasActiveWorker: instance.services.largeDocWorker.hasActiveWorker,
+      hasActiveWorker: instance.services.computeJobRunner.getDiagnostics().active > 0,
       dbBytes: readFileSizeSafe(dbPath),
       walBytes: readFileSizeSafe(`${dbPath}-wal`),
     };
@@ -84,7 +84,7 @@ export async function runServerChild(dataDir: string): Promise<void> {
         return Response.json({
           ...snap,
           peakRssMb,
-          hasActiveWorker: instance.services.largeDocWorker.hasActiveWorker,
+          hasActiveWorker: instance.services.computeJobRunner.getDiagnostics().active > 0,
         });
       }
       if (url.pathname === "/__bench/gc") {
