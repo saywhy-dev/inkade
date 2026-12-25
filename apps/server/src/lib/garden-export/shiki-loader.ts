@@ -2,6 +2,11 @@ import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 
 type ShikiLangImporter = () => Promise<{ readonly default: LanguageRegistration[] }>;
 
+interface ShikiLanguageIndex {
+  readonly loaders: Readonly<Record<string, ShikiLangImporter>>;
+  readonly aliasToId: ReadonlyMap<string, string>;
+}
+
 function isRecoverableShikiError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const code = (err as { readonly code?: unknown }).code;
@@ -13,193 +18,192 @@ function isRecoverableShikiError(err: unknown): boolean {
   );
 }
 
+class StaleShikiGenerationError extends Error {
+  constructor() {
+    super("Shiki highlighter generation changed while loading");
+    this.name = "StaleShikiGenerationError";
+  }
+}
+
 export interface GardenHastRoot {
   readonly children: readonly { readonly type: string }[];
 }
 
-/**
- * Mirrors the language loader table in `packages/editor/src/core/shiki-highlighter.ts`
- * without importing `shiki` root barrel or `@shikijs/*` packages.
- */
-const SHIKI_LANGUAGE_LOADERS: Readonly<Record<string, ShikiLangImporter>> = {
-  astro: () => import("shiki/langs/astro.mjs"),
-  bash: () => import("shiki/langs/bash.mjs"),
-  c: () => import("shiki/langs/c.mjs"),
-  clojure: () => import("shiki/langs/clojure.mjs"),
-  cpp: () => import("shiki/langs/cpp.mjs"),
-  csharp: () => import("shiki/langs/csharp.mjs"),
-  css: () => import("shiki/langs/css.mjs"),
-  dart: () => import("shiki/langs/dart.mjs"),
-  diff: () => import("shiki/langs/diff.mjs"),
-  dockerfile: () => import("shiki/langs/dockerfile.mjs"),
-  elixir: () => import("shiki/langs/elixir.mjs"),
-  go: () => import("shiki/langs/go.mjs"),
-  graphql: () => import("shiki/langs/graphql.mjs"),
-  haskell: () => import("shiki/langs/haskell.mjs"),
-  hcl: () => import("shiki/langs/hcl.mjs"),
-  html: () => import("shiki/langs/html.mjs"),
-  ini: () => import("shiki/langs/ini.mjs"),
-  java: () => import("shiki/langs/java.mjs"),
-  javascript: () => import("shiki/langs/javascript.mjs"),
-  json: () => import("shiki/langs/json.mjs"),
-  jsonc: () => import("shiki/langs/jsonc.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
-  kotlin: () => import("shiki/langs/kotlin.mjs"),
-  latex: () => import("shiki/langs/latex.mjs"),
-  less: () => import("shiki/langs/less.mjs"),
-  lua: () => import("shiki/langs/lua.mjs"),
-  makefile: () => import("shiki/langs/makefile.mjs"),
-  markdown: () => import("shiki/langs/markdown.mjs"),
-  nginx: () => import("shiki/langs/nginx.mjs"),
-  nix: () => import("shiki/langs/nix.mjs"),
-  objectivec: () => import("shiki/langs/objective-c.mjs"),
-  perl: () => import("shiki/langs/perl.mjs"),
-  php: () => import("shiki/langs/php.mjs"),
-  powershell: () => import("shiki/langs/powershell.mjs"),
-  prisma: () => import("shiki/langs/prisma.mjs"),
-  proto: () => import("shiki/langs/proto.mjs"),
-  python: () => import("shiki/langs/python.mjs"),
-  r: () => import("shiki/langs/r.mjs"),
-  regex: () => import("shiki/langs/regex.mjs"),
-  ruby: () => import("shiki/langs/ruby.mjs"),
-  rust: () => import("shiki/langs/rust.mjs"),
-  scala: () => import("shiki/langs/scala.mjs"),
-  scss: () => import("shiki/langs/scss.mjs"),
-  sql: () => import("shiki/langs/sql.mjs"),
-  svelte: () => import("shiki/langs/svelte.mjs"),
-  swift: () => import("shiki/langs/swift.mjs"),
-  toml: () => import("shiki/langs/toml.mjs"),
-  tsx: () => import("shiki/langs/tsx.mjs"),
-  typescript: () => import("shiki/langs/typescript.mjs"),
-  vue: () => import("shiki/langs/vue.mjs"),
-  wasm: () => import("shiki/langs/wasm.mjs"),
-  xml: () => import("shiki/langs/xml.mjs"),
-  yaml: () => import("shiki/langs/yaml.mjs"),
-  zig: () => import("shiki/langs/zig.mjs"),
-};
+export interface ShikiLoaderTestState {
+  readonly hasInstance: boolean;
+  readonly hasPromise: boolean;
+  readonly activeRenders: number;
+  readonly instanceGeneration: number;
+  readonly loadedLanguageCount: number;
+  readonly inFlightLanguageLoadCount: number;
+  readonly hasIdleTimer: boolean;
+  readonly idleTtlMs: number;
+}
 
-const SHIKI_LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
-  text: "plaintext",
-  txt: "plaintext",
-  plain: "plaintext",
-  plaintext: "plaintext",
-  mermaid: "mermaid",
-  ts: "typescript",
-  mts: "typescript",
-  cts: "typescript",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  py: "python",
-  python3: "python",
-  sh: "bash",
-  shell: "bash",
-  zsh: "bash",
-  shellscript: "bash",
-  yml: "yaml",
-  md: "markdown",
-  "c++": "cpp",
-  cc: "cpp",
-  cxx: "cpp",
-  h: "c",
-  hpp: "cpp",
-  cs: "csharp",
-  "c#": "csharp",
-  rs: "rust",
-  rb: "ruby",
-  kt: "kotlin",
-  kts: "kotlin",
-  objc: "objectivec",
-  "objective-c": "objectivec",
-  tex: "latex",
-  docker: "dockerfile",
-  gql: "graphql",
-  make: "makefile",
-  ps1: "powershell",
-  pwsh: "powershell",
-  svg: "xml",
-  terraform: "hcl",
-  tf: "hcl",
-  protobuf: "proto",
-  json5: "jsonc",
-  clj: "clojure",
-  ex: "elixir",
-  exs: "elixir",
-  hs: "haskell",
-  pl: "perl",
-  htm: "html",
-};
+export const DEFAULT_SHIKI_IDLE_TTL_MS = 5 * 60_000;
+
+const SKIP_SHIKI_LANGUAGES = new Set(["", "text", "txt", "plain", "plaintext", "mermaid"]);
 
 const loadedLanguages = new Set<string>();
 const inFlightLanguageLoads = new Map<string, Promise<boolean>>();
 
+let languageIndexPromise: Promise<ShikiLanguageIndex> | null = null;
 let highlighterInstance: HighlighterCore | null = null;
 let highlighterPromise: Promise<HighlighterCore> | null = null;
+let activeRenders = 0;
+let instanceGeneration = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let idleTtlMs = DEFAULT_SHIKI_IDLE_TTL_MS;
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function disposeHighlighterInstance(): void {
+  const old = highlighterInstance;
+  instanceGeneration += 1;
+  highlighterInstance = null;
+  highlighterPromise = null;
+  loadedLanguages.clear();
+  inFlightLanguageLoads.clear();
+  if (!old) return;
+  try {
+    old.dispose();
+  } catch {
+    // Best-effort cleanup: the instance is already detached from module state.
+  }
+}
+
+function scheduleIdleDispose(): void {
+  clearIdleTimer();
+  if (activeRenders !== 0 || !highlighterInstance) return;
+  const timer = setTimeout(() => {
+    idleTimer = null;
+    if (activeRenders !== 0) return;
+    disposeHighlighterInstance();
+  }, idleTtlMs);
+  timer.unref?.();
+  idleTimer = timer;
+}
+
+async function getShikiLanguageIndex(): Promise<ShikiLanguageIndex> {
+  if (!languageIndexPromise) {
+    const pending = import("shiki/langs")
+      .then(({ bundledLanguages, bundledLanguagesInfo }) => {
+        const aliasToId = new Map<string, string>();
+        for (const info of bundledLanguagesInfo) {
+          aliasToId.set(info.id.toLowerCase(), info.id);
+          for (const alias of info.aliases ?? []) {
+            aliasToId.set(alias.toLowerCase(), info.id);
+          }
+        }
+        return {
+          loaders: bundledLanguages,
+          aliasToId,
+        };
+      })
+      .catch((err: unknown) => {
+        if (languageIndexPromise === pending) languageIndexPromise = null;
+        throw err;
+      });
+    languageIndexPromise = pending;
+  }
+  return languageIndexPromise;
+}
 
 /**
- * Resolves a fence language label or alias to a lazy-loadable Shiki grammar key,
- * returning `null` for plaintext, mermaid, or unsupported languages so callers keep
- * the plain `<pre><code>` markup without loading Shiki.
+ * Resolves a fence language label or official Shiki alias to its canonical language id,
+ * returning `null` for plaintext/mermaid (without loading Shiki) or unknown languages.
  */
-function resolveGardenShikiLanguage(rawLang: string | null | undefined): string | null {
+async function resolveGardenShikiLanguage(
+  rawLang: string | null | undefined,
+): Promise<string | null> {
   const cleaned = (rawLang ?? "").trim().toLowerCase();
-  if (!cleaned) return null;
-  const aliased = SHIKI_LANGUAGE_ALIASES[cleaned] ?? cleaned;
-  if (aliased === "plaintext" || aliased === "mermaid") return null;
-  return Object.hasOwn(SHIKI_LANGUAGE_LOADERS, aliased) ? aliased : null;
+  if (SKIP_SHIKI_LANGUAGES.has(cleaned)) return null;
+  const index = await getShikiLanguageIndex();
+  return index.aliasToId.get(cleaned) ?? null;
 }
 
 async function getShikiHighlighter(): Promise<HighlighterCore> {
   if (highlighterInstance) return highlighterInstance;
-  if (!highlighterPromise) {
-    highlighterPromise = (async () => {
+  const gen = instanceGeneration;
+  let pending = highlighterPromise;
+  if (!pending) {
+    pending = (async () => {
       const [coreMod, engineMod, lightThemeMod, darkThemeMod] = await Promise.all([
         import("shiki/core"),
         import("shiki/engine/javascript"),
         import("shiki/themes/github-light.mjs"),
         import("shiki/themes/github-dark.mjs"),
       ]);
+      if (gen !== instanceGeneration) throw new StaleShikiGenerationError();
       const hl = await coreMod.createHighlighterCore({
         themes: [lightThemeMod.default, darkThemeMod.default],
         langs: [],
         engine: engineMod.createJavaScriptRegexEngine({ forgiving: true }),
       });
+      if (gen !== instanceGeneration) {
+        hl.dispose();
+        throw new StaleShikiGenerationError();
+      }
       highlighterInstance = hl;
       return hl;
-    })().catch((err: unknown) => {
-      highlighterPromise = null;
-      throw err;
+    })();
+    highlighterPromise = pending;
+    pending.catch(() => {
+      if (highlighterPromise === pending) highlighterPromise = null;
     });
   }
-  return highlighterPromise;
+  const hl = await pending;
+  if (gen !== instanceGeneration) throw new StaleShikiGenerationError();
+  return hl;
 }
 
 async function ensureShikiLanguageLoaded(
   highlighter: HighlighterCore,
   canonical: string,
 ): Promise<boolean> {
+  const gen = instanceGeneration;
+  if (highlighter !== highlighterInstance) return false;
   if (loadedLanguages.has(canonical)) return true;
   let pending = inFlightLanguageLoads.get(canonical);
   if (!pending) {
-    const loader = SHIKI_LANGUAGE_LOADERS[canonical];
-    if (!loader) return false;
-    pending = loader()
-      .then(async (mod) => {
-        await highlighter.loadLanguage(mod.default);
-        // Shiki v4.6.0 JS regex engine can mis-color the very first non-empty tokenization of a newly loaded grammar; warm it once so concurrent calls are deterministic.
-        highlighter.codeToHast("const _ = 0;", {
-          lang: canonical,
-          themes: { light: "github-light", dark: "github-dark" },
+    const index = await getShikiLanguageIndex();
+    if (gen !== instanceGeneration || highlighter !== highlighterInstance) return false;
+    if (loadedLanguages.has(canonical)) return true;
+    pending = inFlightLanguageLoads.get(canonical);
+    if (!pending) {
+      const loader = index.loaders[canonical];
+      if (!loader) return false;
+      const loadPromise = loader()
+        .then(async (mod) => {
+          if (gen !== instanceGeneration || highlighter !== highlighterInstance) return false;
+          await highlighter.loadLanguage(mod.default);
+          if (gen !== instanceGeneration || highlighter !== highlighterInstance) return false;
+          // Shiki v4.6.0 JS regex engine can mis-color the very first non-empty tokenization of a newly loaded grammar; warm it once so concurrent calls are deterministic.
+          highlighter.codeToHast("const _ = 0;", {
+            lang: canonical,
+            themes: { light: "github-light", dark: "github-dark" },
+          });
+          if (gen !== instanceGeneration || highlighter !== highlighterInstance) return false;
+          loadedLanguages.add(canonical);
+          return true;
+        })
+        .finally(() => {
+          if (inFlightLanguageLoads.get(canonical) === loadPromise) {
+            inFlightLanguageLoads.delete(canonical);
+          }
         });
-        loadedLanguages.add(canonical);
-        return true;
-      })
-      .finally(() => {
-        inFlightLanguageLoads.delete(canonical);
-      });
-    inFlightLanguageLoads.set(canonical, pending);
+      inFlightLanguageLoads.set(canonical, loadPromise);
+      pending = loadPromise;
+    }
   }
-  return pending;
+  const ready = await pending;
+  if (gen !== instanceGeneration || highlighter !== highlighterInstance) return false;
+  return ready;
 }
 
 /**
@@ -211,19 +215,55 @@ export async function highlightGardenCodeToHast(
   codeText: string,
   rawLang: string | null | undefined,
 ): Promise<GardenHastRoot | null> {
-  const canonical = resolveGardenShikiLanguage(rawLang);
+  let canonical: string | null;
+  try {
+    canonical = await resolveGardenShikiLanguage(rawLang);
+  } catch (err) {
+    if (isRecoverableShikiError(err)) return null;
+    throw err;
+  }
   if (!canonical) return null;
 
+  activeRenders += 1;
+  clearIdleTimer();
   try {
     const highlighter = await getShikiHighlighter();
     const ready = await ensureShikiLanguageLoaded(highlighter, canonical);
-    if (!ready) return null;
+    if (!ready || highlighter !== highlighterInstance) return null;
     return highlighter.codeToHast(codeText, {
       lang: canonical,
       themes: { light: "github-light", dark: "github-dark" },
     });
   } catch (err) {
+    if (err instanceof StaleShikiGenerationError) return null;
     if (isRecoverableShikiError(err)) return null;
     throw err;
+  } finally {
+    activeRenders -= 1;
+    if (activeRenders === 0 && highlighterInstance) {
+      scheduleIdleDispose();
+    }
   }
+}
+
+export function setShikiIdleTtlMsForTests(ms: number): void {
+  idleTtlMs = ms;
+}
+
+export function disposeGardenShikiForTests(): void {
+  clearIdleTimer();
+  disposeHighlighterInstance();
+}
+
+export function getShikiLoaderStateForTests(): ShikiLoaderTestState {
+  return {
+    hasInstance: highlighterInstance !== null,
+    hasPromise: highlighterPromise !== null,
+    activeRenders,
+    instanceGeneration,
+    loadedLanguageCount: loadedLanguages.size,
+    inFlightLanguageLoadCount: inFlightLanguageLoads.size,
+    hasIdleTimer: idleTimer !== null,
+    idleTtlMs,
+  };
 }

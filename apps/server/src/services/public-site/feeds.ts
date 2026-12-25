@@ -64,6 +64,24 @@ function isPublicSiteDocumentPayload(value: unknown): value is PublicSiteDocumen
   );
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index] as T, index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return results;
+}
+
 function parseCachedPublicSitePayload(jsonBody: string): PublicSitePayload {
   const parsed: unknown = JSON.parse(jsonBody);
   if (!isPublicSitePayload(parsed)) {
@@ -328,8 +346,8 @@ export async function exportPublicSiteZipOp(
   }
 
   const ctx = await resolveGardenContextOp(kernel, site);
-  const docsWithDetails = await Promise.all(
-    ctx.visibleDocs.map((doc) => resolvePublicDocDetailOp(kernel, ctx, doc, { basePath })),
+  const docsWithDetails = await mapWithConcurrency(ctx.visibleDocs, 2, (doc) =>
+    resolvePublicDocDetailOp(kernel, ctx, doc, { basePath }),
   );
   const feedXml = site.enableRss
     ? await buildFeedXmlFromContextOp(

@@ -54,6 +54,24 @@ import {
 /** How many recent/pinned summaries back the cheap garden-selection invalidation key. */
 const GARDEN_SELECTION_SAMPLE_SIZE = 50;
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index] as T, index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  return results;
+}
+
 /**
  * Wikilink key sets are cached alongside the `selectionCache` entry object and invalidated whenever
  * a new selection is computed (its `docsWatermark` includes the full workspace-summary digest).
@@ -436,31 +454,30 @@ export async function resolveGardenContextOp(
     wikilinkKeySetBySelection.set(selection, wikilinkKeySet);
   }
 
-  const sanitizedSummaryDocs: DocumentSummary[] = [];
-  const visibleSummaries: PublicSiteDocSummary[] = await Promise.all(
-    matchingDocs.map(async (doc) => {
-      const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
-      const resolvedTitle = resolveDocumentDisplayTitle(doc);
-      let safeExcerpt = doc.excerpt;
-      if (excerptMayLeakPrivateKey(doc.excerpt, wikilinkKeySet)) {
-        const fullDoc = await kernel.proseTree.getDocumentById(site.workspaceId, doc.id);
-        if (fullDoc) {
-          const { bodyMarkdown } = parseMarkdownWithFrontmatter(fullDoc.contentMarkdown);
-          const degraded = await degradeArtifactBlocksInMarkdown(
-            kernel.blob,
-            site.workspaceId,
-            fullDoc.id,
-            bodyMarkdown,
-          );
-          const sanitizedMd = sanitizePublicWikilinksInText(degraded, wikilinkKeySet, {
-            preservePublicWikilink: false,
-          });
-          safeExcerpt = extractExcerpt(sanitizedMd);
-        } else {
-          safeExcerpt = "";
-        }
+  const mappedSummaries = await mapWithConcurrency(matchingDocs, 2, async (doc) => {
+    const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
+    const resolvedTitle = resolveDocumentDisplayTitle(doc);
+    let safeExcerpt = doc.excerpt;
+    if (excerptMayLeakPrivateKey(doc.excerpt, wikilinkKeySet)) {
+      const fullDoc = await kernel.proseTree.getDocumentById(site.workspaceId, doc.id);
+      if (fullDoc) {
+        const { bodyMarkdown } = parseMarkdownWithFrontmatter(fullDoc.contentMarkdown);
+        const degraded = await degradeArtifactBlocksInMarkdown(
+          kernel.blob,
+          site.workspaceId,
+          fullDoc.id,
+          bodyMarkdown,
+        );
+        const sanitizedMd = sanitizePublicWikilinksInText(degraded, wikilinkKeySet, {
+          preservePublicWikilink: false,
+        });
+        safeExcerpt = extractExcerpt(sanitizedMd);
+      } else {
+        safeExcerpt = "";
       }
-      sanitizedSummaryDocs.push({
+    }
+    return {
+      sanitized: {
         ...doc,
         triage: null,
         title: resolvedTitle,
@@ -468,8 +485,8 @@ export async function resolveGardenContextOp(
         properties: safeProps,
         pinned: false,
         unreadAgentUpdate: false,
-      });
-      return {
+      } satisfies DocumentSummary,
+      visible: {
         id: doc.id,
         spaceId: doc.spaceId,
         kind: doc.kind,
@@ -481,9 +498,11 @@ export async function resolveGardenContextOp(
         properties: safeProps,
         createdAt: doc.createdAt,
         updatedAt: doc.updatedAt,
-      };
-    }),
-  );
+      } satisfies PublicSiteDocSummary,
+    };
+  });
+  const sanitizedSummaryDocs: DocumentSummary[] = mappedSummaries.map((item) => item.sanitized);
+  const visibleSummaries: PublicSiteDocSummary[] = mappedSummaries.map((item) => item.visible);
 
   return {
     site,

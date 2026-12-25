@@ -99,10 +99,10 @@ describe("boot lazy heavy dependencies", () => {
     expect(fallbackHtml).toContain('<code class="language-mermaid">');
   });
 
-  test("renderGardenMarkdownToHtml skips loading shiki packages when only unsupported/text/mermaid fences are present", async () => {
+  test("renderGardenMarkdownToHtml skips loading shiki packages for text/plaintext/mermaid fences", async () => {
     const script = `
       const { renderGardenMarkdownToHtml } = await import("./apps/server/src/lib/garden-export/index.ts");
-      const html = await renderGardenMarkdownToHtml("\`\`\`unknownlang\\nhello\\n\`\`\`\\n\\n\`\`\`text\\nworld\\n\`\`\`\\n\\n\`\`\`mermaid\\ngraph TD\\n\`\`\`");
+      const html = await renderGardenMarkdownToHtml("\`\`\`text\\nworld\\n\`\`\`\\n\\n\`\`\`plaintext\\nplain\\n\`\`\`\\n\\n\`\`\`mermaid\\ngraph TD\\n\`\`\`");
       const keys = Object.keys(require.cache);
       console.log(JSON.stringify({
         hasShikiClass: html.includes('class="shiki'),
@@ -112,5 +112,20 @@ describe("boot lazy heavy dependencies", () => {
     const result = await runInCleanSubprocess<{ hasShikiClass: boolean; shikiHits: string[] }>(script);
     expect(result.hasShikiClass).toBe(false);
     expect(result.shikiHits).toEqual([]);
+  });
+
+  test("unknown language fence falls back without loading shiki/core or grammar packages", async () => {
+    const script = `
+      const { renderGardenMarkdownToHtml } = await import("./apps/server/src/lib/garden-export/index.ts");
+      const html = await renderGardenMarkdownToHtml("\`\`\`unknownlang\\nhello\\n\`\`\`");
+      const keys = Object.keys(require.cache);
+      console.log(JSON.stringify({
+        hasShikiClass: html.includes('class="shiki'),
+        heavyHits: keys.filter((k) => k.includes("node_modules") && (k.includes("@shikijs/langs") || k.includes("shiki/dist/core") || k.includes("shiki/dist/index"))),
+      }));
+    `;
+    const result = await runInCleanSubprocess<{ hasShikiClass: boolean; heavyHits: string[] }>(script);
+    expect(result.hasShikiClass).toBe(false);
+    expect(result.heavyHits).toEqual([]);
   });
 });
