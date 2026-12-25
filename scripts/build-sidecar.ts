@@ -682,6 +682,8 @@ async function assertCleanSidecarShutdown(
   }
 }
 
+const COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES = 320 * 1024 * 1024;
+
 /**
  * Compiles a real standalone binary outside the repo, executes it with cwd `/` from an empty data
  * dir, and proves the full desktop sidecar loop: `$bunfs` inline migrations match the packaged
@@ -692,12 +694,15 @@ async function assertCleanSidecarShutdown(
 async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: string): Promise<void> {
   const reqPath = join(tempRoot, "compute-noop-request.json");
   const envelopePath = join(tempRoot, "compute-noop-envelope.json");
+  const computeDataDir = join(tempRoot, "compute-data");
   writeFileSync(reqPath, JSON.stringify({ v: 1, kind: "export", op: "noop", jobId: "smoke-noop" }));
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== "INKADE_COMPUTE_ENVELOPE_FD") env[key] = value;
   }
   env.INKADE_COMPUTE_ENVELOPE_PATH = envelopePath;
+  env.INKADE_DATA_DIR = computeDataDir;
+  env.INKADE_DB_PATH = join(computeDataDir, "inkade.db");
   const proc = Bun.spawn([binaryPath, "--compute-job", "export", reqPath], {
     cwd: process.platform === "win32" ? tempRoot : "/",
     env,
@@ -709,11 +714,40 @@ async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: stri
   if (exitCode !== 0) {
     throw new Error(`Compiled sidecar --compute-job self invocation failed (${exitCode}):\n${stderrText}`);
   }
+  const lockPath = join(computeDataDir, "sidecar.lock");
+  if (existsSync(lockPath)) {
+    throw new Error(`Compiled sidecar --compute-job unexpectedly created sidecar.lock at ${lockPath}`);
+  }
   const envelopeText = existsSync(envelopePath) ? readFileSync(envelopePath, "utf8") : "";
-  if (!envelopeText.includes('"ok":true') || !envelopeText.includes('"jobId":"smoke-noop"')) {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(envelopeText);
+  } catch {
+    throw new Error(`Compiled sidecar --compute-job emitted invalid envelope JSON: ${envelopeText}`);
+  }
+  if (
+    typeof envelope !== "object" ||
+    envelope === null ||
+    !("ok" in envelope) ||
+    envelope.ok !== true ||
+    !("jobId" in envelope) ||
+    envelope.jobId !== "smoke-noop"
+  ) {
     throw new Error(`Compiled sidecar --compute-job emitted invalid envelope: ${envelopeText}`);
   }
-  console.log("[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true)");
+  const peakRssBytes = "peakRssBytes" in envelope ? envelope.peakRssBytes : undefined;
+  if (typeof peakRssBytes !== "number" || !Number.isFinite(peakRssBytes) || peakRssBytes <= 0) {
+    throw new Error(`Compiled sidecar --compute-job reported invalid peakRssBytes: ${String(peakRssBytes)}`);
+  }
+  if (peakRssBytes > COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES) {
+    throw new Error(
+      `Compiled sidecar --compute-job peakRssBytes=${peakRssBytes} (${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB) exceeds ${COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES / (1024 * 1024)} MiB; server modules may have been loaded`,
+    );
+  }
+  const peakRssMiB = (peakRssBytes / (1024 * 1024)).toFixed(2);
+  console.log(
+    `[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, peakRss=${peakRssMiB} MiB, sidecar.lock=absent)`,
+  );
 }
 
 export async function runSidecarCompileSmoke(

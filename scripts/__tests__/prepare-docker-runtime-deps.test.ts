@@ -13,6 +13,11 @@ function createFixture(): string {
   const root = mkdtempSync(join(tmpdir(), "inkade-runtime-deps-"));
   mkdirSync(join(root, "apps/server/dist"), { recursive: true });
   mkdirSync(join(root, "node_modules/shiki"), { recursive: true });
+  mkdirSync(join(root, "node_modules/@shikijs/core"), { recursive: true });
+  mkdirSync(join(root, "node_modules/@shikijs/types"), { recursive: true });
+  mkdirSync(join(root, "node_modules/@types/hast"), { recursive: true });
+  mkdirSync(join(root, "node_modules/lightningcss"), { recursive: true });
+  mkdirSync(join(root, "node_modules/react-native"), { recursive: true });
   mkdirSync(join(root, "packages/core/node_modules/gpt-tokenizer"), { recursive: true });
   writeFileSync(
     join(root, EXTERNAL_MANIFEST_REL),
@@ -20,7 +25,35 @@ function createFixture(): string {
   );
   writeFileSync(
     join(root, "node_modules/shiki/package.json"),
-    JSON.stringify({ name: "shiki", version: "4.6.0" }),
+    JSON.stringify({
+      name: "shiki",
+      version: "4.6.0",
+      dependencies: { "@shikijs/core": "4.6.0", "@types/hast": "^3.0.5" },
+    }),
+  );
+  writeFileSync(
+    join(root, "node_modules/@shikijs/core/package.json"),
+    JSON.stringify({
+      name: "@shikijs/core",
+      version: "4.6.0",
+      dependencies: { "@shikijs/types": "4.6.0" },
+    }),
+  );
+  writeFileSync(
+    join(root, "node_modules/@shikijs/types/package.json"),
+    JSON.stringify({ name: "@shikijs/types", version: "4.6.0" }),
+  );
+  writeFileSync(
+    join(root, "node_modules/@types/hast/package.json"),
+    JSON.stringify({ name: "@types/hast", version: "3.0.5" }),
+  );
+  writeFileSync(
+    join(root, "node_modules/lightningcss/package.json"),
+    JSON.stringify({ name: "lightningcss", version: "1.30.2" }),
+  );
+  writeFileSync(
+    join(root, "node_modules/react-native/package.json"),
+    JSON.stringify({ name: "react-native", version: "0.81.0" }),
   );
   writeFileSync(
     join(root, "packages/core/node_modules/gpt-tokenizer/package.json"),
@@ -30,15 +63,63 @@ function createFixture(): string {
 }
 
 describe("prepare-docker-runtime-deps", () => {
-  test("writes a minimal package.json with exact locked versions only", () => {
+  test("writes exact top-level versions plus transitive overrides without unrelated packages", () => {
     const root = createFixture();
     try {
       const result = prepareDockerRuntimeDeps({ rootDir: root, outputDir: "runtime-deps" });
       expect(result.dependencies).toEqual({ "gpt-tokenizer": "4.1.2", shiki: "4.6.0" });
+      expect(result.overrides).toEqual({
+        "@shikijs/core": "4.6.0",
+        "@shikijs/types": "4.6.0",
+        "@types/hast": "3.0.5",
+      });
       const written = JSON.parse(readFileSync(result.packageJsonPath, "utf8")) as unknown;
       expect(written).toEqual({
         dependencies: { "gpt-tokenizer": "4.1.2", shiki: "4.6.0" },
+        overrides: {
+          "@shikijs/core": "4.6.0",
+          "@shikijs/types": "4.6.0",
+          "@types/hast": "3.0.5",
+        },
       });
+      const serialized = JSON.stringify(written);
+      expect(serialized).not.toContain("lightningcss");
+      expect(serialized).not.toContain("react-native");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("collects transitive overrides from bun.lock and ignores unrelated lock entries", () => {
+    const root = createFixture();
+    try {
+      rmSync(join(root, "node_modules/@shikijs"), { recursive: true, force: true });
+      rmSync(join(root, "node_modules/@types"), { recursive: true, force: true });
+      writeFileSync(
+        join(root, "bun.lock"),
+        JSON.stringify({
+          lockfileVersion: 1,
+          packages: {
+            shiki: ["shiki@4.6.0", "", { dependencies: { "@shikijs/core": "4.6.0", "@types/hast": "^3.0.5" } }],
+            "gpt-tokenizer": ["gpt-tokenizer@4.1.2", "", {}],
+            "@shikijs/core": ["@shikijs/core@4.6.0", "", { dependencies: { "@shikijs/types": "4.6.0" } }],
+            "@shikijs/types": ["@shikijs/types@4.6.0", "", {}],
+            "@types/hast": ["@types/hast@3.0.5", "", {}],
+            lightningcss: ["lightningcss@1.30.2", "", {}],
+            "react-native": ["react-native@0.81.0", "", {}],
+          },
+        }),
+      );
+      const result = prepareDockerRuntimeDeps({ rootDir: root, outputDir: "runtime-deps" });
+      expect(result.dependencies).toEqual({ "gpt-tokenizer": "4.1.2", shiki: "4.6.0" });
+      expect(result.overrides).toEqual({
+        "@shikijs/core": "4.6.0",
+        "@shikijs/types": "4.6.0",
+        "@types/hast": "3.0.5",
+      });
+      const serialized = readFileSync(result.packageJsonPath, "utf8");
+      expect(serialized).not.toContain("lightningcss");
+      expect(serialized).not.toContain("react-native");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

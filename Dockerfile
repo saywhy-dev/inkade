@@ -19,8 +19,10 @@ RUN bun run build:server
 RUN bun run scripts/prepare-docker-runtime-deps.ts /runtime-deps
 
 # Install only the locked exact versions of runtime-externalized packages (shiki, gpt-tokenizer)
-# declared by apps/server/dist/external-manifest.json. No workspace/devDeps/optionalPeers, no
-# node_modules/.bun crawling, and no MPL-2.0 lightningcss in the shipped image.
+# plus their exact transitive overrides from apps/server/dist/external-manifest.json. No
+# workspace/devDeps/optionalPeers, no node_modules/.bun crawling, and no MPL-2.0 lightningcss in
+# the shipped image. Acceptance: node_modules apparent content bytes <= 45 MiB (measured 40.70 MiB,
+# OCI tar 44.00 MiB); `du` 4K block accounting is not the acceptance metric.
 FROM oven/bun:1.3.14 AS runtime-deps
 WORKDIR /runtime-deps
 COPY --from=builder /runtime-deps/package.json ./package.json

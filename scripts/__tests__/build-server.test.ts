@@ -44,23 +44,32 @@ describe("build-server 5-entry isolated bundle contracts", () => {
     expect(byName.get("job-pdf")?.external).toEqual([]);
     expect(byName.get("job-pdf")?.forbiddenModules).toContain("packages/core/src/index.ts");
     expect(byName.get("job-pdf")?.forbiddenModules).not.toContain("zod");
+    expect(byName.get("job-pdf")?.forbiddenModules).toContain("@shikijs/langs");
+    expect(byName.get("job-pdf")?.forbiddenModules).toContain("@shikijs/themes");
+    expect(byName.get("job-pdf")?.forbiddenModules).toContain("@shikijs/core");
     expect(byName.get("job-parse")?.entrypoint).toBe("apps/server/src/services/compute/job-parse.ts");
     expect(byName.get("job-parse")?.external).toEqual([]);
     expect(byName.get("job-parse")?.forbiddenModules).toContain("packages/core/src/index.ts");
     expect(byName.get("job-parse")?.forbiddenModules).toContain("unpdf");
     expect(byName.get("job-parse")?.forbiddenModules).not.toContain("zod");
+    expect(byName.get("job-parse")?.forbiddenModules).toContain("@shikijs/langs");
+    expect(byName.get("job-parse")?.forbiddenModules).toContain("@shikijs/themes");
+    expect(byName.get("job-parse")?.forbiddenModules).toContain("@shikijs/core");
     expect(byName.get("job-export")?.entrypoint).toBe("apps/server/src/services/compute/job-export.ts");
-    expect(byName.get("job-export")?.external).toEqual([
-      "shiki/langs",
-      "shiki/langs/*",
-      "shiki/themes/*",
-    ]);
+    expect(byName.get("job-export")?.external).toEqual([]);
+    expect(byName.get("job-export")?.forbiddenModules).toContain("@shikijs/langs");
+    expect(byName.get("job-export")?.forbiddenModules).toContain("@shikijs/themes");
+    expect(byName.get("job-export")?.forbiddenModules).toContain("@shikijs/core");
+    for (const name of ["job-pdf", "job-parse", "job-export"] as const) {
+      expect(byName.get(name)?.forbiddenModules).toContain("@shikijs/");
+    }
 
     for (const entry of SERVER_BUNDLE_ENTRIES) {
       expect(() => assertAllowedExternalPatterns(entry.name, entry.external)).not.toThrow();
     }
     expect(() => assertAllowedExternalPatterns("job-export", ["@shikijs/core"])).toThrow(/never externalize/);
     expect(() => assertAllowedExternalPatterns("index", ["@shikijs/langs"])).toThrow(/never externalize/);
+    expect(() => assertAllowedExternalPatterns("index", ["@shikijs/langs"])).toThrow(/"shiki\/langs", "shiki\/langs\/\*", and "shiki\/themes\/\*"/);
     expect(deriveExternalPackages(["shiki/langs", "shiki/langs/*", "shiki/themes/*", "gpt-tokenizer", "gpt-tokenizer/*"])).toEqual([
       "gpt-tokenizer",
       "shiki",
@@ -113,14 +122,10 @@ describe("build-server 5-entry isolated bundle contracts", () => {
       },
       {
         name: "job-export",
-        metafile: emptyMetafile(
-          {
-            "apps/server/src/services/compute/job-export.ts": {},
-            "node_modules/.bun/docx@9.16.2/node_modules/docx/build/index.mjs": {},
-            "node_modules/.bun/@shikijs+core@4.6.0/node_modules/@shikijs/core/dist/index.mjs": {},
-          },
-          { "./job-export.js": { bytes: 2048, imports: [{ path: "shiki/langs/json.mjs", external: true }] } },
-        ),
+        metafile: emptyMetafile({
+          "apps/server/src/services/compute/job-export.ts": {},
+          "node_modules/.bun/docx@9.16.2/node_modules/docx/build/index.mjs": {},
+        }),
       },
     ];
     for (const tc of cleanCases) {
@@ -156,6 +161,14 @@ describe("build-server 5-entry isolated bundle contracts", () => {
       { name: "job-export", metafile: emptyMetafile({ "node_modules/unpdf/dist/index.mjs": {} }), expectedFragment: "unpdf" },
       { name: "job-export", metafile: emptyMetafile({ "packages/db/src/index.ts": {} }), expectedFragment: "@inkade/db" },
       { name: "job-export", metafile: emptyMetafile({ "apps/server/src/services/compute/job-export.ts": {} }, { "./job-export.js": { imports: [{ path: "@shikijs/core", external: true }] } }), expectedFragment: "external-shikijs:@shikijs/core" },
+      { name: "job-pdf", metafile: emptyMetafile({ "node_modules/.bun/@shikijs+langs@4.6.0/node_modules/@shikijs/langs/dist/index.mjs": {} }), expectedFragment: "@shikijs/langs" },
+      { name: "job-parse", metafile: emptyMetafile({ "node_modules/.bun/@shikijs+langs@4.6.0/node_modules/@shikijs/langs/dist/index.mjs": {} }), expectedFragment: "@shikijs/langs" },
+      { name: "job-export", metafile: emptyMetafile({ "node_modules/.bun/@shikijs+langs@4.6.0/node_modules/@shikijs/langs/dist/index.mjs": {} }), expectedFragment: "@shikijs/langs" },
+      { name: "job-pdf", metafile: emptyMetafile({ "C:\\repo\\node_modules\\.bun\\@shikijs+langs@4.6.0\\node_modules\\@shikijs\\langs\\dist\\index.mjs": {} }), expectedFragment: "@shikijs/langs" },
+      { name: "job-parse", metafile: emptyMetafile({ "apps/server/src/services/compute/job-parse.ts": { imports: [{ path: "@shikijs/langs", external: undefined }] } }), expectedFragment: "@shikijs/langs" },
+      { name: "job-pdf", metafile: emptyMetafile({ "apps/server/src/services/compute/job-pdf.ts": { imports: [{ path: "@shikijs/themes", external: false }] } }), expectedFragment: "@shikijs/themes" },
+      { name: "job-parse", metafile: emptyMetafile({ "node_modules/.bun/@shikijs+core@4.6.0/node_modules/@shikijs/core/dist/index.mjs": {} }), expectedFragment: "@shikijs/core" },
+      { name: "job-export", metafile: emptyMetafile({ "node_modules/@shikijs/engine-oniguruma/dist/index.mjs": {} }), expectedFragment: "@shikijs/" },
     ];
     for (const tc of violationsCases) {
       const check = validateServerBundleMetafile(tc.name, tc.metafile);
@@ -198,8 +211,10 @@ describe("build-server 5-entry isolated bundle contracts", () => {
 
       const runtimeDeps = prepareDockerRuntimeDeps({ rootDir: root, outputDir: "runtime-deps" });
       expect(runtimeDeps.dependencies).toEqual({ "gpt-tokenizer": "4.1.2", shiki: "4.6.0" });
+      expect(runtimeDeps.overrides).toEqual({});
       expect(JSON.parse(readFileSync(runtimeDeps.packageJsonPath, "utf8"))).toEqual({
         dependencies: { "gpt-tokenizer": "4.1.2", shiki: "4.6.0" },
+        overrides: {},
       });
     } finally {
       rmSync(root, { recursive: true, force: true });

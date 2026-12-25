@@ -14,6 +14,8 @@ export interface ServerBundleEntrySpec {
   readonly name: ServerBundleEntryName; readonly entrypoint: string; readonly outfile: string;
   readonly external: readonly string[]; readonly forbiddenModules: readonly string[];
 }
+const COMPUTE_SHIKI_FORBIDDEN = ["@shikijs/", "@shikijs/core", "@shikijs/engine-javascript", "@shikijs/engine-oniguruma", "@shikijs/langs",
+  "@shikijs/primitive", "@shikijs/themes", "@shikijs/types", "@shikijs/vscode-textmate"] as const;
 export const SERVER_BUNDLE_ENTRIES: readonly ServerBundleEntrySpec[] = [
   { name: "index", entrypoint: "apps/server/src/index.ts", outfile: "apps/server/dist/index.js",
     external: ["shiki/langs", "shiki/langs/*", "shiki/themes/*", "gpt-tokenizer", "gpt-tokenizer/*"],
@@ -21,11 +23,11 @@ export const SERVER_BUNDLE_ENTRIES: readonly ServerBundleEntrySpec[] = [
   { name: "worker", entrypoint: "apps/server/src/worker.ts", outfile: "apps/server/dist/worker.js",
     external: [], forbiddenModules: ["@inkade/db", "hono", "drizzle-orm", "docx", "shiki"] },
   { name: "job-pdf", entrypoint: "apps/server/src/services/compute/job-pdf.ts", outfile: "apps/server/dist/job-pdf.js",
-    external: [], forbiddenModules: ["packages/core/src/index.ts", "@inkade/db", "hono", "docx", "shiki"] },
+    external: [], forbiddenModules: [...COMPUTE_SHIKI_FORBIDDEN, "packages/core/src/index.ts", "@inkade/db", "hono", "docx", "shiki"] },
   { name: "job-parse", entrypoint: "apps/server/src/services/compute/job-parse.ts", outfile: "apps/server/dist/job-parse.js",
-    external: [], forbiddenModules: ["packages/core/src/index.ts", "@inkade/db", "hono", "docx", "shiki", "unpdf"] },
+    external: [], forbiddenModules: [...COMPUTE_SHIKI_FORBIDDEN, "packages/core/src/index.ts", "@inkade/db", "hono", "docx", "shiki", "unpdf"] },
   { name: "job-export", entrypoint: "apps/server/src/services/compute/job-export.ts", outfile: "apps/server/dist/job-export.js",
-    external: ["shiki/langs", "shiki/langs/*", "shiki/themes/*"], forbiddenModules: ["unpdf", "@inkade/db"] },
+    external: [], forbiddenModules: [...COMPUTE_SHIKI_FORBIDDEN, "unpdf", "@inkade/db"] },
 ] as const;
 
 export interface BundleMetafileImport { readonly path: string; readonly kind?: string | undefined; readonly original?: string | undefined; readonly external?: boolean | undefined; }
@@ -69,12 +71,17 @@ export function assertAllowedExternalPatterns(entryName: ServerBundleEntryName, 
   for (const pattern of externalPatterns) {
     const normalized = pattern.trim();
     if (normalized === "@shikijs" || normalized.startsWith("@shikijs/")) {
-      throw new Error(`Entry "${entryName}" must never externalize "${normalized}": only "shiki/langs/*" and "shiki/themes/*" are permitted.`);
+      throw new Error(`Entry "${entryName}" must never externalize "${normalized}": only "shiki/langs", "shiki/langs/*", and "shiki/themes/*" are permitted.`);
     }
   }
 }
 function matchesForbiddenModule(candidatePath: string, forbidden: string): boolean {
   const normalized = normalizePosix(candidatePath);
+  if (forbidden.endsWith("/")) {
+    const bare = forbidden.slice(0, -1);
+    return normalized === bare || normalized.startsWith(forbidden) || new RegExp(`(?:^|/)node_modules/${escapeRegExp(forbidden)}`).test(normalized) ||
+      new RegExp(`(?:^|/)node_modules/\\.bun/${escapeRegExp(forbidden.replace("/", "+"))}[^/]+@`).test(normalized);
+  }
   const workspaceDir = WORKSPACE_PACKAGE_PATH_ALIASES[forbidden];
   if (workspaceDir && new RegExp(`(?:^|/)${escapeRegExp(workspaceDir)}(?:/|$)`).test(normalized)) return true;
   if (forbidden.startsWith("job-")) return new RegExp(`(?:^|/)${escapeRegExp(forbidden)}(?:\\.[cm]?[jt]s|/|$)`).test(normalized);
@@ -85,10 +92,7 @@ function matchesForbiddenModule(candidatePath: string, forbidden: string): boole
     new RegExp(`(?:^|/)node_modules/\\.bun/${escapeRegExp(bunStoreKey)}@[^/]+(?:/|$)`),
   ].some((re) => re.test(normalized));
 }
-const isForbiddenShikiJsExternal = (specifier: string): boolean => {
-  const normalized = specifier.trim();
-  return normalized === "@shikijs" || normalized.startsWith("@shikijs/");
-};
+const isForbiddenShikiJsExternal = (specifier: string): boolean => { const n = specifier.trim(); return n === "@shikijs" || n.startsWith("@shikijs/"); };
 function recordForbiddenMatch(candidate: string, sourceLabel: string, forbiddenModules: readonly string[], violations: Set<string>): void {
   for (const forbidden of forbiddenModules) {
     if (matchesForbiddenModule(candidate, forbidden)) violations.add(`${sourceLabel}:${forbidden}:${normalizePosix(candidate)}`);

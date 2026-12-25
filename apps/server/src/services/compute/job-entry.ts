@@ -14,7 +14,7 @@ export async function runComputeJobCli(args: readonly string[]): Promise<number>
     const { runExportJob } = await import("./job-export.ts");
     return await runExportJob(rest);
   }
-  process.stderr.write(`Unknown inkade-compute subcommand "${command ?? ""}"; expected "pdf", "parse", or "export"\n`);
+  process.stderr.write(`Unknown compute job subcommand "${command ?? ""}"; expected "pdf", "parse", or "export"\n`);
   return 2;
 }
 if (import.meta.main) process.exit(await runComputeJobCli(process.argv.slice(2)));
