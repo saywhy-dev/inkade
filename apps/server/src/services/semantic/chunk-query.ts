@@ -7,15 +7,14 @@ import {
 } from "@inkade/core";
 import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
-import type { OramaIndexService } from "../orama-index-service.ts";
+import type { CompactVectorIndex } from "./compact-vector-index.ts";
 import { embedTextsWithFallback, type LocalEmbeddingProvider } from "./embedding-providers.ts";
-import { hydrateOramaFromEntityChunks } from "./index-helpers.ts";
+import { hydrateVectorIndexFromEntityChunks } from "./index-helpers.ts";
 import {
   deduplicateChunksToEntityHits,
   runSemanticOrHybridChunkSearch,
   searchKeywordWithFallback,
 } from "./search-exec.ts";
-import { formatOramaEntityKey } from "./orama-schema.ts";
 import {
   collectFtsChunkHits,
   resolveSearchScopePushdown,
@@ -25,40 +24,15 @@ import type { ChunkSearchHit, EmbeddingProvider, SearchChunksInput, SemanticSear
 export { deduplicateChunksToEntityHits };
 
 const MAX_INLINE_REQUESTED_ENTITY_INDEX = 10;
-const VECTOR_SCAN_PAGE_SIZE = 512;
-
-async function collectAuthorizedVectorKeys(
-  kernel: SemanticSearchKernel,
-  workspaceId: WorkspaceId,
-  filter: Parameters<SemanticSearchKernel["searchRag"]["listEntityChunkVectors"]>[1],
-): Promise<{ readonly keys: string[]; readonly dimensions: number | null }> {
-  const keySet = new Set<string>();
-  let dimensions: number | null = null;
-  let afterChunkId: string | undefined;
-  for (;;) {
-    const page = await kernel.searchRag.listEntityChunkVectors(workspaceId, {
-      ...filter,
-      limit: VECTOR_SCAN_PAGE_SIZE,
-      ...(afterChunkId !== undefined ? { afterChunkId } : {}),
-    });
-    if (page.length === 0) break;
-    for (const row of page) {
-      if (dimensions === null) dimensions = row.dimensions;
-      keySet.add(formatOramaEntityKey(row.entityType, row.entityId));
-    }
-    if (page.length < VECTOR_SCAN_PAGE_SIZE) break;
-    afterChunkId = page[page.length - 1]?.chunkId;
-  }
-  return { keys: [...keySet], dimensions };
-}
 
 /**
- * Executes fail-closed chunk search via SQL-pushed `searchRag.listEntityChunkVectors` (keyset-paged)
- * and `searchRag.searchFts`, hydrating Orama lazily only for vector/hybrid legs.
+ * Executes fail-closed chunk search via SQL-pushed `searchRag.listAuthorizedVectorEntityKeys`
+ * (zero `vector_blob` decoding) and `searchRag.searchFts`, hydrating `CompactVectorIndex` lazily
+ * or falling back to keyset-paged SQLite `Float32Array` scan when degraded over budget.
  */
 export async function executeSqlPushdownChunkSearch(params: {
   readonly kernel: SemanticSearchKernel;
-  readonly oramaIndex: OramaIndexService;
+  readonly vectorIndex: CompactVectorIndex;
   readonly embedder: EmbeddingProvider;
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly principal: Principal;
@@ -66,7 +40,7 @@ export async function executeSqlPushdownChunkSearch(params: {
   readonly indexEntity: (wsId: WorkspaceId, target: EntityRef) => Promise<unknown>;
   readonly logger?: ServerLogger | undefined;
 }): Promise<readonly ChunkSearchHit[]> {
-  const { kernel, oramaIndex, embedder, fallbackProvider, principal, input, indexEntity, logger } = params;
+  const { kernel, vectorIndex, embedder, fallbackProvider, principal, input, indexEntity, logger } = params;
   const scope = await resolveSearchScopePushdown(kernel, principal, input);
   if (scope.isEmpty) {
     return [];
@@ -88,25 +62,27 @@ export async function executeSqlPushdownChunkSearch(params: {
     }
   }
 
-  let authScan = await collectAuthorizedVectorKeys(kernel, principal.workspaceId, {
+  let authScan = await kernel.searchRag.listAuthorizedVectorEntityKeys(principal.workspaceId, {
     ...scope.vectorFilter,
+    ...(scope.kind !== undefined ? { kind: scope.kind } : {}),
     modelKey,
   });
-  if (authScan.keys.length === 0) {
+  if (authScan.entityKeys.length === 0) {
     const localKey = buildEmbeddingModelKey(fallbackProvider.providerName, fallbackProvider.model);
     if (localKey !== modelKey) {
-      const localScan = await collectAuthorizedVectorKeys(kernel, principal.workspaceId, {
+      const localScan = await kernel.searchRag.listAuthorizedVectorEntityKeys(principal.workspaceId, {
         ...scope.vectorFilter,
+        ...(scope.kind !== undefined ? { kind: scope.kind } : {}),
         modelKey: localKey,
       });
-      if (localScan.keys.length > 0) {
+      if (localScan.entityKeys.length > 0) {
         authScan = localScan;
         modelKey = localKey;
       }
     }
   }
 
-  const authorizedEntityKeys = authScan.keys;
+  const authorizedEntityKeys = authScan.entityKeys;
   const authorizedEntityKeySet = new Set(authorizedEntityKeys);
   const ftsEntries =
     input.mode === SEMANTIC_SEARCH_MODES.byKey.Keyword || input.mode === SEMANTIC_SEARCH_MODES.byKey.Hybrid
@@ -132,17 +108,25 @@ export async function executeSqlPushdownChunkSearch(params: {
 
   const activeDimensions =
     authScan.dimensions ??
-    oramaIndex.getActiveDimensionsForModel(principal.workspaceId, modelKey) ??
+    vectorIndex.getActiveDimensionsForModel(principal.workspaceId, modelKey) ??
     DEFAULT_LOCAL_EMBEDDING_DIMENSIONS;
 
-  if (!oramaIndex.isBucketHydrated(principal.workspaceId, modelKey, activeDimensions)) {
-    await hydrateOramaFromEntityChunks({
+  let useSqliteFallback = vectorIndex.isOverBudgetDegraded(
+    principal.workspaceId,
+    modelKey,
+    activeDimensions,
+  );
+  if (!useSqliteFallback && !vectorIndex.isBucketHydrated(principal.workspaceId, modelKey, activeDimensions)) {
+    const hydrated = await hydrateVectorIndexFromEntityChunks({
       kernel,
-      oramaIndex,
+      vectorIndex,
       workspaceId: principal.workspaceId,
       effectiveModelKey: modelKey,
       activeDimensions,
     });
+    if (!hydrated) {
+      useSqliteFallback = true;
+    }
   }
 
   const queryEmbResult = await embedTextsWithFallback({
@@ -153,15 +137,17 @@ export async function executeSqlPushdownChunkSearch(params: {
   });
   return runSemanticOrHybridChunkSearch({
     kernel,
-    oramaIndex,
+    vectorIndex,
     principal,
     input,
     modelKey,
     dimensions: activeDimensions,
     authorizedEntityKeys,
     searchSpaceIds: scope.searchSpaceIds,
+    vectorFilter: scope.vectorFilter,
     ftsEntries,
     queryVector: queryEmbResult.vectors[0] ?? [],
     queryModelKey: queryEmbResult.modelKey,
+    useSqliteFallback,
   });
 }

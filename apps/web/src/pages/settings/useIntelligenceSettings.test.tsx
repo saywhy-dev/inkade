@@ -362,7 +362,7 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     });
     await flushUi(4);
     expect(techDisclosure!.getAttribute("data-open")).toBe("true");
-    expect(techDisclosure!.textContent).toContain("Orama Hybrid Search Engine");
+    expect(techDisclosure!.textContent).toContain("Compact Vector Hybrid Search Engine");
     expect(techDisclosure!.textContent).toContain("Copy Diagnostics");
 
     // Switching embedding provider to non-local opens the external endpoint GridDisclosure & exposes Save

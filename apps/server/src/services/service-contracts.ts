@@ -3,6 +3,7 @@ import type { InkadeDbKernel, SeedMode } from "@inkade/db";
 import type { CommandPipeline } from "../application/command-pipeline.ts";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 import type { PrincipalResolver } from "../auth/principal-resolver.ts";
+import type { ResolvedMemoryProfile } from "../lib/memory-profile.ts";
 import type { DnsResolver, FetchFn, SafeFetchTestTransport } from "../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -43,7 +44,7 @@ import type { MigrationTargetService } from "./migration-target-service.ts";
 import type { ObjectService } from "./object/object-service.ts";
 import type { ObjectCommands } from "./object/commands.ts";
 import type { ObjectTypeService } from "./object/object-type-service.ts";
-import type { OramaIndexService } from "./orama-index-service.ts";
+import type { CompactVectorIndex } from "./semantic/compact-vector-index.ts";
 import type { OutlineService } from "./outline-service.ts";
 import type { PdfService, PdfServiceTransport } from "./pdf-service.ts";
 import type { PreferencesService } from "./preferences-service.ts";
@@ -129,7 +130,7 @@ export interface InkadeServices {
   readonly jobNotifier: JobActivityNotifier;
   /** `embedded` (`INKADE_WORKER_MODE`) consumer of `worker_jobs`. */
   readonly localJobLoop: LocalJobLoop;
-  readonly oramaIndex: OramaIndexService;
+  readonly vectorIndex: CompactVectorIndex;
   readonly largeDocWorker: LargeDocWorkerService;
   readonly aiRewrite: AiRewriteService;
   readonly ask: AskService;
@@ -206,5 +207,10 @@ export interface CreateInkadeServicesDeps {
   readonly now?: (() => number) | undefined;
   /** App shutdown signal: parked job waiters and `/internal/worker/claim` long polls release. */
   readonly shutdownSignal?: AbortSignal | undefined;
+  readonly memoryProfile?: ResolvedMemoryProfile | undefined;
+  /** Explicit override taking precedence over `memoryProfile.vectorIndexBudgetBytes`. */
+  readonly vectorIndexBudgetBytes?: number | undefined;
+  /** Explicit override taking precedence over `memoryProfile.centroidCacheMaxEntries`. */
+  readonly centroidCacheMaxEntries?: number | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
 }

@@ -190,7 +190,7 @@ export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [
   { id: "ai-api-key", sectionId: "ai", labelKey: "settings.aiApiKeyTitle", descriptionKey: "settings.aiApiKeyDesc", keywords: ["api key", "openai", "llm", "gateway", "模型"] },
   { id: "embedding-provider", sectionId: "ai", labelKey: "settings.embProviderLabel", descriptionKey: "settings.embProviderDesc", keywords: ["embedding", "vector", "向量"] },
   { id: "embedding-endpoint", sectionId: "ai", labelKey: "settings.embBaseUrlLabel", descriptionKey: "settings.embConfigDesc", keywords: ["embedding", "endpoint", "base url", "ollama", "openai", "向量地址"] },
-  { id: "rag-engine", sectionId: "ai", labelKey: "settings.ragModeEngineLabel", descriptionKey: "settings.ragEngineDesc", keywords: ["orama", "hybrid", "bm25", "fts5", "rrf", "engine", "检索引擎", "混合检索"] },
+  { id: "rag-engine", sectionId: "ai", labelKey: "settings.ragModeEngineLabel", descriptionKey: "settings.ragEngineDesc", keywords: ["vector", "compact", "hybrid", "bm25", "fts5", "rrf", "engine", "检索引擎", "混合检索", "向量"] },
   { id: "rag-doc-count", sectionId: "ai", labelKey: "settings.ragDocCountTitle", descriptionKey: "settings.ragDocCountDesc", keywords: ["doc count", "corpus", "documents", "stats", "文档规模", "文档数", "统计"] },
   { id: "rag-reindex", sectionId: "ai", labelKey: "settings.ragReindexTitle", descriptionKey: "settings.ragReindexDesc", keywords: ["rag", "reindex", "search", "索引"] },
   { id: "integrations-mcp", sectionId: "integrations", labelKey: "settings.itemsMcpTitle", descriptionKey: "settings.itemsMcpDesc", keywords: ["mcp", "claude", "codex", "cursor", "connect", "bridge", "context pack", "连接 ai", "宿主"] },

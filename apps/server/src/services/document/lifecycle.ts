@@ -191,7 +191,7 @@ export async function cleanupPurgedResourcesAfterCommitOp(
     if (deps.cleanupDeps?.removeIndexedDocument) {
       await deps.cleanupDeps.removeIndexedDocument(item.workspaceId, item.documentId);
     } else {
-      await deps.cleanupDeps?.oramaIndex?.removeDocument(item.workspaceId, item.documentId);
+      await deps.cleanupDeps?.vectorIndex?.removeDocument(item.workspaceId, item.documentId);
     }
     allStorageKeys.push(...item.storageKeys);
   }
@@ -251,7 +251,7 @@ export async function hardDeleteDocumentOp(
     return { doc, purged: resources };
   });
 
-  // Disk unlinks and Orama eviction are unrecoverable: a rollback of this command must leave zero
+  // Disk unlinks and vector index eviction are unrecoverable: a rollback of this command must leave zero
   // purged blobs and zero evicted index entries behind, so they only run once the write is durable.
   const postCommit = ctx?.postCommit;
   if (postCommit !== undefined) {

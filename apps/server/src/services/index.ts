@@ -26,7 +26,7 @@ export { GraphService } from "./graph-service.ts";
 export { GuidanceService } from "./guidance-service.ts";
 export { ImportService } from "./import-service.ts";
 export { IngestService } from "./ingest-service.ts";
-export { OramaIndexService } from "./orama-index-service.ts";
+export { CompactVectorIndex } from "./semantic/compact-vector-index.ts";
 export { OutlineService } from "./outline-service.ts";
 export { PdfService } from "./pdf-service.ts";
 export { PreferencesService } from "./preferences-service.ts";

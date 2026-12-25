@@ -75,14 +75,20 @@ export function encodeFloat32Vector(vector: readonly number[]): Buffer {
   return Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength);
 }
 
-export function decodeFloat32Vector(raw: Uint8Array | Buffer): number[] {
+export function decodeFloat32TypedVector(raw: Uint8Array | Buffer): Float32Array {
   if (!raw || raw.byteLength === 0 || raw.byteLength % 4 !== 0) {
-    return [];
+    return new Float32Array(0);
   }
-  const aligned = new Uint8Array(raw.byteLength);
-  aligned.set(raw);
-  const f32 = new Float32Array(aligned.buffer);
-  return Array.from(f32);
+  if (raw.byteOffset % 4 === 0 && raw.byteLength === raw.buffer.byteLength) {
+    return new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+  }
+  const copy = new Uint8Array(new ArrayBuffer(raw.byteLength));
+  copy.set(raw);
+  return new Float32Array(copy.buffer);
+}
+
+export function decodeFloat32Vector(raw: Uint8Array | Buffer): number[] {
+  return Array.from(decodeFloat32TypedVector(raw));
 }
 
 export function mapEntityTagRow(row: typeof entityTags.$inferSelect): EntityTagRecord {

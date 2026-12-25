@@ -3,15 +3,14 @@ import { asProjectId, asSpaceId, asTaskId, buildEmbeddingModelKey } from "@inkad
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
-import { OramaIndexService } from "../orama-index-service.ts";
-import { formatOramaEntityKey } from "./orama-schema.ts";
-import { hydrateOramaFromEntityChunks } from "./index-helpers.ts";
+import { CompactVectorIndex, formatVectorEntityKey } from "./compact-vector-index.ts";
+import { hydrateVectorIndexFromEntityChunks } from "./index-helpers.ts";
 import { runSemanticOrHybridChunkSearch } from "./search-exec.ts";
 
 registerAutoCleanup();
 
 describe("search-exec metadata hydration filtering", () => {
-  test("drops trashed tasks and archived projects from semantic and hybrid Orama hits instead of leaking entityId titles", async () => {
+  test("drops trashed tasks and archived projects from semantic and hybrid vector hits instead of leaking entityId titles", async () => {
     const queryText = "quantum lattice roadmap";
     const vec = computeLocalTextEmbedding(queryText, 8);
     const providerName = "openai";
@@ -71,7 +70,7 @@ describe("search-exec metadata hydration filtering", () => {
       expect(idxRes.chunksCount).toBeGreaterThan(0);
     }
 
-    // Hydrate the Orama bucket while all entities are active so stale hits survive deletion/archival.
+    // Hydrate the vector bucket while all entities are active so stale hits survive deletion/archival.
     await instance.services.semanticSearch.hybridSearch(owner, {
       q: queryText,
       mode: "semantic",
@@ -79,7 +78,7 @@ describe("search-exec metadata hydration filtering", () => {
     });
 
     // Trash task and archive project directly, then simulate the concurrent race / stale `objects.trashed_at`
-    // state where `getEntityChunksByIds` still returns their chunks while `loadMetadataForOramaHits` omits them.
+    // state where `getEntityChunksByIds` still returns their chunks while `loadMetadataForVectorHits` omits them.
     await instance.kernel.work.updateTask(owner.workspaceId, asTaskId(trashedTask.id), {
       trashed: true,
     });
@@ -88,12 +87,12 @@ describe("search-exec metadata hydration filtering", () => {
       .query("UPDATE objects SET trashed_at = NULL WHERE id IN (?, ?)")
       .run(trashedTask.id, archivedProject.id);
 
-    const authorizedEntityKeys = targets.map((t) => formatOramaEntityKey(t.entityType, t.entityId));
+    const authorizedEntityKeys = targets.map((t) => formatVectorEntityKey(t.entityType, t.entityId));
 
     for (const mode of ["semantic", "hybrid"] as const) {
       const hits = await runSemanticOrHybridChunkSearch({
         kernel: instance.kernel,
-        oramaIndex: instance.services.semanticSearch.oramaIndex,
+        vectorIndex: instance.services.semanticSearch.vectorIndex,
         principal: owner,
         input: { q: queryText, mode, limit: 20 },
         modelKey,
@@ -116,7 +115,7 @@ describe("search-exec metadata hydration filtering", () => {
     }
   });
 
-  test("hydrateOramaFromEntityChunks skips trashed tasks, archived projects, and missing docs symmetrically", async () => {
+  test("hydrateVectorIndexFromEntityChunks skips trashed tasks, archived projects, and missing docs symmetrically", async () => {
     const queryText = "stellar hydration parity";
     const vec = computeLocalTextEmbedding(queryText, 8);
     const providerName = "openai";
@@ -177,7 +176,7 @@ describe("search-exec metadata hydration filtering", () => {
     }
 
     // Trash task & archive project while keeping stale `objects.trashed_at = NULL` so `listEntityChunks`
-    // still returns their chunks and `hydrateOramaFromEntityChunks` must filter via `!meta`.
+    // still returns their chunks and `hydrateVectorIndexFromEntityChunks` must filter via `!meta`.
     await instance.kernel.work.updateTask(owner.workspaceId, asTaskId(trashedTask.id), {
       trashed: true,
     });
@@ -198,17 +197,17 @@ describe("search-exec metadata hydration filtering", () => {
     expect(chunkEntityIds.has(activeProject.id)).toBe(true);
     expect(chunkEntityIds.has(archivedProject.id)).toBe(true);
 
-    // Use a dedicated OramaIndexService so background post-commit indexing cannot race mid-upsert.
-    const freshOramaIndex = new OramaIndexService();
-    await hydrateOramaFromEntityChunks({
+    // Use a dedicated CompactVectorIndex so background post-commit indexing cannot race mid-upsert.
+    const freshVectorIndex = new CompactVectorIndex();
+    await hydrateVectorIndexFromEntityChunks({
       kernel: instance.kernel,
-      oramaIndex: freshOramaIndex,
+      vectorIndex: freshVectorIndex,
       workspaceId: owner.workspaceId,
       effectiveModelKey: modelKey,
       activeDimensions: 8,
     });
 
-    const hits = await freshOramaIndex.searchChunks({
+    const hits = await freshVectorIndex.searchChunks({
       workspaceId: owner.workspaceId,
       modelKey,
       dimensions: 8,
@@ -216,7 +215,7 @@ describe("search-exec metadata hydration filtering", () => {
       queryText,
       queryVector: vec,
       limit: 20,
-      authorizedEntityKeys: targets.map((t) => formatOramaEntityKey(t.entityType, t.entityId)),
+      authorizedEntityKeys: targets.map((t) => formatVectorEntityKey(t.entityType, t.entityId)),
     });
     const hydratedIds = new Set(hits.map((h) => h.entityId));
     expect(hydratedIds.has(activeDoc.id)).toBe(true);

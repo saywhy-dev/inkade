@@ -243,11 +243,11 @@ async function verifyTxRollbackNoLeak(ctx: TrashR4ProbeContext): Promise<boolean
 
   const blobPath = join(ctx.dataDir, "attachments", uploaded.attachment.storageKey);
   const origCapture = ctx.services.audit.captureOrRecord.bind(ctx.services.audit);
-  const origRemove = ctx.services.oramaIndex.removeDocument.bind(ctx.services.oramaIndex);
-  let oramaCalled = false;
+  const origRemove = ctx.services.vectorIndex.removeDocument.bind(ctx.services.vectorIndex);
+  let vectorIndexCalled = false;
   ctx.services.audit.captureOrRecord = () => Promise.reject(new Error("probe-audit-rollback"));
-  ctx.services.oramaIndex.removeDocument = (wsId, docId) => {
-    oramaCalled = true;
+  ctx.services.vectorIndex.removeDocument = (wsId, docId) => {
+    vectorIndexCalled = true;
     return origRemove(wsId, docId);
   };
   try {
@@ -261,10 +261,10 @@ async function verifyTxRollbackNoLeak(ctx: TrashR4ProbeContext): Promise<boolean
     const pending = await ctx.kernel.blob.listPendingBlobUnlinks(DEFAULT_WORKSPACE_ID);
     const noPendingUnlink = !pending.some((item) => item.storageKey === uploaded.attachment.storageKey);
     const blobExists = existsSync(blobPath);
-    return failed && docSurvived && noPendingUnlink && blobExists && !oramaCalled;
+    return failed && docSurvived && noPendingUnlink && blobExists && !vectorIndexCalled;
   } finally {
     ctx.services.audit.captureOrRecord = origCapture;
-    ctx.services.oramaIndex.removeDocument = origRemove;
+    ctx.services.vectorIndex.removeDocument = origRemove;
   }
 }
 

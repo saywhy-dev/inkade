@@ -57,6 +57,9 @@ const COMPUTE_LITE_FORBIDDEN_CODE_MARKERS = [
   "safeParseAsync",
   "unpdf",
   "gpt-tokenizer",
+  "cl100k_base",
+  "getBuiltinModule",
+  "createRequire",
   "chrono-node",
   "rrule-temporal",
   "temporal-polyfill",
@@ -863,6 +866,27 @@ describe("@inkade/core zero-zod pure subpaths", () => {
     expect(parsed.inlineTags).toContain("tag");
     expect(parsed.wikilinks.map((link) => link.targetSlugOrTitle)).toEqual(["Target"]);
     expect(computeLite.tokenizeForFtsIndex("helloWorld 中文搜索")).toContain("hello");
+    const drafts = computeLite.chunkEntityContent({
+      entityType: "document",
+      entityId: "doc_compute_lite",
+      title: "Compute Lite Doc",
+      kind: "article",
+      contentMarkdown: "# Heading\n\nEstimate-only chunking inside compute-lite stays free of gpt-tokenizer.",
+    });
+    expect(drafts.length).toBeGreaterThan(0);
+    expect(drafts[0]?.tokenCount).toBeGreaterThan(0);
+    expect(() =>
+      computeLite.chunkEntityContent(
+        {
+          entityType: "document",
+          entityId: "doc_compute_lite_bpe",
+          title: "Reject BPE",
+          kind: "article",
+          contentMarkdown: "Hello",
+        },
+        { tokenCounter: "bpe" },
+      ),
+    ).toThrow(/only supports tokenCounter "estimate"/);
   });
 
   test("task-schedule-pure.ts stays zero-zod and zero-schedule-runtime, and index.ts drops chrono-node/rrule-temporal/temporal-polyfill", async () => {

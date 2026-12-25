@@ -241,6 +241,43 @@ describe("ProseTree batch summaries, freshness meta & chunked FTS5 snippets", ()
       expect(seenChunkIds).toHaveLength(5);
       expect(new Set(seenChunkIds).size).toBe(5);
 
+      const typedPage = await kernel.searchRag.listEntityChunkVectorsTyped(ws, {
+        modelKey: "local:p",
+        kind: "article",
+        limit: 3,
+      });
+      expect(typedPage).toHaveLength(3);
+      expect(typedPage[0]?.vector).toBeInstanceOf(Float32Array);
+      expect(typedPage[0]?.kind).toBe("article");
+      expect(typedPage[0]?.vector.byteLength).toBe(typedPage[0]!.vector.buffer.byteLength);
+
+      const outlineOnly = await kernel.searchRag.listEntityChunkVectorsTyped(ws, {
+        modelKey: "local:p",
+        kind: "outline",
+      });
+      expect(outlineOnly).toHaveLength(0);
+
+      const authKeys = await kernel.searchRag.listAuthorizedVectorEntityKeys(ws, {
+        modelKey: "local:p",
+        kind: "article",
+      });
+      expect(authKeys.entityKeys).toEqual([`document:${doc.id}`]);
+      expect(authKeys.dimensions).toBe(2);
+
+      const countMatch = await kernel.searchRag.countEntityChunkVectors(ws, {
+        modelKey: "local:p",
+        dimensions: 2,
+        includeSystem: false,
+      });
+      expect(countMatch).toBe(5);
+      expect(
+        await kernel.searchRag.countEntityChunkVectors(ws, {
+          modelKey: "local:p",
+          dimensions: 4,
+          includeSystem: false,
+        }),
+      ).toBe(0);
+
       const byId = await kernel.searchRag.getEntityChunksByIds(ws, [chunks[1]!.id, chunks[3]!.id]);
       expect(byId.size).toBe(2);
       expect(byId.get(chunks[1]!.id)?.contentText).toBe("content 1");

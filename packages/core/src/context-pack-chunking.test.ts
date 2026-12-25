@@ -8,8 +8,8 @@ import {
 import {
   chunkDocumentContent,
   chunkEntityContent,
-  countBpeTokens,
 } from "./chunking.ts";
+import { countBpeTokens } from "./token-counting.ts";
 import {
   CONNECT_PRESET_TEMPLATES,
   contextPackRulesSchema,

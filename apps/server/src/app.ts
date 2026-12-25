@@ -5,6 +5,7 @@ import { createInkadeAuth, type InkadeAuth } from "./auth/better-auth.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { buildCorsOriginAllowlist } from "./auth/origin-policy.ts";
 import { createPrincipalMiddleware } from "./auth/principal.ts";
+import { resolveMemoryProfile, type ResolvedMemoryProfile } from "./lib/memory-profile.ts";
 import { recordRequestPeerIp } from "./lib/rate-limiter.ts";
 import { createServerLogger, type ServerLogger } from "./logger.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
@@ -48,9 +49,20 @@ export interface InkadeAppInstance {
   shutdown(options?: { readonly graceMs?: number | undefined }): Promise<void>;
 }
 
-export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
+export interface CreateInkadeAppMemoryOptions {
+  readonly memoryProfile?: ResolvedMemoryProfile | undefined;
+  /** Explicit override taking precedence over `memoryProfile.vectorIndexBudgetBytes`. */
+  readonly vectorIndexBudgetBytes?: number | undefined;
+  /** Explicit override taking precedence over `memoryProfile.centroidCacheMaxEntries`. */
+  readonly centroidCacheMaxEntries?: number | undefined;
+}
+
+export function createInkadeApp(
+  options: CreateInkadeAppOptions & CreateInkadeAppMemoryOptions = {},
+): InkadeAppInstance {
   const logger = createServerLogger();
   const config = resolveInkadeAppConfig(options);
+  const memoryProfile = options.memoryProfile ?? resolveMemoryProfile({ env: process.env });
   // Aborted the instant shutdown starts so parked `/internal/worker/claim` long polls return `[]`
   // without holding `waitForInFlightRequests()` for their whole `waitMs`.
   const shutdownAbortController = new AbortController();
@@ -110,6 +122,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     briefingTransport: options.briefingTransport,
     attachmentDraftLeaseTtlMs: options.attachmentDraftLeaseTtlMs,
     shutdownSignal: shutdownAbortController.signal,
+    memoryProfile,
+    vectorIndexBudgetBytes: options.vectorIndexBudgetBytes,
+    centroidCacheMaxEntries: options.centroidCacheMaxEntries,
     now: options.now,
   });
 

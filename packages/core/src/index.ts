@@ -199,6 +199,19 @@ export * from "./glob.ts";
 export * from "./url.ts";
 export * from "./events.ts";
 export * from "./chunking.ts";
+export {
+  configureTokenCountingMode,
+  countBpeTokens,
+  countTokensForMode,
+  estimateTokensPractical,
+  estimateTokenUpperBound,
+  getTokenCountingMode,
+  MAX_BPE_COUNT_INPUT_CHARS,
+  resetTokenCountingForTests,
+  truncateToTokenBudget,
+  truncateToTokenBudgetEstimate,
+  type TokenCountingMode,
+} from "./token-counting.ts";
 export * from "./context-packs.ts";
 export * from "./host-connect.ts";
 export * from "./clipper/index.ts";

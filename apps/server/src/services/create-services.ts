@@ -38,7 +38,7 @@ import { MigrationTargetService } from "./migration-target-service.ts";
 import { createObjectCommands } from "./object/commands.ts";
 import { ObjectService } from "./object/object-service.ts";
 import { ObjectTypeService } from "./object/object-type-service.ts";
-import { OramaIndexService } from "./orama-index-service.ts";
+import { CompactVectorIndex } from "./semantic/compact-vector-index.ts";
 import { OutlineService } from "./outline-service.ts";
 import { PdfService } from "./pdf-service.ts";
 import { PreferencesService } from "./preferences-service.ts";
@@ -109,7 +109,13 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   const { kernel, sseHub } = deps;
   const blobStore = deps.blobStore;
   const audit = new AuditService(kernel);
-  const oramaIndex = new OramaIndexService();
+  const vectorIndexBudgetBytes =
+    deps.vectorIndexBudgetBytes ?? deps.memoryProfile?.vectorIndexBudgetBytes;
+  const centroidCacheMaxEntries =
+    deps.centroidCacheMaxEntries ?? deps.memoryProfile?.centroidCacheMaxEntries;
+  const vectorIndex = new CompactVectorIndex(
+    vectorIndexBudgetBytes !== undefined ? { maxBudgetBytes: vectorIndexBudgetBytes } : undefined,
+  );
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
   const jobNotifier = createJobActivityNotifier({
     tx: kernel.tx,
@@ -126,7 +132,9 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     fetchFn: deps.embeddingFetch,
     auditService: audit,
     logger: deps.logger,
-    oramaIndex,
+    vectorIndex,
+    ...(vectorIndexBudgetBytes !== undefined ? { vectorIndexBudgetBytes } : {}),
+    ...(centroidCacheMaxEntries !== undefined ? { centroidCacheMaxEntries } : {}),
     largeDocWorker,
   });
   const documentChangedListeners: Array<
@@ -214,7 +222,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
       outline.restoreRevisionSnapshot(principal, documentId, targetRevisionId, changeSummary, options),
     wake,
     {
-      oramaIndex,
+      vectorIndex,
       removeIndexedDocument: (workspaceId, documentId) =>
         semanticSearch.removeDocument(workspaceId, documentId),
       deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
@@ -241,7 +249,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   });
   return {
     audit,
-    oramaIndex,
+    vectorIndex,
     largeDocWorker,
     jobNotifier,
     localJobLoop,

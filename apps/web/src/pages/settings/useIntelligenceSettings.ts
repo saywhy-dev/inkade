@@ -128,7 +128,7 @@ function deriveIntelligenceMetrics(params: {
       : 0;
   const ragDiagnostics = JSON.stringify(
     {
-      engine: "orama-hybrid",
+      engine: "compact-vector-hybrid",
       provider: providerName,
       model: modelName,
       dimensions: indexedDimensions,

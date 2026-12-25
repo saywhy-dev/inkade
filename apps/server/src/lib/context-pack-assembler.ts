@@ -2,7 +2,9 @@ import {
   clamp,
   CONTENT_TRUST_TIERS,
   countBpeTokens,
+  estimateTokenUpperBound,
   formatContextPackEntityKey,
+  getTokenCountingMode,
   truncateToTokenBudget,
   type ContentTrustTier,
   type ContextPack,
@@ -84,8 +86,9 @@ export interface AssembleContextPackCandidate {
 
 /**
  * Prioritizes pinned entities first, then direct matches (`hop=0`) before 1-hop links (`hop=1`),
- * then most recently updated, packing strictly within `maxTokens` BPE tokens and producing a full
- * per-entity breakdown.
+ * then most recently updated, packing within `maxTokens` under the active token counting mode
+ * (`"estimate"` by default using UTF-8 byte upper-bound truncation, or exact `"bpe"`), and
+ * producing a full per-entity breakdown.
  */
 function pushBreakdownEntry(
   breakdown: ContextPackBreakdownItem[],
@@ -143,6 +146,12 @@ type FittedCandidateBlock =
       readonly packTruncated: boolean;
     };
 
+function countHardBudgetTokens(text: string): number {
+  return getTokenCountingMode() === "estimate"
+    ? estimateTokenUpperBound(text)
+    : countBpeTokens(text);
+}
+
 function tryFitCandidateBlock(params: {
   readonly candidate: AssembleContextPackCandidate;
   readonly isSummaryOnly: boolean;
@@ -151,7 +160,7 @@ function tryFitCandidateBlock(params: {
 }): FittedCandidateBlock {
   const { candidate, isSummaryOnly, budgetTokens, usedTokens } = params;
   const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
-  const sectionHeaderTokens = countBpeTokens(sectionHeader);
+  const sectionHeaderTokens = countHardBudgetTokens(sectionHeader);
   const remaining = budgetTokens - usedTokens;
   if (remaining <= sectionHeaderTokens + 24) return { kind: "omit" };
 
@@ -159,19 +168,19 @@ function tryFitCandidateBlock(params: {
   const bodyBudget = remaining - sectionHeaderTokens - 2;
   let finalBody = cleanBody;
   let docTruncated = false;
-  if (countBpeTokens(cleanBody) > bodyBudget) {
+  if (countHardBudgetTokens(cleanBody) > bodyBudget) {
     finalBody = truncateToTokenBudget(cleanBody, Math.max(16, bodyBudget - 4));
     if (finalBody) finalBody = `${finalBody}\n…`;
     docTruncated = true;
   }
 
   const block = `${sectionHeader}${finalBody}\n\n`;
-  const blockTokens = countBpeTokens(block);
-  if (usedTokens + blockTokens <= budgetTokens) {
+  const blockGateTokens = countHardBudgetTokens(block);
+  if (usedTokens + blockGateTokens <= budgetTokens) {
     return {
       kind: "include",
       block,
-      tokens: blockTokens,
+      tokens: blockGateTokens,
       content: finalBody,
       itemTruncated: docTruncated,
       status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
@@ -185,7 +194,7 @@ function tryFitCandidateBlock(params: {
   );
   if (!tighter) return { kind: "omit" };
   const safeBlock = `${sectionHeader}${tighter}\n`;
-  const safeTokens = countBpeTokens(safeBlock);
+  const safeTokens = countHardBudgetTokens(safeBlock);
   if (usedTokens + safeTokens > budgetTokens) return { kind: "omit" };
   return {
     kind: "include",
@@ -257,7 +266,7 @@ export function assembleContextPack(options: {
     ...(options.pack.description ? [options.pack.description] : []),
     "",
   ].join("\n");
-  let usedTokens = countBpeTokens(headerText);
+  let usedTokens = countHardBudgetTokens(headerText);
 
   const items: ContextPackItem[] = [];
   const breakdown: ContextPackBreakdownItem[] = [];

@@ -14,20 +14,20 @@ function readToolText(res: Awaited<ReturnType<Client["callTool"]>>): string {
   return items.map((c) => c.text ?? "").join("\n");
 }
 
-describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context Packs", () => {
-  test("chunks Markdown/Outline docs, searches via Orama hybrid BM25+vector, isolates multi-dimension embeddings, and excludes system/unauthorized docs", async () => {
+describe("Phase 43 — CompactVectorIndex Hybrid Vector RAG, Ask Inkade, Connect AI & Context Packs", () => {
+  test("chunks Markdown/Outline docs, searches via hybrid BM25+vector, isolates multi-dimension embeddings, and excludes system/unauthorized docs", async () => {
     const { baseUrl, instance } = await startTestServer();
     const adminSdk = createInkadeClient({ baseUrl });
 
     const docResearch = await adminSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
-      title: "Orama 混合检索引擎设计",
+      title: "Hybrid 混合检索引擎设计",
       tags: ["public", "rag"],
       contentMarkdown: [
         "# Retrieval Architecture",
         "",
-        "Inkade adopts Orama hybrid BM25 lexical scoring combined with chunk-level dense vector similarity.",
+        "Inkade adopts CompactVectorIndex hybrid BM25 lexical scoring combined with chunk-level dense vector similarity.",
         "",
         "## Float32 Storage",
         "",
@@ -39,7 +39,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     const outlineNode = await adminSdk.outlineNodes.create({
       documentId: daily.document.id,
       parentNodeId: null,
-      contentMarkdown: "Verify Orama CJK bigram tokenization on Chinese notes #rag",
+      contentMarkdown: "Verify Hybrid CJK bigram tokenization on Chinese notes #rag",
     });
 
     const docSecretInbox = await adminSdk.documents.create({
@@ -57,7 +57,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
         spaceId: DEFAULT_SPACE_IDS.inbox,
         kind: "article",
         title: "Internal System Backing Store",
-        contentMarkdown: "Orama confidential system store secret payroll token.",
+        contentMarkdown: "Hybrid confidential system store secret payroll token.",
       },
       { actorType: "system", visibility: "system_hidden" },
     );
@@ -75,7 +75,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     expect(status.reindexing.active).toBe(false);
 
     const hybridRes = await adminSdk.search.semantic({
-      q: "Orama Float32 混合检索",
+      q: "Hybrid Float32 混合检索",
       mode: "hybrid",
       limit: 10,
     });
@@ -96,7 +96,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     });
     const researchSdk = createInkadeClient({ baseUrl, token: researchToken.rawToken });
     const scopedRes = await researchSdk.search.semantic({
-      q: "payroll compensation Orama",
+      q: "payroll compensation Hybrid",
       mode: "hybrid",
       limit: 10,
     });
@@ -119,7 +119,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
           object: "embedding",
           index,
           embedding: Array.from({ length: 8 }, (_, d) =>
-            text.toLowerCase().includes("orama") ? (d === 0 ? 0.95 : 0.1) : (d === 4 ? 0.9 : 0.05),
+            text.toLowerCase().includes("hybrid") ? (d === 0 ? 0.95 : 0.1) : (d === 4 ? 0.9 : 0.05),
           ),
         }));
         return Promise.resolve(
@@ -167,7 +167,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     expect(status8d.provider).toBe("openai-compatible");
 
     const semantic8d = await adminSdk.search.semantic({
-      q: "Orama architecture",
+      q: "Hybrid architecture",
       mode: "semantic",
       limit: 5,
     });
@@ -197,7 +197,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
         "",
         "## Hybrid Scoring",
         "",
-        "Orama executes BM25 + Float32 cosine scoring with reciprocal fusion ranking across hybrid semantic queries.",
+        "CompactVectorIndex executes BM25 + Float32 cosine scoring with reciprocal fusion ranking across hybrid semantic queries.",
       ].join("\n"),
     });
 
@@ -211,8 +211,8 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
 
     const taskVisible = await adminSdk.tasks.create({
       spaceId: DEFAULT_SPACE_IDS.research,
-      title: "Tune Orama scoring latency",
-      descriptionMarkdown: "Verify Orama hybrid scoring convergence across task citations.",
+      title: "Tune Hybrid scoring latency",
+      descriptionMarkdown: "Verify CompactVectorIndex hybrid scoring convergence across task citations.",
       priority: "p1",
     });
     const taskPrivate = await adminSdk.tasks.create({
@@ -241,7 +241,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     const offlineStages: Array<{ readonly id: string; readonly status: string }> = [];
     const offlineRes = await researchSdk.ai.askStream(
       {
-        question: "How does Orama hybrid scoring work?",
+        question: "How does CompactVectorIndex hybrid scoring work?",
         context: { mode: "all" },
         mode: "hybrid",
       },
@@ -282,7 +282,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
       },
     });
     const taskViewRes = await researchSdk.ai.askStream({
-      question: "Tune Orama scoring latency",
+      question: "Tune Hybrid scoring latency",
       context: { mode: "savedView", savedViewId: taskSavedView.id },
     });
     expect(
@@ -318,7 +318,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
           start(controller) {
             controller.enqueue(
               encoder.encode(
-                `data: ${JSON.stringify({ choices: [{ delta: { content: "Orama merges BM25 and " } }] })}\n\n`,
+                `data: ${JSON.stringify({ choices: [{ delta: { content: "Hybrid merges BM25 and " } }] })}\n\n`,
               ),
             );
             controller.enqueue(
@@ -363,7 +363,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     });
     expect(llmRes.fallbackMode).toBe(false);
     expect(llmRes.provider).toBe("openai");
-    expect(llmRes.fullText).toBe("Orama merges BM25 and Float32 vector scores [1].");
+    expect(llmRes.fullText).toBe("Hybrid merges BM25 and Float32 vector scores [1].");
     const firstCite = llmRes.citations[0];
     expect(firstCite?.kind).toBe("text");
     if (firstCite?.kind === "text") {

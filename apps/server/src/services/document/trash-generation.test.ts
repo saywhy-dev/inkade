@@ -169,7 +169,7 @@ describe("permanent document deletion", () => {
     }
   });
 
-  test("hardDeleteDocument rolls back DB, pending_blob_unlinks, Orama, and disk blob when audit capture fails inside tx", async () => {
+  test("hardDeleteDocument rolls back DB, pending_blob_unlinks, vector index, and disk blob when audit capture fails inside tx", async () => {
     const { instance, owner, document, doc, kernel } = await fixture();
     const bytes = new TextEncoder().encode("rollback-blob-bytes");
     const uploaded = await instance.services.attachment.uploadAttachment(owner, {
@@ -182,7 +182,7 @@ describe("permanent document deletion", () => {
     if (!trashed.trashGeneration) throw new Error("Missing trashGeneration");
     const auditService = instance.services.audit;
     const origCapture = auditService.captureOrRecord.bind(auditService);
-    const oramaSpy = spyOn(instance.services.oramaIndex, "removeDocument");
+    const vectorSpy = spyOn(instance.services.vectorIndex, "removeDocument");
     auditService.captureOrRecord = () => Promise.reject(new Error("audit write failed"));
     try {
       const outcome = await document
@@ -190,14 +190,14 @@ describe("permanent document deletion", () => {
         .then(() => null, (err: unknown) => err);
       expect(outcome).toBeInstanceOf(Error);
       expect(await kernel.proseTree.getDocumentById(owner.workspaceId, doc.id)).not.toBeNull();
-      expect(oramaSpy).not.toHaveBeenCalled();
+      expect(vectorSpy).not.toHaveBeenCalled();
       const pending = await kernel.blob.listPendingBlobUnlinks(owner.workspaceId);
       expect(pending.some((item) => item.storageKey === uploaded.attachment.storageKey)).toBe(false);
       const downloaded = await instance.services.attachment.downloadAttachment(owner, uploaded.attachment.id);
       expect(downloaded.bytes).toEqual(bytes);
     } finally {
       auditService.captureOrRecord = origCapture;
-      oramaSpy.mockRestore();
+      vectorSpy.mockRestore();
     }
   });
 

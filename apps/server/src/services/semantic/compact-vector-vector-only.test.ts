@@ -1,30 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asEntityChunkId, asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { OramaIndexService, type OramaChunkEntry } from "./orama-index-service.ts";
-import { createChunkOramaDb, formatOramaEntityKey, toOramaDocShape } from "./semantic/orama-schema.ts";
-import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../test/harness.ts";
+import {
+  CompactVectorIndex,
+  formatVectorEntityKey,
+  type VectorChunkEntry,
+} from "./compact-vector-index.ts";
+import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
 
 registerAutoCleanup();
 
-function makeVecEntry(chunkId: string, docId: string, vector: readonly number[]): OramaChunkEntry {
+function makeVecEntry(
+  chunkId: string,
+  docId: string,
+  vector: readonly number[],
+): VectorChunkEntry {
   return {
     chunk: {
       id: asEntityChunkId(chunkId),
-      workspaceId: DEFAULT_WORKSPACE_ID,
       spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
       scopeRootType: "document",
       scopeRootId: docId,
       entityType: "document",
       entityId: docId,
-      chunkIndex: 0,
-      headingPath: "Secret Heading",
-      contentText: "Full body text must never live in Orama",
-      snippet: "Snippet must never live in Orama",
-      tokenCount: 10,
-      contentHash: `hash_${chunkId}`,
       trustTier: "owner_authored",
-      trashedAt: null,
       updatedAt: "2026-12-21T00:00:00.000Z",
     },
     kind: "article",
@@ -33,36 +32,35 @@ function makeVecEntry(chunkId: string, docId: string, vector: readonly number[])
   };
 }
 
-describe("Orama vector-only schema, global LRU budget, and SQLite text hydration", () => {
-  test("Orama doc shape and schema omit fulltext fields and CJK tokenizer cache", () => {
-    const doc = toOramaDocShape(makeVecEntry("chk_schema_1", "doc_schema_1", [1, 0, 0, 0]));
-    expect("title" in doc).toBe(false);
-    expect("headingPath" in doc).toBe(false);
-    expect("snippet" in doc).toBe(false);
-    expect("contentText" in doc).toBe(false);
-
-    const db = createChunkOramaDb(4) as unknown as {
-      schema?: Record<string, unknown>;
-      tokenizer?: { normalizationCache?: Map<string, string> };
-    };
-    const serializedSchema = JSON.stringify(db.schema ?? {});
-    expect(serializedSchema).not.toContain("contentText");
-    expect(serializedSchema).not.toContain("snippet");
-    expect(serializedSchema).not.toContain("headingPath");
-    expect(serializedSchema).not.toContain("\"title\"");
+describe("CompactVectorIndex vector-only storage, global LRU budget, and SQLite text hydration", () => {
+  test("stored entries omit fulltext fields (title/headingPath/snippet/contentText)", async () => {
+    const index = new CompactVectorIndex();
+    await index.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, "local:schema", 4, [
+      makeVecEntry("chk_schema_1", "doc_schema_1", [1, 0, 0, 0]),
+    ]);
+    const slots = Reflect.get(index, "slots") as Map<
+      string,
+      { readonly liveBucket: { readonly entriesByChunkId: Map<string, Record<string, unknown>> } }
+    >;
+    const stored = [...slots.values()][0]?.liveBucket.entriesByChunkId.get("chk_schema_1");
+    expect(stored).toBeDefined();
+    expect("title" in stored!).toBe(false);
+    expect("headingPath" in stored!).toBe(false);
+    expect("snippet" in stored!).toBe(false);
+    expect("contentText" in stored!).toBe(false);
   });
 
   test("enforces global maxTotalChunks LRU cap within a single slot and across slots", async () => {
-    const orama = new OramaIndexService({ maxTotalChunks: 3 });
+    const index = new CompactVectorIndex({ maxTotalChunks: 3 });
     for (let i = 0; i < 5; i += 1) {
       const docId = asDocumentId(`doc_lru_${i}`);
-      await orama.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, "local:lru", 4, docId, [
+      await index.upsertDocumentEntries(DEFAULT_WORKSPACE_ID, "local:lru", 4, docId, [
         makeVecEntry(`chk_lru_${i}`, docId, [1, i * 0.01, 0, 0]),
       ]);
     }
-    expect(orama.getTotalIndexedChunks()).toBe(3);
+    expect(index.getTotalIndexedChunks()).toBe(3);
 
-    const evicted = await orama.searchChunks({
+    const evicted = await index.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey: "local:lru",
       dimensions: 4,
@@ -70,14 +68,14 @@ describe("Orama vector-only schema, global LRU budget, and SQLite text hydration
       queryText: "",
       queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [
-        formatOramaEntityKey("document", "doc_lru_0"),
-        formatOramaEntityKey("document", "doc_lru_1"),
+        formatVectorEntityKey("document", "doc_lru_0"),
+        formatVectorEntityKey("document", "doc_lru_1"),
       ],
       limit: 5,
     });
     expect(evicted).toHaveLength(0);
 
-    const kept = await orama.searchChunks({
+    const kept = await index.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey: "local:lru",
       dimensions: 4,
@@ -85,9 +83,9 @@ describe("Orama vector-only schema, global LRU budget, and SQLite text hydration
       queryText: "",
       queryVector: [1, 0, 0, 0],
       authorizedEntityKeys: [
-        formatOramaEntityKey("document", "doc_lru_2"),
-        formatOramaEntityKey("document", "doc_lru_3"),
-        formatOramaEntityKey("document", "doc_lru_4"),
+        formatVectorEntityKey("document", "doc_lru_2"),
+        formatVectorEntityKey("document", "doc_lru_3"),
+        formatVectorEntityKey("document", "doc_lru_4"),
       ],
       limit: 5,
     });

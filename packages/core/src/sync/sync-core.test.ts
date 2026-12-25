@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { z } from "zod";
 import fc from "fast-check";
-import { countBpeTokens, truncateToTokenBudget } from "../chunking.ts";
+import { countBpeTokens, truncateToTokenBudget } from "../token-counting.ts";
 import { ENTITY_TYPE_MANIFEST_HASH } from "../entity-registry.ts";
 import { ERROR_HTTP_STATUS, type InkadeErrorCode } from "../errors.ts";
 import { asSpaceId, asTaskId, ID_PREFIXES } from "../ids.ts";

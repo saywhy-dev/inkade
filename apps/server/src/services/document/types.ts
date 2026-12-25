@@ -17,7 +17,7 @@ import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { LargeDocWorkerService } from "../large-doc-worker.ts";
-import type { OramaIndexService } from "../orama-index-service.ts";
+import type { CompactVectorIndex } from "../semantic/compact-vector-index.ts";
 import type { WakeService } from "../wake-service.ts";
 
 /**
@@ -81,7 +81,7 @@ export interface PromoteOutlineSubtreeResult {
 }
 
 export interface DocumentCleanupDeps {
-  readonly oramaIndex?: OramaIndexService | undefined;
+  readonly vectorIndex?: CompactVectorIndex | undefined;
   readonly removeIndexedDocument?: ((workspaceId: WorkspaceId, documentId: DocumentId) => Promise<void>) | undefined;
   readonly deleteAttachmentBlobs?: ((keys: readonly string[]) => Promise<void>) | undefined;
 }

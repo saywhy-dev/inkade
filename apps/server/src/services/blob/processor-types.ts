@@ -1,4 +1,3 @@
-import { extractText } from "unpdf";
 import {
   type BlobDerivativeKind,
   type BlobExtractionErrorCode,
@@ -197,9 +196,13 @@ export async function extractPdfDerivatives(
   assertDeadline(options.signal);
   let raw: PdfTextExtraction;
   try {
-    const extracted = options.extract
-      ? await options.extract(bytes)
-      : await extractText(bytes, { mergePages: false });
+    let extracted: PdfTextExtraction;
+    if (options.extract) {
+      extracted = await options.extract(bytes);
+    } else {
+      const { extractText } = await import("unpdf");
+      extracted = await extractText(bytes, { mergePages: false });
+    }
     raw = {
       text: Array.isArray(extracted.text) ? extracted.text : [String(extracted.text ?? "")],
       totalPages: extracted.totalPages ?? 0,

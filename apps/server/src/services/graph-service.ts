@@ -30,7 +30,7 @@ import {
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
-import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
+import { computeLocalTextEmbedding } from "../lib/rag.ts";
 import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import type { SemanticSearchService } from "./semantic-search-service.ts";
 import type { Principal } from "../types.ts";
@@ -138,7 +138,7 @@ function resolveDocumentEdgeDirection(params: {
   return params.currentDocId === params.srcDocId ? "out" : "in";
 }
 
-function normalizeUnitVector(vec: readonly number[]): Float64Array | null {
+function normalizeUnitVector(vec: Float64Array | readonly number[]): Float64Array | null {
   if (vec.length === 0) return null;
   let normSq = 0;
   for (let i = 0; i < vec.length; i++) {
@@ -695,6 +695,7 @@ export class GraphService {
   private async appendSemanticGraphEdges(
     principal: Principal,
     allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    requestedTypes: readonly OpenEntityType[],
     rawNodes: ReadonlyMap<string, RawWorkspaceGraphNode>,
     explicitPairs: ReadonlySet<string>,
     semanticThreshold: number,
@@ -706,7 +707,14 @@ export class GraphService {
     const cacheKey = `${principal.workspaceId}:${pool.length}:${semanticThreshold}:${explicitPairs.size}:${fnv1a32(pool.map(([k, v]) => `${k}:${v.updatedAt}`).join("|"))}`;
     const cached = this.semanticGraphCache.get(cacheKey);
     if (cached) return cached;
-    const semanticEdges = await this.computeSemanticEdges(principal, allSpaces, pool, explicitPairs, semanticThreshold);
+    const semanticEdges = await this.computeSemanticEdges(
+      principal,
+      allSpaces,
+      requestedTypes,
+      pool,
+      explicitPairs,
+      semanticThreshold,
+    );
     const entry: CachedSemanticGraphEdges = {
       edges: semanticEdges,
       degreeByKey: computeEdgeDegrees(semanticEdges),
@@ -757,6 +765,7 @@ export class GraphService {
       ? await this.appendSemanticGraphEdges(
           principal,
           allSpaces,
+          requestedTypes,
           rawNodes,
           explicitPairs,
           query.semanticThreshold ?? 0.32,
@@ -780,6 +789,7 @@ export class GraphService {
   private async computeSemanticEdges(
     principal: Principal,
     allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+    requestedTypes: readonly OpenEntityType[],
     pool: readonly [
       string,
       Omit<WorkspaceGraphNode, "degree"> & { readonly excerpt?: string | undefined },
@@ -788,27 +798,50 @@ export class GraphService {
     semanticThreshold: number,
   ): Promise<WorkspaceGraphEdge[]> {
     const vectorByKey = new Map<string, Float64Array>();
-    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
-    const rows = await this.deps.kernel.searchRag.listEntityChunkVectors(
+    const scopedEntityTypes = requestedTypes.filter((type) =>
+      principal.scope.allowedEntityTypes == null ||
+      principal.scope.allowedEntityTypes.includes("*") ||
+      principal.scope.allowedEntityTypes.includes(type),
+    );
+    if (scopedEntityTypes.length === 0) return [];
+    const primaryType = scopedEntityTypes[0] ?? "document";
+    const pushdown = buildEntityScopePushdown(principal, allSpaces, primaryType);
+    const entityIds = pool
+      .map(([, node]) => node.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (pushdown.isEmpty || entityIds.length === 0) {
+      return [];
+    }
+    const rows = await this.deps.kernel.searchRag.listEntityChunkVectorsTyped(
       principal.workspaceId,
       {
         spaceIds: pushdown.filter.spaceIds,
+        entityTypes: scopedEntityTypes,
+        entityIds,
         tagAllowlist: pushdown.filter.tagAllowlist,
         allowedTrustTiers: pushdown.filter.allowedTrustTiers,
         includeSystem: pushdown.filter.includeSystem,
+        limit: 4000,
       },
     );
-    const grouped = new Map<string, number[][]>();
+    const accumulators = new Map<string, { sum: Float64Array; count: number; modelKey: string }>();
     for (const row of rows) {
+      if (row.vector.length === 0) continue;
       const key = entityNodeKey(row.entityType, row.entityId);
-      const list = grouped.get(key);
-      const vec = [...row.vector];
-      if (list) list.push(vec);
-      else grouped.set(key, [vec]);
+      let acc = accumulators.get(key);
+      if (!acc) {
+        acc = { sum: new Float64Array(row.vector.length), count: 0, modelKey: row.modelKey };
+        accumulators.set(key, acc);
+      }
+      if (acc.modelKey !== row.modelKey || acc.sum.length !== row.vector.length) continue;
+      for (let i = 0; i < row.vector.length; i += 1) {
+        acc.sum[i] = (acc.sum[i] ?? 0) + (row.vector[i] ?? 0);
+      }
+      acc.count += 1;
     }
-    for (const [key, vecs] of grouped.entries()) {
-      const avg = averageVectors(vecs);
-      const unit = avg ? normalizeUnitVector(avg) : null;
+    for (const [key, acc] of accumulators.entries()) {
+      if (acc.count === 0) continue;
+      const unit = normalizeUnitVector(acc.sum);
       if (unit) vectorByKey.set(key, unit);
     }
 

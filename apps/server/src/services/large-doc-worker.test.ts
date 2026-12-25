@@ -518,8 +518,8 @@ describe("LargeDocWorkerService", () => {
       contentMarkdown: "raceembedneedle content to embed",
       tags: ["public"],
     });
-    // Hydrate Orama bucket so upsertEntityEntriesIfActive is live during the race.
-    await instance.services.oramaIndex.replaceWorkspaceIndex(
+    // Hydrate vector bucket so upsertEntityEntriesIfActive is live during the race.
+    await instance.services.vectorIndex.replaceWorkspaceIndex(
       principal.workspaceId,
       "openai:c1-race-mock",
       16,
@@ -537,7 +537,7 @@ describe("LargeDocWorkerService", () => {
     await deletePromise;
     await instance.services.semanticSearch.drainPendingJobs();
 
-    const hitsAfterDelete = await instance.services.oramaIndex.searchChunks({
+    const hitsAfterDelete = await instance.services.vectorIndex.searchChunks({
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-race-mock",
       dimensions: 16,
@@ -588,7 +588,7 @@ describe("LargeDocWorkerService", () => {
     await tagHarness.instance.services.semanticSearch.drainPendingJobs();
     // Drop cached embeddings so the direct indexEntity enters embedMany cleanly.
     tagHarness.instance.sqlite.query("DELETE FROM chunk_embeddings").run();
-    await tagHarness.instance.services.oramaIndex.replaceWorkspaceIndex(
+    await tagHarness.instance.services.vectorIndex.replaceWorkspaceIndex(
       principal.workspaceId,
       "openai:c1-tag-race",
       16,
@@ -616,7 +616,7 @@ describe("LargeDocWorkerService", () => {
     await directIndexPromise;
     await tagHarness.instance.services.semanticSearch.drainPendingJobs();
 
-    const oldTagHits = await tagHarness.instance.services.oramaIndex.searchChunks({
+    const oldTagHits = await tagHarness.instance.services.vectorIndex.searchChunks({
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-tag-race",
       dimensions: 16,
@@ -628,7 +628,7 @@ describe("LargeDocWorkerService", () => {
       limit: 5,
     });
     expect(oldTagHits).toHaveLength(0);
-    const newTagHits = await tagHarness.instance.services.oramaIndex.searchChunks({
+    const newTagHits = await tagHarness.instance.services.vectorIndex.searchChunks({
       workspaceId: principal.workspaceId,
       modelKey: "openai:c1-tag-race",
       dimensions: 16,

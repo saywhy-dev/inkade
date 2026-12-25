@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { asDocumentId, asWorkspaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { OramaIndexService } from "../services/orama-index-service.ts";
+import { CompactVectorIndex } from "../services/semantic/compact-vector-index.ts";
 import { createEmbeddingProviderFromEnv } from "../services/semantic/embedding-providers.ts";
 
 const MAX_INLINE_REQUESTED_ENTITY_INDEX = 10;
@@ -107,24 +107,24 @@ describe("W1 S07-P1-6: semantic search bounds inline indexing instead of the who
   });
 });
 
-describe("W1 S07-P2-6: Orama slots are bounded and superseded models are evicted", () => {
+describe("W1 S07-P2-6: vector index slots are bounded and superseded models are evicted", () => {
   test("keeps the newest buckets, evicts cold workspaces, and drops old model keys", async () => {
-    const orama = new OramaIndexService();
+    const vectorIndex = new CompactVectorIndex();
     const totalWorkspaces = 20;
     const workspaceId = (index: number) => asWorkspaceId(`ws_${index}`);
 
     for (let i = 0; i < totalWorkspaces; i += 1) {
-      await orama.replaceWorkspaceIndex(workspaceId(i), "model_a", 4, []);
+      await vectorIndex.replaceWorkspaceIndex(workspaceId(i), "model_a", 4, []);
     }
 
-    expect(orama.isBucketHydrated(workspaceId(0), "model_a", 4)).toBe(false);
-    expect(orama.isBucketHydrated(workspaceId(totalWorkspaces - 1), "model_a", 4)).toBe(true);
+    expect(vectorIndex.isBucketHydrated(workspaceId(0), "model_a", 4)).toBe(false);
+    expect(vectorIndex.isBucketHydrated(workspaceId(totalWorkspaces - 1), "model_a", 4)).toBe(true);
 
     // A provider switch hydrates a new model key and drops the superseded bucket for that workspace.
-    await orama.replaceWorkspaceIndex(workspaceId(1), "model_b", 4, []);
-    expect(orama.isBucketHydrated(workspaceId(1), "model_b", 4)).toBe(true);
-    expect(orama.hasAnyHydratedForModel(workspaceId(1), "model_a")).toBe(false);
-    orama.clearAll();
+    await vectorIndex.replaceWorkspaceIndex(workspaceId(1), "model_b", 4, []);
+    expect(vectorIndex.isBucketHydrated(workspaceId(1), "model_b", 4)).toBe(true);
+    expect(vectorIndex.hasAnyHydratedForModel(workspaceId(1), "model_a")).toBe(false);
+    vectorIndex.clearAll();
   });
 });
 

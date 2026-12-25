@@ -1,4 +1,9 @@
-import { countBpeTokens, truncateToTokenBudget } from "./chunking.ts";
+import {
+  countBpeTokens,
+  estimateTokenUpperBound,
+  getTokenCountingMode,
+  truncateToTokenBudget,
+} from "./token-counting.ts";
 import type { DocumentId } from "./ids.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import type { DocumentKind } from "./types/common.ts";
@@ -148,6 +153,12 @@ export function validateGuidanceAttestation(
   return null;
 }
 
+function countHardBudgetTokens(text: string): number {
+  return getTokenCountingMode() === "estimate"
+    ? estimateTokenUpperBound(text)
+    : countBpeTokens(text);
+}
+
 function fitLayerContentToBudget(
   rawMarkdown: string,
   maxTokens: number,
@@ -156,9 +167,9 @@ function fitLayerContentToBudget(
   if (!trimmed) {
     return { contentMarkdown: "", tokens: 0, truncated: false };
   }
-  const fullTokens = countBpeTokens(trimmed);
+  const fullTokens = countHardBudgetTokens(trimmed);
   if (fullTokens <= maxTokens) {
-    return { contentMarkdown: trimmed, tokens: fullTokens, truncated: false };
+    return { contentMarkdown: trimmed, tokens: countBpeTokens(trimmed), truncated: false };
   }
   const sliced = truncateToTokenBudget(trimmed, maxTokens);
   return { contentMarkdown: sliced, tokens: countBpeTokens(sliced), truncated: true };
@@ -331,7 +342,7 @@ function collectAttestedBuckets(
 
 /**
  * Resolves hierarchical procedural memory (`workspace` -> up to 3 `space` ancestors -> `project`)
- * under strict fail-closed owner attestation, depth limits, per-layer/total BPE budgets, and
+ * under strict fail-closed owner attestation, depth limits, per-layer/total token budgets, and
  * deterministic child-overrides-parent precedence.
  */
 export function resolveHierarchicalGuidance(

@@ -1,10 +1,5 @@
 import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
-import type {
-  countTokens as Cl100kCountTokens,
-  decode as Cl100kDecode,
-  encode as Cl100kEncode,
-} from "gpt-tokenizer/encoding/cl100k_base";
 import { hashTextForEmbedding } from "./utils/index.ts";
 import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
 import { parseAst } from "./markdown/ast.ts";
@@ -25,75 +20,24 @@ import type { OpenEntityType } from "./open-objects/types.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
 import { DOCUMENT_KINDS } from "./domain-constants-pure.ts";
 import { computeUtf8ByteLength } from "./utf8-pure.ts";
+import {
+  countBpeTokensSegmented,
+  estimateTokensPractical,
+  findBoundedUtf16SliceEnd,
+  getTokenCountingMode,
+  requireBpeCodec,
+  sliceUtf16Clean,
+  splitTextByEstimatedTokens,
+  type BpeCodecApi,
+  type ChunkTokenCounterMode,
+} from "./token-counting.ts";
 
 export { computeUtf8ByteLength };
+export type { ChunkTokenCounterMode };
 
-interface BpeCodecApi {
-  readonly countTokens: typeof Cl100kCountTokens;
-  readonly encode: typeof Cl100kEncode;
-  readonly decode: typeof Cl100kDecode;
-}
-
-interface BuiltinModuleHost {
-  readonly getBuiltinModule?: (id: string) => {
-    readonly createRequire?: (url: string) => (specifier: string) => BpeCodecApi;
-  };
-}
-
-const TOKENIZER_SPECIFIER = ["gpt-tokenizer", "encoding", "cl100k_base"].join("/");
-let cachedBpeCodec: BpeCodecApi | null | undefined;
-
-function resolveBpeCodec(): BpeCodecApi | null {
-  if (cachedBpeCodec !== undefined) {
-    return cachedBpeCodec;
-  }
-  // `gpt-tokenizer` constructs `new TextDecoder` / `new TextEncoder` at import time;
-  // guard on their existence and load lazily so Hermes/Mobile never crashes on import.
-  if (typeof TextEncoder !== "function" || typeof TextDecoder !== "function") {
-    cachedBpeCodec = null;
-    return null;
-  }
-  try {
-    const hostProcess = (globalThis as { readonly process?: BuiltinModuleHost }).process;
-    const nodeModule = hostProcess?.getBuiltinModule?.("module");
-    const req = nodeModule?.createRequire?.(import.meta.url);
-    if (typeof req === "function") {
-      cachedBpeCodec = req(TOKENIZER_SPECIFIER);
-      return cachedBpeCodec;
-    }
-  } catch {
-    // Graceful fallback below when running in runtimes without Node/Bun module loader.
-  }
-  cachedBpeCodec = null;
-  return null;
-}
-
-function estimateFallbackTokens(text: string): number {
+function countTokensWithCodec(text: string, codec: BpeCodecApi | null): number {
   if (!text) return 0;
-  return Math.max(1, Math.ceil(computeUtf8ByteLength(text) / 3.5));
-}
-
-export type ChunkTokenCounterMode = "bpe" | "estimate";
-
-const MAX_BPE_COUNT_INPUT_CHARS = 16_384;
-
-function countTokensForMode(text: string, mode: ChunkTokenCounterMode): number {
-  if (!text) return 0;
-  if (mode === "estimate" || text.length > MAX_BPE_COUNT_INPUT_CHARS) {
-    return estimateFallbackTokens(text);
-  }
-  return countBpeTokens(text);
-}
-
-function sliceUtf16Clean(text: string, maxChars: number): string {
-  if (maxChars <= 0 || !text) return "";
-  if (text.length <= maxChars) return text;
-  let end = maxChars;
-  const lastCode = text.charCodeAt(end - 1);
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    end -= 1;
-  }
-  return text.slice(0, end);
+  return codec ? countBpeTokensSegmented(codec, text) : estimateTokensPractical(text);
 }
 
 export const DEFAULT_CHUNK_TARGET_TOKENS = 520;
@@ -105,7 +49,7 @@ export interface ChunkingOptions {
   readonly minTokens?: number | undefined;
   readonly maxTokens?: number | undefined;
   readonly overlapRatio?: number | undefined;
-  /** Token counting strategy: `"bpe"` (default, exact `cl100k_base`) or `"estimate"` (avoids loading BPE tables). */
+  /** Token counting strategy: defaults to `getTokenCountingMode()` (`"estimate"` by default, avoiding BPE tables). */
   readonly tokenCounter?: ChunkTokenCounterMode | undefined;
 }
 
@@ -123,37 +67,6 @@ export interface EntityChunkDraft extends EntityRef {
 }
 
 export type DocumentChunkDraft = EntityChunkDraft;
-
-/**
- * Counts exact BPE tokens using `cl100k_base` (via lazy `gpt-tokenizer` loading on Node/Bun),
- * falling back to UTF-8 estimation in stripped runtimes (e.g. Hermes) without `TextDecoder`.
- */
-export function countBpeTokens(text: string): number {
-  if (!text) return 0;
-  const codec = resolveBpeCodec();
-  return codec ? codec.countTokens(text) : estimateFallbackTokens(text);
-}
-
-/** Reports which counter `countBpeTokens` actually uses in this runtime. */
-export function getTokenCountingMode(): "bpe" | "estimate" {
-  return resolveBpeCodec() ? "bpe" : "estimate";
-}
-
-/**
- * Truncates text cleanly to at most `maxTokens` BPE tokens without splitting surrogate pairs.
- */
-export function truncateToTokenBudget(text: string, maxTokens: number): string {
-  const limit = Math.max(0, Math.floor(maxTokens));
-  if (!text || limit === 0) return "";
-  const codec = resolveBpeCodec();
-  if (!codec) {
-    return sliceUtf16Clean(text, limit * 3).trimEnd();
-  }
-  const ids = codec.encode(text);
-  if (ids.length <= limit) return text;
-  const sliced = codec.decode(ids.slice(0, limit));
-  return sliced.replace(/\uFFFD+$/g, "").trimEnd();
-}
 
 function makeSnippet(text: string, maxChars = 200): string {
   return trimReadableExcerpt(text, maxChars);
@@ -208,25 +121,6 @@ export function cleanDisplaySnippet(
 const LARGE_SINGLE_BLOCK_SLICE_CHARS = 12_288;
 const LARGE_SINGLE_BLOCK_MAX_CHARS_PER_TOKEN = 128;
 
-function findBoundedSliceEnd(text: string, start: number, maxSliceChars: number): number {
-  const rawEnd = Math.min(text.length, start + maxSliceChars);
-  if (rawEnd >= text.length) return text.length;
-  let end = rawEnd;
-  const lastCode = text.charCodeAt(end - 1);
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    end -= 1;
-  }
-  const searchFloor = Math.max(start + Math.floor(maxSliceChars * 0.85), start + 1);
-  for (let idx = end - 1; idx >= searchFloor; idx -= 1) {
-    const ch = text.charCodeAt(idx);
-    if (ch === 0x20 || ch === 0x0a || ch === 0x09 || ch === 0x0d) {
-      // Split before whitespace so cl100k_base keeps leading-space tokens intact across windows.
-      return idx;
-    }
-  }
-  return end;
-}
-
 function splitTokenWindowSlices(
   codec: BpeCodecApi,
   clean: string,
@@ -239,7 +133,7 @@ function splitTokenWindowSlices(
   let tailCoveredByLastChunk = false;
 
   while (offset < clean.length) {
-    const sliceEnd = findBoundedSliceEnd(clean, offset, LARGE_SINGLE_BLOCK_SLICE_CHARS);
+    const sliceEnd = findBoundedUtf16SliceEnd(clean, offset, LARGE_SINGLE_BLOCK_SLICE_CHARS);
     const windowText = clean.slice(offset, sliceEnd);
     offset = sliceEnd;
     const windowTokens = codec.encode(windowText);
@@ -284,23 +178,12 @@ function splitLongTextByTokens(
   text: string,
   maxTokens: number,
   overlapTokens: number,
-  tokenCounter: ChunkTokenCounterMode,
+  codec: BpeCodecApi | null,
 ): string[] {
   const clean = text.trim();
   if (!clean) return [];
-  const codec = tokenCounter === "estimate" ? null : resolveBpeCodec();
   if (!codec) {
-    const safeMaxChars = Math.max(96, maxTokens * 3);
-    if (clean.length <= safeMaxChars) return [clean];
-    const safeOverlapChars = Math.min(Math.max(0, overlapTokens * 3), Math.floor(safeMaxChars * 0.4));
-    const charStep = Math.max(48, safeMaxChars - safeOverlapChars);
-    const segments: string[] = [];
-    for (let start = 0; start < clean.length; start += charStep) {
-      const seg = sliceUtf16Clean(clean.slice(start), safeMaxChars).trim();
-      if (seg) segments.push(seg);
-      if (start + safeMaxChars >= clean.length) break;
-    }
-    return segments;
+    return splitTextByEstimatedTokens(clean, maxTokens, overlapTokens);
   }
 
   const safeMax = Math.max(32, maxTokens);
@@ -535,7 +418,7 @@ function packSectionIntoChunks(
   tags: readonly string[],
   maxTokens: number,
   overlapTokens: number,
-  tokenCounter: ChunkTokenCounterMode,
+  codec: BpeCodecApi | null,
 ): Array<{
   readonly headingPath: string | null;
   readonly nodeId: OutlineNodeId | null;
@@ -564,7 +447,7 @@ function packSectionIntoChunks(
     prefixLines.push(tags.map((t) => `#${t}`).join(" "));
   }
   const header = prefixLines.join("\n");
-  const headerTokens = header ? countTokensForMode(`${header}\n`, tokenCounter) : 0;
+  const headerTokens = header ? countTokensWithCodec(`${header}\n`, codec) : 0;
   const bodyBudget = Math.max(120, maxTokens - headerTokens);
 
   const chunks: Array<{
@@ -611,7 +494,7 @@ function packSectionIntoChunks(
     let overlapCount = 0;
     for (let i = currentBlocks.length - 1; i >= 0; i--) {
       const blk = currentBlocks[i] ?? "";
-      const blkTokens = countTokensForMode(blk, tokenCounter);
+      const blkTokens = countTokensWithCodec(blk, codec);
       if (overlapCount + blkTokens > overlapTokens && overlapCarry.length > 0) {
         break;
       }
@@ -629,14 +512,14 @@ function packSectionIntoChunks(
   );
   for (const block of section.blocks) {
     const definitelyOversized = block.length > oversizedBlockThreshold;
-    const blockTokens = definitelyOversized ? bodyBudget + 1 : countTokensForMode(block, tokenCounter);
+    const blockTokens = definitelyOversized ? bodyBudget + 1 : countTokensWithCodec(block, codec);
     if (blockTokens > bodyBudget) {
       if (currentBlocks.length > 0) {
         flushBlocks();
         currentBlocks = [];
         currentTokens = 0;
       }
-      const splits = splitLongTextByTokens(block, bodyBudget, overlapTokens, tokenCounter);
+      const splits = splitLongTextByTokens(block, bodyBudget, overlapTokens, codec);
       for (const piece of splits) {
         const contentText = header ? `${header}\n\n${piece}` : piece;
         chunks.push({
@@ -654,7 +537,7 @@ function packSectionIntoChunks(
       // Ensure the newly added block does not overflow after overlap carry
       while (currentTokens + blockTokens > bodyBudget && currentBlocks.length > 0) {
         const removed = currentBlocks.shift() ?? "";
-        currentTokens = Math.max(0, currentTokens - countTokensForMode(removed, tokenCounter));
+        currentTokens = Math.max(0, currentTokens - countTokensWithCodec(removed, codec));
       }
     }
 
@@ -709,7 +592,7 @@ function coalesceTinySections(
   rawSections: readonly RawSemanticSection[],
   minTokens: number,
   maxTokens: number,
-  tokenCounter: ChunkTokenCounterMode,
+  codec: BpeCodecApi | null,
 ): RawSemanticSection[] {
   const coalesced: RawSemanticSection[] = [];
   for (const sec of rawSections) {
@@ -726,10 +609,10 @@ function coalesceTinySections(
       continue;
     }
     const secText = sec.blocks.join("\n");
-    const secTokens = countTokensForMode(secText, tokenCounter);
+    const secTokens = countTokensWithCodec(secText, codec);
     if (
       secTokens < Math.floor(minTokens * 0.45) &&
-      countTokensForMode(prev.blocks.join("\n"), tokenCounter) + secTokens <= maxTokens - 60
+      countTokensWithCodec(prev.blocks.join("\n"), codec) + secTokens <= maxTokens - 60
     ) {
       coalesced[coalesced.length - 1] = {
         headingPath: prev.headingPath ?? sec.headingPath,
@@ -748,19 +631,15 @@ function coalesceTinySections(
   return coalesced;
 }
 
-/**
- * Splits any Inkade entity (document, task, project, comment, etc.) into semantic BPE-bounded
- * chunks carrying `EntityRef`, `scopeRootType`/`scopeRootId`, and `trustTier`.
- */
-export function chunkEntityContent(
+function chunkEntityContentWithCodec(
   input: ChunkEntityInput,
-  options?: ChunkingOptions,
+  options: ChunkingOptions | undefined,
+  codec: BpeCodecApi | null,
 ): readonly EntityChunkDraft[] {
   const minTokens = Math.max(64, options?.minTokens ?? DEFAULT_CHUNK_MIN_TOKENS);
   const maxTokens = Math.max(minTokens, options?.maxTokens ?? DEFAULT_CHUNK_MAX_TOKENS);
   const overlapRatio = Math.min(0.4, Math.max(0, options?.overlapRatio ?? DEFAULT_CHUNK_OVERLAP_RATIO));
   const overlapTokens = Math.round(maxTokens * overlapRatio);
-  const tokenCounter: ChunkTokenCounterMode = options?.tokenCounter ?? "bpe";
   const tags = input.tags ?? [];
 
   let rawSections: RawSemanticSection[] = [];
@@ -783,7 +662,7 @@ export function chunkEntityContent(
     }
   }
 
-  const coalesced = coalesceTinySections(rawSections, minTokens, maxTokens, tokenCounter);
+  const coalesced = coalesceTinySections(rawSections, minTokens, maxTokens, codec);
   const expanded: Array<{
     readonly headingPath: string | null;
     readonly nodeId: OutlineNodeId | null;
@@ -792,7 +671,7 @@ export function chunkEntityContent(
   }> = [];
 
   for (const sec of coalesced) {
-    expanded.push(...packSectionIntoChunks(sec, input.title, tags, maxTokens, overlapTokens, tokenCounter));
+    expanded.push(...packSectionIntoChunks(sec, input.title, tags, maxTokens, overlapTokens, codec));
   }
 
   if (expanded.length === 0 && input.title.trim()) {
@@ -818,7 +697,7 @@ export function chunkEntityContent(
     chunkIndex,
     headingPath: item.headingPath,
     nodeId: item.nodeId,
-    tokenCount: countTokensForMode(item.contentText, tokenCounter),
+    tokenCount: countTokensWithCodec(item.contentText, codec),
     snippet: makeSnippet(item.snippetText),
     contentText: item.contentText,
     contentHash: hashTextForEmbedding(item.contentText),
@@ -826,8 +705,34 @@ export function chunkEntityContent(
 }
 
 /**
- * Splits an Inkade document (Markdown article/clip or Outline subtree) into semantic BPE-bounded chunks
+ * Pure estimate-only variant of `chunkEntityContent` used by `@inkade/core/compute-lite`
+ * so `gpt-tokenizer` loader code never enters zero-tokenizer compute bundles.
+ */
+export function chunkEntityContentEstimate(
+  input: ChunkEntityInput,
+  options?: Omit<ChunkingOptions, "tokenCounter">,
+): readonly EntityChunkDraft[] {
+  return chunkEntityContentWithCodec(input, options, null);
+}
+
+/**
+ * Splits any Inkade entity (document, task, project, comment, etc.) into semantic token-bounded
+ * chunks carrying `EntityRef`, `scopeRootType`/`scopeRootId`, and `trustTier`.
+ * Defaults to `getTokenCountingMode()` (`"estimate"` unless `"bpe"` is explicitly configured).
+ */
+export function chunkEntityContent(
+  input: ChunkEntityInput,
+  options?: ChunkingOptions,
+): readonly EntityChunkDraft[] {
+  const tokenCounter: ChunkTokenCounterMode = options?.tokenCounter ?? getTokenCountingMode();
+  const codec = tokenCounter === "bpe" ? requireBpeCodec() : null;
+  return chunkEntityContentWithCodec(input, options, codec);
+}
+
+/**
+ * Splits an Inkade document (Markdown article/clip or Outline subtree) into semantic token-bounded chunks
  * targeting 400–700 tokens with ~15% overlap while preserving `headingPath`, `nodeId`, and `EntityRef`.
+ * Defaults to `getTokenCountingMode()` (`"estimate"` unless `"bpe"` is explicitly configured).
  */
 export function chunkDocumentContent(
   input: {

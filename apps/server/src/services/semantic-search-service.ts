@@ -30,7 +30,11 @@ import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { LargeDocWorkerService } from "./large-doc-worker.ts";
-import { OramaIndexService } from "./orama-index-service.ts";
+import {
+  CompactVectorIndex,
+  estimateVectorEntryBytes,
+  formatVectorEntityKey,
+} from "./semantic/compact-vector-index.ts";
 import {
   assertAdminPrincipal,
   buildEntityScopePushdown,
@@ -56,7 +60,6 @@ import {
   testEmbeddingConnectionConfig,
 } from "./semantic/embedding-providers.ts";
 import { indexSingleDocument, loadAndIndexSingleEntity } from "./semantic/index-helpers.ts";
-import { formatOramaEntityKey } from "./semantic/orama-schema.ts";
 import {
   getWorkspaceSearchIndexStatus,
   reindexWorkspaceEntities,
@@ -89,7 +92,7 @@ export class SemanticSearchService {
   private readonly auditService: AuditService | undefined;
   private readonly logger: ServerLogger | undefined;
   private readonly largeDocWorker: LargeDocWorkerService | undefined;
-  readonly oramaIndex: OramaIndexService;
+  readonly vectorIndex: CompactVectorIndex;
   private readonly bgQueue = new Map<string, { readonly workspaceId: WorkspaceId; readonly target: EntityRef }>();
   private activeBgJobKey: string | null = null;
   private activeBgPump: Promise<void> | null = null;
@@ -98,7 +101,7 @@ export class SemanticSearchService {
   private readonly dirtyWorkspaces = new Set<WorkspaceId>();
   private readonly postReindexDirtyKeys = new Map<WorkspaceId, Set<string>>();
   private readonly inFlightReindex = new Map<WorkspaceId, Promise<ReindexSearchResult>>();
-  private readonly centroidCache = new CentroidLruCache();
+  private readonly centroidCache: CentroidLruCache;
   private readonly reindexProgress = new Map<WorkspaceId, ReindexProgressState>();
   private disposing = false;
 
@@ -112,7 +115,18 @@ export class SemanticSearchService {
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.largeDocWorker = options?.largeDocWorker;
-    this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
+    this.centroidCache = new CentroidLruCache(
+      options?.centroidCacheMaxEntries !== undefined
+        ? { maxEntries: options.centroidCacheMaxEntries }
+        : undefined,
+    );
+    this.vectorIndex =
+      options?.vectorIndex ??
+      new CompactVectorIndex(
+        options?.vectorIndexBudgetBytes !== undefined
+          ? { maxBudgetBytes: options.vectorIndexBudgetBytes }
+          : undefined,
+      );
   }
 
   setTestTransport(transport: SafeFetchTestTransport): void {
@@ -200,7 +214,7 @@ export class SemanticSearchService {
       const embedder = await this.resolveActiveEmbedder(doc.workspaceId);
       return indexSingleDocument({
         kernel: this.kernel,
-        oramaIndex: this.oramaIndex,
+        vectorIndex: this.vectorIndex,
         centroidCache: this.centroidCache,
         embedder,
         fallbackProvider: this.fallbackProvider,
@@ -216,12 +230,12 @@ export class SemanticSearchService {
     workspaceId: WorkspaceId,
     target: EntityRef,
   ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
-    const key = `${workspaceId}:${formatOramaEntityKey(target.entityType, target.entityId)}`;
+    const key = `${workspaceId}:${formatVectorEntityKey(target.entityType, target.entityId)}`;
     return this.runSerializedEntityOp(key, async () => {
       const embedder = await this.resolveActiveEmbedder(workspaceId);
       return loadAndIndexSingleEntity({
         kernel: this.kernel,
-        oramaIndex: this.oramaIndex,
+        vectorIndex: this.vectorIndex,
         centroidCache: this.centroidCache,
         embedder,
         fallbackProvider: this.fallbackProvider,
@@ -233,22 +247,41 @@ export class SemanticSearchService {
     });
   }
 
+  private async reconcileDegradedSlotsAfterDelete(workspaceId: WorkspaceId): Promise<void> {
+    const degradedSlots = this.vectorIndex.getDegradedSlotsForWorkspace(workspaceId);
+    for (const slot of degradedSlots) {
+      const count = await this.kernel.searchRag.countEntityChunkVectors(workspaceId, {
+        modelKey: slot.modelKey,
+        dimensions: slot.dimensions,
+        includeSystem: false,
+      });
+      this.vectorIndex.reconcileDegradedBudget(
+        workspaceId,
+        slot.modelKey,
+        slot.dimensions,
+        count * estimateVectorEntryBytes(slot.dimensions * 4),
+      );
+    }
+  }
+
   /** Serializes entity eviction with in-flight indexing so deletes can never resurrect entries. */
   async removeEntity(workspaceId: WorkspaceId, target: EntityRef): Promise<void> {
-    const key = `${workspaceId}:${formatOramaEntityKey(target.entityType, target.entityId)}`;
+    const key = `${workspaceId}:${formatVectorEntityKey(target.entityType, target.entityId)}`;
     await this.runSerializedEntityOp(key, async () => {
-      await this.oramaIndex.removeEntity(workspaceId, target);
+      await this.vectorIndex.removeEntity(workspaceId, target);
+      await this.reconcileDegradedSlotsAfterDelete(workspaceId);
       if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
         this.centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
       }
     });
   }
 
-  /** Serializes document eviction with in-flight indexing while preserving `oramaIndex.removeDocument` calls. */
+  /** Serializes document eviction with in-flight indexing while preserving `vectorIndex.removeDocument` calls. */
   removeDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void> {
     const key = `${workspaceId}:document:${documentId}`;
     return this.runSerializedEntityOp(key, async () => {
-      await this.oramaIndex.removeDocument(workspaceId, documentId);
+      await this.vectorIndex.removeDocument(workspaceId, documentId);
+      await this.reconcileDegradedSlotsAfterDelete(workspaceId);
       this.centroidCache.evictDocument(workspaceId, documentId);
     });
   }
@@ -264,7 +297,7 @@ export class SemanticSearchService {
           const [jobKey, item] = first.value;
           this.bgQueue.delete(jobKey);
           this.activeBgJobKey = jobKey;
-          const entityKey = formatOramaEntityKey(item.target.entityType, item.target.entityId);
+          const entityKey = formatVectorEntityKey(item.target.entityType, item.target.entityId);
           this.dirtyEntitiesByWorkspace.get(item.workspaceId)?.delete(entityKey);
           try {
             await this.indexEntity(item.workspaceId, item.target);
@@ -299,7 +332,7 @@ export class SemanticSearchService {
 
   scheduleIndexEntity(workspaceId: WorkspaceId, target: EntityRef): void {
     if (this.disposing) return;
-    const entityKey = formatOramaEntityKey(target.entityType, target.entityId);
+    const entityKey = formatVectorEntityKey(target.entityType, target.entityId);
     if (this.inFlightReindex.has(workspaceId)) {
       let postDirty = this.postReindexDirtyKeys.get(workspaceId);
       if (!postDirty) {
@@ -417,6 +450,7 @@ export class SemanticSearchService {
         let lastResult!: ReindexSearchResult;
         do {
           this.dirtyWorkspaces.delete(principal.workspaceId);
+          this.vectorIndex.resetDegradedForReindex(principal.workspaceId);
           const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
           lastResult = await reindexWorkspaceEntities({
             kernel: this.kernel,
@@ -458,7 +492,7 @@ export class SemanticSearchService {
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     return executeSqlPushdownChunkSearch({
       kernel: this.kernel,
-      oramaIndex: this.oramaIndex,
+      vectorIndex: this.vectorIndex,
       embedder,
       fallbackProvider: this.fallbackProvider,
       principal,
@@ -530,7 +564,7 @@ export class SemanticSearchService {
     const accumulators = new Map<DocumentId, { sum: Float64Array; count: number }>();
     let afterChunkId: string | undefined;
     for (;;) {
-      const page = await this.kernel.searchRag.listEntityChunkVectors(principal.workspaceId, {
+      const page = await this.kernel.searchRag.listEntityChunkVectorsTyped(principal.workspaceId, {
         modelKey,
         entityTypes: ["document"],
         spaceIds: scopeFilter.spaceIds,
@@ -614,6 +648,6 @@ export class SemanticSearchService {
     this.inFlightReindex.clear();
     this.reindexProgress.clear();
     this.centroidCache.clear();
-    this.oramaIndex.clearAll();
+    this.vectorIndex.clearAll();
   }
 }

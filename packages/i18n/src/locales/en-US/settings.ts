@@ -577,7 +577,7 @@ export const enUSSettings = {
     embTestFailedToast: "Embedding connection test failed",
     ragChunksStat: "{{docs}} docs · {{chunks}} chunks · {{dimensions}}d",
     ragProgressLabel: "Indexing {{processed}} / {{total}} docs ({{chunks}} chunks)",
-    ragModeEngineLabel: "Orama Hybrid Search Engine",
+    ragModeEngineLabel: "Compact Vector Hybrid Search Engine",
     ragLastIndexedAt: "Last indexed: {{time}}",
     ragNotIndexedYet: "Not indexed yet",
     openSourceGroupTitle: "Icon & Visual Asset Attributions",

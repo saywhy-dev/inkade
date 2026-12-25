@@ -22,6 +22,7 @@ import {
   spaces,
   workspaces,
 } from "../../schema/sqlite.ts";
+import { decodeFloat32TypedVector } from "./mappers/entities.ts";
 import { upsertObjectRootSync } from "./helpers/objects-root.ts";
 
 const TS = "2026-12-10T00:00:00.000Z";
@@ -114,6 +115,25 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       bundle.sqlite.query("UPDATE chunk_embeddings SET vector_blob = ? WHERE chunk_id = ?").run(new Uint8Array([1, 2, 3, 4, 5]), initial[0]!.id);
       const corrupted = await bundle.ragIndex.listEntityChunkVectors(WS_ID, { modelKey: "text-embed-v1" });
       expect(corrupted[0]?.vector).toEqual([]);
+      const corruptedTyped = await bundle.ragIndex.listEntityChunkVectorsTyped(WS_ID, { modelKey: "text-embed-v1" });
+      expect(corruptedTyped[0]?.vector.length).toBe(0);
+
+      // Verify decodeFloat32TypedVector copies unaligned or pooled slab views into standalone ArrayBuffer.
+      const slab = new Uint8Array(32);
+      const src = new Float32Array([1.5, -2.25]);
+      slab.set(new Uint8Array(src.buffer), 1); // unaligned byteOffset=1
+      const unaligned = decodeFloat32TypedVector(slab.subarray(1, 9));
+      expect(unaligned.byteOffset).toBe(0);
+      expect(unaligned.buffer.byteLength).toBe(8);
+      expect(Array.from(unaligned)).toEqual([1.5, -2.25]);
+
+      const pooledAligned = decodeFloat32TypedVector(slab.subarray(0, 8));
+      expect(pooledAligned.buffer).not.toBe(slab.buffer);
+      expect(pooledAligned.buffer.byteLength).toBe(8);
+
+      const exactAligned = new Uint8Array(src.buffer.slice(0));
+      const zeroCopy = decodeFloat32TypedVector(exactAligned);
+      expect(zeroCopy.buffer).toBe(exactAligned.buffer);
 
       await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [{ chunkId: initial[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 }]);
       const trashChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_trash" }, [

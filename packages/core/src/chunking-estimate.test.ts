@@ -145,7 +145,7 @@ describe("chunking tokenCounter estimate mode", () => {
         kind: "article",
         contentMarkdown: "tokenword ".repeat(3_500),
       },
-      { maxTokens: 400, overlapRatio: 0.1 },
+      { maxTokens: 400, overlapRatio: 0.1, tokenCounter: "bpe" },
     );
     expect(exactModeHuge.length).toBeGreaterThan(5);
     expect(exactModeHuge.every((c) => c.tokenCount > 0)).toBe(true);

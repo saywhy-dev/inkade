@@ -573,7 +573,7 @@ export const zhCNSettings = {
     embTestFailedToast: "向量服务连通性测试失败",
     ragChunksStat: "{{docs}} 篇文档 · {{chunks}} 个切片 · {{dimensions}} 维",
     ragProgressLabel: "索引进度：{{processed}} / {{total}} 篇（已完成 {{chunks}} 切片）",
-    ragModeEngineLabel: "Orama 混合检索引擎",
+    ragModeEngineLabel: "紧凑向量混合检索引擎",
     ragLastIndexedAt: "最近重建：{{time}}",
     ragNotIndexedYet: "尚未执行全库重建",
     openSourceGroupTitle: "图标与视觉资源署名",

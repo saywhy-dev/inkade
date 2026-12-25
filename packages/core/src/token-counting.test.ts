@@ -1,0 +1,407 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chunkEntityContent } from "./chunking.ts";
+import { chunkEntityContent as chunkEntityContentComputeLite } from "./compute-lite.ts";
+import {
+  computeUtf8ByteLength,
+  configureTokenCountingMode,
+  countBpeTokens,
+  countTokensForMode,
+  estimateTokensPractical,
+  estimateTokenUpperBound,
+  getTokenCountingMode,
+  MAX_BPE_COUNT_INPUT_CHARS,
+  resetTokenCountingForTests,
+  setBpeCodecLoaderForTests,
+  splitTextByEstimatedTokens,
+  truncateToTokenBudget,
+  truncateToTokenBudgetEstimate,
+  type BpeCodecApi,
+} from "./token-counting.ts";
+
+const CORE_SRC_DIR = resolve(import.meta.dir);
+
+function hasSplitSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function makeSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
+function buildRandomAsciiGibberish(len: number): string {
+  const alpha = "qxzjkpvmbwfrtyghdlnsceaoQXZJKPVMBWFRTYGHDLNSCEAO0123456789!@#$%^&*";
+  const rand = makeSeededRandom(0x5eed1234);
+  let out = "";
+  for (let i = 0; i < len; i += 1) {
+    out += alpha[Math.floor(rand() * alpha.length)] ?? "x";
+  }
+  return out;
+}
+
+const CALIBRATION_CORPUS: readonly (readonly [category: string, text: string])[] = [
+  [
+    "en_prose",
+    "Inkade is a local-first knowledge kernel designed for calm engineering teams and autonomous coding agents. It combines Markdown articles, structured outlines, task tracking, and full-text search inside a single SQLite database with strict server-side scope enforcement. ".repeat(7),
+  ],
+  [
+    "zh_common",
+    "知识库需要把离线同步、权限边界、增量分块与全文检索统一在一个稳定的内核里，避免在前端、服务端和移动端重复实现不同版本的过滤逻辑与数据校验规则。".repeat(10),
+  ],
+  ["zh_rare_cjk", "䶮𠮷𠀀𪚥龥𰻝靐龘齉麤𡈼𢆡𣗊𤅶𥅈𦈡𧆨𨉖𩇔".repeat(12)],
+  [
+    "ja_ko",
+    "知識ベースとローカルファースト同期エンジンを組み合わせて、安全な検索と高速な編集体験を提供します。로컬 퍼스트 지식 관리 커널은 빠른 검색과 명확한 권한 경계를 제공합니다.".repeat(6),
+  ],
+  [
+    "zh_en_mixed",
+    "Sync V4 使用 push-before-pull 协议，通过 cursor pagination 和 CVR reconciliation 保持多端最终一致性；同时严格执行 fail-closed SQL Scope Pushdown。".repeat(10),
+  ],
+  ["emoji_zwj", "👨‍👩‍👧‍👦 🏳️‍🌈 👩🏽‍🔬 🚀🎉✨🔥💡🛠️📦🔍".repeat(15)],
+  [
+    "json_uuid",
+    JSON.stringify(
+      Array.from({ length: 25 }, (_, i) => ({
+        id: `550e8400-e29b-41d4-a716-44665544${String(i).padStart(4, "0")}`,
+        kind: "document",
+        score: 0.9123,
+      })),
+    ),
+  ],
+  [
+    "json_pretty",
+    JSON.stringify(
+      {
+        workspace: "ws_default",
+        items: Array.from({ length: 20 }, (_, i) => ({
+          id: `doc_${i}`,
+          title: `Architecture Note ${i}`,
+          tags: ["sync", "rag"],
+        })),
+      },
+      null,
+      2,
+    ),
+  ],
+  [
+    "code_ts",
+    "export function reconcileScope(items: readonly string[], allowlist: ReadonlySet<string>): string[] { return items.filter((id) => allowlist.has(id)).map((id) => id.trim()); }\n".repeat(18),
+  ],
+  [
+    "code_py_sql",
+    "SELECT e.entity_id, e.heading_path, e.token_count FROM entity_chunks e JOIN entity_roots r ON r.type_id = e.scope_root_type_id AND r.id = e.scope_root_id WHERE r.trashed_at IS NULL AND e.space_id IN (?, ?, ?);\n".repeat(10),
+  ],
+  [
+    "punct_md_table",
+    "| Metric | Value | Note |\n| :--- | ---: | :--- |\n| P95 | 18.4ms | <= 100ms |\n| Ratio | 1.24x | [ok] |\n".repeat(6),
+  ],
+  ["adversarial_mix", "的a构aZ\n是\\{a{架é架{的é的}あ𠮷0架|a构a\nq|한架🎉的𪚥a是".repeat(16)],
+  [
+    "long_16k_zh_en",
+    "Sync V4 协议保证离线优先与严格权限边界，every chunk stays deterministic across Darwin and Linux workers. ".repeat(400),
+  ],
+  ["random_ascii_gib", buildRandomAsciiGibberish(1200)],
+];
+
+afterEach(() => {
+  resetTokenCountingForTests();
+});
+
+async function runSubprocessToFiles(script: string): Promise<{
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}> {
+  const dir = mkdtempSync(join(tmpdir(), "inkade-tok-sub-"));
+  const stdoutPath = join(dir, "stdout.txt");
+  const stderrPath = join(dir, "stderr.txt");
+  try {
+    const proc = Bun.spawn([process.execPath, "-e", script], {
+      stdout: Bun.file(stdoutPath),
+      stderr: Bun.file(stderrPath),
+    });
+    const exitCode = await proc.exited;
+    return {
+      exitCode,
+      stdout: await Bun.file(stdoutPath).text(),
+      stderr: await Bun.file(stderrPath).text(),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("token-counting dual-role contract & default estimate mode", () => {
+  test("default mode is pure read-only 'estimate' and never loads gpt-tokenizer in a clean subprocess", async () => {
+    const tokenEntry = resolve(CORE_SRC_DIR, "token-counting.ts");
+    const computeLiteEntry = resolve(CORE_SRC_DIR, "compute-lite.ts");
+    const chunkingEntry = resolve(CORE_SRC_DIR, "chunking.ts");
+    const result = await runSubprocessToFiles(`
+import { getTokenCountingMode, countBpeTokens, truncateToTokenBudget } from ${JSON.stringify(tokenEntry)};
+import { chunkEntityContent as chunkLite } from ${JSON.stringify(computeLiteEntry)};
+import { chunkEntityContent as chunkFull } from ${JSON.stringify(chunkingEntry)};
+
+const modeBefore = getTokenCountingMode();
+const sample = "Sync V4 离线同步协议 䶮𠮷👨‍👩‍👧‍👦 " + "word ".repeat(300);
+const count = countBpeTokens(sample);
+const truncated = truncateToTokenBudget(sample, 48);
+const liteChunks = chunkLite({
+  entityType: "document",
+  entityId: "doc_sub_1",
+  title: "Subprocess Check",
+  kind: "article",
+  contentMarkdown: Array.from({ length: 40 }, (_, i) => "Paragraph " + i + ": " + sample.slice(0, 80)).join("\\n\\n"),
+});
+const fullChunks = chunkFull({
+  entityType: "document",
+  entityId: "doc_sub_1",
+  title: "Subprocess Check",
+  kind: "article",
+  contentMarkdown: Array.from({ length: 40 }, (_, i) => "Paragraph " + i + ": " + sample.slice(0, 80)).join("\\n\\n"),
+});
+const modeAfter = getTokenCountingMode();
+const loadedTokenizer = Object.keys(require.cache).filter((k) => k.includes("gpt-tokenizer"));
+process.stdout.write(JSON.stringify({
+  modeBefore,
+  modeAfter,
+  count,
+  truncatedLen: truncated.length,
+  liteCount: liteChunks.length,
+  equalDrafts: JSON.stringify(liteChunks) === JSON.stringify(fullChunks),
+  loadedTokenizer,
+}));
+`);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe("");
+    const parsed = JSON.parse(result.stdout) as {
+      modeBefore: string;
+      modeAfter: string;
+      count: number;
+      truncatedLen: number;
+      liteCount: number;
+      equalDrafts: boolean;
+      loadedTokenizer: string[];
+    };
+    expect(parsed.modeBefore).toBe("estimate");
+    expect(parsed.modeAfter).toBe("estimate");
+    expect(parsed.count).toBeGreaterThan(0);
+    expect(parsed.truncatedLen).toBeGreaterThan(0);
+    expect(parsed.liteCount).toBeGreaterThan(0);
+    expect(parsed.equalDrafts).toBe(true);
+    expect(parsed.loadedTokenizer).toEqual([]);
+  });
+
+  test("explicit 'bpe' mode fails closed when cl100k_base cannot be loaded and restores via reset seam", () => {
+    expect(getTokenCountingMode()).toBe("estimate");
+
+    setBpeCodecLoaderForTests(() => null);
+    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    expect(getTokenCountingMode()).toBe("estimate");
+    expect(() => countTokensForMode("hello", "bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    expect(() =>
+      chunkEntityContent(
+        {
+          entityType: "document",
+          entityId: "doc_fail_closed",
+          title: "Fail",
+          contentMarkdown: "Hello world",
+        },
+        { tokenCounter: "bpe" },
+      ),
+    ).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+
+    setBpeCodecLoaderForTests(() => {
+      throw new Error("missing module boom");
+    });
+    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    expect(getTokenCountingMode()).toBe("estimate");
+
+    setBpeCodecLoaderForTests(() => ({}) as BpeCodecApi);
+    expect(() => configureTokenCountingMode("bpe")).toThrow(/gpt-tokenizer\/encoding\/cl100k_base/);
+    expect(getTokenCountingMode()).toBe("estimate");
+
+    resetTokenCountingForTests();
+    expect(configureTokenCountingMode("bpe")).toBe("bpe");
+    expect(getTokenCountingMode()).toBe("bpe");
+    expect(countBpeTokens("hello world")).toBe(2);
+    expect(configureTokenCountingMode("estimate")).toBe("estimate");
+    expect(getTokenCountingMode()).toBe("estimate");
+  });
+
+  test("truncateToTokenBudgetEstimate guarantees 0% overrun vs real cl100k_base and zero split surrogates", async () => {
+    const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
+    const limits = [0, 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512];
+    let violations = 0;
+    let splitSurrogates = 0;
+    let checked = 0;
+
+    for (const [, text] of CALIBRATION_CORPUS) {
+      for (const limit of limits) {
+        const out = truncateToTokenBudgetEstimate(text, limit);
+        const bytes = computeUtf8ByteLength(out);
+        const actual = out ? cl100k.countTokens(out) : 0;
+        checked += 1;
+        if (actual > limit || bytes > limit) violations += 1;
+        if (hasSplitSurrogate(out)) splitSurrogates += 1;
+      }
+    }
+
+    const alphabet = [
+      "a", "q", "Z", "0", " ", "\n", "{", "}", "\\", "|",
+      "é", "的", "是", "架", "构", "あ", "한", "䶮", "𠮷", "𪚥", "🎉",
+    ];
+    const rand = makeSeededRandom(0xc0ffee);
+    for (let i = 0; i < 200; i += 1) {
+      const len = 12 + Math.floor(rand() * 80);
+      let s = "";
+      for (let j = 0; j < len; j += 1) {
+        s += alphabet[Math.floor(rand() * alphabet.length)] ?? "a";
+      }
+      for (const limit of [16, 32, 64]) {
+        const out = truncateToTokenBudgetEstimate(s, limit);
+        const actual = out ? cl100k.countTokens(out) : 0;
+        checked += 1;
+        if (actual > limit || computeUtf8ByteLength(out) > limit) violations += 1;
+        if (hasSplitSurrogate(out)) splitSurrogates += 1;
+      }
+      expect(estimateTokensPractical(s)).toBeLessThanOrEqual(estimateTokenUpperBound(s));
+    }
+
+    // Lone surrogates remain safely bounded by UTF-8 byte length (U+FFFD = 3 bytes).
+    expect(truncateToTokenBudgetEstimate("\ud800", 2)).toBe("");
+    expect(truncateToTokenBudgetEstimate("\ud800", 3)).toBe("\ud800");
+    expect(truncateToTokenBudgetEstimate("\ud83d\ude80", 3)).toBe("");
+    expect(truncateToTokenBudgetEstimate("\ud83d\ude80", 4)).toBe("\ud83d\ude80");
+
+    expect(checked).toBe(CALIBRATION_CORPUS.length * limits.length + 200 * 3);
+    expect(violations).toBe(0);
+    expect(splitSurrogates).toBe(0);
+  });
+
+  test("estimateTokensPractical stays calibrated, bounded by UTF-8 bytes, and strictly subadditive", async () => {
+    const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
+    const realWorldBandCats = new Set([
+      "en_prose",
+      "zh_common",
+      "zh_en_mixed",
+      "emoji_zwj",
+      "json_uuid",
+      "json_pretty",
+      "code_ts",
+      "code_py_sql",
+      "punct_md_table",
+      "long_16k_zh_en",
+    ]);
+
+    expect(estimateTokensPractical("")).toBe(0);
+    expect(estimateTokenUpperBound("")).toBe(0);
+
+    for (const [cat, text] of CALIBRATION_CORPUS) {
+      const actual = cl100k.countTokens(text);
+      const est = estimateTokensPractical(text);
+      const upper = estimateTokenUpperBound(text);
+      const ratio = est / actual;
+      expect(est).toBeGreaterThanOrEqual(1);
+      expect(est).toBeLessThanOrEqual(upper);
+      if (realWorldBandCats.has(cat)) {
+        expect(ratio).toBeGreaterThanOrEqual(0.95);
+        expect(ratio).toBeLessThanOrEqual(1.75);
+      }
+    }
+
+    // Subadditivity holds even across split surrogate boundaries.
+    const pairs: readonly (readonly [string, string])[] = [
+      ["hello", " world"],
+      ["架构\n", "## Title"],
+      ["prefix\ud83d", "\ude80suffix"],
+      ["a", "b"],
+      ["中文", "English 123"],
+    ];
+    for (const [a, b] of pairs) {
+      expect(estimateTokensPractical(a + b)).toBeLessThanOrEqual(
+        estimateTokensPractical(a) + estimateTokensPractical(b),
+      );
+    }
+  });
+
+  test("bpe mode segments inputs > MAX_BPE_COUNT_INPUT_CHARS instead of falling back to rough estimates", async () => {
+    const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
+    configureTokenCountingMode("bpe");
+
+    const spacedLong = "Sync V4 离线同步协议 alpha beta gamma 🚀\n".repeat(700);
+    expect(spacedLong.length).toBeGreaterThan(MAX_BPE_COUNT_INPUT_CHARS);
+    const exactSpaced = cl100k.countTokens(spacedLong);
+    expect(countBpeTokens(spacedLong)).toBe(exactSpaced);
+
+    const noSpaceLong = "x".repeat(MAX_BPE_COUNT_INPUT_CHARS + 5_000);
+    const exactNoSpace = cl100k.countTokens(noSpaceLong);
+    const segmentedNoSpace = countBpeTokens(noSpaceLong);
+    expect(Math.abs(segmentedNoSpace - exactNoSpace)).toBeLessThanOrEqual(4);
+
+    const truncLimit = 1_200;
+    const truncated = truncateToTokenBudget(spacedLong, truncLimit);
+    expect(truncated.length).toBeGreaterThan(0);
+    expect(hasSplitSurrogate(truncated)).toBe(false);
+    expect(cl100k.countTokens(truncated)).toBeLessThanOrEqual(truncLimit);
+    expect(spacedLong.startsWith(truncated)).toBe(true);
+  });
+
+  test("splitTextByEstimatedTokens and compute-lite chunkEntityContent respect estimate-only bounds", () => {
+    const cjkLong = "离线优先知识内核需要稳定的分块边界与代理对安全切片𪚥🎉".repeat(120);
+    const segments = splitTextByEstimatedTokens(cjkLong, 220, 32);
+    expect(segments.length).toBeGreaterThan(3);
+    for (const seg of segments) {
+      expect(seg.length).toBeGreaterThan(0);
+      expect(hasSplitSurrogate(seg)).toBe(false);
+      expect(estimateTokensPractical(seg)).toBeLessThanOrEqual(220);
+    }
+
+    const drafts = chunkEntityContentComputeLite({
+      entityType: "document",
+      entityId: "doc_lite_1",
+      title: "Lite Chunk",
+      kind: "article",
+      contentMarkdown: cjkLong,
+    });
+    expect(drafts.length).toBeGreaterThan(1);
+    expect(drafts.every((d) => d.tokenCount === estimateTokensPractical(d.contentText))).toBe(true);
+
+    expect(() =>
+      chunkEntityContentComputeLite(
+        {
+          entityType: "document",
+          entityId: "doc_lite_reject",
+          title: "Reject BPE",
+          kind: "article",
+          contentMarkdown: "hello",
+        },
+        { tokenCounter: "bpe" },
+      ),
+    ).toThrow(/only supports tokenCounter "estimate"/);
+  });
+
+  test("splitTextByEstimatedTokens preserves every token when overlapTokens is 0", () => {
+    const words = Array.from({ length: 3000 }, (_, i) => `w${i}`);
+    const segments = splitTextByEstimatedTokens(words.join(" "), 520, 0);
+    expect(segments.length).toBeGreaterThan(1);
+    const rejoined = segments.join(" ").split(/\s+/).filter(Boolean);
+    expect(rejoined).toEqual(words);
+  });
+});

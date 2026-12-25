@@ -4,7 +4,6 @@ import rehypeStringify from "rehype-stringify";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
-import { codeToHast } from "shiki";
 import { unified } from "unified";
 import {
   parseMarkdownWithFrontmatter,
@@ -16,6 +15,8 @@ import {
 import { splitObsidianWikiLinkTokens } from "../wikilink-ast.ts";
 import { GARDEN_MARKDOWN_PARSER, remarkTransformInkadeContainers } from "./containers.ts";
 import { buildGardenFilenameMap, resolveGardenDocFilename } from "./html-template.ts";
+
+const SKIP_HIGHLIGHT_LANGS = new Set(["", "mermaid", "text", "txt", "plain", "plaintext"]);
 
 function buildInkadeViewTableNodes(
   node: Extract<RootContent, { type: "code" }>,
@@ -191,19 +192,13 @@ async function highlightCodeElement(codeEl: HastElementNode): Promise<HastChildN
   const classNames = Array.isArray(rawClassName) ? rawClassName.map((item) => String(item)) : [];
   const langClass = classNames.find((c: string) => c.startsWith("language-"));
   const rawLang = langClass ? langClass.slice("language-".length).trim().toLowerCase() : "text";
-  if (rawLang === "mermaid") return null;
+  if (SKIP_HIGHLIGHT_LANGS.has(rawLang)) return null;
 
   const codeText = extractCodeText(codeEl).replace(/\n$/, "");
-  try {
-    const hast = (await codeToHast(codeText, {
-      lang: rawLang || "text",
-      themes: { light: "github-light", dark: "github-dark" },
-    })) as { readonly children: readonly HastChildNode[] };
-    return hast.children.find((child) => isHastElement(child)) ?? null;
-  } catch {
-    // Unsupported or unrecognized Shiki grammar falls back to plain HTML <pre><code>
-    return null;
-  }
+  const { highlightGardenCodeToHast } = await import("./shiki-loader.ts");
+  const hast = await highlightGardenCodeToHast(codeText, rawLang);
+  if (!hast) return null;
+  return hast.children.find((child) => isHastElement(child)) ?? null;
 }
 
 function rehypeHighlightCodeBlocks() {

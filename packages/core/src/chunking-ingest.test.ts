@@ -106,7 +106,7 @@ describe("Phase 44 Core Ingest & Chunking Utilities", () => {
         kind: "article",
         contentMarkdown: clean,
       },
-      { minTokens: 400, maxTokens: safeMax, overlapRatio: 0.15 },
+      { minTokens: 400, maxTokens: safeMax, overlapRatio: 0.15, tokenCounter: "bpe" },
     );
     expect(chunks.length).toBe(expectedChunks);
     const last = chunks[chunks.length - 1]!;

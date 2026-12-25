@@ -330,11 +330,11 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
     expect(ackedDoc.unreadAgentUpdate).toBe(false);
   });
 
-  test("app.close() disposes wake waiters and clears semanticSearch Orama index cleanly", async () => {
+  test("app.close() disposes wake waiters and clears semanticSearch vector index cleanly", async () => {
     const harness = await startTestServer({ prefix: "inkade-w2-dispose-" });
     const ownerPrincipal = makeOwnerPrincipal();
 
-    await harness.instance.services.semanticSearch.oramaIndex.replaceWorkspaceIndex(
+    await harness.instance.services.semanticSearch.vectorIndex.replaceWorkspaceIndex(
       DEFAULT_WORKSPACE_ID,
       "local:test-model",
       4,
@@ -342,20 +342,12 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
         {
           chunk: {
             id: asEntityChunkId("chk_close_test"),
-            workspaceId: DEFAULT_WORKSPACE_ID,
             spaceId: DEFAULT_SPACE_IDS.inbox,
             scopeRootType: "document",
             scopeRootId: asDocumentId("doc_close_test"),
             entityType: "document",
             entityId: asDocumentId("doc_close_test"),
-            chunkIndex: 0,
-            headingPath: "Close Test",
-            tokenCount: 4,
-            snippet: "Ephemeral vector slot entry",
-            contentText: "Ephemeral vector slot entry",
-            contentHash: "hash_close_test",
             trustTier: "owner_authored",
-            trashedAt: null,
             updatedAt: "2026-01-01T00:00:00.000Z",
           },
           kind: "article",
@@ -365,7 +357,7 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
       ],
     );
     expect(
-      harness.instance.services.semanticSearch.oramaIndex.hasAnyHydratedForModel(
+      harness.instance.services.semanticSearch.vectorIndex.hasAnyHydratedForModel(
         DEFAULT_WORKSPACE_ID,
         "local:test-model",
       ),
@@ -388,7 +380,7 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
     expect(settledEarly).toBe(true);
     expect(result).toEqual([]);
     expect(
-      harness.instance.services.semanticSearch.oramaIndex.hasAnyHydratedForModel(
+      harness.instance.services.semanticSearch.vectorIndex.hasAnyHydratedForModel(
         DEFAULT_WORKSPACE_ID,
         "local:test-model",
       ),

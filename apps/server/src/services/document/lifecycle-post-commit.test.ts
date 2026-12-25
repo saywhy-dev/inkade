@@ -15,7 +15,7 @@ import {
 registerAutoCleanup();
 
 describe("document lifecycle post-commit deferral", () => {
-  test("hard delete queues the blob unlink and the Orama eviction: a rollback deletes nothing", async () => {
+  test("hard delete queues the blob unlink and the vector index eviction: a rollback deletes nothing", async () => {
     const harness = await createTestApp({
       prefix: "inkade-lifecycle-purge-",
       inMemory: true,
@@ -23,11 +23,11 @@ describe("document lifecycle post-commit deferral", () => {
     const owner = makeOwnerPrincipal();
     const document = harness.instance.services.document;
 
-    const oramaEvictions: string[] = [];
-    const oramaIndex = harness.instance.services.oramaIndex;
-    const realRemoveDocument = oramaIndex.removeDocument.bind(oramaIndex);
-    oramaIndex.removeDocument = async (workspaceId, documentId) => {
-      oramaEvictions.push(documentId);
+    const vectorEvictions: string[] = [];
+    const vectorIndex = harness.instance.services.vectorIndex;
+    const realRemoveDocument = vectorIndex.removeDocument.bind(vectorIndex);
+    vectorIndex.removeDocument = async (workspaceId, documentId) => {
+      vectorEvictions.push(documentId);
       await realRemoveDocument(workspaceId, documentId);
     };
 
@@ -70,7 +70,7 @@ describe("document lifecycle post-commit deferral", () => {
       createExecutionContext({ transport: "rest", postCommit: rollbackQueue }),
     );
     expect(existsSync(rolledBack.blobPath)).toBe(true);
-    expect(oramaEvictions).toEqual([]);
+    expect(vectorEvictions).toEqual([]);
     expect(rollbackQueue.pendingCounts()).toEqual({
       syncPokes: 0,
       sseEvents: 1,
@@ -80,7 +80,7 @@ describe("document lifecycle post-commit deferral", () => {
     });
     rollbackQueue.discard();
     expect(existsSync(rolledBack.blobPath)).toBe(true);
-    expect(oramaEvictions).toEqual([]);
+    expect(vectorEvictions).toEqual([]);
 
     // 2) Committed command: the cleanup runs exactly once, after the transaction is durable.
     const committed = await seedPurgeTarget("committed purge");
@@ -93,20 +93,20 @@ describe("document lifecycle post-commit deferral", () => {
       createExecutionContext({ transport: "rest", postCommit: commitQueue }),
     );
     expect(existsSync(committed.blobPath)).toBe(true);
-    expect(oramaEvictions).toEqual([]);
+    expect(vectorEvictions).toEqual([]);
     await commitQueue.flush({
       syncAudit: harness.instance.kernel.syncAudit,
       publish: (event) => harness.instance.sseHub.publish(event),
     });
     expect(existsSync(committed.blobPath)).toBe(false);
-    expect(oramaEvictions).toEqual([committed.documentId]);
+    expect(vectorEvictions).toEqual([committed.documentId]);
 
     // 3) Direct service calls outside the pipeline keep the synchronous purge.
     const synchronous = await seedPurgeTarget("synchronous purge");
     const synchronousGen = await trashForHardDelete(synchronous.documentId);
     await document.hardDeleteDocument(owner, synchronous.documentId, synchronousGen);
     expect(existsSync(synchronous.blobPath)).toBe(false);
-    expect(oramaEvictions).toEqual([committed.documentId, synchronous.documentId]);
+    expect(vectorEvictions).toEqual([committed.documentId, synchronous.documentId]);
   });
 
   test("trash, restore and mark-agent-update-read defer their frame and reindex until commit", async () => {

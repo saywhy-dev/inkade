@@ -592,6 +592,12 @@ describe("Entity Kernel V2 repositories", () => {
       ]);
       const vecs = await k.ragIndex.listEntityChunkVectors(WS_ID, { modelKey: "emb", projectId: asProjectId("prj_s"), spaceIds: [SPC_A], tagAllowlist: ["old-tag"], allowedTrustTiers: ["owner_authored"] });
       expect(vecs.map((v) => v.entityId)).toEqual(["doc_s1"]);
+      const typedVecs = await k.ragIndex.listEntityChunkVectorsTyped(WS_ID, { modelKey: "emb", projectId: asProjectId("prj_s"), spaceIds: [SPC_A], kind: "article", tagAllowlist: ["old-tag"], allowedTrustTiers: ["owner_authored"] });
+      expect(typedVecs.map((v) => v.entityId)).toEqual(["doc_s1"]);
+      expect(typedVecs[0]?.vector).toBeInstanceOf(Float32Array);
+      const authKeys = await k.ragIndex.listAuthorizedVectorEntityKeys(WS_ID, { modelKey: "emb", projectId: asProjectId("prj_s"), spaceIds: [SPC_A], kind: "article", tagAllowlist: ["old-tag"], allowedTrustTiers: ["owner_authored"] });
+      expect(authKeys.entityKeys).toEqual(["document:doc_s1"]);
+      expect(authKeys.dimensions).toBe(2);
 
       // TagRepo.renameOrMergeTag across ALL_TAG_REFERENCE_SITES
       k.db.insert(outlineNodes).values({ id: "nod_tag", documentId: "doc_s1", orderKey: "a0", contentMarkdown: "Node #old-tag", noteMarkdown: "Note #old-tag", createdAt: TS, updatedAt: TS }).run();

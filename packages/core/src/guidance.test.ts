@@ -2,10 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   chunkDocumentContent,
   cleanDisplaySnippet,
-  countBpeTokens,
-  getTokenCountingMode,
-  truncateToTokenBudget,
 } from "./chunking.ts";
+import {
+  configureTokenCountingMode,
+  countBpeTokens,
+  estimateTokenUpperBound,
+  getTokenCountingMode,
+  resetTokenCountingForTests,
+  truncateToTokenBudget,
+} from "./token-counting.ts";
 import {
   computeGuidanceContentHash,
   GUIDANCE_DEFAULT_MAX_TOTAL_TOKENS,
@@ -304,13 +309,23 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
   test("enforces exact per-layer/total boundaries, blank bodies, and 0-token budgets cleanly", () => {
     const body = "Alpha beta gamma delta.";
     const exactTokens = countBpeTokens(body);
+    const gateTokens =
+      getTokenCountingMode() === "estimate" ? estimateTokenUpperBound(body) : exactTokens;
 
     const exactLayer = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_exact", contentMarkdown: body })],
-      { maxTokensPerLayer: exactTokens, maxTotalTokens: exactTokens },
+      { maxTokensPerLayer: gateTokens, maxTotalTokens: gateTokens },
     );
     expect(exactLayer.layers[0]?.truncated).toBe(false);
     expect(exactLayer.totalTokens).toBe(exactTokens);
+
+    // High-entropy alternating text must still truncate under default estimate mode.
+    const adversarial = "a1".repeat(500);
+    const advLayer = resolveHierarchicalGuidance(
+      [makeCandidate({ layerKind: "project", scopeId: "prj_adv", contentMarkdown: adversarial })],
+      { maxTokensPerLayer: 500, maxTotalTokens: 500 },
+    );
+    expect(advLayer.layers[0]?.truncated).toBe(true);
 
     const blankBody = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_blank", contentMarkdown: "   " })],
@@ -405,11 +420,20 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(zeroBudget.dropped[0]?.reason).toBe("total_budget_exceeded");
   });
 
-  test("chunking helpers use cached BPE codec, plain prose splitting, and outline indentation", () => {
-    expect(getTokenCountingMode()).toBe("bpe");
-    expect(countBpeTokens("hello world")).toBe(2);
-    expect(countBpeTokens("hello world")).toBe(2);
-    expect(truncateToTokenBudget("hello world foo bar", 2)).toBe("hello world");
+  test("chunking helpers default to estimate mode, support explicit BPE mode, plain prose splitting, and outline indentation", () => {
+    resetTokenCountingForTests();
+    expect(getTokenCountingMode()).toBe("estimate");
+    expect(truncateToTokenBudget("hello world foo bar", 5)).toBe("hello");
+    try {
+      expect(configureTokenCountingMode("bpe")).toBe("bpe");
+      expect(getTokenCountingMode()).toBe("bpe");
+      expect(countBpeTokens("hello world")).toBe(2);
+      expect(countBpeTokens("hello world")).toBe(2);
+      expect(truncateToTokenBudget("hello world foo bar", 2)).toBe("hello world");
+    } finally {
+      resetTokenCountingForTests();
+    }
+    expect(getTokenCountingMode()).toBe("estimate");
 
     const articleChunks = chunkDocumentContent({
       docId: asDocumentId("doc_chunk_plain"),

@@ -8,8 +8,11 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { computeLocalTextEmbedding } from "./lib/rag.ts";
-import { OramaIndexService, type OramaChunkEntry } from "./services/orama-index-service.ts";
-import { formatOramaEntityKey } from "./services/semantic/orama-schema.ts";
+import {
+  CompactVectorIndex,
+  formatVectorEntityKey,
+  type VectorChunkEntry,
+} from "./services/semantic/compact-vector-index.ts";
 import type { EmbeddingProvider } from "./services/semantic-search-service.ts";
 import { buildRecentDateKeys } from "./services/workspace-stats-service.ts";
 import {
@@ -23,30 +26,22 @@ import {
 
 registerAutoCleanup();
 
-function makeOramaEntry(params: {
+function makeVectorEntry(params: {
   readonly chunkId: string;
   readonly docId: string;
   readonly vector: readonly number[];
   readonly spaceId?: string | undefined;
-}): OramaChunkEntry {
+}): VectorChunkEntry {
   const now = "2026-12-05T00:00:00.000Z";
   return {
     chunk: {
       id: asEntityChunkId(params.chunkId),
-      workspaceId: DEFAULT_WORKSPACE_ID,
       spaceId: asSpaceId(params.spaceId ?? DEFAULT_SPACE_IDS.research),
       scopeRootType: "document",
       scopeRootId: params.docId,
       entityType: "document",
       entityId: params.docId,
-      chunkIndex: 0,
-      headingPath: null,
-      contentText: "",
-      snippet: "",
-      tokenCount: 10,
-      contentHash: `hash_${params.chunkId}`,
       trustTier: "owner_authored",
-      trashedAt: null,
       updatedAt: now,
     },
     kind: "article",
@@ -140,26 +135,26 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     expect(r2.provider).toBe("openai");
   });
 
-  test("2) OramaIndexService rebuild builds off-line, never exposes half-hydrated state, and replays concurrent writes", async () => {
-    const orama = new OramaIndexService();
+  test("2) CompactVectorIndex rebuild builds off-line, never exposes half-hydrated state, and replays concurrent writes", async () => {
+    const vectorIndex = new CompactVectorIndex();
     const modelKey = "local:test-64";
     const dim = 4;
 
     const preDocId = asDocumentId("doc_pre");
-    const preEntry = makeOramaEntry({
+    const preEntry = makeVectorEntry({
       chunkId: "chk_pre",
       docId: preDocId,
       vector: [1, 0, 0, 0],
     });
-    await orama.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [preEntry]);
-    expect(orama.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(true);
+    await vectorIndex.replaceWorkspaceIndex(DEFAULT_WORKSPACE_ID, modelKey, dim, [preEntry]);
+    expect(vectorIndex.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(true);
 
     const deleteDocId = asDocumentId("doc_delete_mid_rebuild");
-    const bulkEntries: OramaChunkEntry[] = [];
+    const bulkEntries: VectorChunkEntry[] = [];
     for (let i = 0; i < 600; i += 1) {
       const targetDocId = i === 0 ? deleteDocId : `doc_bulk_${i}`;
       bulkEntries.push(
-        makeOramaEntry({
+        makeVectorEntry({
           chunkId: `chk_bulk_${i}`,
           docId: targetDocId,
           vector: [0.5, 0.5, 0, 0],
@@ -168,27 +163,27 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     }
 
     const concurrentDocId = asDocumentId("doc_concurrent_upsert");
-    const concurrentEntry = makeOramaEntry({
+    const concurrentEntry = makeVectorEntry({
       chunkId: "chk_concurrent_1",
       docId: concurrentDocId,
       vector: [0, 1, 0, 0],
     });
 
     const authorizedEntityKeys = [
-      formatOramaEntityKey("document", preDocId),
-      formatOramaEntityKey("document", deleteDocId),
-      formatOramaEntityKey("document", concurrentDocId),
-      ...bulkEntries.map((e) => formatOramaEntityKey(e.chunk.entityType, e.chunk.entityId)),
+      formatVectorEntityKey("document", preDocId),
+      formatVectorEntityKey("document", deleteDocId),
+      formatVectorEntityKey("document", concurrentDocId),
+      ...bulkEntries.map((e) => formatVectorEntityKey(e.chunk.entityType, e.chunk.entityId)),
     ];
 
-    const rebuildPromise = orama.replaceWorkspaceIndex(
+    const rebuildPromise = vectorIndex.replaceWorkspaceIndex(
       DEFAULT_WORKSPACE_ID,
       modelKey,
       dim,
       bulkEntries,
     );
 
-    const midSearchPre = await orama.searchChunks({
+    const midSearchPre = await vectorIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
@@ -200,74 +195,74 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
     });
     expect(midSearchPre.some((h) => h.entityId === preDocId)).toBe(true);
 
-    await orama.upsertDocumentEntries(
+    await vectorIndex.upsertDocumentEntries(
       DEFAULT_WORKSPACE_ID,
       modelKey,
       dim,
       concurrentDocId,
       [concurrentEntry],
     );
-    await orama.removeDocument(DEFAULT_WORKSPACE_ID, deleteDocId);
+    await vectorIndex.removeDocument(DEFAULT_WORKSPACE_ID, deleteDocId);
 
     await rebuildPromise;
 
-    const afterUpsertHits = await orama.searchChunks({
+    const afterUpsertHits = await vectorIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
       mode: "semantic",
       queryText: "",
       queryVector: [0, 1, 0, 0],
-      authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
+      authorizedEntityKeys: [formatVectorEntityKey("document", concurrentDocId)],
       limit: 5,
     });
     expect(afterUpsertHits.map((h) => h.entityId)).toEqual([concurrentDocId]);
 
-    const afterDeleteHits = await orama.searchChunks({
+    const afterDeleteHits = await vectorIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
       mode: "semantic",
       queryText: "",
       queryVector: [0.5, 0.5, 0, 0],
-      authorizedEntityKeys: [formatOramaEntityKey("document", deleteDocId)],
+      authorizedEntityKeys: [formatVectorEntityKey("document", deleteDocId)],
       limit: 5,
     });
     expect(afterDeleteHits).toHaveLength(0);
 
-    const bulkHit = await orama.searchChunks({
+    const bulkHit = await vectorIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
       mode: "semantic",
       queryText: "",
       queryVector: [0.5, 0.5, 0, 0],
-      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
+      authorizedEntityKeys: [formatVectorEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
     expect(bulkHit.map((h) => h.entityId)).toEqual(["doc_bulk_599"]);
 
     // Cold-start rebuild: isBucketHydrated stays false until atomic swap, and mid-rebuild upserts survive
-    const coldOrama = new OramaIndexService();
-    const coldRebuild = coldOrama.replaceWorkspaceIndex(
+    const coldIndex = new CompactVectorIndex();
+    const coldRebuild = coldIndex.replaceWorkspaceIndex(
       DEFAULT_WORKSPACE_ID,
       modelKey,
       dim,
       bulkEntries,
     );
-    expect(coldOrama.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(false);
-    const coldMidHits = await coldOrama.searchChunks({
+    expect(coldIndex.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(false);
+    const coldMidHits = await coldIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
       mode: "semantic",
       queryText: "",
       queryVector: [0.5, 0.5, 0, 0],
-      authorizedEntityKeys: [formatOramaEntityKey("document", "doc_bulk_599")],
+      authorizedEntityKeys: [formatVectorEntityKey("document", "doc_bulk_599")],
       limit: 5,
     });
     expect(coldMidHits).toHaveLength(0);
-    await coldOrama.upsertDocumentEntries(
+    await coldIndex.upsertDocumentEntries(
       DEFAULT_WORKSPACE_ID,
       modelKey,
       dim,
@@ -275,15 +270,15 @@ describe("Scale indexing, bounded pagination, timezone-safe stats & atomic wake 
       [concurrentEntry],
     );
     await coldRebuild;
-    expect(coldOrama.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(true);
-    const coldAfterHits = await coldOrama.searchChunks({
+    expect(coldIndex.isBucketHydrated(DEFAULT_WORKSPACE_ID, modelKey, dim)).toBe(true);
+    const coldAfterHits = await coldIndex.searchChunks({
       workspaceId: DEFAULT_WORKSPACE_ID,
       modelKey,
       dimensions: dim,
       mode: "semantic",
       queryText: "",
       queryVector: [0, 1, 0, 0],
-      authorizedEntityKeys: [formatOramaEntityKey("document", concurrentDocId)],
+      authorizedEntityKeys: [formatVectorEntityKey("document", concurrentDocId)],
       limit: 5,
     });
     expect(coldAfterHits.map((h) => h.entityId)).toEqual([concurrentDocId]);

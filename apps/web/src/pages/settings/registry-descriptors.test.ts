@@ -128,7 +128,7 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
     expect(filterSettingsItems("mirror").map((item) => item.id)).toContain("sync-markdown-mirror");
     expect(filterSettingsItems("context pack").map((item) => item.id)).toContain("integrations-context-packs");
     expect(filterSettingsItems("match tester").map((item) => item.id)).toContain("scope-matcher");
-    expect(filterSettingsItems("Orama").map((item) => item.id)).toContain("rag-engine");
+    expect(filterSettingsItems("vector").map((item) => item.id)).toContain("rag-engine");
     expect(filterSettingsItems("文档规模").map((item) => item.id)).toContain("rag-doc-count");
     expect(filterSettingsItems("标签治理").map((item) => item.id)).toContain("tags-management");
 

@@ -22,6 +22,7 @@ import {
 } from "./types/index.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
 import { TOKEN_PERMISSIONS } from "./domain-constants-pure.ts";
+import type { TokenCountingMode } from "./token-counting.ts";
 
 export const DEFAULT_CONTEXT_PACK_MAX_TOKENS = 12_000;
 export const DEFAULT_ADHOC_CONTEXT_MAX_TOKENS = 16_000;
@@ -131,7 +132,7 @@ export interface AdhocContextPackRender {
   readonly markdown: string;
   readonly totalTokens: number;
   readonly budgetTokens: number;
-  readonly tokenCountingMode: "bpe" | "estimate";
+  readonly tokenCountingMode: TokenCountingMode;
   readonly truncated: boolean;
   readonly includedCount: number;
   readonly omittedCount: number;

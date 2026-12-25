@@ -4,7 +4,11 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  computeUtf8ByteLength,
+  configureTokenCountingMode,
   countBpeTokens,
+  getTokenCountingMode,
+  resetTokenCountingForTests,
   truncateToTokenBudget,
   type ContextPack,
   type DocumentRecord,
@@ -147,12 +151,21 @@ describe("apps/server context-pack-assembler", () => {
     expect(rendered.renderedMarkdown).toContain("Pinned Constitution");
 
     const sampleText = "one two three four five six seven eight";
+    expect(getTokenCountingMode()).toBe("estimate");
     const truncated = truncateToTokenBudget(sampleText, 4);
-    expect(truncated.length).toBeGreaterThan(0);
-    expect(truncated.length).toBeLessThan(sampleText.length);
+    expect(truncated).toBe("one");
+    expect(computeUtf8ByteLength(truncated)).toBeLessThanOrEqual(4);
     expect(countBpeTokens(truncated)).toBeLessThanOrEqual(4);
-    expect(truncated.startsWith("one two")).toBe(true);
     expect(truncateToTokenBudget(sampleText, 0)).toBe("");
+
+    try {
+      configureTokenCountingMode("bpe");
+      const bpeTruncated = truncateToTokenBudget(sampleText, 4);
+      expect(bpeTruncated.startsWith("one two")).toBe(true);
+      expect(countBpeTokens(bpeTruncated)).toBeLessThanOrEqual(4);
+    } finally {
+      resetTokenCountingForTests();
+    }
   });
 
   test("assembleContextPack enforces budget when a single candidate exceeds maxTokens", () => {

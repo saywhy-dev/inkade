@@ -7,6 +7,7 @@ import {
   ID_PREFIXES,
   type ChunkEmbeddingRecord,
   type ContentTrustTier,
+  type DocumentKind,
   type EntityChunkDraft,
   type EntityChunkId,
   type EntityChunkRecord,
@@ -17,9 +18,45 @@ import {
 } from "@inkade/core";
 import { entityChunks } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
-import { decodeFloat32Vector, encodeFloat32Vector, mapEntityChunkRow } from "../../mappers/entities.ts";
+import {
+  decodeFloat32TypedVector,
+  decodeFloat32Vector,
+  encodeFloat32Vector,
+  mapEntityChunkRow,
+} from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
 import type { EntityChunkVectorRow, ListEntityChunksOptions, ListEntityChunkVectorsFilter } from "../search-rag.store.ts";
+
+export interface EntityChunkVectorTypedRow {
+  readonly chunkId: EntityChunkId;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly scopeRootType: OpenEntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId;
+  readonly kind: DocumentKind | null;
+  readonly trustTier: ContentTrustTier;
+  readonly modelKey: string;
+  readonly dimensions: number;
+  readonly updatedAt: string;
+  readonly vector: Float32Array;
+}
+
+export interface ListEntityChunkVectorsTypedFilter extends ListEntityChunkVectorsFilter {
+  readonly kind?: DocumentKind | undefined;
+  readonly dimensions?: number | undefined;
+}
+
+export interface AuthorizedVectorEntityKeysResult {
+  readonly entityKeys: readonly string[];
+  readonly dimensions: number | null;
+}
+
+export interface CountEntityChunkVectorsFilter {
+  readonly modelKey: string;
+  readonly dimensions: number;
+  readonly includeSystem?: boolean | undefined;
+}
 
 interface RawChunkVectorRow {
   readonly chunkId: string;
@@ -32,6 +69,17 @@ interface RawChunkVectorRow {
   readonly modelKey: string;
   readonly dimensions: number;
   readonly vectorBlob: Uint8Array;
+}
+
+interface RawChunkVectorTypedRow extends RawChunkVectorRow {
+  readonly kind: DocumentKind | null;
+  readonly updatedAt: string;
+}
+
+interface RawAuthorizedVectorEntityRow {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly dimensions: number;
 }
 
 interface RawChunkEmbeddingRow {
@@ -75,6 +123,85 @@ function hasChunkMetadataDiff(
     prev.trustTier !== draft.trustTier ||
     prev.trashedAt !== trashedAt
   );
+}
+
+function buildVectorFilterClause(
+  workspaceId: WorkspaceId,
+  filter: ListEntityChunkVectorsTypedFilter,
+): { readonly whereClauses: string[]; readonly params: Array<string | number> } | null {
+  if (filter.entityIds !== undefined && filter.entityIds.length === 0) return null;
+  const whereClauses: string[] = [
+    "ce.workspace_id = ?",
+    "ec.workspace_id = ?",
+    "ec.trashed_at IS NULL",
+    "er.trashed_at IS NULL",
+    "(d.id IS NULL OR d.trashed_at IS NULL)",
+  ];
+  const params: Array<string | number> = [workspaceId, workspaceId];
+  if (filter.modelKey) {
+    whereClauses.push("ce.model_key = ?");
+    params.push(filter.modelKey);
+  }
+  if (filter.dimensions !== undefined) {
+    whereClauses.push("ce.dimensions = ?");
+    params.push(Math.max(1, Math.floor(filter.dimensions)));
+  }
+  appendChunkVisibilityAndIds(whereClauses, params, filter.includeSystem, filter.entityIds);
+  if (filter.kind) {
+    whereClauses.push("d.kind = ?");
+    params.push(filter.kind);
+  }
+  if (filter.projectId) {
+    whereClauses.push(
+      `(ec.scope_root_type = 'project' AND ec.scope_root_id = ?
+        OR (ec.entity_type = 'project' AND ec.entity_id = ?)
+        OR EXISTS (SELECT 1 FROM tasks t WHERE ec.entity_type = 'task' AND t.id = ec.entity_id AND t.project_id = ?)
+        OR EXISTS (SELECT 1 FROM search_index si WHERE si.entity_type = ec.entity_type AND si.entity_id = ec.entity_id AND si.project_id = ?))`,
+    );
+    params.push(filter.projectId, filter.projectId, filter.projectId, filter.projectId);
+  }
+
+  const entityTypes = filter.entityTypes && filter.entityTypes.length > 0 ? filter.entityTypes : (["*"] as const);
+  const scopeOk = buildSqlEntityScopePushdown(
+    whereClauses,
+    params,
+    entityTypes,
+    {
+      spaceIds: filter.spaceIds,
+      allowedEntityTypes: filter.allowedEntityTypes,
+      allowedTrustTiers: filter.allowedTrustTiers,
+      tagAllowlist: filter.tagAllowlist,
+      tag: filter.tag,
+    },
+    {
+      workspaceIdExpr: "ec.workspace_id",
+      entityIdExpr: "ec.entity_id",
+      spaceIdCol: "ec.space_id",
+      entityTypeCol: "ec.entity_type",
+      trustTierCol: "ec.trust_tier",
+    },
+  );
+  if (!scopeOk) return null;
+  return { whereClauses, params };
+}
+
+function appendVectorKeysetPaging(
+  whereClauses: string[],
+  params: Array<string | number>,
+  filter: ListEntityChunkVectorsFilter,
+): { readonly orderSql: string; readonly limitSql: string } {
+  const isPaged = filter.limit !== undefined || filter.afterChunkId !== undefined;
+  if (filter.afterChunkId) {
+    whereClauses.push("ce.chunk_id > ?");
+    params.push(filter.afterChunkId);
+  }
+  const orderSql = isPaged ? "ORDER BY ce.chunk_id ASC" : "";
+  let limitSql = "";
+  if (filter.limit !== undefined) {
+    limitSql = "LIMIT ?";
+    params.push(Math.max(1, Math.min(Math.floor(filter.limit), 2_000)));
+  }
+  return { orderSql, limitSql };
 }
 
 export function createRagIndexOps(ctx: SqliteRepoContext) {
@@ -414,51 +541,124 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
     });
   },
 
+  listAuthorizedVectorEntityKeys(
+    workspaceId: WorkspaceId,
+    filter: ListEntityChunkVectorsTypedFilter,
+  ): Promise<AuthorizedVectorEntityKeysResult> {
+    return syncToPromise(() => {
+      const built = buildVectorFilterClause(workspaceId, filter);
+      if (!built) return { entityKeys: [], dimensions: null };
+      const rows = ctx.sqlite
+        .query<RawAuthorizedVectorEntityRow, Array<string | number>>(
+          `SELECT ec.entity_type AS entityType, ec.entity_id AS entityId,
+                  MAX(ce.dimensions) AS dimensions
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
+           WHERE ${built.whereClauses.join(" AND ")}
+           GROUP BY ec.entity_type, ec.entity_id
+           ORDER BY ec.entity_type ASC, ec.entity_id ASC`,
+        )
+        .all(...built.params);
+      const entityKeys: string[] = [];
+      let dimensions: number | null = null;
+      for (const row of rows) {
+        entityKeys.push(`${row.entityType}:${row.entityId}`);
+        const dim = Number(row.dimensions);
+        if (Number.isFinite(dim) && dim > 0 && (dimensions === null || dim > dimensions)) {
+          dimensions = dim;
+        }
+      }
+      return { entityKeys, dimensions };
+    });
+  },
+
+  countEntityChunkVectors(
+    workspaceId: WorkspaceId,
+    filter: CountEntityChunkVectorsFilter,
+  ): Promise<number> {
+    return syncToPromise(() => {
+      const whereClauses: string[] = [
+        "ce.workspace_id = ?",
+        "ec.workspace_id = ?",
+        "ce.model_key = ?",
+        "ce.dimensions = ?",
+        "ec.trashed_at IS NULL",
+        "er.trashed_at IS NULL",
+        "(d.id IS NULL OR d.trashed_at IS NULL)",
+      ];
+      const params: Array<string | number> = [
+        workspaceId,
+        workspaceId,
+        filter.modelKey,
+        Math.max(1, Math.floor(filter.dimensions)),
+      ];
+      appendChunkVisibilityAndIds(whereClauses, params, filter.includeSystem, undefined);
+      const row = ctx.sqlite
+        .query<{ readonly total: number }, Array<string | number>>(
+          `SELECT COUNT(*) AS total
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
+           WHERE ${whereClauses.join(" AND ")}`,
+        )
+        .get(...params);
+      return Number(row?.total ?? 0);
+    });
+  },
+
+  listEntityChunkVectorsTyped(
+    workspaceId: WorkspaceId,
+    filter: ListEntityChunkVectorsTypedFilter,
+  ): Promise<readonly EntityChunkVectorTypedRow[]> {
+    return syncToPromise(() => {
+      const built = buildVectorFilterClause(workspaceId, filter);
+      if (!built) return [];
+      const { orderSql, limitSql } = appendVectorKeysetPaging(built.whereClauses, built.params, filter);
+      const rows = ctx.sqlite
+        .query<RawChunkVectorTypedRow, Array<string | number>>(
+          `SELECT ce.chunk_id AS chunkId, ec.entity_type AS entityType, ec.entity_id AS entityId,
+                  ec.scope_root_type AS scopeRootType, ec.scope_root_id AS scopeRootId,
+                  ec.space_id AS spaceId, d.kind AS kind, ec.trust_tier AS trustTier,
+                  ce.model_key AS modelKey, ce.dimensions, ec.updated_at AS updatedAt,
+                  ce.vector_blob AS vectorBlob
+           FROM chunk_embeddings ce
+           INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
+           INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+           ${CHUNK_DOC_VISIBILITY_JOINS}
+           WHERE ${built.whereClauses.join(" AND ")}
+           ${orderSql}
+           ${limitSql}`,
+        )
+        .all(...built.params);
+
+      return rows.map((row) => ({
+        chunkId: asEntityChunkId(row.chunkId),
+        entityType: row.entityType,
+        entityId: row.entityId,
+        scopeRootType: row.scopeRootType,
+        scopeRootId: row.scopeRootId,
+        spaceId: asSpaceId(row.spaceId),
+        kind: row.kind ?? null,
+        trustTier: row.trustTier,
+        modelKey: row.modelKey,
+        dimensions: Number(row.dimensions),
+        updatedAt: row.updatedAt,
+        vector: decodeFloat32TypedVector(row.vectorBlob),
+      }));
+    });
+  },
+
   listEntityChunkVectors(
     workspaceId: WorkspaceId,
     filter: ListEntityChunkVectorsFilter,
   ): Promise<readonly EntityChunkVectorRow[]> {
     return syncToPromise(() => {
-      if (filter.entityIds !== undefined && filter.entityIds.length === 0) return [];
-      const whereClauses: string[] = ["ce.workspace_id = ?", "ec.workspace_id = ?", "ec.trashed_at IS NULL", "er.trashed_at IS NULL"];
-      const params: Array<string | number> = [workspaceId, workspaceId];
-      if (filter.modelKey) {
-        whereClauses.push("ce.model_key = ?");
-        params.push(filter.modelKey);
-      }
-      appendChunkVisibilityAndIds(whereClauses, params, filter.includeSystem, filter.entityIds);
-      if (filter.projectId) {
-        whereClauses.push(
-          `(ec.scope_root_type = 'project' AND ec.scope_root_id = ?
-            OR (ec.entity_type = 'project' AND ec.entity_id = ?)
-            OR EXISTS (SELECT 1 FROM tasks t WHERE ec.entity_type = 'task' AND t.id = ec.entity_id AND t.project_id = ?)
-            OR EXISTS (SELECT 1 FROM search_index si WHERE si.entity_type = ec.entity_type AND si.entity_id = ec.entity_id AND si.project_id = ?))`,
-        );
-        params.push(filter.projectId, filter.projectId, filter.projectId, filter.projectId);
-      }
-
-      const entityTypes = filter.entityTypes && filter.entityTypes.length > 0 ? filter.entityTypes : (["*"] as const);
-      const scopeOk = buildSqlEntityScopePushdown(
-        whereClauses,
-        params,
-        entityTypes,
-        { spaceIds: filter.spaceIds, allowedEntityTypes: filter.allowedEntityTypes, allowedTrustTiers: filter.allowedTrustTiers, tagAllowlist: filter.tagAllowlist, tag: filter.tag },
-        { workspaceIdExpr: "ec.workspace_id", entityIdExpr: "ec.entity_id", spaceIdCol: "ec.space_id", entityTypeCol: "ec.entity_type", trustTierCol: "ec.trust_tier" },
-      );
-      if (!scopeOk) return [];
-
-      const isPaged = filter.limit !== undefined || filter.afterChunkId !== undefined;
-      if (filter.afterChunkId) {
-        whereClauses.push("ce.chunk_id > ?");
-        params.push(filter.afterChunkId);
-      }
-      const orderSql = isPaged ? "ORDER BY ce.chunk_id ASC" : "";
-      let limitSql = "";
-      if (filter.limit !== undefined) {
-        limitSql = "LIMIT ?";
-        params.push(Math.max(1, Math.min(Math.floor(filter.limit), 2_000)));
-      }
-
+      const built = buildVectorFilterClause(workspaceId, filter);
+      if (!built) return [];
+      const { orderSql, limitSql } = appendVectorKeysetPaging(built.whereClauses, built.params, filter);
       const rows = ctx.sqlite
         .query<RawChunkVectorRow, Array<string | number>>(
           `SELECT ce.chunk_id AS chunkId, ec.entity_type AS entityType, ec.entity_id AS entityId,
@@ -469,11 +669,11 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
            INNER JOIN entity_chunks ec ON ec.id = ce.chunk_id
            INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
            ${CHUNK_DOC_VISIBILITY_JOINS}
-           WHERE ${whereClauses.join(" AND ")}
+           WHERE ${built.whereClauses.join(" AND ")}
            ${orderSql}
            ${limitSql}`,
         )
-        .all(...params);
+        .all(...built.params);
 
       return rows.map((row) => ({
         chunkId: asEntityChunkId(row.chunkId),

@@ -1,6 +1,5 @@
 import { InkadeError, type MarkdownToDocxOptions } from "@inkade/core";
 import { safeUnzipEntries } from "../safe-unzip.ts";
-import { markdownToDocxBytes } from "./export.ts";
 
 const DEFAULT_MAX_DOCX_ENTRIES = 2000;
 const DEFAULT_MAX_DOCX_BYTES = 50 * 1024 * 1024;
@@ -42,5 +41,6 @@ export async function buildDocxBytesFromMarkdown(options: MarkdownToDocxOptions)
   readonly mediaCount: number;
   readonly hyperlinkCount: number;
 }> {
+  const { markdownToDocxBytes } = await import("./export.ts");
   return markdownToDocxBytes(options);
 }
