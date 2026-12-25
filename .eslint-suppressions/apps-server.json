@@ -269,11 +269,6 @@
       "count": 4
     }
   },
-  "apps/server/src/services/export-service.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/server/src/services/import/commit/attachments.ts": {
     "no-nested-ternary": {
       "count": 1
