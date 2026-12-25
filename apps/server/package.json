@@ -22,6 +22,7 @@
     "@inkade/clipper-core": "workspace:*",
     "@inkade/core": "workspace:*",
     "@inkade/db": "workspace:*",
+    "@mjackson/multipart-parser": "^0.10.1",
     "@modelcontextprotocol/sdk": "^1.27.0",
     "ai": "^7.0.181",
     "aws4fetch": "^1.0.20",
