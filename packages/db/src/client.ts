@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError, safeDecodeUriComponent } from "@inkade/core";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import {
@@ -116,6 +116,14 @@ function fsyncFileBestEffort(filePath: string): void {
   }
 }
 
+function runBestEffortCleanup(action: () => void): void {
+  try {
+    action();
+  } catch (err) {
+    ignoreExpectedError(err, "cleanup_best_effort");
+  }
+}
+
 function verifyStagedRestoringDb(restoringPath: string): void {
   const staged = new Database(restoringPath, { readonly: true });
   try {
@@ -176,11 +184,7 @@ export function restoreSqliteFromBackupSafe(
     verifyStagedRestoringDb(restoringPath);
     fsyncFileBestEffort(restoringPath);
   } catch (err) {
-    try {
-      rmSync(restoringPath, { force: true, recursive: true });
-    } catch (cleanupErr) {
-      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-    }
+    runBestEffortCleanup(() => rmSync(restoringPath, { force: true, recursive: true }));
     throw err;
   }
 
@@ -221,26 +225,18 @@ export function restoreSqliteFromBackupSafe(
   } catch (err) {
     // Roll back every quarantined original file so a failed swap never leaves dbPath missing.
     for (const item of moved.reverse()) {
-      try {
+      runBestEffortCleanup(() => {
         if (existsSync(item.quarantined) && !existsSync(item.original)) {
           renameSync(item.quarantined, item.original);
         }
-      } catch (rollbackErr) {
-        ignoreExpectedError(rollbackErr, "cleanup_best_effort");
-      }
+      });
     }
-    try {
-      rmSync(restoringPath, { force: true, recursive: true });
-    } catch (cleanupErr) {
-      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-    }
-    try {
+    runBestEffortCleanup(() => rmSync(restoringPath, { force: true, recursive: true }));
+    runBestEffortCleanup(() => {
       if (existsSync(corruptedDir) && readdirSync(corruptedDir).length === 0) {
         rmSync(corruptedDir, { recursive: true, force: true });
       }
-    } catch (cleanupErr) {
-      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
-    }
+    });
     throw err;
   }
 
@@ -363,6 +359,43 @@ function hasPendingDiskMigrations(sqlite: Database, migrationsFolder: string): b
   }
 }
 
+function resolveSqliteFileTarget(dbPath: string): {
+  readonly isMemory: boolean;
+  readonly fsPath: string | null;
+} {
+  if (dbPath === ":memory:" || dbPath.startsWith("file::memory:")) {
+    return { isMemory: true, fsPath: null };
+  }
+  if (!dbPath.startsWith("file:")) {
+    return { isMemory: false, fsPath: dbPath };
+  }
+  const hashIdx = dbPath.indexOf("#");
+  const withoutFragment = hashIdx >= 0 ? dbPath.slice(0, hashIdx) : dbPath;
+  const queryIdx = withoutFragment.indexOf("?");
+  const pathPart = queryIdx >= 0 ? withoutFragment.slice(0, queryIdx) : withoutFragment;
+  const queryPart = queryIdx >= 0 ? withoutFragment.slice(queryIdx + 1) : "";
+  if (queryPart.length > 0) {
+    const params = new URLSearchParams(queryPart);
+    if (params.get("mode")?.toLowerCase() === "memory") {
+      return { isMemory: true, fsPath: null };
+    }
+  }
+  const body = pathPart.slice("file:".length);
+  if (body.length === 0 || body === ":memory:") {
+    return { isMemory: true, fsPath: null };
+  }
+  if (body.startsWith("/")) {
+    return { isMemory: false, fsPath: fileURLToPath(pathPart) };
+  }
+  return {
+    isMemory: false,
+    fsPath: body
+      .split("/")
+      .map((segment) => safeDecodeUriComponent(segment))
+      .join("/"),
+  };
+}
+
 /**
  * Opens SQLite, configures WAL/FK/timeout PRAGMAs, and applies single-source Drizzle migrations
  * (automatically falling back to compiled inline SQL when `drizzle/` is absent, e.g. `$bunfs`).
@@ -371,11 +404,11 @@ export function createSqliteDatabase(
   dbPath: string,
   options?: CreateSqliteDatabaseOptions,
 ): SqliteDatabaseBundle {
-  const isMemory = dbPath === ":memory:" || dbPath.startsWith("file::memory:");
+  const { isMemory, fsPath } = resolveSqliteFileTarget(dbPath);
   const existedNonEmptyBeforeOpen =
-    !isMemory && existsSync(dbPath) && statSync(dbPath).size > 0;
-  if (!isMemory && !existedNonEmptyBeforeOpen) {
-    const recoveryArtifact = hasRecoveryArtifactsBesideDb(dbPath);
+    !isMemory && fsPath !== null && existsSync(fsPath) && statSync(fsPath).size > 0;
+  if (!isMemory && fsPath !== null && !existedNonEmptyBeforeOpen) {
+    const recoveryArtifact = hasRecoveryArtifactsBesideDb(fsPath);
     if (recoveryArtifact !== null) {
       throw new Error(
         `Refusing to initialize an empty SQLite database at "${dbPath}": recovery artifact "${recoveryArtifact}" exists. ` +
@@ -383,8 +416,8 @@ export function createSqliteDatabase(
       );
     }
   }
-  if (!isMemory) {
-    mkdirSync(dirname(dbPath), { recursive: true });
+  if (!isMemory && fsPath !== null) {
+    mkdirSync(dirname(fsPath), { recursive: true });
   }
 
   const sqlite = new Database(dbPath, { create: true });
@@ -417,7 +450,7 @@ export function createSqliteDatabase(
       ? hasPendingInlineMigrations(sqlite)
       : hasPendingDiskMigrations(sqlite, migrationsFolder);
     if (hasExistingState && hasPending) {
-      const backupDir = options.backupDir ?? join(dirname(resolve(dbPath)), "backups");
+      const backupDir = options.backupDir ?? join(dirname(resolve(fsPath ?? dbPath)), "backups");
       preMigrateBackupPath = createSqliteHotBackup(
         sqlite,
         backupDir,
@@ -450,8 +483,8 @@ export function createSqliteDatabase(
     } catch (closeErr) {
       ignoreExpectedError(closeErr, "cleanup_best_effort");
     }
-    if (preMigrateBackupPath && !isMemory) {
-      const restored = restoreSqliteFromBackupSafe(dbPath, preMigrateBackupPath);
+    if (preMigrateBackupPath && !isMemory && fsPath !== null) {
+      const restored = restoreSqliteFromBackupSafe(fsPath, preMigrateBackupPath);
       const reason = err instanceof Error ? err.message : String(err);
       throw new Error(
         `SQLite migration failed (${reason}); restored pre-migration backup "${restored.restoredFrom}" (quarantined corrupted files in "${restored.corruptedDir}")`,
@@ -461,7 +494,7 @@ export function createSqliteDatabase(
     throw err;
   }
 
-  runStartupForeignKeyDiagnostic(sqlite, dbPath, options?.onForeignKeyViolations);
+  runStartupForeignKeyDiagnostic(sqlite, fsPath ?? dbPath, options?.onForeignKeyViolations);
 
   return { sqlite, db };
 }

@@ -78,7 +78,7 @@ export interface WorkspaceZipExportResult extends WorkspaceZipExportMetadata {
 interface WorkspaceZipFileExportResult extends WorkspaceZipExportMetadata {
   readonly filePath: string;
   readonly byteLength: number;
-  openStream(): ReadableStream<Uint8Array>;
+  openStream(signal?: AbortSignal): ReadableStream<Uint8Array>;
   cleanup(): Promise<void>;
 }
 
@@ -400,8 +400,8 @@ export class ExportService {
         filename: `inkade-export-${formatUtcIsoDate(new Date())}.zip`,
         filePath,
         byteLength,
-        openStream: () =>
-          createTempFileReadableStream(filePath, { onCleanup: cleanupEphemeralDir }),
+        openStream: (signal?: AbortSignal) =>
+          createTempFileReadableStream(filePath, { signal, onCleanup: cleanupEphemeralDir }),
         cleanup: async () => {
           try {
             await rm(filePath, { force: true });

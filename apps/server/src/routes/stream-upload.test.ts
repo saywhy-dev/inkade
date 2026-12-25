@@ -4,7 +4,7 @@ import { lstat, readFile } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
-import { InkadeError, sha256Hex } from "@inkade/core";
+import { INKADE_ERROR_CODES, InkadeError, sha256Hex } from "@inkade/core";
 import { bindRequestServerHandle } from "../lib/http-connection-close.ts";
 import { MAX_ATTACHMENT_BYTES } from "../services/blob/blob-limits.ts";
 import { createTestApp, registerAutoCleanup } from "../test/harness.ts";
@@ -373,6 +373,32 @@ describe("stream-upload helpers", () => {
     }
     expect(mpErr).toBeInstanceOf(InkadeError);
     expect((mpErr as InkadeError).code).toBe("VALIDATION_ERROR");
+
+    // 5. Explicit PAYLOAD_TOO_LARGE exceedErrorCode from INKADE_ERROR_CODES SSoT preserves 413 status.
+    let payloadTooLargeErr: unknown;
+    try {
+      await streamUploadToTempFile(
+        new Request("http://127.0.0.1/upload", {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(limit + 1),
+          },
+          body: new Uint8Array(limit + 1),
+        }),
+        {
+          maxBytes: limit,
+          defaultFilename: "over-413.bin",
+          defaultMimeType: "application/octet-stream",
+          exceedErrorCode: INKADE_ERROR_CODES.byKey.PayloadTooLarge,
+        },
+      );
+    } catch (err) {
+      payloadTooLargeErr = err;
+    }
+    expect(payloadTooLargeErr).toBeInstanceOf(InkadeError);
+    expect((payloadTooLargeErr as InkadeError).code).toBe(INKADE_ERROR_CODES.byKey.PayloadTooLarge);
+    expect((payloadTooLargeErr as InkadeError).httpStatus).toBe(413);
 
     const after = listInkadeUploadTemps();
     expect([...after].filter((name) => !before.has(name))).toEqual([]);

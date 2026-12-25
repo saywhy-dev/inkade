@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { open, rm, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ignoreExpectedError } from "@inkade/core";
 
 const DEFAULT_STREAM_CHUNK_BYTES = 64 * 1024;
 
@@ -40,6 +41,10 @@ export function toZeroCopyResponseBody(bytes: Uint8Array): BodyInit {
   return new Uint8Array(bytes);
 }
 
+type SafeOpenOutcome =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly err: unknown };
+
 type SafeReadOutcome =
   | { readonly ok: true; readonly bytesRead: number }
   | { readonly ok: false; readonly err: unknown };
@@ -47,27 +52,66 @@ type SafeReadOutcome =
 /**
  * Creates a cancellable `ReadableStream<Uint8Array>` over `filePath` that reads 64 KiB chunks via
  * `FileHandle.read` and deterministically closes the descriptor and unlinks `filePath` on EOF,
- * downstream `cancel()`, or read errors.
+ * downstream `cancel()`, `AbortSignal` abort, or read errors.
  */
 export function createTempFileReadableStream(
   filePath: string,
   options?: {
     readonly chunkSize?: number | undefined;
+    readonly signal?: AbortSignal | undefined;
     readonly onCleanup?: (() => Promise<void> | void) | undefined;
   },
 ): ReadableStream<Uint8Array> {
   const chunkSize = Math.max(1024, options?.chunkSize ?? DEFAULT_STREAM_CHUNK_BYTES);
+  const signal = options?.signal;
   let handle: FileHandle | null = null;
   let position = 0;
   let closed = false;
+  let inFlightOpen: Promise<SafeOpenOutcome> | null = null;
   let inFlightRead: Promise<SafeReadOutcome> | null = null;
   let cleanupPromise: Promise<void> | null = null;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let streamSettled = false;
+
+  const invokeStreamController = (
+    fn: (controller: ReadableStreamDefaultController<Uint8Array>) => void,
+  ): boolean => {
+    if (streamController === null) return false;
+    try {
+      fn(streamController);
+      return true;
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
+      return false;
+    }
+  };
+
+  const closeStreamSafely = (): void => {
+    if (streamSettled) return;
+    streamSettled = true;
+    invokeStreamController((controller) => controller.close());
+  };
+
+  const errorStreamSafely = (err: unknown): void => {
+    if (streamSettled) return;
+    streamSettled = true;
+    invokeStreamController((controller) => controller.error(err));
+  };
+
+  const onAbort = (): void => {
+    closed = true;
+    void cleanup().then(closeStreamSafely, closeStreamSafely);
+  };
 
   const cleanup = (): Promise<void> => {
     if (cleanupPromise !== null) return cleanupPromise;
     closed = true;
+    signal?.removeEventListener("abort", onAbort);
     cleanupPromise = (async () => {
       try {
+        if (inFlightOpen !== null) {
+          await inFlightOpen;
+        }
         if (inFlightRead !== null) {
           await inFlightRead;
         }
@@ -91,32 +135,51 @@ export function createTempFileReadableStream(
   };
 
   return new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+      if (signal?.aborted) {
+        closed = true;
+        void cleanup().then(closeStreamSafely, closeStreamSafely);
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+    },
     async pull(controller) {
-      if (closed) {
-        controller.close();
+      streamController = controller;
+      if (closed || signal?.aborted) {
+        await cleanup();
+        closeStreamSafely();
         return;
       }
       if (handle === null) {
-        const opened = await open(filePath, "r").then(
-          (fh) => ({ ok: true as const, fh }),
-          (err: unknown) => ({ ok: false as const, err }),
+        const openOp = open(filePath, "r").then(
+          (fh): SafeOpenOutcome => {
+            handle = fh;
+            return { ok: true };
+          },
+          (err: unknown): SafeOpenOutcome => ({ ok: false, err }),
         );
+        inFlightOpen = openOp;
+        const opened = await openOp;
+        if (inFlightOpen === openOp) {
+          inFlightOpen = null;
+        }
+        if (closed || signal?.aborted) {
+          await cleanup();
+          closeStreamSafely();
+          return;
+        }
         if (!opened.ok) {
           await cleanup();
-          controller.error(opened.err);
+          errorStreamSafely(opened.err);
           return;
         }
-        if (closed) {
-          await opened.fh.close();
-          await cleanup();
-          return;
-        }
-        handle = opened.fh;
       }
 
       const active = handle;
-      if (active === null || closed) {
+      if (active === null || closed || signal?.aborted) {
         await cleanup();
+        closeStreamSafely();
         return;
       }
       const buffer = new Uint8Array(chunkSize);
@@ -129,17 +192,19 @@ export function createTempFileReadableStream(
       if (inFlightRead === readOp) {
         inFlightRead = null;
       }
-      if (closed) {
+      if (closed || signal?.aborted) {
+        await cleanup();
+        closeStreamSafely();
         return;
       }
       if (!outcome.ok) {
         await cleanup();
-        controller.error(outcome.err);
+        errorStreamSafely(outcome.err);
         return;
       }
       if (outcome.bytesRead <= 0) {
         await cleanup();
-        controller.close();
+        closeStreamSafely();
         return;
       }
       position += outcome.bytesRead;
@@ -147,9 +212,12 @@ export function createTempFileReadableStream(
         outcome.bytesRead === buffer.byteLength
           ? buffer
           : new Uint8Array(buffer.buffer, buffer.byteOffset, outcome.bytesRead);
-      controller.enqueue(chunk);
+      if (!invokeStreamController((ctrl) => ctrl.enqueue(chunk))) {
+        await cleanup();
+      }
     },
     async cancel() {
+      streamSettled = true;
       await cleanup();
     },
   });

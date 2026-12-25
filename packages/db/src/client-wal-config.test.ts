@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { createSqliteDatabase } from "./client.ts";
 import { createInkadeDbKernel, DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace } from "./index.ts";
@@ -84,6 +84,30 @@ describe("SQLite WAL checkpoint & cache_size configuration", () => {
     } finally {
       if (prevEnv === undefined) delete process.env.INKADE_SQLITE_CACHE_KB;
       else process.env.INKADE_SQLITE_CACHE_KB = prevEnv;
+    }
+  });
+
+  test("file: URI resolves real parent directory via fileURLToPath without creating literal ./file: in cwd", () => {
+    const dir = makeTempDir();
+    const realFilePath = join(dir, "nested", "space name.db");
+    const fileUri = `file:${encodeURI(realFilePath)}?mode=rwc`;
+    const bundle = createSqliteDatabase(fileUri, { useInlineMigrations: true });
+    try {
+      expect(existsSync(dirname(realFilePath))).toBe(true);
+      expect(existsSync(realFilePath)).toBe(true);
+      expect(existsSync(join(process.cwd(), "file:"))).toBe(false);
+    } finally {
+      bundle.sqlite.close();
+    }
+
+    const memUriPath = join(dir, "mem-only-dir", "mem.db");
+    const memUri = `file:${encodeURI(memUriPath)}?mode=memory&cache=shared`;
+    const memBundle = createSqliteDatabase(memUri, { useInlineMigrations: true });
+    try {
+      expect(existsSync(dirname(memUriPath))).toBe(false);
+      expect(existsSync(join(process.cwd(), "file:"))).toBe(false);
+    } finally {
+      memBundle.sqlite.close();
     }
   });
 });

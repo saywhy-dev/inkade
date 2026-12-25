@@ -774,6 +774,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       } finally {
         memBundle.sqlite.close();
       }
+      expect(existsSync(join(process.cwd(), "file:"))).toBe(false);
     } finally {
       rmSync(uriTempDir, { recursive: true, force: true });
     }
@@ -1023,6 +1024,282 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       }
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("10. pre-header Bun.serve abort (AbortController.abort & socket.destroy) and AbortSignal stream abort leave zero temp ZIP or fd leaks", async () => {
+    const server = await startTestServer({ prefix: "inkade-pre-header-abort-" });
+    const owner = makeOwnerPrincipal();
+    const tmpDir = join(server.dataDir, "tmp");
+    const listTmpFds = () => {
+      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
+      return proc.stdout
+        .toString("utf8")
+        .split("\n")
+        .filter((line) => line.includes(tmpDir));
+    };
+
+    const payload = makeIncompressibleBytes(512 * 1024, 0x13572468);
+    const upload = await uploadBinaryAttachment(
+      server.baseUrl,
+      "pre-header.png",
+      "image/png",
+      payload,
+    );
+    await server.instance.services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Pre-Header Abort Doc",
+      contentMarkdown: `# Pre-Header Abort\n\n![img](${upload.downloadUrl})\n`,
+    });
+
+    const origAppFetch = server.instance.app.fetch.bind(server.instance.app);
+    const origResolve = server.instance.services.attachment.resolveDownloadBlob.bind(
+      server.instance.services.attachment,
+    );
+    let capturedSignal: AbortSignal | null = null;
+    let enterPhase2!: () => void;
+    let releasePhase2!: () => void;
+    let phase2Entered = new Promise<void>((resolve) => {
+      enterPhase2 = resolve;
+    });
+    let phase2Released = new Promise<void>((resolve) => {
+      releasePhase2 = resolve;
+    });
+    const resetPhase2Barrier = () => {
+      capturedSignal = null;
+      phase2Entered = new Promise<void>((resolve) => {
+        enterPhase2 = resolve;
+      });
+      phase2Released = new Promise<void>((resolve) => {
+        releasePhase2 = resolve;
+      });
+    };
+
+    server.instance.app.fetch = (req, env) => {
+      capturedSignal = req.signal;
+      return origAppFetch(req, env);
+    };
+    server.instance.services.attachment.resolveDownloadBlob = async (principal, attachmentId) => {
+      enterPhase2();
+      await phase2Released;
+      return await origResolve(principal, attachmentId);
+    };
+
+    try {
+      // 1. AbortController.abort() while exportWorkspaceZipToFile is still packing (before headers).
+      const ac = new AbortController();
+      const fetchErrPromise = fetch(`${server.baseUrl}/api/v1/export/zip`, {
+        signal: ac.signal,
+      }).catch((err: unknown) => err);
+      await phase2Entered;
+      expect(listFilesInDir(tmpDir).length).toBeGreaterThan(0);
+      ac.abort();
+      await fetchErrPromise;
+      await waitForCondition(() => capturedSignal?.aborted === true, {
+        label: "Bun.serve req.signal aborted via AbortController before response headers",
+      });
+      releasePhase2();
+      await waitForCondition(
+        () => listFilesInDir(tmpDir).length === 0 && listTmpFds().length === 0,
+        { label: "pre-header AbortController.abort cleans temp ZIP and fds" },
+      );
+
+      // 2. Raw TCP socket.destroy() while exportWorkspaceZipToFile is packing (before headers).
+      resetPhase2Barrier();
+      const parsedUrl = new URL(server.baseUrl);
+      let receivedBytes = 0;
+      const socket = net.connect({
+        host: parsedUrl.hostname,
+        port: Number(parsedUrl.port),
+      });
+      socket.on("data", (chunk) => {
+        receivedBytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.byteLength;
+      });
+      await new Promise<void>((resolve, reject) => {
+        socket.once("connect", () => {
+          socket.write(
+            `GET /api/v1/export/zip HTTP/1.1\r\nHost: ${parsedUrl.host}\r\nConnection: close\r\n\r\n`,
+          );
+          resolve();
+        });
+        socket.once("error", reject);
+      });
+      await phase2Entered;
+      expect(receivedBytes).toBe(0);
+      expect(listFilesInDir(tmpDir).length).toBeGreaterThan(0);
+      socket.destroy();
+      await waitForCondition(() => capturedSignal?.aborted === true, {
+        label: "Bun.serve req.signal aborted via socket.destroy before response headers",
+      });
+      releasePhase2();
+      await waitForCondition(
+        () => listFilesInDir(tmpDir).length === 0 && listTmpFds().length === 0,
+        { label: "pre-header socket.destroy cleans temp ZIP and fds" },
+      );
+    } finally {
+      releasePhase2();
+      server.instance.app.fetch = origAppFetch;
+      server.instance.services.attachment.resolveDownloadBlob = origResolve;
+    }
+
+    // 3. Direct createTempFileReadableStream AbortSignal coverage (pre-aborted and post-pull abort).
+    const preAbortedController = new AbortController();
+    preAbortedController.abort();
+    const preAbortedPath = createPrivateExportTempPath(
+      resolveExportTempDir(server.dataDir),
+      "pre-aborted",
+      ".bin",
+    );
+    await Bun.write(preAbortedPath, new Uint8Array(64 * 1024));
+    let preCleaned = false;
+    const preStream = createTempFileReadableStream(preAbortedPath, {
+      signal: preAbortedController.signal,
+      onCleanup: () => {
+        preCleaned = true;
+      },
+    });
+    const preStep = await preStream.getReader().read();
+    expect(preStep.done).toBe(true);
+    await waitForCondition(() => preCleaned && listFilesInDir(tmpDir).length === 0, {
+      label: "pre-aborted signal stream cleans temp file",
+    });
+
+    const midController = new AbortController();
+    const midAbortPath = createPrivateExportTempPath(
+      resolveExportTempDir(server.dataDir),
+      "mid-aborted",
+      ".bin",
+    );
+    await Bun.write(midAbortPath, new Uint8Array(256 * 1024));
+    let midCleaned = false;
+    const midStream = createTempFileReadableStream(midAbortPath, {
+      chunkSize: 16 * 1024,
+      signal: midController.signal,
+      onCleanup: () => {
+        midCleaned = true;
+      },
+    });
+    const midReader = midStream.getReader();
+    const firstRead = await midReader.read();
+    expect(firstRead.done).toBe(false);
+    expect(listTmpFds().some((line) => line.includes(basename(midAbortPath)))).toBe(true);
+    // Abort signal without calling reader.cancel(), simulating Bun dropping the stream.
+    midController.abort();
+    await waitForCondition(
+      () =>
+        midCleaned &&
+        listFilesInDir(tmpDir).length === 0 &&
+        listTmpFds().every((line) => !line.includes(basename(midAbortPath))),
+      { label: "mid-stream AbortSignal closes fd and unlinks temp file without cancel()" },
+    );
+    const afterAbortRead = await midReader.read();
+    expect(afterAbortRead.done).toBe(true);
+  });
+
+  test("11. WAL snapshot isolates per-statement finalize() errors so remaining statements finalize with zero fd leak", async () => {
+    const app = await createTestApp({ prefix: "inkade-wal-finalize-iso-", inMemory: false });
+    const owner = makeOwnerPrincipal();
+    const { kernel, services } = app.instance;
+    const dbBase = basename(app.dbPath);
+
+    const doc = await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Finalize Isolation Doc",
+      contentMarkdown: "isolation body",
+    });
+
+    const listDbFds = () => {
+      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
+      return proc.stdout
+        .toString("utf8")
+        .split("\n")
+        .filter((line) => line.includes(dbBase));
+    };
+
+    // Warm first readonly connection slot before measuring fd delta.
+    await withReadonlyWalSnapshot(kernel, app.dbPath, async (snapKernel) => {
+      await snapKernel.proseTree.listDocuments(owner.workspaceId, { limit: 5 });
+    });
+    const baselineFds = listDbFds();
+    const baselineWalFds = baselineFds.filter((line) => line.includes(`${dbBase}-wal`)).length;
+
+    let totalTrackedInRun = 0;
+    let firstFinalizeThrows = 0;
+    const finalizedRemaining = new Set<number>();
+
+    const patchProtoMethod = (methodName: "query" | "prepare"): (() => void) => {
+      const origDesc = Object.getOwnPropertyDescriptor(Database.prototype, methodName);
+      if (!origDesc || typeof origDesc.value !== "function") {
+        throw new Error(`Missing Database.prototype.${methodName}`);
+      }
+      const origFn = origDesc.value as (
+        this: Database,
+        ...args: unknown[]
+      ) => { finalize: () => void };
+      const wrapped = function (this: Database, ...args: unknown[]) {
+        const stmt = origFn.apply(this, args);
+        if (this !== kernel.sqlite) {
+          const stmtIndex = totalTrackedInRun;
+          totalTrackedInRun += 1;
+          const origFinalize = stmt.finalize.bind(stmt);
+          stmt.finalize = () => {
+            if (stmtIndex === 0 && firstFinalizeThrows === 0) {
+              firstFinalizeThrows += 1;
+              throw new Error("simulated first stmt.finalize() failure");
+            }
+            if (stmtIndex > 0) {
+              finalizedRemaining.add(stmtIndex);
+            }
+            origFinalize();
+          };
+        }
+        return stmt;
+      };
+      Object.defineProperty(Database.prototype, methodName, { ...origDesc, value: wrapped });
+      return () => {
+        Object.defineProperty(Database.prototype, methodName, origDesc);
+      };
+    };
+
+    for (let run = 0; run < 5; run += 1) {
+      totalTrackedInRun = 0;
+      firstFinalizeThrows = 0;
+      finalizedRemaining.clear();
+      const restoreQuery = patchProtoMethod("query");
+      const restorePrepare = patchProtoMethod("prepare");
+      try {
+        const result = await withReadonlyWalSnapshot(kernel, app.dbPath, async (snapKernel) => {
+          const listed = await snapKernel.proseTree.listDocuments(owner.workspaceId, { limit: 10 });
+          const fetched = await snapKernel.proseTree.getDocumentById(owner.workspaceId, doc.id);
+          return { count: listed.length, foundId: fetched?.id };
+        });
+        expect(result.foundId).toBe(doc.id);
+        expect(result.count).toBeGreaterThanOrEqual(1);
+        expect(totalTrackedInRun).toBeGreaterThanOrEqual(3);
+        expect(firstFinalizeThrows).toBe(1);
+        expect(finalizedRemaining.size).toBe(totalTrackedInRun - 1);
+      } finally {
+        restorePrepare();
+        restoreQuery();
+      }
+    }
+
+    const afterFds = listDbFds();
+    const afterWalFds = afterFds.filter((line) => line.includes(`${dbBase}-wal`)).length;
+    expect(afterWalFds).toBe(baselineWalFds);
+    expect(afterFds.length).toBe(baselineFds.length);
+
+    const ckptConn = new Database(app.dbPath);
+    try {
+      ckptConn.exec("PRAGMA busy_timeout = 5000;");
+      const ckpt = ckptConn.query("PRAGMA wal_checkpoint(TRUNCATE);").all() as readonly {
+        readonly busy: number;
+      }[];
+      expect(ckpt[0]?.busy).toBe(0);
+    } finally {
+      ckptConn.close(true);
     }
   });
 });

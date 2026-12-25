@@ -3,7 +3,7 @@ import { open, unlink, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Busboy, type BusboyFileStream, type BusboyInstance } from "@fastify/busboy";
-import { InkadeError } from "@inkade/core";
+import { INKADE_ERROR_CODES, InkadeError, type InkadeErrorCode } from "@inkade/core";
 import { markConnectionCloseRequired } from "../lib/http-connection-close.ts";
 import {
   validateAttachmentFilename,
@@ -43,7 +43,13 @@ export interface StreamUploadBaseOptions {
   readonly maxBytes: number;
   readonly defaultFilename: string;
   readonly defaultMimeType: string;
-  readonly exceedErrorCode?: "VALIDATION_ERROR" | "PAYLOAD_TOO_LARGE" | undefined;
+  readonly exceedErrorCode?:
+    | Extract<
+        InkadeErrorCode,
+        | typeof INKADE_ERROR_CODES.byKey.ValidationError
+        | typeof INKADE_ERROR_CODES.byKey.PayloadTooLarge
+      >
+    | undefined;
   readonly exceedMessage?: ((maxBytes: number, actualBytes?: number) => string) | undefined;
   readonly signal?: AbortSignal | undefined;
 }
@@ -116,7 +122,7 @@ function buildExceedError(
   options: StreamUploadBaseOptions,
   actualBytes?: number,
 ): InkadeError {
-  const code = options.exceedErrorCode ?? "VALIDATION_ERROR";
+  const code = options.exceedErrorCode ?? INKADE_ERROR_CODES.byKey.ValidationError;
   const message = options.exceedMessage
     ? options.exceedMessage(options.maxBytes, actualBytes)
     : `Upload size exceeds max limit of ${options.maxBytes} bytes`;

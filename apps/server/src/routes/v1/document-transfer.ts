@@ -142,10 +142,18 @@ export function registerDocumentTransferRoutes(
   });
 
   router.get(v1Subpath(EXPORT_WORKSPACE_ZIP_ENDPOINT), async (c) => {
+    const signal = c.req.raw.signal;
+    if (signal.aborted) {
+      return new Response(null, { status: 499 });
+    }
     const result = await services.export.exportWorkspaceZipToFile(
       c.get("principal"),
       c.get("execCtx"),
     );
+    if (signal.aborted) {
+      await result.cleanup();
+      return new Response(null, { status: 499 });
+    }
     const headers = buildDownloadHeaders({
       filename: result.filename,
       mimeType: "application/zip",
@@ -169,8 +177,12 @@ export function registerDocumentTransferRoutes(
         await result.cleanup();
       }
     }
+    if (signal.aborted) {
+      await result.cleanup();
+      return new Response(null, { status: 499 });
+    }
     try {
-      const stream = result.openStream();
+      const stream = result.openStream(signal);
       return new Response(stream, { status: 200, headers });
     } catch (err) {
       await result.cleanup();

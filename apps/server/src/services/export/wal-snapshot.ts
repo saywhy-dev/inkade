@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { safeDecodeUriComponent } from "@inkade/core";
+import { ignoreExpectedError, safeDecodeUriComponent } from "@inkade/core";
 import {
   createInkadeDbKernel,
   type InkadeDbKernel,
@@ -155,10 +155,17 @@ function trackReadonlyStatements(roSqlite: Database): () => void {
   roSqlite.query = wrappedQuery;
   roSqlite.prepare = wrappedPrepare;
   return () => {
-    for (const stmt of tracked) {
-      stmt.finalize();
+    try {
+      for (const stmt of tracked) {
+        try {
+          stmt.finalize();
+        } catch (err) {
+          ignoreExpectedError(err, "cleanup_best_effort");
+        }
+      }
+    } finally {
+      tracked.clear();
     }
-    tracked.clear();
   };
 }
 
