@@ -1,5 +1,6 @@
 import type {
   ContentTrustTier,
+  DocumentId,
   EntityChunkId,
   OpenEntityType,
   EntityTypePattern,
@@ -107,6 +108,11 @@ export interface ListEntityChunksOptions {
   readonly includeSystem?: boolean | undefined;
   readonly limit?: number | undefined;
   readonly afterChunkId?: string | undefined;
+}
+
+export interface ListDocumentIdsMissingChunksOrEmbeddingsOptions {
+  readonly limit?: number | undefined;
+  readonly afterDocumentId?: DocumentId | undefined;
 }
 
 export interface ListEntityChunkVectorsFilter {

@@ -170,6 +170,134 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
     }
   });
 
+  test("listDocumentIdsMissingChunksOrEmbeddings finds missing chunks/model embeddings without loading text or vectors", async () => {
+    const bundle = setupBundle();
+    try {
+      seedDoc(bundle, { id: "doc_complete", visibility: "user" });
+      seedDoc(bundle, { id: "doc_no_chunks", visibility: "user" });
+      seedDoc(bundle, { id: "doc_missing_embedding", visibility: "user" });
+      seedDoc(bundle, { id: "doc_partial_embedding", visibility: "user" });
+      seedDoc(bundle, { id: "doc_old_model", visibility: "user" });
+      seedDoc(bundle, { id: "doc_trashed_chunk", visibility: "user" });
+      seedDoc(bundle, { id: "doc_trashed", visibility: "user", trashedAt: TS });
+      seedDoc(bundle, { id: "doc_system", visibility: "system_hidden" });
+
+      const draftFor = (docId: string, index = 0): EntityChunkDraft => ({
+        entityType: "document",
+        entityId: docId,
+        nodeId: null,
+        chunkIndex: index,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        headingPath: null,
+        tokenCount: 4,
+        snippet: `snippet ${docId} ${index}`,
+        contentText: `secret content body ${docId} ${index}`,
+        contentHash: `hash_${docId}_${index}`,
+        trustTier: "owner_authored",
+      });
+      const targetFor = (docId: string) => ({
+        entityType: "document" as const,
+        entityId: docId,
+      });
+
+      const completeChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, targetFor("doc_complete"), [
+        draftFor("doc_complete", 0),
+        draftFor("doc_complete", 1),
+      ]);
+      const missingEmbeddingChunks = await bundle.ragIndex.replaceEntityChunks(
+        WS_ID,
+        SPC_RES,
+        targetFor("doc_missing_embedding"),
+        [draftFor("doc_missing_embedding")],
+      );
+      const partialChunks = await bundle.ragIndex.replaceEntityChunks(
+        WS_ID,
+        SPC_RES,
+        targetFor("doc_partial_embedding"),
+        [draftFor("doc_partial_embedding", 0), draftFor("doc_partial_embedding", 1)],
+      );
+      const oldModelChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, targetFor("doc_old_model"), [
+        draftFor("doc_old_model"),
+      ]);
+      await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, targetFor("doc_trashed_chunk"), [
+        draftFor("doc_trashed_chunk"),
+      ], { trashedAt: TS });
+      await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, targetFor("doc_trashed"), [
+        draftFor("doc_trashed"),
+      ], { trashedAt: TS });
+      await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, targetFor("doc_system"), [
+        draftFor("doc_system"),
+      ]);
+      expect(missingEmbeddingChunks).toHaveLength(1);
+      expect(partialChunks).toHaveLength(2);
+      expect(oldModelChunks).toHaveLength(1);
+
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
+        { chunkId: completeChunks[0]!.id, modelKey: "m2", dimensions: 2, vector: [1, 0] },
+        { chunkId: completeChunks[1]!.id, modelKey: "m2", dimensions: 2, vector: [0, 1] },
+        { chunkId: partialChunks[0]!.id, modelKey: "m2", dimensions: 2, vector: [1, 1] },
+        { chunkId: oldModelChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 1] },
+      ]);
+
+      const capturedSql: string[] = [];
+      const origQuery = bundle.sqlite.query.bind(bundle.sqlite);
+      bundle.sqlite.query = (sql: string) => {
+        if (sql.includes("FROM documents d")) capturedSql.push(sql);
+        return origQuery(sql);
+      };
+      try {
+        const expectedM2 = [
+          asDocumentId("doc_missing_embedding"),
+          asDocumentId("doc_no_chunks"),
+          asDocumentId("doc_old_model"),
+          asDocumentId("doc_partial_embedding"),
+          asDocumentId("doc_trashed_chunk"),
+        ];
+        expect(await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, "m2")).toEqual(
+          expectedM2,
+        );
+        expect(await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, "m1")).toEqual([
+          asDocumentId("doc_complete"),
+          asDocumentId("doc_missing_embedding"),
+          asDocumentId("doc_no_chunks"),
+          asDocumentId("doc_partial_embedding"),
+          asDocumentId("doc_trashed_chunk"),
+        ]);
+        expect(await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, null)).toEqual([
+          asDocumentId("doc_no_chunks"),
+          asDocumentId("doc_trashed_chunk"),
+        ]);
+
+        const page1 = await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, "m2", {
+          limit: 2,
+        });
+        const page2 = await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, "m2", {
+          limit: 2,
+          afterDocumentId: page1[page1.length - 1]!,
+        });
+        const page3 = await bundle.ragIndex.listDocumentIdsMissingChunksOrEmbeddings(WS_ID, "m2", {
+          limit: 2,
+          afterDocumentId: page2[page2.length - 1]!,
+        });
+        expect([...page1, ...page2, ...page3]).toEqual(expectedM2);
+        expect(page1).toHaveLength(2);
+        expect(page2).toHaveLength(2);
+        expect(page3).toHaveLength(1);
+      } finally {
+        bundle.sqlite.query = origQuery;
+      }
+
+      expect(capturedSql.length).toBeGreaterThan(0);
+      for (const sql of capturedSql) {
+        expect(sql).not.toContain("content_text");
+        expect(sql).not.toContain("vector_blob");
+      }
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
   test("SqliteAttachmentRepo classifies 4 orphan cases via object_blobs and strips htmlSource from summaries", async () => {
     const bundle = setupBundle();
     try {

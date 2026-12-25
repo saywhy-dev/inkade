@@ -102,6 +102,7 @@ export type {
   CompletePendingIndexJobOutcome,
   EntityChunkVectorRow,
   FailPendingIndexJobLeaseInput,
+  ListDocumentIdsMissingChunksOrEmbeddingsOptions,
   ListEntityChunkVectorsFilter,
   ListEntityChunksOptions,
   MarkPendingIndexJobFailedOutcome,

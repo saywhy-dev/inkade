@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import {
+  asDocumentId,
   asEntityChunkId,
   asSpaceId,
   asWorkspaceId,
@@ -7,6 +8,7 @@ import {
   ID_PREFIXES,
   type ChunkEmbeddingRecord,
   type ContentTrustTier,
+  type DocumentId,
   type DocumentKind,
   type EntityChunkDraft,
   type EntityChunkId,
@@ -25,7 +27,12 @@ import {
   mapEntityChunkRow,
 } from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
-import type { EntityChunkVectorRow, ListEntityChunksOptions, ListEntityChunkVectorsFilter } from "../search-rag.store.ts";
+import type {
+  EntityChunkVectorRow,
+  ListDocumentIdsMissingChunksOrEmbeddingsOptions,
+  ListEntityChunksOptions,
+  ListEntityChunkVectorsFilter,
+} from "../search-rag.store.ts";
 
 export interface EntityChunkVectorTypedRow {
   readonly chunkId: EntityChunkId;
@@ -80,6 +87,10 @@ interface RawAuthorizedVectorEntityRow {
   readonly entityType: OpenEntityType;
   readonly entityId: string;
   readonly dimensions: number;
+}
+
+interface RawMissingDocumentIdRow {
+  readonly documentId: string;
 }
 
 interface RawChunkEmbeddingRow {
@@ -407,6 +418,69 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
         )
         .all(...params);
       return rows.map(mapEntityChunkRow);
+    });
+  },
+
+  listDocumentIdsMissingChunksOrEmbeddings(
+    workspaceId: WorkspaceId,
+    modelKey: string | null,
+    options: ListDocumentIdsMissingChunksOrEmbeddingsOptions = {},
+  ): Promise<readonly DocumentId[]> {
+    return syncToPromise(() => {
+      const whereClauses: string[] = [
+        "d.workspace_id = ?",
+        "d.trashed_at IS NULL",
+        "d.visibility = 'user'",
+      ];
+      const params: Array<string | number> = [workspaceId];
+      if (options.afterDocumentId) {
+        whereClauses.push("d.id > ?");
+        params.push(options.afterDocumentId);
+      }
+      const missingChunkCondition = `NOT EXISTS (
+        SELECT 1 FROM entity_chunks ec
+        INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+        WHERE ec.workspace_id = d.workspace_id
+          AND ec.entity_type = 'document'
+          AND ec.entity_id = d.id
+          AND ec.trashed_at IS NULL
+          AND er.trashed_at IS NULL
+      )`;
+      if (modelKey === null) {
+        whereClauses.push(missingChunkCondition);
+      } else {
+        whereClauses.push(`(${missingChunkCondition} OR EXISTS (
+          SELECT 1 FROM entity_chunks ec
+          INNER JOIN objects er ON er.type_id = ec.entity_type AND er.id = ec.entity_id
+          WHERE ec.workspace_id = d.workspace_id
+            AND ec.entity_type = 'document'
+            AND ec.entity_id = d.id
+            AND ec.trashed_at IS NULL
+            AND er.trashed_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM chunk_embeddings ce
+              WHERE ce.chunk_id = ec.id
+                AND ce.workspace_id = ec.workspace_id
+                AND ce.model_key = ?
+            )
+        ))`);
+        params.push(modelKey);
+      }
+      let limitSql = "";
+      if (options.limit !== undefined) {
+        limitSql = "LIMIT ?";
+        params.push(Math.max(1, Math.min(Math.floor(options.limit), 2_000)));
+      }
+      const rows = ctx.sqlite
+        .query<RawMissingDocumentIdRow, Array<string | number>>(
+          `SELECT d.id AS documentId
+           FROM documents d
+           WHERE ${whereClauses.join(" AND ")}
+           ORDER BY d.id ASC
+           ${limitSql}`,
+        )
+        .all(...params);
+      return rows.map((row) => asDocumentId(row.documentId));
     });
   },
 

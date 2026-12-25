@@ -3,7 +3,6 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   buildEmbeddingModelKey,
   CORE_ENTITY_TYPES,
-  isSystemInternalDocument,
   type ContextualRelatedResponse,
   type DocumentId,
   type DocumentRecord,
@@ -370,48 +369,35 @@ export class SemanticSearchService {
   async scheduleMissingChunkRepair(workspaceIds: readonly WorkspaceId[]): Promise<number> {
     let scheduled = 0;
     for (const workspaceId of workspaceIds) {
-      const docs = await this.kernel.proseTree.listDocumentSummaries(workspaceId, {
-        includeTrashed: false,
-        includeSystem: false,
-        limit: null,
-      });
-      if (docs.length === 0) continue;
-      const chunks = await this.kernel.searchRag.listEntityChunks(workspaceId, {
-        includeSystem: false,
-      });
-      const documentChunks = new Map<string, string[]>();
-      for (const chunk of chunks) {
-        if (chunk.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
-        const list = documentChunks.get(chunk.entityId) ?? [];
-        list.push(chunk.id);
-        documentChunks.set(chunk.entityId, list);
-      }
-
-      let docsMissingEmbedding = new Set<string>();
+      let missingDocumentIds: readonly DocumentId[];
       try {
         const embedder = await this.resolveActiveEmbedder(workspaceId);
         const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-        const embeddings = await this.kernel.searchRag.listChunkEmbeddings(workspaceId, modelKey, {
-          includeSystem: false,
-        });
-        const embeddedIds = new Set<string>(
-          embeddings.map((embedding) => String(embedding.chunkId)),
-        );
-        docsMissingEmbedding = new Set(
-          [...documentChunks.entries()]
-            .filter(([, ids]) => ids.some((id) => !embeddedIds.has(id)))
-            .map(([docId]) => docId),
+        missingDocumentIds = await this.kernel.searchRag.listDocumentIdsMissingChunksOrEmbeddings(
+          workspaceId,
+          modelKey,
         );
       } catch (err) {
-        this.logger?.warn({ err, workspaceId }, "Semantic startup repair could not inspect embeddings");
-      }
-
-      for (const doc of docs) {
-        if (isSystemInternalDocument(doc)) continue;
-        if (!documentChunks.has(doc.id) || docsMissingEmbedding.has(doc.id)) {
-          this.scheduleIndexDocument(workspaceId, doc.id);
-          scheduled += 1;
+        this.logger?.warn(
+          { err, workspaceId },
+          "Semantic startup repair could not inspect active embedding model",
+        );
+        try {
+          missingDocumentIds = await this.kernel.searchRag.listDocumentIdsMissingChunksOrEmbeddings(
+            workspaceId,
+            null,
+          );
+        } catch (fallbackErr) {
+          this.logger?.warn(
+            { err: fallbackErr, workspaceId },
+            "Semantic startup repair could not inspect missing chunks",
+          );
+          continue;
         }
+      }
+      for (const documentId of missingDocumentIds) {
+        this.scheduleIndexDocument(workspaceId, documentId);
+        scheduled += 1;
       }
     }
     return scheduled;

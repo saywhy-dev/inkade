@@ -335,6 +335,9 @@ async function indexEntityPayload(params: {
     let ranAsync = false;
     if (computeJobRunner) {
       const workerResult = await computeJobRunner.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
+        // Vector chunking is approximate window splitting and intentionally always uses
+        // `estimate` (zero BPE codec load in compute-lite/parse subprocesses); `bpe` applies only
+        // to context pack / guidance / Ask RAG assembly and truncation.
         chunkingOptions: { tokenCounter: "estimate" },
         embedLocal: embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local,
         dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,

@@ -535,9 +535,19 @@ export class CompactVectorIndex {
             else stagingBucket.entityChunkIds.set(stored.entityKey, [stored.id]);
           }
           slot.stagingBytes = stagingBucket.estBytes;
-          const totalWithStaging = this.getTotalEstimatedBytes();
-          if (stagingBucket.estBytes > this.maxBudgetBytes || totalWithStaging > this.maxBudgetBytes) {
-            this.markSlotDegraded(slot, "rebuild_over_budget", Math.max(stagingBucket.estBytes, totalWithStaging));
+          // The staging bucket atomically replaces this slot's live bucket, so exclude the old
+          // live bucket to avoid double-counting both generations of the same slot against budget.
+          const projectedTotalBytes =
+            this.getTotalEstimatedBytes() - (slot.liveBucket?.estBytes ?? 0);
+          if (
+            stagingBucket.estBytes > this.maxBudgetBytes ||
+            projectedTotalBytes > this.maxBudgetBytes
+          ) {
+            this.markSlotDegraded(
+              slot,
+              "rebuild_over_budget",
+              Math.max(stagingBucket.estBytes, projectedTotalBytes),
+            );
             return false;
           }
           await yieldToEventLoop();

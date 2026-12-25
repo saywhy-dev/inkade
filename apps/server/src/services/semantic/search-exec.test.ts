@@ -1,9 +1,19 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { asProjectId, asSpaceId, asTaskId, buildEmbeddingModelKey } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
+import {
+  createTestApp,
+  makeOwnerPrincipal,
+  makeScopedPrincipal,
+  registerAutoCleanup,
+} from "../../test/harness.ts";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
-import { CompactVectorIndex, formatVectorEntityKey } from "./compact-vector-index.ts";
+import { SemanticSearchService } from "../semantic-search-service.ts";
+import {
+  CompactVectorIndex,
+  formatVectorEntityKey,
+  type VectorChunkEntry,
+} from "./compact-vector-index.ts";
 import { hydrateVectorIndexFromEntityChunks } from "./index-helpers.ts";
 import { runSemanticOrHybridChunkSearch } from "./search-exec.ts";
 
@@ -223,5 +233,237 @@ describe("search-exec metadata hydration filtering", () => {
     expect(hydratedIds.has(activeProject.id)).toBe(true);
     expect(hydratedIds.has(trashedTask.id)).toBe(false);
     expect(hydratedIds.has(archivedProject.id)).toBe(false);
+  });
+});
+
+describe("search-exec oversampled hydration truncation regression", () => {
+  test("semantic and hybrid fill to limit from oversampled candidates when top vector hits are trashed or out of scope", async () => {
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-search-exec-fill-",
+    });
+    const owner = makeOwnerPrincipal();
+    const scopedPrincipal = makeScopedPrincipal({
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+    });
+    const research = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const inbox = asSpaceId(DEFAULT_SPACE_IDS.inbox);
+    const providerName = "openai";
+    const model = "test-fill";
+    const modelKey = buildEmbeddingModelKey(providerName, model);
+    const dims = 8;
+    const queryVector = [1, 0, 0, 0, 0, 0, 0, 0];
+    const updatedAt = "2026-12-21T00:00:00.000Z";
+    const docSpecs = [
+      { key: "d1", spaceId: research, score: 0.99 },
+      { key: "d2", spaceId: research, score: 0.98, trashed: true },
+      { key: "d3", spaceId: inbox, score: 0.97 },
+      { key: "d4", spaceId: research, score: 0.96 },
+      { key: "d5", spaceId: research, score: 0.95 },
+      { key: "d6", spaceId: research, score: 0.94 },
+    ] as const;
+    const docsByKey = new Map<
+      string,
+      { readonly docId: string; readonly entityKey: string; readonly chunkId: string }
+    >();
+    const entries: VectorChunkEntry[] = [];
+    for (const spec of docSpecs) {
+      const doc = await instance.kernel.proseTree.createDocument(owner.workspaceId, {
+        spaceId: spec.spaceId,
+        kind: "article",
+        title: `Fill ${spec.key}`,
+        contentMarkdown: `fill body ${spec.key}`,
+      });
+      const chunks = await instance.kernel.searchRag.replaceEntityChunks(
+        owner.workspaceId,
+        spec.spaceId,
+        { entityType: "document", entityId: doc.id },
+        [
+          {
+            entityType: "document",
+            entityId: doc.id,
+            nodeId: null,
+            chunkIndex: 0,
+            scopeRootType: "document",
+            scopeRootId: doc.id,
+            headingPath: null,
+            tokenCount: 4,
+            snippet: `snippet ${spec.key}`,
+            contentText: `fill content ${spec.key}`,
+            contentHash: `fill_hash_${spec.key}`,
+            trustTier: "owner_authored",
+          },
+        ],
+      );
+      const chunk = chunks[0]!;
+      const second = Math.sqrt(1 - spec.score * spec.score);
+      entries.push({
+        chunk: {
+          id: chunk.id,
+          entityType: "document",
+          entityId: doc.id,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          spaceId: spec.spaceId,
+          trustTier: "owner_authored",
+          updatedAt,
+        },
+        kind: "article",
+        projectId: null,
+        tags: [],
+        vector: [spec.score, second, 0, 0, 0, 0, 0, 0],
+      });
+      docsByKey.set(spec.key, {
+        docId: doc.id,
+        entityKey: formatVectorEntityKey("document", doc.id),
+        chunkId: chunk.id,
+      });
+    }
+    // Simulate stale documents.trashed_at state while vector/chunk rows still exist.
+    instance.sqlite
+      .query("UPDATE documents SET trashed_at = ? WHERE id = ?")
+      .run(updatedAt, docsByKey.get("d2")!.docId);
+
+    const vectorIndex = new CompactVectorIndex();
+    expect(
+      await vectorIndex.replaceWorkspaceIndex(owner.workspaceId, modelKey, dims, entries),
+    ).toBe(true);
+    const authorizedEntityKeys = docSpecs.map((spec) => docsByKey.get(spec.key)!.entityKey);
+    const expectedOrder = ["d1", "d4", "d5", "d6"].map(
+      (key) => docsByKey.get(key)!.docId,
+    );
+    for (const mode of ["semantic", "hybrid"] as const) {
+      const hits = await runSemanticOrHybridChunkSearch({
+        kernel: instance.kernel,
+        vectorIndex,
+        principal: scopedPrincipal,
+        input: { q: "fill", mode, limit: 4 },
+        modelKey,
+        dimensions: dims,
+        authorizedEntityKeys,
+        searchSpaceIds: undefined,
+        ftsEntries: [],
+        queryVector,
+        queryModelKey: modelKey,
+      });
+      expect(hits).toHaveLength(4);
+      expect(hits.map((hit) => hit.entityId)).toEqual(expectedOrder);
+    }
+  });
+});
+
+describe("SemanticSearchService.scheduleMissingChunkRepair startup SQL diff scan", () => {
+  test("finds only active user docs missing chunks or active model embeddings without chunk/embedding scans", async () => {
+    const vec = computeLocalTextEmbedding("repair startup scan", 8);
+    const providerA = {
+      providerName: "openai" as const,
+      model: "repair-model-a",
+      embed: () => Promise.resolve(vec),
+      embedMany: (texts: readonly string[]) => Promise.resolve(texts.map(() => vec)),
+    };
+    const providerB = {
+      ...providerA,
+      model: "repair-model-b",
+    };
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-repair-scan-",
+      embeddingProvider: providerA,
+    });
+    const owner = makeOwnerPrincipal();
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const createDoc = (title: string) =>
+      instance.services.document.createDocument(owner, {
+        spaceId,
+        kind: "article",
+        title,
+        contentMarkdown: `repair body ${title}`,
+      });
+    const complete = await createDoc("Complete");
+    const missingChunks = await createDoc("Missing Chunks");
+    const missingEmbedding = await createDoc("Missing Embedding");
+    const trashed = await createDoc("Trashed");
+    const systemHidden = await createDoc("System Hidden");
+    for (const doc of [complete, missingChunks, missingEmbedding, trashed, systemHidden]) {
+      const indexed = await instance.services.semanticSearch.indexDocument(doc);
+      expect(indexed.chunksCount).toBeGreaterThan(0);
+    }
+    await instance.services.semanticSearch.drainPendingJobs();
+
+    await instance.kernel.searchRag.deleteEntityChunks(owner.workspaceId, {
+      entityType: "document",
+      entityId: missingChunks.id,
+    });
+    instance.sqlite
+      .query(
+        "DELETE FROM chunk_embeddings WHERE workspace_id = ? AND chunk_id IN (SELECT id FROM entity_chunks WHERE workspace_id = ? AND entity_type = 'document' AND entity_id = ?)",
+      )
+      .run(owner.workspaceId, owner.workspaceId, missingEmbedding.id);
+    const trashedAt = "2026-12-21T00:00:00.000Z";
+    instance.sqlite
+      .query("UPDATE documents SET trashed_at = ? WHERE id = ?")
+      .run(trashedAt, trashed.id);
+    instance.sqlite
+      .query("UPDATE objects SET trashed_at = ? WHERE type_id = 'document' AND id = ?")
+      .run(trashedAt, trashed.id);
+    await instance.kernel.searchRag.deleteEntityChunks(owner.workspaceId, {
+      entityType: "document",
+      entityId: systemHidden.id,
+    });
+    instance.sqlite
+      .query("UPDATE documents SET visibility = 'system_hidden' WHERE id = ?")
+      .run(systemHidden.id);
+    instance.sqlite
+      .query("UPDATE objects SET visibility = 'system_hidden' WHERE type_id = 'document' AND id = ?")
+      .run(systemHidden.id);
+
+    const activeUserDocIds = (
+      await instance.kernel.proseTree.listDocumentSummaries(owner.workspaceId, {
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      })
+    ).map((doc) => doc.id);
+    for (const id of [complete.id, missingChunks.id, missingEmbedding.id]) {
+      expect(activeUserDocIds).toContain(id);
+    }
+    expect(activeUserDocIds).not.toContain(trashed.id);
+    expect(activeUserDocIds).not.toContain(systemHidden.id);
+
+    const listChunksSpy = spyOn(instance.kernel.searchRag, "listEntityChunks");
+    const listEmbeddingsSpy = spyOn(instance.kernel.searchRag, "listChunkEmbeddings");
+    try {
+      const scheduledA: string[] = [];
+      const serviceA = new SemanticSearchService(instance.kernel, {
+        embeddingProvider: providerA,
+      });
+      serviceA.scheduleIndexDocument = (_workspaceId, documentId) => {
+        scheduledA.push(documentId);
+      };
+      expect(await serviceA.scheduleMissingChunkRepair([owner.workspaceId])).toBe(2);
+      expect(scheduledA.sort()).toEqual([missingChunks.id, missingEmbedding.id].sort());
+      expect(listChunksSpy).not.toHaveBeenCalled();
+      expect(listEmbeddingsSpy).not.toHaveBeenCalled();
+
+      const scheduledB: string[] = [];
+      const serviceB = new SemanticSearchService(instance.kernel, {
+        embeddingProvider: providerB,
+      });
+      serviceB.scheduleIndexDocument = (_workspaceId, documentId) => {
+        scheduledB.push(documentId);
+      };
+      expect(await serviceB.scheduleMissingChunkRepair([owner.workspaceId])).toBe(
+        activeUserDocIds.length,
+      );
+      expect(scheduledB.sort()).toEqual([...activeUserDocIds].sort());
+      expect(scheduledB).not.toContain(trashed.id);
+      expect(scheduledB).not.toContain(systemHidden.id);
+      expect(listChunksSpy).not.toHaveBeenCalled();
+      expect(listEmbeddingsSpy).not.toHaveBeenCalled();
+    } finally {
+      listChunksSpy.mockRestore();
+      listEmbeddingsSpy.mockRestore();
+    }
   });
 });

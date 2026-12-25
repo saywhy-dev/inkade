@@ -34,6 +34,7 @@ import type { ChunkSearchHit, SearchChunksInput, SemanticSearchKernel } from "./
 const FALLBACK_VECTOR_PAGE_SIZE = 512;
 const FALLBACK_YIELD_INTERVAL_MS = 12;
 const MAX_CONCURRENT_SQLITE_VECTOR_SCANS = 2;
+const VECTOR_HYDRATION_BATCH_SIZE = 16;
 
 let activeSqliteVectorScans = 0;
 const sqliteVectorScanWaiters: Array<() => void> = [];
@@ -357,6 +358,43 @@ async function hydrateVectorHitsFromSqlite(params: {
   return hydrated;
 }
 
+/**
+ * Hydrates vector candidates in score order in bounded batches until `limit` live, authorized
+ * hits are collected or candidates are exhausted. Prevents stale/trashed/out-of-scope top hits
+ * from shrinking the final result count below `limit` despite oversampled candidates.
+ */
+async function hydrateTopKVectorCandidates(params: {
+  readonly kernel: SemanticSearchKernel;
+  readonly principal: Principal;
+  readonly workspaceId: WorkspaceId;
+  readonly vectorHits: readonly VectorChunkHit[];
+  readonly matchSource: Exclude<SemanticSearchMode, "keyword">;
+  readonly limit: number;
+}): Promise<readonly ChunkSearchHit[]> {
+  const { kernel, principal, workspaceId, vectorHits, matchSource, limit } = params;
+  const target = Math.max(0, Math.floor(limit));
+  if (target === 0 || vectorHits.length === 0) return [];
+  const ordered: ChunkSearchHit[] = [];
+  const batchSize = Math.max(target, VECTOR_HYDRATION_BATCH_SIZE);
+  for (let offset = 0; offset < vectorHits.length && ordered.length < target; offset += batchSize) {
+    const batch = vectorHits.slice(offset, offset + batchSize);
+    const hydrated = await hydrateVectorHitsFromSqlite({
+      kernel,
+      principal,
+      workspaceId,
+      vectorHits: batch,
+      matchSource,
+    });
+    for (const vh of batch) {
+      const hit = hydrated.get(vh.chunkId);
+      if (!hit) continue;
+      ordered.push(hit);
+      if (ordered.length >= target) break;
+    }
+  }
+  return ordered;
+}
+
 async function fuseFtsAndVectorHits(params: {
   readonly kernel: SemanticSearchKernel;
   readonly principal: Principal;
@@ -377,39 +415,43 @@ async function fuseFtsAndVectorHits(params: {
     { k: 60 },
   );
 
-  const winners = fused.slice(0, limit);
-  const missingVectorHits = winners
-    .filter((entry) => !ftsMap.has(entry.key))
-    .map((entry) => vectorMap.get(entry.key as EntityChunkId))
-    .filter((vh): vh is VectorChunkHit => vh !== undefined);
-
-  const hydratedVector = await hydrateVectorHitsFromSqlite({
-    kernel,
-    principal,
-    workspaceId,
-    vectorHits: missingVectorHits,
-    matchSource: SEMANTIC_SEARCH_MODES.byKey.Semantic,
-  });
-
   const results: ChunkSearchHit[] = [];
-  for (const entry of winners) {
-    const kw = ftsMap.get(entry.key);
-    const sem = vectorMap.get(entry.key as EntityChunkId);
-    const base = kw ?? hydratedVector.get(entry.key as EntityChunkId);
-    if (!base) continue;
-    let matchSource: SemanticSearchHit["matchSource"] = SEMANTIC_SEARCH_MODES.byKey.Keyword;
-    if (kw && sem) {
-      matchSource = SEMANTIC_SEARCH_MODES.byKey.Hybrid;
-    } else if (sem) {
-      matchSource = SEMANTIC_SEARCH_MODES.byKey.Semantic;
-    }
-    results.push({
-      ...base,
-      score: entry.score,
-      ...(kw ? { keywordScore: kw.score, snippet: kw.snippet } : {}),
-      ...(sem ? { semanticScore: sem.score } : {}),
-      matchSource,
+  const batchSize = Math.max(limit, VECTOR_HYDRATION_BATCH_SIZE);
+  for (let offset = 0; offset < fused.length && results.length < limit; offset += batchSize) {
+    const window = fused.slice(offset, offset + batchSize);
+    const missingVectorHits = window
+      .filter((entry) => !ftsMap.has(entry.key))
+      .map((entry) => vectorMap.get(entry.key as EntityChunkId))
+      .filter((vh): vh is VectorChunkHit => vh !== undefined);
+
+    const hydratedVector = await hydrateVectorHitsFromSqlite({
+      kernel,
+      principal,
+      workspaceId,
+      vectorHits: missingVectorHits,
+      matchSource: SEMANTIC_SEARCH_MODES.byKey.Semantic,
     });
+
+    for (const entry of window) {
+      const kw = ftsMap.get(entry.key);
+      const sem = vectorMap.get(entry.key as EntityChunkId);
+      const base = kw ?? hydratedVector.get(entry.key as EntityChunkId);
+      if (!base) continue;
+      let matchSource: SemanticSearchHit["matchSource"] = SEMANTIC_SEARCH_MODES.byKey.Keyword;
+      if (kw && sem) {
+        matchSource = SEMANTIC_SEARCH_MODES.byKey.Hybrid;
+      } else if (sem) {
+        matchSource = SEMANTIC_SEARCH_MODES.byKey.Semantic;
+      }
+      results.push({
+        ...base,
+        score: entry.score,
+        ...(kw ? { keywordScore: kw.score, snippet: kw.snippet } : {}),
+        ...(sem ? { semanticScore: sem.score } : {}),
+        matchSource,
+      });
+      if (results.length >= limit) break;
+    }
   }
   return results;
 }
@@ -521,20 +563,14 @@ export async function runSemanticOrHybridChunkSearch(params: {
       });
 
   if (input.mode === SEMANTIC_SEARCH_MODES.byKey.Semantic) {
-    const sliced = vectorHits.slice(0, input.limit);
-    const hydrated = await hydrateVectorHitsFromSqlite({
+    return hydrateTopKVectorCandidates({
       kernel,
       principal,
       workspaceId: principal.workspaceId,
-      vectorHits: sliced,
+      vectorHits,
       matchSource: SEMANTIC_SEARCH_MODES.byKey.Semantic,
+      limit: input.limit,
     });
-    const ordered: ChunkSearchHit[] = [];
-    for (const vh of sliced) {
-      const hit = hydrated.get(vh.chunkId);
-      if (hit) ordered.push(hit);
-    }
-    return ordered;
   }
 
   return fuseFtsAndVectorHits({

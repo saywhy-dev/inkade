@@ -654,6 +654,55 @@ describe("CompactVectorIndex budget calibration, hysteresis, snapshot, NaN & gol
     expect(index.getTotalEstimatedBytes()).toBeGreaterThan(perChunkBytes * 3);
   });
 
+  test("replaceWorkspaceIndex judges projected post-swap budget without double-counting the replaced slot", async () => {
+    const dim = 4;
+    const perChunkBytes = estimateVectorEntryBytes(dim * 4);
+    const maxBudgetBytes = perChunkBytes * 100;
+    const index = new CompactVectorIndex({ maxBudgetBytes });
+    const entriesFor = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) =>
+        makeEntry({ chunkId: `${prefix}_${i}`, entityId: `${prefix}_d${i}` }),
+      );
+
+    expect(
+      await index.replaceWorkspaceIndex(
+        DEFAULT_WORKSPACE_ID,
+        "local:rebuild",
+        dim,
+        entriesFor(65, "old"),
+      ),
+    ).toBe(true);
+    expect(index.getTotalEstimatedBytes()).toBe(Math.floor(maxBudgetBytes * 0.65));
+
+    // 70% replacement must succeed even though old 65% + new 70% would exceed budget if double-counted.
+    expect(
+      await index.replaceWorkspaceIndex(
+        DEFAULT_WORKSPACE_ID,
+        "local:rebuild",
+        dim,
+        entriesFor(70, "new"),
+      ),
+    ).toBe(true);
+    expect(index.isOverBudgetDegraded(DEFAULT_WORKSPACE_ID, "local:rebuild", dim)).toBe(false);
+    expect(index.getTotalEstimatedBytes()).toBe(Math.floor(maxBudgetBytes * 0.7));
+
+    // A replacement exceeding the whole budget still degrades with rebuild_over_budget.
+    expect(
+      await index.replaceWorkspaceIndex(
+        DEFAULT_WORKSPACE_ID,
+        "local:rebuild",
+        dim,
+        entriesFor(110, "big"),
+      ),
+    ).toBe(false);
+    expect(index.isOverBudgetDegraded(DEFAULT_WORKSPACE_ID, "local:rebuild", dim)).toBe(true);
+    expect(
+      index
+        .getDegradedSlotsForWorkspace(DEFAULT_WORKSPACE_ID)
+        .some((slot) => slot.reason === "rebuild_over_budget"),
+    ).toBe(true);
+  });
+
   test("overBudgetDegraded is bound to (ws, model, dim) and obeys 75% hysteresis & explicit reset rules", async () => {
     const dim = 4;
     const entryBytes = estimateVectorEntryBytes(dim * 4);
