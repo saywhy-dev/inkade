@@ -329,11 +329,6 @@
       "count": 2
     }
   },
-  "apps/server/src/services/semantic/search-exec.ts": {
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
   "apps/server/src/services/share-service.ts": {
     "no-nested-ternary": {
       "count": 1

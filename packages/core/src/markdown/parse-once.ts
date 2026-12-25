@@ -186,16 +186,15 @@ export function finalizeExcerptSegments(
 }
 
 function parseChunkSliceForPlan(
-  markdown: string,
+  chunkText: string,
   range: MarkdownChunkRange,
   plan: BoundedMarkdownPlan,
   defCursor: { index: number },
-): { readonly chunkText: string; readonly tree: Root } {
-  const chunkText = markdown.slice(range.start, range.end);
+): Root {
   const parse = range.start > 0 ? parseAstWithoutFrontmatter : parseAst;
   const linkRefs = plan.linkRefs;
   if (linkRefs === null) {
-    return { chunkText, tree: parse(chunkText) };
+    return parse(chunkText);
   }
   const defs = linkRefs.defs;
   while (defCursor.index < defs.length && (defs[defCursor.index]?.start ?? range.end) < range.start) {
@@ -210,7 +209,7 @@ function parseChunkSliceForPlan(
   }
   const stubSuffix = buildLinkRefStubSuffix(chunkText, linkRefs.rawLabelById, localDefIds);
   const parseInput = stubSuffix.length > 0 ? `${chunkText}${stubSuffix}` : chunkText;
-  return { chunkText, tree: parse(parseInput) };
+  return parse(parseInput);
 }
 
 function normalizeMarkdownInput(markdown: string): string {
@@ -232,7 +231,13 @@ export function markdownToPlainText(
   if (plan) {
     const defCursor = { index: 0 };
     for (const range of plan.ranges) {
-      const { chunkText, tree } = parseChunkSliceForPlan(safeMarkdown, range, plan, defCursor);
+      const chunkText = safeMarkdown.slice(range.start, range.end);
+      if (isPlainProseWithoutMarkdownSyntax(chunkText)) {
+        const plainChunk = chunkText.replace(/\s+/g, " ").trim();
+        if (plainChunk) segments.push(plainChunk);
+        continue;
+      }
+      const tree = parseChunkSliceForPlan(chunkText, range, plan, defCursor);
       collectPlainSegments(tree, segments, options, chunkText);
     }
     return finalizePlainTextSegments(segments);
@@ -253,10 +258,23 @@ export function extractExcerpt(markdown: string, maxLength = 200): string {
   const plan = resolveBoundedMarkdownPlan(safeMarkdown);
   if (plan) {
     const defCursor = { index: 0 };
+    const stopLength = Math.max(2_048, maxLength * 8);
+    let accumulatedLength = 0;
     for (const range of plan.ranges) {
-      const { chunkText, tree } = parseChunkSliceForPlan(safeMarkdown, range, plan, defCursor);
-      collectPlainSegments(tree, segments, { skipCodeBlocks: true }, chunkText);
-      if (segments.join(" ").length > Math.max(2_048, maxLength * 8)) break;
+      const chunkText = safeMarkdown.slice(range.start, range.end);
+      const startIdx = segments.length;
+      if (isPlainProseWithoutMarkdownSyntax(chunkText)) {
+        for (const seg of extractPlainProseExcerptSegments(chunkText, maxLength)) {
+          segments.push(seg);
+        }
+      } else {
+        const tree = parseChunkSliceForPlan(chunkText, range, plan, defCursor);
+        collectPlainSegments(tree, segments, { skipCodeBlocks: true }, chunkText);
+      }
+      for (let i = startIdx; i < segments.length; i += 1) {
+        accumulatedLength += (segments[i]?.length ?? 0) + (i > 0 ? 1 : 0);
+      }
+      if (accumulatedLength > stopLength) break;
     }
     return finalizeExcerptSegments(segments, maxLength);
   }
@@ -484,7 +502,16 @@ function parseChunkedStructuredDocument(
   const defCursor = { index: 0 };
 
   for (const range of plan.ranges) {
-    const { chunkText, tree } = parseChunkSliceForPlan(markdown, range, plan, defCursor);
+    const chunkText = markdown.slice(range.start, range.end);
+    if (isPlainProseWithoutMarkdownSyntax(chunkText)) {
+      const plainChunk = chunkText.replace(/\s+/g, " ").trim();
+      if (plainChunk) buffers.plainSegments.push(plainChunk);
+      for (const seg of extractPlainProseExcerptSegments(chunkText, maxLength)) {
+        buffers.excerptSegments.push(seg);
+      }
+      continue;
+    }
+    const tree = parseChunkSliceForPlan(chunkText, range, plan, defCursor);
     for (const child of tree.children) {
       if (child.type !== "heading") continue;
       const text = mdastToString(child).trim();
@@ -537,7 +564,10 @@ function assertChunkPlanWithinUnboundedLimit(
   for (const range of chunkPlan.ranges) {
     // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (BMP: <=3, surrogate pairs: 2/unit).
     if ((range.end - range.start) * 3 <= maxUnboundedBytes) continue;
-    const chunkUtf8Bytes = computeUtf8ByteLength(markdown.slice(range.start, range.end));
+    const chunkText = markdown.slice(range.start, range.end);
+    // Plain-prose chunks bypass remark AST construction completely.
+    if (isPlainProseWithoutMarkdownSyntax(chunkText)) continue;
+    const chunkUtf8Bytes = computeUtf8ByteLength(chunkText);
     if (chunkUtf8Bytes > maxUnboundedBytes) {
       throw new MarkdownBoundedParseLimitError({
         utf8Bytes: chunkUtf8Bytes,

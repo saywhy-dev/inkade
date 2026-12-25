@@ -409,11 +409,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/EntityPickerPopover.tsx": {
-    "no-nested-ternary": {
-      "count": 4
-    }
-  },
   "apps/web/src/features/shell/InlineDocumentTitle.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1

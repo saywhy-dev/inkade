@@ -1057,6 +1057,48 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const segmentableLarge = `${pad64k}`.repeat(10);
     expect(computeUtf8ByteLength(segmentableLarge)).toBeGreaterThan(maxUnboundedBytes);
     expect(() => assertBoundedMarkdownParseLimit(segmentableLarge, maxUnboundedBytes)).not.toThrow();
+
+    const unclosedPre630k = `<pre>\n${"unclosed pre line\n".repeat(Math.ceil((630 * 1024) / 18))}`;
+    expect(computeUtf8ByteLength(unclosedPre630k)).toBeGreaterThan(620 * 1024);
+    expect(resolveBoundedMarkdownPlan(unclosedPre630k)).toBeNull();
+    expect(() => parseDocumentOnce(unclosedPre630k, { maxUnboundedBytes })).toThrow(MarkdownBoundedParseLimitError);
+    expect(() => assertBoundedMarkdownParseLimit(unclosedPre630k, maxUnboundedBytes)).toThrow(MarkdownBoundedParseLimitError);
+
+    const headingPlain1500k = `## Body\n\n${"b".repeat(1_500_000)}`;
+    const headingPlainPlan = resolveBoundedMarkdownPlan(headingPlain1500k);
+    expect(headingPlainPlan).not.toBeNull();
+    expect(isPlainProseWithoutMarkdownSyntax(headingPlain1500k.slice(headingPlainPlan?.ranges[1]?.start ?? 0))).toBe(true);
+    expect(() => assertBoundedMarkdownParseLimit(headingPlain1500k, maxUnboundedBytes)).not.toThrow();
+    const parsedHeadingPlain = parseDocumentOnce(headingPlain1500k, { maxUnboundedBytes });
+    expect(parsedHeadingPlain.plainText).toBe(`Body ${"b".repeat(1_500_000)}`);
+    expect(parsedHeadingPlain.excerpt).toBe(`Body · ${"b".repeat(192)}…`);
+    expect(parsedHeadingPlain.sections).toEqual([
+      {
+        depth: 2,
+        text: "Body",
+        slug: "body",
+        path: ["Body"],
+        startOffset: 0,
+        endOffset: headingPlain1500k.length,
+      },
+    ]);
+    expect(parsedHeadingPlain.inlineTags).toEqual([]);
+    expect(parsedHeadingPlain.wikilinks).toEqual([]);
+    expect(markdownToPlainText(headingPlain1500k)).toBe(parsedHeadingPlain.plainText);
+    expect(extractExcerpt(headingPlain1500k)).toBe(parsedHeadingPlain.excerpt);
+
+    const multiParaPlainChunk = Array.from({ length: 1_200 }, (_, i) => `Paragraph ${i} ${"x".repeat(520)}`).join("\n\n");
+    const headingMultiPara = `## Body\n\n${multiParaPlainChunk}`;
+    expect(computeUtf8ByteLength(multiParaPlainChunk)).toBeGreaterThan(maxUnboundedBytes);
+    expect(() => assertBoundedMarkdownParseLimit(headingMultiPara, maxUnboundedBytes)).not.toThrow();
+    const parsedMultiPara = parseDocumentOnce(headingMultiPara, { maxUnboundedBytes });
+    expect(parsedMultiPara.excerpt).toBe(finalizeExcerptSegments(["Body", "Paragraph 0 " + "x".repeat(520)], 200));
+    expect(extractExcerpt(headingMultiPara)).toBe(parsedMultiPara.excerpt);
+    expect(markdownToPlainText(headingMultiPara)).toBe(parsedMultiPara.plainText);
+
+    const mixedPlainAndSyntax = `## Body\n\n${"b".repeat(600 * 1024)}\n\n${closedPre600k}`;
+    expect(() => assertBoundedMarkdownParseLimit(mixedPlainAndSyntax, maxUnboundedBytes)).toThrow(MarkdownBoundedParseLimitError);
+    expect(() => parseDocumentOnce(mixedPlainAndSyntax, { maxUnboundedBytes })).toThrow(MarkdownBoundedParseLimitError);
   });
 
   test("[P2-1 v5.2] safe single-line inline/Type-7 HTML tags preserve full parseAst parity without global bail", () => {
