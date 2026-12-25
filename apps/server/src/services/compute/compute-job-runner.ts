@@ -109,7 +109,12 @@ const LAST_PEAKS_WINDOW = 5;
 const MAX_FALLBACK_REASON_KEYS = 32;
 const MAX_FALLBACK_REASON_LENGTH = 120;
 const FALLBACK_OVERFLOW_KEY = "other";
-const FORBIDDEN_FALLBACK_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+export const FORBIDDEN_FALLBACK_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  ...Object.getOwnPropertyNames(Object.prototype),
+]);
 const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 export interface ComputeJobRunnerOptions {
   readonly dataDir: string; readonly logger?: ServerLogger | undefined;
@@ -256,7 +261,9 @@ export class ComputeJobRunner {
   getDiagnostics(): ComputeRunnerDiagnostics {
     const queue = this.priorityQueue.getDiagnostics();
     const fallbackReasons: Record<string, number> = {};
-    for (const [key, count] of this.fallbackReasonCounts) fallbackReasons[key] = count;
+    for (const [key, count] of this.fallbackReasonCounts) {
+      if (!FORBIDDEN_FALLBACK_KEYS.has(key)) fallbackReasons[key] = count;
+    }
     return {
       active: queue.activeTotal, activeByPriority: queue.activeByPriority, queueDepth: queue.queueDepth,
       queueDepthByPriority: queue.queueDepthByPriority, maxConcurrentComputeTotal: queue.maxConcurrentComputeTotal,
@@ -284,8 +291,12 @@ export class ComputeJobRunner {
     if (trimmed.length === 0) return null;
     const truncated = trimmed.slice(0, MAX_FALLBACK_REASON_LENGTH);
     const safeKey = FORBIDDEN_FALLBACK_KEYS.has(truncated) ? "sanitized_reason" : truncated;
+    const namedCount =
+      this.fallbackReasonCounts.size - (this.fallbackReasonCounts.has(FALLBACK_OVERFLOW_KEY) ? 1 : 0);
     const key =
-      !this.fallbackReasonCounts.has(safeKey) && this.fallbackReasonCounts.size >= MAX_FALLBACK_REASON_KEYS
+      safeKey !== FALLBACK_OVERFLOW_KEY &&
+      !this.fallbackReasonCounts.has(safeKey) &&
+      namedCount >= MAX_FALLBACK_REASON_KEYS - 1
         ? FALLBACK_OVERFLOW_KEY
         : safeKey;
     this.fallbackReasonCounts.set(key, (this.fallbackReasonCounts.get(key) ?? 0) + 1);

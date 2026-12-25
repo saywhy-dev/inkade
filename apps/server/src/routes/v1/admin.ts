@@ -350,7 +350,7 @@ export function registerAdminRoutes(
 
   router.get(v1Subpath(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT), (c) => {
     const principal = c.get("principal");
-    if (!isUnrestrictedAdmin(principal)) {
+    if (!isUnrestrictedAdmin(principal) || principal.scope.denyHardDelete !== false) {
       throw new InkadeError(
         "FORBIDDEN",
         "Unrestricted admin permission across all spaces is required",

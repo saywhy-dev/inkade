@@ -50,7 +50,8 @@ describe("Docker and desktop packaging parity (P0-10 / P1-02 / P1-08)", () => {
     const splitCompose = readRepo("docker-compose.split.yml");
     const workerSection = /^\s{2}inkade-worker:\n((?:\s{4,}.*\n)+)/m.exec(splitCompose)?.[1] ?? "";
     expect(workerSection).toContain('command: ["bun", "apps/server/dist/worker.js"]');
-    expect(workerSection).toContain("INKADE_WORKER_MAX_RSS_MB:");
+    expect(workerSection).toContain("INKADE_WORKER_MAX_RSS_MB: ${INKADE_WORKER_MAX_RSS_MB:-}");
+    expect(workerSection).not.toContain("INKADE_WORKER_MAX_RSS_MB: ${INKADE_WORKER_MAX_RSS_MB:-768}");
   });
 
   test("desktop Tauri config bundles web-dist, wires entitlements, allows https sandbox frames, and sidecar pins loopback HOST", () => {

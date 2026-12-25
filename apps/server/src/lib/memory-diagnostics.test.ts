@@ -122,6 +122,9 @@ describe("memory-diagnostics parsers and collector", () => {
       "RssFile:\t  36864 kB",
     ].join("\n");
     expect(parseProcRssAnonBytes(status)).toBe(65_536 * 1024);
+    expect(parseProcRssAnonBytes("RssAnon:\t100 kB\r\n")).toBe(100 * 1024);
+    expect(parseProcRssAnonBytes("RssAnon:\n123 kB")).toBeNull();
+    expect(parseProcRssAnonBytes("RssAnon: 123\nkB")).toBeNull();
     expect(parseProcRssAnonBytes("Name:\tbun\nVmRSS:\t1024 kB\n")).toBeNull();
     expect(parseProcRssAnonBytes("RssAnon: -1 kB")).toBeNull();
     expect(parseProcRssAnonBytes("RssAnon: 99999999999999999999 kB")).toBeNull();
@@ -303,6 +306,42 @@ describe("GET /api/v1/admin/memory-diagnostics", () => {
       expect(body.runtime.memoryProfile.profile).toBeTruthy();
       expect(body.runtime.tokenCountingMode).toBeTruthy();
       expect("dir" in body.compute.staging).toBe(false);
+      // Real SemanticSearchService must report O(1) centroid cache stats (never omitted).
+      expect(Number.isInteger(body.caches?.centroidCacheEntries)).toBe(true);
+      expect(body.caches?.centroidCacheEntries).toBeGreaterThanOrEqual(0);
+      expect(Number.isInteger(body.caches?.centroidCacheBytes)).toBe(true);
+      expect(body.caches?.centroidCacheBytes).toBeGreaterThanOrEqual(0);
+      const ownerPrincipal = makeOwnerPrincipal();
+      const firstDoc = await harness.instance.services.document.createDocument(ownerPrincipal, {
+        spaceId: asSpaceId("spc_research"),
+        kind: "article",
+        title: "Centroid diagnostic A",
+        contentMarkdown: "Memory diagnostics centroid cache verification alpha.",
+        tags: [],
+      });
+      const secondDoc = await harness.instance.services.document.createDocument(ownerPrincipal, {
+        spaceId: asSpaceId("spc_research"),
+        kind: "article",
+        title: "Centroid diagnostic B",
+        contentMarkdown: "Memory diagnostics centroid cache verification beta.",
+        tags: [],
+      });
+      await harness.instance.services.semanticSearch.indexDocument(firstDoc);
+      await harness.instance.services.semanticSearch.indexDocument(secondDoc);
+      await harness.instance.services.semanticSearch.getRelatedDocuments(
+        ownerPrincipal,
+        firstDoc.id,
+        5,
+      );
+      const populatedRes = await harness.instance.app.request(
+        "http://localhost/api/v1/admin/memory-diagnostics",
+      );
+      expect(populatedRes.status).toBe(200);
+      const populatedBody = (await populatedRes.json()) as ServerMemoryDiagnosticsSnapshot;
+      expect(Number.isInteger(populatedBody.caches?.centroidCacheEntries)).toBe(true);
+      expect(populatedBody.caches?.centroidCacheEntries).toBeGreaterThan(0);
+      expect(Number.isInteger(populatedBody.caches?.centroidCacheBytes)).toBe(true);
+      expect(populatedBody.caches?.centroidCacheBytes).toBeGreaterThan(0);
       expect(body.compute.tasksByKind).toEqual({
         pdf: { started: 0, succeeded: 0, failed: 0 },
         parse: { started: 0, succeeded: 0, failed: 0 },
@@ -318,11 +357,14 @@ describe("GET /api/v1/admin/memory-diagnostics", () => {
         fallbacks: 0,
       });
 
-      const ownerPrincipal = makeOwnerPrincipal();
       const restrictedTokenCases = [
         await harness.instance.services.token.createToken(ownerPrincipal, {
           name: "read-all",
           scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+        }),
+        await harness.instance.services.token.createToken(ownerPrincipal, {
+          name: "admin-deny-hard-delete",
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
         }),
         await harness.instance.services.token.createToken(ownerPrincipal, {
           name: "scoped-admin-space",
@@ -344,6 +386,21 @@ describe("GET /api/v1/admin/memory-diagnostics", () => {
         const errBody = (await res.json()) as { readonly error?: { readonly code?: string } };
         expect(errBody.error?.code).toBe("FORBIDDEN");
       }
+
+      const unrestrictedAdminToken = await harness.instance.services.token.createToken(
+        ownerPrincipal,
+        {
+          name: "unrestricted-admin",
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+        },
+      );
+      const allowedTokenRes = await harness.instance.app.request(
+        "http://localhost/api/v1/admin/memory-diagnostics",
+        {
+          headers: { authorization: `Bearer ${unrestrictedAdminToken.rawToken}` },
+        },
+      );
+      expect(allowedTokenRes.status).toBe(200);
     } finally {
       await harness.cleanup();
     }

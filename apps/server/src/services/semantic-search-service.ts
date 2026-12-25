@@ -150,6 +150,17 @@ export class SemanticSearchService {
     return (this.injectedProvider ?? this.envFallbackProvider).model;
   }
 
+  /** Returns an O(1) snapshot of centroid cache occupancy without scanning entries. */
+  getCacheDiagnostics(): {
+    readonly centroidCacheEntries: number;
+    readonly centroidCacheBytes: number;
+  } {
+    return {
+      centroidCacheEntries: this.centroidCache.size,
+      centroidCacheBytes: this.centroidCache.totalBytes,
+    };
+  }
+
   private resolveActiveEmbedder(workspaceId: WorkspaceId): Promise<EmbeddingProvider> {
     return resolveActiveEmbedder({
       workspaceId,

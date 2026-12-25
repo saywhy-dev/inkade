@@ -200,7 +200,7 @@ describe("worker process bootstrap config", () => {
     expect(() =>
       resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "huge" }),
     ).toThrow(/Invalid INKADE_MEMORY_PROFILE/);
-    for (const invalidRss of ["127", "65537", "-1", "512.5", "abc"]) {
+    for (const invalidRss of ["00", "127", "65537", "-1", "128.5", "0x100", "1e3", "+512", "NaN", "Infinity", "abc"]) {
       expect(() =>
         resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_WORKER_MAX_RSS_MB: invalidRss }),
       ).toThrow(/INKADE_WORKER_MAX_RSS_MB/);
@@ -743,7 +743,7 @@ describe("remote worker runner wiring (in-memory client)", () => {
   });
 
   test("maxRssMb high-water mark triggers automatic beginDrain, waits for in-flight jobs, and fires onDrained", async () => {
-    let rssBytes = 10 * 1024 * 1024;
+    let rssBytes = 64 * 1024 * 1024;
     const drainedSnapshots: Array<ReturnType<RemoteWorkerRunner["getStats"]>> = [];
     const gate: { releaseSecond: () => void; allowSecond: () => void } = {
       releaseSecond: () => undefined,
@@ -773,7 +773,7 @@ describe("remote worker runner wiring (in-memory client)", () => {
     });
     const runner = createRemoteWorkerRunner({
       client,
-      maxRssMb: 50,
+      maxRssMb: 128,
       getRssBytes: () => rssBytes,
       onDrained: (stats) => {
         drainedSnapshots.push(stats);
@@ -782,7 +782,7 @@ describe("remote worker runner wiring (in-memory client)", () => {
       leaseMs: 10_000,
       deps: {
         extractPdf: () => {
-          rssBytes = 64 * 1024 * 1024;
+          rssBytes = 200 * 1024 * 1024;
           const payloadJson = JSON.stringify({ totalPages: 1, pages: [{ page: 1, text: "rss" }] });
           return Promise.resolve({
             status: "ready",
@@ -840,5 +840,31 @@ describe("remote worker runner wiring (in-memory client)", () => {
     await runner.stop();
     await runner.waitForCompletion();
     expect(onDrainedCalled).toBe(false);
+  });
+
+  test("createRemoteWorkerRunner enforces strict INKADE_WORKER_MAX_RSS_MB validation for options and env", () => {
+    const client = new FakeRemoteWorkerClient();
+    for (const invalidExplicit of [1, 127, 128.5, 65_537, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => createRemoteWorkerRunner({ client, maxRssMb: invalidExplicit })).toThrow(
+        /INKADE_WORKER_MAX_RSS_MB/,
+      );
+    }
+
+    const previous = process.env.INKADE_WORKER_MAX_RSS_MB;
+    try {
+      for (const invalidEnv of ["00", "127", "128.5", "0x100", "1e3", "+512", "-1", "NaN", "Infinity", "65537"]) {
+        process.env.INKADE_WORKER_MAX_RSS_MB = invalidEnv;
+        expect(() => createRemoteWorkerRunner({ client })).toThrow(/INKADE_WORKER_MAX_RSS_MB/);
+      }
+      // Explicit null disables RSS recycling without reading an invalid ambient env var.
+      process.env.INKADE_WORKER_MAX_RSS_MB = "invalid";
+      expect(() => createRemoteWorkerRunner({ client, maxRssMb: null })).not.toThrow();
+      process.env.INKADE_WORKER_MAX_RSS_MB = "0";
+      expect(() => createRemoteWorkerRunner({ client })).not.toThrow();
+      expect(() => createRemoteWorkerRunner({ client, maxRssMb: 0 })).not.toThrow();
+    } finally {
+      if (previous === undefined) delete process.env.INKADE_WORKER_MAX_RSS_MB;
+      else process.env.INKADE_WORKER_MAX_RSS_MB = previous;
+    }
   });
 });

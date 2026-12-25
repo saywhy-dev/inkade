@@ -11,7 +11,10 @@ import {
   parseCgroupMemoryLimitBytes,
   type ResolvedMemoryProfile,
 } from "./memory-profile.ts";
-import type { ComputeRunnerDiagnostics } from "../services/compute/compute-job-runner.ts";
+import {
+  FORBIDDEN_FALLBACK_KEYS,
+  type ComputeRunnerDiagnostics,
+} from "../services/compute/compute-job-runner.ts";
 
 export type { ServerMemoryDiagnosticsSnapshot } from "@inkade/core/contracts";
 
@@ -22,7 +25,7 @@ export const CGROUP_V1_MEMORY_USAGE_PATH = "/sys/fs/cgroup/memory/memory.usage_i
 export const CGROUP_V1_MEMORY_MAX_USAGE_PATH = "/sys/fs/cgroup/memory/memory.max_usage_in_bytes";
 
 const BYTES_PER_MIB = 1024 * 1024;
-const RSS_ANON_RE = /^RssAnon:\s*(\d+)\s*kB$/m;
+const RSS_ANON_RE = /^RssAnon:[ \t]*(\d+)[ \t]*kB[ \t]*$/m;
 const DIGITS_ONLY_RE = /^\d+$/;
 
 const EXPECTED_PROC_AND_CGROUP_ERRNOS = new Set([
@@ -127,7 +130,9 @@ export interface CollectMemoryDiagnosticsDeps {
 function sanitizeComputeDiagnostics(raw: ComputeRunnerDiagnostics): MemoryDiagnosticsComputeSnapshot {
   const fallbackReasons: Record<string, number> = {};
   for (const [key, count] of Object.entries(raw.fallbackReasons)) {
-    fallbackReasons[key] = count;
+    if (!FORBIDDEN_FALLBACK_KEYS.has(key)) {
+      fallbackReasons[key] = count;
+    }
   }
   return {
     active: raw.active,

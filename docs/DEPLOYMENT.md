@@ -649,9 +649,10 @@ Each replica accepts the task kinds listed in `INKADE_WORKER_KINDS` (default
 `fts_tokenize,blob_extract_pdf`), renews leases on `INKADE_WORKER_LEASE_MS` (default `30000`, min
 `10000`), and long-polls `/internal/worker/claim` for `INKADE_WORKER_CLAIM_WAIT_MS` (default
 `15000`, max `15000`). By default `inkade-worker` enables automatic RSS high-water mark recycling
-via `INKADE_WORKER_MAX_RSS_MB` (`768` MiB in `docker-compose.split.yml`; profile defaults
-`512/768/1536` MiB when unset, `0` disables) so replicas gracefully drain in-flight work and exit
-`0` for clean container restart (see Section 13).
+via `INKADE_WORKER_MAX_RSS_MB` (empty passthrough in `docker-compose.split.yml` so `worker.ts`
+applies the profile defaults `512/768/1536` MiB for `micro`/`standard`/`large` automatically; `0`
+disables) so replicas gracefully drain in-flight work and exit `0` for clean container restart
+(see Section 13).
 
 ### Optional: Litestream continuous backup
 
@@ -796,12 +797,13 @@ Configured in [`apps/server/src/lib/token-counting-config.ts`](../apps/server/sr
 In split topology (`docker-compose.split.yml`), long-lived `inkade-worker` processes recycle
 themselves gracefully when RSS climbs after heavy PDF extractions:
 
-- **Defaults by profile** (when `INKADE_WORKER_MAX_RSS_MB` is unset or empty): `micro: 512` MiB,
-  `standard: 768` MiB, `large: 1536` MiB (`docker-compose.split.yml` defaults to `768` MiB).
+- **Defaults by profile** (when `INKADE_WORKER_MAX_RSS_MB` is unset or empty, including in
+  `docker-compose.split.yml`): `micro: 512` MiB, `standard: 768` MiB, `large: 1536` MiB.
 - **Overrides**: set any integer in `128..65536` (MiB), or set `0` to disable automatic RSS
   recycling (`null`). Any other value fails closed at worker startup.
-- **Graceful `beginDrain()` cycle**: when `RemoteWorkerRunner` observes `process.memoryUsage.rss()`
-  at or above the threshold, it calls `beginDrain()` — immediately stopping new `/internal/worker/claim`
+- **Graceful `beginDrain()` cycle**: when `RemoteWorkerRunner` samples `process.memoryUsage.rss()`
+  (at the top of each `runLoop()` iteration and in each task's `finally` block) at or above the
+  threshold, it calls `beginDrain()` — immediately stopping new `/internal/worker/claim`
   polls without aborting in-flight tasks, waits for all in-flight tasks to `/complete` or `/fail`,
   logs `"inkade-worker drained cleanly for restart"`, and exits `0` so Docker's
   `restart: unless-stopped` brings up a fresh low-memory replica.

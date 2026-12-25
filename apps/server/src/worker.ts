@@ -7,6 +7,7 @@ import { RemoteWorkerClient } from "./services/worker/remote-worker-client.ts";
 import { normalizeWorkerApiBaseUrl } from "./services/worker/worker-api-url.ts";
 import {
   createRemoteWorkerRunner,
+  parseWorkerMaxRssMb,
   type RemoteWorkerRunner,
 } from "./services/worker/remote-worker-runner.ts";
 import { extractPdfTaskResult } from "./services/worker/task-executors-pdf.ts";
@@ -24,13 +25,6 @@ const MIN_LEASE_MS = 10_000;
 const MAX_LEASE_MS = 300_000;
 const MAX_CLAIM_WAIT_MS = 15_000;
 const MAX_WORKER_ID_LENGTH = 128;
-const MIN_WORKER_MAX_RSS_MB = 128;
-const MAX_WORKER_MAX_RSS_MB = 65_536;
-const WORKER_MAX_RSS_MB_BY_PROFILE: Readonly<Record<MemoryProfile, number>> = {
-  micro: 512,
-  standard: 768,
-  large: 1536,
-};
 
 export interface WorkerBootstrapConfig {
   readonly apiBaseUrl: string;
@@ -42,27 +36,6 @@ export interface WorkerBootstrapConfig {
   readonly memoryProfile: MemoryProfile;
   readonly maxConcurrentBackgroundCompute: number;
   readonly maxRssMb: number | null;
-}
-
-function parseWorkerMaxRssMb(
-  raw: string | undefined,
-  profile: MemoryProfile,
-): number | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) return WORKER_MAX_RSS_MB_BY_PROFILE[profile];
-  if (trimmed === "0") return null;
-  if (!/^\d+$/.test(trimmed)) {
-    throw new Error(
-      `INKADE_WORKER_MAX_RSS_MB must be 0 or an integer between ${MIN_WORKER_MAX_RSS_MB} and ${MAX_WORKER_MAX_RSS_MB}, got "${trimmed}"`,
-    );
-  }
-  const parsed = Number(trimmed);
-  if (!Number.isInteger(parsed) || parsed < MIN_WORKER_MAX_RSS_MB || parsed > MAX_WORKER_MAX_RSS_MB) {
-    throw new Error(
-      `INKADE_WORKER_MAX_RSS_MB must be 0 or an integer between ${MIN_WORKER_MAX_RSS_MB} and ${MAX_WORKER_MAX_RSS_MB}, got "${trimmed}"`,
-    );
-  }
-  return parsed;
 }
 
 function parseBoundedInteger(

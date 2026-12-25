@@ -18,6 +18,7 @@ afterEach(() => {
 interface EntrypointRunOptions {
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly pathOverride?: string | undefined;
   readonly cgroupV2?: string | null | undefined;
   readonly cgroupV1?: string | null | undefined;
   readonly procMeminfo?: string | null | undefined;
@@ -63,7 +64,10 @@ async function runEntrypoint(options: EntrypointRunOptions): Promise<EntrypointR
   }
 
   const childEnv: Record<string, string> = {
-    PATH: `${binDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+    PATH:
+      options.pathOverride !== undefined
+        ? `${binDir}${options.pathOverride ? `:${options.pathOverride}` : ""}`
+        : `${binDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     INKADE_CGROUP_V2_MEMORY_MAX_PATH:
       options.cgroupV2 !== undefined && options.cgroupV2 !== null ? v2Path : missingV2,
     INKADE_CGROUP_V1_MEMORY_LIMIT_PATH:
@@ -231,6 +235,34 @@ describe("deploy/docker-entrypoint.sh passthrough & memory profile matrix", () =
     expect(alreadySmol.exitCode).toBe(0);
     expect(alreadySmol.execArgv).toEqual(["--smol", "apps/server/dist/index.js"]);
 
+    const scriptSmolArg = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js", "--smol"],
+      env: { INKADE_MEMORY_PROFILE: "micro" },
+    });
+    expect(scriptSmolArg.exitCode).toBe(0);
+    expect(scriptSmolArg.execArgv).toEqual(["--smol", "apps/server/dist/index.js", "--smol"]);
+
+    const runScriptSmolArg = await runEntrypoint({
+      args: ["bun", "run", "apps/server/dist/index.js", "--smol"],
+      env: { INKADE_MEMORY_PROFILE: "micro" },
+    });
+    expect(runScriptSmolArg.exitCode).toBe(0);
+    expect(runScriptSmolArg.execArgv).toEqual(["--smol", "run", "apps/server/dist/index.js", "--smol"]);
+
+    const doubleDashSmolArg = await runEntrypoint({
+      args: ["bun", "--", "apps/server/dist/index.js", "--smol"],
+      env: { INKADE_MEMORY_PROFILE: "micro" },
+    });
+    expect(doubleDashSmolArg.exitCode).toBe(0);
+    expect(doubleDashSmolArg.execArgv).toEqual(["--smol", "--", "apps/server/dist/index.js", "--smol"]);
+
+    const runSmolRuntimeFlag = await runEntrypoint({
+      args: ["bun", "run", "--smol", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "micro" },
+    });
+    expect(runSmolRuntimeFlag.exitCode).toBe(0);
+    expect(runSmolRuntimeFlag.execArgv).toEqual(["run", "--smol", "apps/server/dist/index.js"]);
+
     const workerMicro = await runEntrypoint({
       args: ["bun", "apps/server/dist/worker.js"],
       env: { INKADE_MEMORY_PROFILE: "micro" },
@@ -259,5 +291,71 @@ describe("deploy/docker-entrypoint.sh passthrough & memory profile matrix", () =
     expect(nonBun.exitCode).toBe(0);
     expect(nonBun.execArgv).toBeNull();
     expect(nonBun.stdout.trim()).toBe("hello --smol-not-added");
+  });
+
+  test("operates identically without awk (minimal PATH) and keeps exact 64-bit integer comparisons", async () => {
+    const standardNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "standard" },
+      pathOverride: "",
+      cgroupV2: "8589934592\n",
+      procMeminfo: "MemTotal: 2097152 kB\n",
+    });
+    expect(standardNoAwk.exitCode).toBe(0);
+    expect(standardNoAwk.stderr).toBe("");
+    expect(standardNoAwk.execArgv).toEqual(["apps/server/dist/index.js"]);
+
+    const bogusNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "bogus" },
+      pathOverride: "",
+      cgroupV2: "1073741824\n",
+    });
+    expect(bogusNoAwk.exitCode).toBe(0);
+    expect(bogusNoAwk.stderr).toBe("");
+    expect(bogusNoAwk.execArgv).toEqual(["apps/server/dist/index.js"]);
+
+    const autoMicroNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "auto" },
+      pathOverride: "",
+      cgroupV2: "00001610612736\n",
+    });
+    expect(autoMicroNoAwk.exitCode).toBe(0);
+    expect(autoMicroNoAwk.stderr).toBe("");
+    expect(autoMicroNoAwk.execArgv).toEqual(["--smol", "apps/server/dist/index.js"]);
+
+    const autoStandardNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "auto" },
+      pathOverride: "",
+      cgroupV2: "00001610612737\n",
+    });
+    expect(autoStandardNoAwk.exitCode).toBe(0);
+    expect(autoStandardNoAwk.stderr).toBe("");
+    expect(autoStandardNoAwk.execArgv).toEqual(["apps/server/dist/index.js"]);
+
+    // Exact 1 PiB (16 digits) is treated as unlimited and falls back to /proc/meminfo; 1 PiB - 1 is kept.
+    const onePibUnlimitedNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "auto" },
+      pathOverride: "",
+      cgroupV2: "1125899906842624\n",
+      procMeminfo: "MemTotal: 1048576 kB\n",
+    });
+    expect(onePibUnlimitedNoAwk.exitCode).toBe(0);
+    expect(onePibUnlimitedNoAwk.stderr).toBe("");
+    expect(onePibUnlimitedNoAwk.execArgv).toEqual(["--smol", "apps/server/dist/index.js"]);
+
+    const belowOnePibNoAwk = await runEntrypoint({
+      args: ["bun", "apps/server/dist/index.js"],
+      env: { INKADE_MEMORY_PROFILE: "auto" },
+      pathOverride: "",
+      cgroupV2: "1125899906842623\n",
+      procMeminfo: "MemTotal: 1048576 kB\n",
+    });
+    expect(belowOnePibNoAwk.exitCode).toBe(0);
+    expect(belowOnePibNoAwk.stderr).toBe("");
+    expect(belowOnePibNoAwk.execArgv).toEqual(["apps/server/dist/index.js"]);
   });
 });

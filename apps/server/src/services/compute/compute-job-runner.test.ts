@@ -1638,23 +1638,56 @@ process.exit(0);
     const limitErr = await okRunner.parseDocument(unclosedPre).catch((e: unknown) => e);
     expect((limitErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
 
-    // Explicit fallback events increment outcomes.fallbacks and bound distinct reason keys to 32.
+    // Explicit fallback events increment outcomes.fallbacks and strictly cap keys at 32 (including "other").
     okRunner.recordFallback("bpe_unavailable");
     okRunner.recordFallback("  ");
     okRunner.recordFallback("__proto__");
+    okRunner.recordFallback("toString");
+    okRunner.recordFallback("valueOf");
+    okRunner.recordFallback("hasOwnProperty");
     for (let i = 0; i < 40; i += 1) {
       okRunner.recordFallback(`reason_${i}`);
     }
     const afterFallbacks = okRunner.getDiagnostics();
     expect(afterFallbacks.outcomes.resourceLimits).toBe(1);
-    expect(afterFallbacks.outcomes.fallbacks).toBe(42);
+    expect(afterFallbacks.outcomes.fallbacks).toBe(45);
     expect(afterFallbacks.fallbackReasons.resource_limit).toBe(1);
     expect(afterFallbacks.fallbackReasons.bpe_unavailable).toBe(1);
-    expect(afterFallbacks.fallbackReasons.sanitized_reason).toBe(1);
-    expect(Object.hasOwn(afterFallbacks.fallbackReasons, "__proto__")).toBe(false);
-    expect(afterFallbacks.fallbackReasons.other).toBeGreaterThan(0);
+    expect(afterFallbacks.fallbackReasons.sanitized_reason).toBe(4);
+    for (const forbidden of ["__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(Object.hasOwn(afterFallbacks.fallbackReasons, forbidden)).toBe(false);
+    }
+    expect<unknown>(Reflect.get(afterFallbacks.fallbackReasons, "toString")).toBe(
+      Reflect.get(Object.prototype, "toString"),
+    );
+    expect<unknown>(Reflect.get(afterFallbacks.fallbackReasons, "valueOf")).toBe(
+      Reflect.get(Object.prototype, "valueOf"),
+    );
+    expect<unknown>(Reflect.get(afterFallbacks.fallbackReasons, "hasOwnProperty")).toBe(
+      Reflect.get(Object.prototype, "hasOwnProperty"),
+    );
+    expect(Object.prototype.hasOwnProperty.call(afterFallbacks.fallbackReasons, "bpe_unavailable")).toBe(true);
+    expect(afterFallbacks.fallbackReasons.hasOwnProperty("bpe_unavailable")).toBe(true);
+    expect(afterFallbacks.fallbackReasons.other).toBe(12);
     expect(afterFallbacks.lastFallbackReason).toBe("other");
-    expect(Object.keys(afterFallbacks.fallbackReasons).length).toBeLessThanOrEqual(33);
+    expect(Object.keys(afterFallbacks.fallbackReasons).length).toBeLessThanOrEqual(32);
+
+    const freshFallbackRunner = makeRunner(makeTempDir("inkade-compute-diag-cap-"), {
+      scriptDir: dir,
+      mode: "script",
+    });
+    for (let i = 0; i < 35; i += 1) {
+      freshFallbackRunner.recordFallback(`distinct_${i}`);
+    }
+    freshFallbackRunner.recordFallback("toString");
+    const freshFallbacks = freshFallbackRunner.getDiagnostics().fallbackReasons;
+    expect(Object.keys(freshFallbacks).length).toBeLessThanOrEqual(32);
+    expect(freshFallbacks.other).toBe(5);
+    expect(Object.hasOwn(freshFallbacks, "toString")).toBe(false);
+    expect<unknown>(Reflect.get(freshFallbacks, "toString")).toBe(
+      Reflect.get(Object.prototype, "toString"),
+    );
+    expect(freshFallbacks.hasOwnProperty("distinct_0")).toBe(true);
 
     // ExecTimeout and OOM outcomes.
     const timeoutRunner = makeRunner(makeTempDir("inkade-compute-diag-timeout-"), {

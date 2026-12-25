@@ -4,6 +4,7 @@ import {
   CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { createConcurrencyGate, type ConcurrencyGate } from "../../lib/concurrency-gate.ts";
+import type { MemoryProfile } from "../../lib/memory-profile.ts";
 import { redactErrorForLogging } from "../../lib/redact-secrets.ts";
 import type { ServerLogger } from "../../logger.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
@@ -109,19 +110,60 @@ function jobKindsFor(kinds: readonly WorkerJobType[] | undefined): readonly Work
   return kinds !== undefined && kinds.length > 0 ? kinds : WORKER_TASK_KINDS;
 }
 
-function resolveMaxRssMb(explicit: number | null | undefined): number | null {
-  if (explicit === null) return null;
-  if (explicit !== undefined) {
-    if (!Number.isFinite(explicit) || explicit <= 0) return null;
-    return explicit;
+const MIN_WORKER_MAX_RSS_MB = 128;
+const MAX_WORKER_MAX_RSS_MB = 65_536;
+const WORKER_MAX_RSS_MB_BY_PROFILE: Readonly<Record<MemoryProfile, number>> = {
+  micro: 512,
+  standard: 768,
+  large: 1536,
+};
+
+function workerMaxRssError(raw: unknown): Error {
+  return new Error(
+    `INKADE_WORKER_MAX_RSS_MB must be 0 or an integer between ${MIN_WORKER_MAX_RSS_MB} and ${MAX_WORKER_MAX_RSS_MB}, got "${String(raw)}"`,
+  );
+}
+
+/**
+ * Shared strict validator for `INKADE_WORKER_MAX_RSS_MB` and `RemoteWorkerRunnerOptions.maxRssMb`.
+ * `0` / `"0"` / `null` disable RSS recycling (`null`); all other values must be decimal integers
+ * in `128..65536` or validation fails closed by throwing.
+ */
+export function parseWorkerMaxRssMb(
+  raw: string | number | null | undefined,
+  defaultProfile?: MemoryProfile,
+): number | null {
+  if (raw === null) return null;
+  if (typeof raw === "number") {
+    if (raw === 0) return null;
+    if (!Number.isInteger(raw) || raw < MIN_WORKER_MAX_RSS_MB || raw > MAX_WORKER_MAX_RSS_MB) {
+      throw workerMaxRssError(raw);
+    }
+    return raw;
   }
-  const raw = process.env.INKADE_WORKER_MAX_RSS_MB?.trim();
-  if (raw === undefined || raw.length === 0 || raw === "0") return null;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error(`INKADE_WORKER_MAX_RSS_MB must be a positive number or 0, got "${raw}"`);
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return defaultProfile !== undefined ? WORKER_MAX_RSS_MB_BY_PROFILE[defaultProfile] : null;
+  }
+  if (trimmed === "0") return null;
+  if (!/^\d+$/.test(trimmed)) {
+    throw workerMaxRssError(trimmed);
+  }
+  const parsed = Number(trimmed);
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < MIN_WORKER_MAX_RSS_MB ||
+    parsed > MAX_WORKER_MAX_RSS_MB
+  ) {
+    throw workerMaxRssError(trimmed);
   }
   return parsed;
+}
+
+function resolveMaxRssMb(explicit: number | null | undefined): number | null {
+  if (explicit === null) return null;
+  if (explicit !== undefined) return parseWorkerMaxRssMb(explicit);
+  return parseWorkerMaxRssMb(process.env.INKADE_WORKER_MAX_RSS_MB);
 }
 
 function normalizeBackgroundConcurrency(value: number | undefined): number | null {
