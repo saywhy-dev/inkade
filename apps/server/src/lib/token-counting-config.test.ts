@@ -166,15 +166,16 @@ describe("server token counting env configuration", () => {
             PORT: "0",
             ...extraEnv,
           },
-          stdout: "pipe",
+          stdout: "ignore",
           stderr: "pipe",
         });
+        const stderrPromise = Bun.readableStreamToText(proc.stderr);
         const timeout = Bun.sleep(10_000).then(() => {
           proc.kill();
           return -1;
         });
         const exitCode = await Promise.race([proc.exited, timeout]);
-        const stderr = await new Response(proc.stderr).text();
+        const stderr = await stderrPromise;
         return { exitCode, stderr };
       } finally {
         rmSync(dataDir, { recursive: true, force: true });

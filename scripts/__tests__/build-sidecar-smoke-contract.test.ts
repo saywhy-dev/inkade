@@ -277,8 +277,8 @@ describe("sidecar module boundary positive/negative controls", () => {
     );
     const [exitCode, stdout, stderr] = await Promise.all([
       proc.exited,
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      Bun.readableStreamToText(proc.stdout),
+      Bun.readableStreamToText(proc.stderr),
     ]);
     expect(exitCode, stderr).toBe(0);
     expect(stdout).toBe("true");
@@ -291,7 +291,7 @@ describe("sidecar module boundary positive/negative controls", () => {
       const repoRoot = resolve(import.meta.dir, "../..");
       const runBun = async (args: readonly string[], label: string): Promise<void> => {
         const proc = Bun.spawn([...args], { cwd: repoRoot, stdout: "ignore", stderr: "pipe" });
-        const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+        const [exitCode, stderr] = await Promise.all([proc.exited, Bun.readableStreamToText(proc.stderr)]);
         if (exitCode !== 0) throw new Error(`${label} failed (${exitCode}):\n${stderr}`);
       };
       const compileViaCli: SidecarEntryCompiler = async (entryPath, outPath) => {

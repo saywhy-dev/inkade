@@ -297,6 +297,9 @@ function flushBreakAtTarget(state: ChunkBreakState, nextPos: number): void {
 }
 
 function recordSafeLineBreak(state: ChunkBreakState, nextPos: number, isCleanBlank: boolean, isSafe: boolean): void {
+  if (state.lastSafeBreak > state.chunkStart && nextPos - state.lastSafeBreak >= state.targetChars) {
+    flushBreakAtTarget(state, nextPos);
+  }
   if (isSafe) {
     state.lastSafeBreak = nextPos;
     if (isCleanBlank) state.lastSafeBlankBreak = nextPos;

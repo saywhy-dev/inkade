@@ -1159,4 +1159,68 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(markdownToPlainText(nulProse)).toBe(parsed.plainText);
     expect(extractExcerpt(nulProse)).toBe(parsed.excerpt);
   });
+
+  test("[R6 v5.2] preserves prior safe break before huge line so 2 MiB plain append passes while 600 KiB syntax block fails closed", () => {
+    const maxUnboundedBytes = 512 * 1024;
+    const body1500k = "b".repeat(1_500_000);
+    const tail597k = "a".repeat(597_141);
+    const plain2MiB = `## Body\n\n${body1500k}\n\n${tail597k}`;
+    expect(computeUtf8ByteLength(plain2MiB)).toBe(2 * 1024 * 1024);
+
+    const plainPlan = resolveBoundedMarkdownPlan(plain2MiB);
+    expect(plainPlan).not.toBeNull();
+    expect(plainPlan?.ranges[0]).toEqual({ start: 0, end: 9 });
+    expect(plain2MiB.slice(plainPlan?.ranges[0]?.start ?? 0, plainPlan?.ranges[0]?.end ?? 0)).toBe("## Body\n\n");
+    for (const range of (plainPlan?.ranges ?? []).slice(1)) {
+      expect(isPlainProseWithoutMarkdownSyntax(plain2MiB.slice(range.start, range.end))).toBe(true);
+    }
+
+    expect(() => assertBoundedMarkdownParseLimit(plain2MiB, maxUnboundedBytes)).not.toThrow();
+    const parsedPlain = parseDocumentOnce(plain2MiB, { maxUnboundedBytes });
+    const fullTree = parseAst(plain2MiB);
+    const fullSections = buildSectionIndexFromTree(fullTree, plain2MiB.length).map(
+      ({ depth, text, slug, path, startOffset, endOffset }) => ({
+        depth,
+        text,
+        slug,
+        path,
+        startOffset,
+        endOffset,
+      }),
+    );
+    const fullSegs: string[] = [];
+    for (const child of fullTree.children) {
+      if (child.type === "heading" || child.type === "paragraph") {
+        const text = mdastToString(child).trim();
+        if (text) fullSegs.push(text);
+      }
+    }
+    expect(parsedPlain).toEqual({
+      plainText: fullSegs.join(" ").replace(/\s+/g, " ").trim(),
+      excerpt: finalizeExcerptSegments(fullSegs, 200),
+      inlineTags: [],
+      wikilinks: [],
+      sections: fullSections,
+    });
+
+    const closedPre600k = `<pre>\n${"pre line content\n".repeat(Math.ceil((600 * 1024) / 17))}</pre>`;
+    const closedPreDoc = `## Body\n\n${closedPre600k}\n\n${"a".repeat(100_000)}`;
+    const closedPrePlan = resolveBoundedMarkdownPlan(closedPreDoc);
+    expect(closedPrePlan).not.toBeNull();
+    expect(closedPrePlan?.ranges[0]).toEqual({ start: 0, end: 9 });
+    for (const doc of [
+      closedPreDoc,
+      `## Body\n\n<div>\n${"div line content\n".repeat(Math.ceil((600 * 1024) / 17))}</div>\n\n${"a".repeat(100_000)}`,
+    ]) {
+      let guardErr: unknown;
+      try { assertBoundedMarkdownParseLimit(doc, maxUnboundedBytes); } catch (err) { guardErr = err; }
+      expect(guardErr).toBeInstanceOf(MarkdownBoundedParseLimitError);
+      expect((guardErr as MarkdownBoundedParseLimitError).reason).toBe("chunk-exceeds-unbounded-limit");
+
+      let parseErr: unknown;
+      try { parseDocumentOnce(doc, { maxUnboundedBytes }); } catch (err) { parseErr = err; }
+      expect(parseErr).toBeInstanceOf(MarkdownBoundedParseLimitError);
+      expect((parseErr as MarkdownBoundedParseLimitError).reason).toBe("chunk-exceeds-unbounded-limit");
+    }
+  });
 });

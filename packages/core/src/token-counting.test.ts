@@ -547,8 +547,8 @@ process.stdout.write(JSON.stringify({
           stderr: "pipe",
         });
         const [stdout, stderr, exitCode] = await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
+          Bun.readableStreamToText(proc.stdout),
+          Bun.readableStreamToText(proc.stderr),
           proc.exited,
         ]);
         return { stdout, stderr, exitCode };

@@ -137,8 +137,8 @@ process.stdout.write(JSON.stringify(walk(ENTRY_PATH)));
 `;
   const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    Bun.readableStreamToText(proc.stdout),
+    Bun.readableStreamToText(proc.stderr),
     proc.exited,
   ]);
   if (exitCode !== 0) {
@@ -165,8 +165,8 @@ process.stdout.write(code);`,
     { stdout: "pipe", stderr: "pipe" },
   );
   const [code, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    Bun.readableStreamToText(proc.stdout),
+    Bun.readableStreamToText(proc.stderr),
     proc.exited,
   ]);
   if (exitCode !== 0) {
@@ -237,8 +237,8 @@ try {
 `;
   const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
+    Bun.readableStreamToText(proc.stdout),
+    Bun.readableStreamToText(proc.stderr),
     proc.exited,
   ]);
   if (exitCode !== 0) {
