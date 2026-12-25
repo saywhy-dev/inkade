@@ -69,10 +69,30 @@
     flex-direction: column;
   }
 
-  /* Preserve narrow-tab responsiveness (300–419px) without collapsing Chrome's ~25px initial MV3 popup viewport. */
-  @media (min-width: 300px) and (max-width: 419px) {
+  /* Preserve narrow-tab responsiveness (64–419px, including 200% zoom at 210px) without collapsing Chrome's ~25px initial MV3 popup viewport. */
+  @media (min-width: 64px) and (max-width: 419px) {
     .popup-shell {
       width: 100vw;
+      max-width: 100vw;
+      min-width: 0;
+    }
+  }
+
+  /* At ~200% popup zoom (<=280px CSS viewport), align with client width (excluding scrollbar gutter)
+     and allow action rows (e.g. setup card Pair/Settings buttons) to wrap without clipping. */
+  @media (min-width: 64px) and (max-width: 280px) {
+    .popup-shell {
+      width: 100%;
+      max-width: 100%;
+    }
+
+    .popup-shell header {
+      flex-wrap: wrap;
+      padding-inline: 10px;
+    }
+
+    .popup-shell .flex.items-center.gap-2 {
+      flex-wrap: wrap;
     }
   }
 

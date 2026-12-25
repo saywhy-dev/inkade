@@ -57,6 +57,7 @@ export function usePopupHighlightActions(options: {
           readonly ok: boolean;
           readonly documentId?: string;
           readonly queued?: boolean;
+          readonly authRequired?: boolean;
           readonly message?: string;
           readonly error?: string;
           readonly snapshot?: unknown;
@@ -66,6 +67,16 @@ export function usePopupHighlightActions(options: {
         message: { type: CLIPPER_MESSAGES.bgSyncHighlight, ...payload },
         fallbackError: t("common.unknownError"),
         onBgSuccess: (res) => {
+          if (res.authRequired) {
+            if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+            patch({
+              status: statusError(
+                res.message || t("clipper.clipQueuedAuthRequired", { title: payload.title }),
+              ),
+              connection: { status: "error", error: t("clipper.errorUnauthorized") },
+            });
+            return;
+          }
           if (res.queued) {
             // Project the background's authoritative snapshot; never add one by hand.
             applyOfflineQueueSnapshotAck(res.snapshot);
@@ -153,6 +164,7 @@ export function usePopupHighlightActions(options: {
           readonly ok: boolean;
           readonly documentId?: string;
           readonly queued?: boolean;
+          readonly authRequired?: boolean;
           readonly message?: string;
           readonly error?: string;
           readonly snapshot?: unknown;
@@ -170,6 +182,16 @@ export function usePopupHighlightActions(options: {
         },
         fallbackError: t("common.unknownError"),
         onBgSuccess: (res) => {
+          if (res.authRequired) {
+            if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+            patch({
+              status: statusError(
+                res.message || t("clipper.clipQueuedAuthRequired", { title: targetTitle }),
+              ),
+              connection: { status: "error", error: t("clipper.errorUnauthorized") },
+            });
+            return;
+          }
           if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
           completePopupSuccess(successActions, {
             status: statusSuccess(

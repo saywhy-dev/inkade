@@ -268,16 +268,16 @@ export function SidePanelRelatedTab({
           return (
             <div className="flex flex-col gap-1.5" key={hit.documentId}>
               {index > 0 ? <Separator /> : null}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center justify-between gap-2">
                 <Button
-                  className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-left text-[12.5px] font-semibold"
+                  className="h-auto min-w-0 max-w-full flex-1 justify-start overflow-hidden px-0 py-0 text-left text-[12.5px] font-semibold"
                   onClick={() => setPreviewHitId((prev) => (prev === hit.documentId ? null : hit.documentId))}
                   size="xs"
                   title={hit.title}
                   type="button"
                   variant="link"
                 >
-                  {hit.title}
+                  <span className="min-w-0 truncate">{hit.title}</span>
                 </Button>
                 {matchBadgeLabel ? (
                   <Badge className="shrink-0" size="sm" variant="secondary">

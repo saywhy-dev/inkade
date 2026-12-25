@@ -3,11 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { sha256Hex } from "@inkade/core";
+import { asDocumentId, sha256Hex } from "@inkade/core";
 import {
   createLocalVaultSession,
   deriveMobileSessionMode,
 } from "../api/local-vault-session.ts";
+import {
+  readReplicaDocument,
+} from "@inkade/client-runtime";
 import {
   assertLocalOnlyCapabilityAllowed,
   isLocalOnlyRestrictedCapability,
@@ -978,6 +981,78 @@ describe("local vault persistence layer (S4.2 · K08)", () => {
     } finally {
       removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("C-P2-24: LocalVaultWriter.upsertDocument persists all explicit DocumentRecord fields and passes strict replica codec", async () => {
+    const vaultId = createLocalVaultId();
+    const handle = await openLocalVaultStore(vaultId);
+    const session = await createLocalVaultSession({ vaultId, storeHandle: handle });
+    try {
+      await session.writer.upsertSpace({ id: "spc_codec", slug: "codec", name: "Codec" });
+      await session.writer.upsertDocument({
+        id: "doc_codec_1",
+        spaceId: "spc_codec",
+        kind: "article",
+        title: "Strict Codec Roundtrip",
+        contentMarkdown: "Body text",
+      });
+
+      // Raw SQLite row keeps omitted_by_design fields absent while persisting roundtrip triage=null.
+      const rawRow = await session.stores.executor.get<{ readonly data_json: string }>(
+        "SELECT data_json FROM local_replica_entities WHERE entity_type = 'document' AND entity_id = ?",
+        ["doc_codec_1"],
+      );
+      expect(rawRow).not.toBeNull();
+      const persisted = JSON.parse(rawRow!.data_json) as Record<string, unknown>;
+      for (const omitted of [
+        "ownerAttestedAt",
+        "ownerAttestedBy",
+        "ownerAttestedHash",
+        "trashGeneration",
+      ]) {
+        expect(Object.prototype.hasOwnProperty.call(persisted, omitted)).toBe(false);
+      }
+      expect(persisted["triage"]).toBeNull();
+
+      // Normalized replicaStore read fills all 5 explicit DocumentRecord fields for strict codec.
+      const raw = await session.handle.stores.replicaStore.getEntity("document", "doc_codec_1");
+      expect(raw).not.toBeNull();
+      const rawData = raw!.data as Record<string, unknown>;
+      for (const field of [
+        "ownerAttestedAt",
+        "ownerAttestedBy",
+        "ownerAttestedHash",
+        "trashGeneration",
+        "triage",
+      ]) {
+        expect(rawData[field]).not.toBeUndefined();
+      }
+      expect(rawData["ownerAttestedAt"]).toBeNull();
+      expect(rawData["ownerAttestedBy"]).toBeNull();
+      expect(rawData["ownerAttestedHash"]).toBeNull();
+      expect(rawData["trashGeneration"]).toBeNull();
+      expect(rawData["triage"]).toBeNull();
+
+      const warnCalls: unknown[][] = [];
+      const origWarn = console.warn;
+      console.warn = (...args: unknown[]) => {
+        warnCalls.push(args);
+      };
+      let readBack: Awaited<ReturnType<typeof readReplicaDocument>>;
+      try {
+        readBack = await readReplicaDocument(
+          session.handle.stores.replicaStore,
+          asDocumentId("doc_codec_1"),
+        );
+      } finally {
+        console.warn = origWarn;
+      }
+      expect(warnCalls).toEqual([]);
+      expect(readBack).not.toBeNull();
+      expect(readBack?.title).toBe("Strict Codec Roundtrip");
+    } finally {
+      await session.dispose();
     }
   });
 });

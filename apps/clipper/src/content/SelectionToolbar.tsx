@@ -27,12 +27,12 @@ export interface SelectionToolbarProps {
     anchor: ExtractedHighlightAnchor,
     color: CommentColor,
     bodyMarkdown: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   readonly onClipSelection: (
     anchor: ExtractedHighlightAnchor,
     selectionMarkdown: string,
-  ) => Promise<void>;
-  readonly onAskAde: (anchor: ExtractedHighlightAnchor, prompt?: string) => Promise<void>;
+  ) => Promise<boolean>;
+  readonly onAskAde: (anchor: ExtractedHighlightAnchor, prompt?: string) => Promise<boolean>;
   readonly onCopied: () => void;
   readonly onHiddenForSession?: ((restore: () => void) => void) | undefined;
   readonly onDisableSite?: (() => void) | undefined;
@@ -113,7 +113,8 @@ export function SelectionToolbar({
   const handleHighlight = async (color: CommentColor, note = "") => {
     setBusy(true);
     try {
-      await onCreateHighlight(state.anchor, color, note);
+      const ok = await onCreateHighlight(state.anchor, color, note);
+      if (!ok) return;
       clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
       setActivePopover("none");
@@ -130,7 +131,8 @@ export function SelectionToolbar({
     const finalPrompt = adePrompt.trim() || t("clipper.adePresetSummarize");
     setBusy(true);
     try {
-      await onAskAde(state.anchor, finalPrompt);
+      const ok = await onAskAde(state.anchor, finalPrompt);
+      if (!ok) return;
       clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
       setActivePopover("none");
@@ -170,7 +172,8 @@ export function SelectionToolbar({
   const handleClipSelectionClick = async () => {
     setBusy(true);
     try {
-      await onClipSelection(state.anchor, state.selectionMarkdown);
+      const ok = await onClipSelection(state.anchor, state.selectionMarkdown);
+      if (!ok) return;
       clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
     } catch (err) {

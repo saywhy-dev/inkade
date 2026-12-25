@@ -227,8 +227,8 @@ export function PageUiRoot({
   }, [highlights, reader.readerArticleEl, reader.readerOpen]);
 
   const handleClipSelection = useCallback(
-    async (anchor: ExtractedHighlightAnchor, selectionMarkdown: string) => {
-      await runPageAction({
+    async (anchor: ExtractedHighlightAnchor, selectionMarkdown: string): Promise<boolean> => {
+      return runPageAction({
         message: {
           type: CLIPPER_MESSAGES.uiClipSelection,
           url: anchor.url,
@@ -253,8 +253,8 @@ export function PageUiRoot({
         readonly suffixContext?: string | undefined;
       },
       prompt?: string,
-    ) => {
-      await runPageAction({
+    ): Promise<boolean> => {
+      return runPageAction({
         message: {
           type: CLIPPER_MESSAGES.uiDispatchAde,
           url: anchor.url ?? window.location.href,
@@ -377,7 +377,9 @@ export function PageUiRoot({
       <HighlightOverlay
         documentId={documentId}
         highlights={highlights}
-        onAskAde={handleAskAde}
+        onAskAde={async (anchor, prompt) => {
+          await handleAskAde(anchor, prompt);
+        }}
         onCopied={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
         onDeleteHighlight={deleteHighlight}
         onLocateHighlight={scrollToHighlight}

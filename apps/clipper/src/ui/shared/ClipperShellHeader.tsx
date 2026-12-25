@@ -90,7 +90,7 @@ export function ClipperShellHeader({
               aria-label={badgeLabel}
               className="h-auto w-auto rounded-full px-0 py-0 hover:bg-transparent"
               data-testid="clipper-connection-status-trigger"
-              size="icon-xs"
+              size="xs"
               type="button"
               variant="ghost"
             />

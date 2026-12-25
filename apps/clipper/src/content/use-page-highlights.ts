@@ -64,8 +64,8 @@ export function usePageHighlights({
       anchor: ExtractedHighlightAnchor,
       color: CommentColor,
       bodyMarkdown: string,
-    ) => {
-      await runPageAction<{
+    ): Promise<boolean> => {
+      return runPageAction<{
         readonly ok: boolean;
         readonly documentId?: string;
         readonly comments?: readonly EntityCommentRecord[];

@@ -808,4 +808,129 @@ describe("@inkade/clipper highlight direct fallback & inkadeNotifier migration",
     expect(text).not.toContain("UNKNOWN");
     expect(text).toContain("No confirmation was received");
   });
+
+  test("C-P1-01: authRequired replies surface error status, preserve drafts/notes, and skip auto-close", async () => {
+    const env = setupHighlightDom();
+    restoreDom = env.restore;
+    initInkadeI18n("zh-CN");
+    const validTemplate = clipperTemplateSchema.parse({
+      id: "tpl_plain_auth_req",
+      name: "Plain",
+      triggers: [],
+      behavior: "create",
+      titleTemplate: "{{title}}",
+      tagsTemplate: "",
+      contentTemplate: "{{content}}",
+    });
+    webExt = installWebExtMock({
+      runtimeSendMessage: () =>
+        Promise.resolve({
+          ok: true,
+          queued: true,
+          authRequired: true,
+          message: "令牌已失效：已暂存",
+          snapshot: [],
+        }),
+    });
+    useClipperSettingsStore.setState({
+      settings: {
+        ...useClipperSettingsStore.getState().settings,
+        serverUrl: "https://api.inkade.test",
+        token: "tok_revoked",
+        autoClosePopupOnClip: true,
+      },
+    });
+    usePopupStore.setState({
+      extraction: { status: "ready", article: makeSampleArticle() },
+      templates: [validTemplate],
+      selectedTemplateId: validTemplate.id,
+      selection: {
+        url: "https://example.com/post",
+        title: "Auth Required Article",
+        quote: "Highlighted quote",
+        prefixContext: "",
+        suffixContext: "",
+      },
+      selectionMarkdown: "> Highlighted quote",
+      title: "Auth Required Article",
+      personalNote: "Keep this personal note",
+      highlightNote: "Keep this highlight note",
+      submittingClip: false,
+      submittingHighlight: false,
+      status: null,
+    });
+
+    let discardCalls = 0;
+    let autoCloseCalls = 0;
+    let clip!: (action: "create-new" | "update-body" | "update-meta") => Promise<void>;
+    let hlActions!: ReturnType<typeof usePopupHighlightActions>;
+    function AuthRequiredHarness() {
+      clip = usePopupClipActions({
+        discardDraft: () => {
+          discardCalls += 1;
+        },
+        scheduleAutoCloseIfEnabled: () => {
+          autoCloseCalls += 1;
+        },
+      });
+      hlActions = usePopupHighlightActions({
+        discardDraft: () => {
+          discardCalls += 1;
+        },
+        scheduleAutoCloseIfEnabled: () => {
+          autoCloseCalls += 1;
+        },
+      });
+      return null;
+    }
+    root = createRoot(env.container);
+    act(() => {
+      root?.render(<AuthRequiredHarness />);
+    });
+
+    act(() => {
+      usePopupStore.setState({ connection: { status: "connected" }, status: null });
+    });
+    await act(async () => {
+      await clip("create-new");
+    });
+    expect(usePopupStore.getState().status?.kind).toBe("error");
+    expect(usePopupStore.getState().connection).toEqual({
+      status: "error",
+      error: "登录或访问令牌已失效，请重新配置。",
+    });
+    expect(usePopupStore.getState().personalNote).toBe("Keep this personal note");
+    expect(discardCalls).toBe(0);
+    expect(autoCloseCalls).toBe(0);
+
+    act(() => {
+      usePopupStore.setState({ connection: { status: "connected" }, status: null });
+    });
+    await act(async () => {
+      await hlActions.handleSyncHighlight();
+    });
+    expect(usePopupStore.getState().status?.kind).toBe("error");
+    expect(usePopupStore.getState().connection).toEqual({
+      status: "error",
+      error: "登录或访问令牌已失效，请重新配置。",
+    });
+    expect(usePopupStore.getState().highlightNote).toBe("Keep this highlight note");
+    expect(discardCalls).toBe(0);
+    expect(autoCloseCalls).toBe(0);
+
+    act(() => {
+      usePopupStore.setState({ connection: { status: "connected" }, status: null });
+    });
+    await act(async () => {
+      await hlActions.handleClipSelectionOnly();
+    });
+    expect(usePopupStore.getState().status?.kind).toBe("error");
+    expect(usePopupStore.getState().connection).toEqual({
+      status: "error",
+      error: "登录或访问令牌已失效，请重新配置。",
+    });
+    expect(usePopupStore.getState().highlightNote).toBe("Keep this highlight note");
+    expect(discardCalls).toBe(0);
+    expect(autoCloseCalls).toBe(0);
+  });
 });

@@ -5,23 +5,36 @@
  */
 import {
   asTaskId,
+  type PaginatedTaskListResponse,
   type ProjectId,
+  type ProjectWithTaskStats,
+  type Space,
   type TaskId,
   type TaskRecord,
   type WorkflowStateId,
   TASK_SCHEDULED_STATES,
 } from "@inkade/core";
+import { dedupeTaskInstances } from "@inkade/core/pure";
 import {
   useInkadeCalendarEvents,
-  useInkadeProjects,
-  useInkadeSpaces,
   useInkadeWorkflowStates,
+  type WorkspaceDataAdapter,
 } from "@inkade/client-runtime";
-import React, { useCallback, useMemo, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSerialSheetTransition } from "../../../components/native/index.ts";
 import { useMobileWriteAccess } from "../../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../../lib/view-models.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../../providers/workspace-data-adapter-context.ts";
+import {
+  getWorkspaceAdapterEpoch,
+  useIsLocalVaultMode,
+} from "../../../shell/local-only-capability-ui.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../../store/app-store.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import { TaskCreateSheet } from "../TaskCreateSheet.tsx";
@@ -30,7 +43,6 @@ import {
   resolveDeviceTimeZone,
 } from "../task-helpers.ts";
 import type { MobileTaskCreateInput } from "../task-quick-syntax.ts";
-import { useInfiniteMobileTasks } from "../useInfiniteMobileTasks.ts";
 import { useMobileTaskActions } from "../useMobileTaskActions.ts";
 import { useTodayLocalIso } from "../useTodayLocalIso.ts";
 import {
@@ -57,6 +69,86 @@ interface AgendaCreateSlot {
   readonly startMin: number;
 }
 
+const AGENDA_TASKS_PAGE_SIZE = 200;
+const EMPTY_SPACES: readonly Space[] = [];
+const EMPTY_PROJECTS: readonly ProjectWithTaskStats[] = [];
+
+function useAgendaAdapterTasks(params: {
+  readonly adapter: WorkspaceDataAdapter | null;
+  readonly enabled: boolean;
+  readonly scopeKey: string;
+  readonly projectId: ProjectId | null;
+  readonly includeCompleted: boolean;
+  readonly scheduledState?: (typeof TASK_SCHEDULED_STATES.values)[number] | undefined;
+}) {
+  const { adapter, enabled, scopeKey, projectId, includeCompleted, scheduledState } = params;
+  const queryClient = useQueryClient();
+  const adapterEpoch = getWorkspaceAdapterEpoch(adapter);
+  const queryKey = useMemo(
+    () =>
+      [
+        "workspace-adapter-tasks-list",
+        "agenda",
+        scopeKey,
+        adapter ? adapter.mode : "none",
+        adapterEpoch,
+        projectId ? projectId : "all",
+        includeCompleted ? "all" : "open",
+        scheduledState ?? "any",
+      ] as const,
+    [adapter, adapterEpoch, includeCompleted, projectId, scheduledState, scopeKey],
+  );
+  const queryEnabled = enabled && adapter !== null;
+  const query = useInfiniteQuery<PaginatedTaskListResponse, Error>({
+    queryKey,
+    enabled: queryEnabled,
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ pageParam }) => {
+      if (!adapter) {
+        return Promise.resolve({ tasks: [], total: 0, hasMore: false, nextCursor: null });
+      }
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : undefined;
+      return adapter.tasks.listPage({
+        includeCompleted,
+        ...(scheduledState ? { scheduledState } : {}),
+        ...(projectId ? { projectId } : {}),
+        limit: AGENDA_TASKS_PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
+      });
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+  useEffect(() => {
+    if (!queryEnabled || !adapter) return;
+    return adapter.subscribe(() => {
+      void queryClient.invalidateQueries({ queryKey });
+    });
+  }, [adapter, queryClient, queryEnabled, queryKey]);
+
+  const tasks = useMemo<readonly TaskRecord[]>(() => {
+    const raw: TaskRecord[] = [];
+    for (const page of query.data?.pages ?? []) {
+      raw.push(...page.tasks);
+    }
+    return dedupeTaskInstances(raw, (item) => ({
+      taskId: item.id,
+      instanceDate: item.scheduledDate,
+    }));
+  }, [query.data]);
+  const pages = query.data?.pages;
+  const lastPage = pages && pages.length > 0 ? pages[pages.length - 1] : undefined;
+  return {
+    tasks,
+    total: lastPage?.total ?? tasks.length,
+    hasNextPage: query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+    fetchNextPage: query.fetchNextPage,
+  };
+}
+
 export function MobileAgendaView({
   projectId = null,
   activePane = "timeline",
@@ -66,8 +158,12 @@ export function MobileAgendaView({
   onOpenTaskDetail,
 }: MobileAgendaViewProps): React.ReactElement {
   const { theme } = useMobileTheme();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
   const isOnline = useAppStore((s) => s.isOnline);
+  const remoteCollabEnabled = !isLocalVaultMode && isConnected;
   const todayIso = useTodayLocalIso();
   const [mode, setMode] = useState<AgendaRangeMode>("day");
   const [focusDate, setFocusDate] = useState<string>(() => todayIso);
@@ -75,21 +171,36 @@ export function MobileAgendaView({
   const nowMinute = useAgendaNowMinute();
 
   const writeAccess = useMobileWriteAccess({ entityType: "task" });
-  const tasksQuery = useInfiniteMobileTasks(
-    { includeCompleted: true, ...(projectId ? { projectId } : {}) },
-    { enabled: isConnected },
+  const tasksQuery = useAgendaAdapterTasks({
+    adapter,
+    enabled: isQueryEnabled,
+    scopeKey: "timeline",
+    projectId,
+    includeCompleted: true,
+  });
+  const unscheduledQuery = useAgendaAdapterTasks({
+    adapter,
+    enabled: isQueryEnabled && activePane === "unscheduled",
+    scopeKey: "unscheduled",
+    projectId,
+    includeCompleted: false,
+    scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
+  });
+  const spacesQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.spaces.list({ includeArchived: false }),
+    EMPTY_SPACES,
+    "agenda-spaces",
   );
-  const unscheduledQuery = useInfiniteMobileTasks(
-    {
-      scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
-      includeCompleted: false,
-      ...(projectId ? { projectId } : {}),
-    },
-    { enabled: isConnected && activePane === "unscheduled" },
+  const projectsQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.projects.list({ includeArchived: false }),
+    EMPTY_PROJECTS,
+    "agenda-projects",
   );
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: isConnected });
-  const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
+  const workflowQuery = useInkadeWorkflowStates({}, { enabled: remoteCollabEnabled });
   const range = useMemo(() => resolveAgendaDateRange(focusDate, mode), [focusDate, mode]);
   const deviceTimeZone = useMemo(() => resolveDeviceTimeZone(), []);
   const calendarBounds = useMemo(
@@ -97,14 +208,14 @@ export function MobileAgendaView({
     [range.endDate, range.startDate],
   );
   // External ICS events only exist server-side (no offline replica), so skip the fetch
-  // while offline instead of failing a query that can never be satisfied locally.
+  // while offline or in local_only mode instead of failing a query that can never be satisfied locally.
   const calendarQuery = useInkadeCalendarEvents(
     {
       start: calendarBounds.start,
       end: calendarBounds.end,
       timezone: deviceTimeZone,
     },
-    { enabled: isConnected && isOnline },
+    { enabled: remoteCollabEnabled && isOnline },
   );
   const actions = useMobileTaskActions();
 
@@ -127,7 +238,7 @@ export function MobileAgendaView({
     return map;
   }, [tasksQuery.tasks, unscheduledQuery.tasks]);
   const activeSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? []),
+    () => selectActiveSpaces(spacesQuery.data),
     [spacesQuery.data],
   );
   const writableSpaces = useMemo(
@@ -135,15 +246,18 @@ export function MobileAgendaView({
     [activeSpaces, writeAccess],
   );
   const projects = useMemo(
-    () => (projectsQuery.data ?? []).filter((project) => project.archivedAt === null),
+    () => projectsQuery.data.filter((project) => project.archivedAt === null),
     [projectsQuery.data],
   );
   const writableProjects = useMemo(
     () => projects.filter((project) => writeAccess.canWriteInSpace(project.spaceId)),
     [projects, writeAccess],
   );
-  const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
-  const canCreate = writableSpaces.length > 0;
+  const workflowStates = useMemo(
+    () => (isLocalVaultMode ? [] : (workflowQuery.data ?? [])),
+    [isLocalVaultMode, workflowQuery.data],
+  );
+  const canCreate = isLocalVaultMode ? writeAccess.canWrite : writableSpaces.length > 0;
   const canWriteTask = useCallback(
     (taskId: string): boolean => {
       const task = taskById.get(taskId);

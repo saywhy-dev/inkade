@@ -244,6 +244,8 @@ export function buildLocalVaultDocumentData(
     data.triage = input.triage;
   } else if (isPlainRecord(prev["triage"])) {
     data.triage = prev["triage"];
+  } else {
+    data.triage = null;
   }
   if (input.readingMinutes !== undefined) {
     data.readingMinutes = input.readingMinutes;

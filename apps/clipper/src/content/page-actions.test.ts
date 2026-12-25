@@ -144,4 +144,32 @@ describe("@inkade/clipper page-actions runPageAction", () => {
       { kind: "error", text: "clipper.clipFailed|clipper.errorUnknown" },
     ]);
   });
+
+  test("C-P1-01: treats ok: true with authRequired: true as error and skips onSuccess", async () => {
+    reply = {
+      ok: true,
+      queued: true,
+      authRequired: true,
+      message: "Token expired, queued safely",
+    };
+    const { toasts, pushToast } = collect();
+    let onSuccessCalls = 0;
+
+    const succeeded = await runPageAction({
+      message: { type: "INKADE_UI_CREATE_HIGHLIGHT" },
+      errorKey: "clipper.highlightFailed",
+      successKey: "clipper.highlightUpdated",
+      t,
+      pushToast,
+      onSuccess: () => {
+        onSuccessCalls += 1;
+      },
+    });
+
+    expect(succeeded).toBe(false);
+    expect(onSuccessCalls).toBe(0);
+    expect(toasts).toEqual([
+      { kind: "error", text: "Token expired, queued safely" },
+    ]);
+  });
 });

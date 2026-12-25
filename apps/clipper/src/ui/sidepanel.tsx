@@ -17,6 +17,7 @@ import { RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import { OutboundConfirmDialog } from "./popup/OutboundConfirmDialog.tsx";
 import { ClipperSetupCard } from "./shared/ClipperSetupCard.tsx";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
+import { buildClipperAuthRepairDetail } from "./shared/clipper-auth-repair.ts";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
   launchClipperPairingFlow,
@@ -78,6 +79,10 @@ function SidePanelView() {
               controller.isConfigured && store.connectionStatus === "error"
                 ? {
                     error: store.connectionError,
+                    ...buildClipperAuthRepairDetail({
+                      error: store.connectionError,
+                      settings,
+                    }),
                     onOpenOptions: () => openClipperOptionsPage("connection"),
                     onRetryConnect: () => void controller.refreshContext(),
                   }

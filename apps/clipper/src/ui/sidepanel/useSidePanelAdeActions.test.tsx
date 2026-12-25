@@ -73,6 +73,7 @@ describe("@inkade/clipper useSidePanelAdeActions quick clip guards", () => {
     webExt = null;
     restoreDom?.();
     restoreDom = null;
+    useSidePanelStore.setState({ connectionStatus: "idle", connectionError: "", status: null });
     initInkadeI18n("zh-CN");
   });
 
@@ -322,6 +323,271 @@ describe("@inkade/clipper useSidePanelAdeActions quick clip guards", () => {
       globalThis.setInterval = origSetInterval;
       globalThis.clearInterval = origClearInterval;
       console.warn = origWarn;
+    }
+  });
+
+  test("C-P1-01: authRequired replies on quick clip and highlight preserve drafts, skip onSavedCaptureDraft, and flag connection error", async () => {
+    const env = setupDom();
+    restoreDom = env.restore;
+    let savedDraftCalls = 0;
+    let refreshCalls = 0;
+
+    webExt = installWebExtMock({
+      runtimeSendMessage: () =>
+        Promise.resolve({
+          ok: true,
+          queued: true,
+          authRequired: true,
+          message: "令牌已失效：已暂存",
+          snapshot: [],
+        }),
+    });
+
+    useSidePanelStore.setState({
+      activeTab: { id: 1, url: "https://example.com/article", title: "Sample" },
+      extracted: makeSampleArticle(),
+      selection: {
+        url: "https://example.com/article",
+        title: "Sample",
+        quote: "Selected text",
+        prefixContext: "",
+        suffixContext: "",
+      },
+      selectionHighlightNote: "Must survive 401",
+      spaceId: asSpaceId("spc_inbox"),
+      clipping: false,
+      creatingHighlight: false,
+      connectionStatus: "connected",
+      connectionError: "",
+      status: null,
+      lookup: null,
+    });
+
+    let actions!: ReturnType<typeof useSidePanelAdeActions>;
+    function Harness() {
+      actions = useSidePanelAdeActions({
+        isConfigured: true,
+        refreshContext: () => {
+          refreshCalls += 1;
+          return Promise.resolve();
+        },
+        onSavedCaptureDraft: () => {
+          savedDraftCalls += 1;
+        },
+      });
+      return null;
+    }
+
+    root = createRoot(env.rootEl);
+    act(() => {
+      root?.render(<Harness />);
+    });
+
+    await act(async () => {
+      await actions.handleQuickClip();
+    });
+    expect(useSidePanelStore.getState().status?.kind).toBe("error");
+    expect(useSidePanelStore.getState().connectionStatus).toBe("error");
+    expect(savedDraftCalls).toBe(0);
+    expect(refreshCalls).toBe(0);
+
+    act(() => {
+      useSidePanelStore.setState({ connectionStatus: "connected", connectionError: "", status: null });
+    });
+
+    await act(async () => {
+      await actions.handleQuickCreateHighlight();
+    });
+    expect(useSidePanelStore.getState().status?.kind).toBe("error");
+    expect(useSidePanelStore.getState().selectionHighlightNote).toBe("Must survive 401");
+    expect(useSidePanelStore.getState().connectionStatus).toBe("error");
+    expect(savedDraftCalls).toBe(0);
+    expect(refreshCalls).toBe(0);
+  });
+
+  test("R2-P1: authExpired connectionStatus does not short-circuit ADE dispatch into false-success offline queue, and valid re-pairing restores connected state", async () => {
+    const env = setupDom();
+    restoreDom = env.restore;
+    const origFetch = globalThis.fetch;
+    const origOnLine = Object.getOwnPropertyDescriptor(globalThis.navigator, "onLine");
+    let serverReturns401 = true;
+
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: true, snapshot: [] }),
+    });
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (serverReturns401) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Token revoked" } }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      const sampleDoc = {
+        id: "doc_ade_recovered",
+        workspaceId: "ws_1",
+        spaceId: "spc_inbox",
+        kind: "clip",
+        title: "Sample",
+        slug: "sample",
+        dailyDate: null,
+        contentMarkdown: "Body",
+        contentText: "Body",
+        excerpt: "Body",
+        tags: [],
+        sourceUrl: "https://example.com/article",
+        sourceMeta: null,
+        properties: null,
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: "2026-12-21T00:00:00.000Z",
+        updatedAt: "2026-12-21T00:00:00.000Z",
+        visibility: "user",
+        trustTier: "owner_authored",
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        triage: null,
+        icon: null,
+        docStatus: null,
+        trashGeneration: null,
+      };
+      if (url.includes("/api/v1/clips/lookup")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ found: true, normalizedUrl: "https://example.com/article", document: sampleDoc, comments: [], threadBindings: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/push") && (init?.method ?? "GET") === "POST") {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
+          mutations?: Array<{ mutationId: string; clientSeq: number }>;
+        };
+        const results = (body.mutations ?? []).map((m) => ({
+          mutationId: m.mutationId,
+          clientSeq: m.clientSeq,
+          status: "applied",
+          entity: sampleDoc,
+        }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ results, serverHlc: "2026-12-21T00:00:00.000Z#0" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/documents") && (init?.method ?? "GET") === "POST") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: sampleDoc }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true, binding: { id: "bnd_rec_1", status: "queued" } }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      act(() => {
+        useClipperSettingsStore.setState({
+          settings: {
+            ...useClipperSettingsStore.getState().settings,
+            serverUrl: "https://api.inkade.test",
+            token: "tok_revoked_ade",
+            defaultSpaceId: asSpaceId("spc_inbox"),
+          },
+        });
+        useSidePanelStore.setState({
+          activeTab: { id: 1, url: "https://example.com/article", title: "Sample" },
+          extracted: makeSampleArticle(),
+          spaceId: asSpaceId("spc_inbox"),
+          connectionStatus: "error",
+          connectionError: "登录或访问令牌已失效，请重新配置。",
+          adeSubmitting: false,
+          adePrompt: "Summarize claims",
+          status: null,
+          lookup: null,
+        });
+      });
+
+      let actions!: ReturnType<typeof useSidePanelAdeActions>;
+      function Harness() {
+        actions = useSidePanelAdeActions({
+          isConfigured: true,
+          isHandoffOpen: true,
+          refreshContext: () => Promise.resolve(),
+        });
+        return null;
+      }
+      root = createRoot(env.rootEl);
+      act(() => {
+        root?.render(<Harness />);
+      });
+
+      // 1) Still online with authExpired error -> confirmPayload.offline MUST be false, retry hits 401 -> statusError (never green success).
+      act(() => {
+        actions.requestDispatchAde();
+      });
+      expect(actions.confirmPayload?.offline).toBe(false);
+      await act(async () => {
+        await actions.handleDispatchAde();
+      });
+      expect(useSidePanelStore.getState().status?.kind).toBe("error");
+      expect(useSidePanelStore.getState().connectionStatus).toBe("error");
+
+      // 2) Physical offline + authExpired -> still statusError (never false-green queued success).
+      Object.defineProperty(globalThis.navigator, "onLine", { configurable: true, get: () => false });
+      act(() => {
+        useSidePanelStore.setState({ status: null });
+        actions.requestDispatchAde();
+      });
+      expect(actions.confirmPayload?.offline).toBe(true);
+      await act(async () => {
+        await actions.handleDispatchAde();
+      });
+      expect(useSidePanelStore.getState().status?.kind).toBe("error");
+      Object.defineProperty(globalThis.navigator, "onLine", { configurable: true, get: () => true });
+
+      // 3) Re-pair with valid token -> dispatch succeeds and restores connected state.
+      serverReturns401 = false;
+      act(() => {
+        useClipperSettingsStore.setState({
+          settings: {
+            ...useClipperSettingsStore.getState().settings,
+            token: "tok_valid_ade",
+          },
+        });
+        useSidePanelStore.setState({ status: null });
+      });
+      act(() => {
+        actions.requestDispatchAde();
+      });
+      expect(actions.confirmPayload?.offline).toBe(false);
+      await act(async () => {
+        await actions.handleDispatchAde();
+      });
+      expect(useSidePanelStore.getState().status?.kind).toBe("success");
+      expect(useSidePanelStore.getState().connectionStatus).toBe("connected");
+      expect(useSidePanelStore.getState().connectionError).toBe("");
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origOnLine) {
+        Object.defineProperty(globalThis.navigator, "onLine", origOnLine);
+      } else {
+        Object.defineProperty(globalThis.navigator, "onLine", { configurable: true, get: () => true });
+      }
     }
   });
 });

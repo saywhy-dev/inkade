@@ -24,6 +24,7 @@ import { CopyIcon, SendIcon, StopIcon, UndoIcon } from "@inkade/ui/icons";
 import { useEffect, useMemo } from "react";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { getAdeHostLabel, getThreadStatusLabel } from "../shared/clipper-ui-helpers.ts";
+import { isClipperAuthExpiredError } from "../shared/clipper-auth-repair.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
@@ -63,6 +64,7 @@ export function SidePanelAdeTab({
     adeAppendDaily,
     adeSubmitting,
     connectionStatus,
+    connectionError,
     selection,
     extracted,
     activeTab,
@@ -74,7 +76,8 @@ export function SidePanelAdeTab({
   } = useSidePanelStore();
 
   const isOffline =
-    connectionStatus === "error" || (typeof navigator !== "undefined" && navigator.onLine === false);
+    (connectionStatus === "error" && !isClipperAuthExpiredError(connectionError)) ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
 
   const presetPrompts = useMemo<readonly string[]>(
     () => [

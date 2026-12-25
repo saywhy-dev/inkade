@@ -8,6 +8,7 @@ import { clearAdeDraft } from "../../shared/storage/popup-draft.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { getAdeHostLabel, statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
+import { isClipperAuthExpiredError } from "../shared/clipper-auth-repair.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import {
@@ -17,6 +18,36 @@ import {
   type SidePanelOutboundConfirmPayload,
 } from "./sidepanel-ade-helpers.ts";
 import { useSidePanelAdeBindingActions } from "./useSidePanelAdeBindingActions.ts";
+
+function isAdeConnectionOffline(state: {
+  readonly connectionStatus: string;
+  readonly connectionError: string;
+}): boolean {
+  return (
+    isBrowserOffline() ||
+    (state.connectionStatus === "error" && !isClipperAuthExpiredError(state.connectionError))
+  );
+}
+
+function buildQueuedAdePatch(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  targetTitle: string,
+  authRequired: boolean,
+  fallbackMessage?: string,
+) {
+  const finalMessage = authRequired
+    ? t("clipper.clipQueuedAuthRequired", { title: targetTitle })
+    : (fallbackMessage ?? t("clipper.clipQueuedAwaitConfirm", { title: targetTitle }));
+  return {
+    status: authRequired ? statusError(finalMessage) : statusSuccess(finalMessage),
+    ...(authRequired
+      ? {
+          connectionStatus: "error" as const,
+          connectionError: t("clipper.errorUnauthorized"),
+        }
+      : {}),
+  };
+}
 
 export function useSidePanelAdeDispatch(options: {
   readonly isConfigured: boolean;
@@ -92,7 +123,7 @@ export function useSidePanelAdeDispatch(options: {
       state.adeIncludeSelection && state.selection ? state.selection.quote.trim() : "";
     const fullText =
       adeIncludeFullPage && state.extracted?.markdown ? state.extracted.markdown : "";
-    const offline = isBrowserOffline() || state.connectionStatus === "error";
+    const offline = isAdeConnectionOffline(state);
     setConfirmPayload(
       Object.freeze({
         contextKey: readLiveContextKey(activeContextKeyRef, state),
@@ -157,6 +188,7 @@ export function useSidePanelAdeDispatch(options: {
       );
     };
 
+    const isAuthExpired = isClipperAuthExpiredError(state.connectionError);
     const offline = snapshot.offline || isBrowserOffline();
     setConfirmPayload(null);
     patch({ adeSubmitting: true, status: null });
@@ -192,9 +224,7 @@ export function useSidePanelAdeDispatch(options: {
         });
         applyOfflineQueueSnapshotAck(queuedSnapshot);
         if (!isSameContext()) return;
-        patch({
-          status: statusSuccess(t("clipper.clipQueuedAwaitConfirm", { title: snapshot.targetTitle })),
-        });
+        patch(buildQueuedAdePatch(t, snapshot.targetTitle, isAuthExpired));
         return;
       }
 
@@ -210,6 +240,8 @@ export function useSidePanelAdeDispatch(options: {
           patch({
             adePrompt: "",
             adeUndoPreviousPrompt: null,
+            connectionStatus: "connected",
+            connectionError: "",
             status: statusSuccess(
               t("clipper.sidePanelAdeDispatched", { ade: getAdeHostLabel(t, snapshot.target) }),
               res.document.id,
@@ -221,12 +253,7 @@ export function useSidePanelAdeDispatch(options: {
         (message, ackSnapshot, authRequired) => {
           applyOfflineQueueSnapshotAck(ackSnapshot);
           if (!isSameContext()) return;
-          const finalMessage = authRequired
-            ? t("clipper.clipQueuedAuthRequired", { title: snapshot.targetTitle })
-            : message;
-          patch({
-            status: authRequired ? statusError(finalMessage) : statusSuccess(finalMessage),
-          });
+          patch(buildQueuedAdePatch(t, snapshot.targetTitle, authRequired, message));
         },
         t("clipper.clipQueuedAwaitConfirm", { title: snapshot.targetTitle }),
         enqueueOfflineActionViaBackground,

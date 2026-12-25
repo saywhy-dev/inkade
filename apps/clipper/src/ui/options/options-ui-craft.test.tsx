@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { asSpaceId, asWorkspaceId, type Space } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId, type Space } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import { act, useLayoutEffect } from "react";
@@ -14,6 +14,8 @@ import { INITIAL_CAPTURE_SETTINGS } from "./options-schemas.ts";
 import type { AiFormValues } from "./useOptionsQueueAndAi.ts";
 import type { ConnectionFormValues } from "./useOptionsController.ts";
 import { SidePanelRelatedTab } from "../sidepanel/SidePanelRelatedTab.tsx";
+import { ClipperShellHeader } from "../shared/ClipperShellHeader.tsx";
+import { buildClipperAuthRepairDetail } from "../shared/clipper-auth-repair.ts";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 
@@ -249,6 +251,97 @@ describe("Clipper input endAddon and horizontal overflow craft", () => {
     );
     compactCircularEndAddon(relatedContainer.querySelector('button[aria-label="Clear search"]'));
     compactCircularEndAddon(relatedContainer.querySelector('button[aria-label="Recall"]'));
+  });
+
+  test("C-P1-03: SidePanelRelatedTab truncates unbroken long titles without overflowing the row", () => {
+    const longTitle =
+      "UnbrokenSuperLongURLTitleCheck_https://example.com/extremely/long/unbroken/path/segment/without/spaces/that/should/truncate_1234567890";
+    useSidePanelStore.setState({
+      relatedQuery: "needle",
+      relatedQueryEdited: true,
+      relatedScope: "title",
+      relatedHits: [
+        {
+          documentId: asDocumentId("doc_long_title_1"),
+          title: longTitle,
+          snippet: "matching snippet",
+          matchSource: "keyword",
+        },
+      ],
+      relatedLoading: false,
+      relatedError: "",
+    });
+    const relatedContainer = render(
+      <SidePanelRelatedTab
+        isConfigured
+        onAppendDaily={() => undefined}
+        onCiteInAde={() => undefined}
+        onOpenDoc={() => undefined}
+        onSearchSubmit={() => undefined}
+      />,
+    );
+    const titleButton = relatedContainer.querySelector<HTMLButtonElement>(`button[title="${longTitle}"]`);
+    expect(titleButton).not.toBeNull();
+    expect(titleButton?.parentElement?.className ?? "").toContain("min-w-0");
+    expect(titleButton?.className ?? "").toContain("max-w-full");
+    expect(titleButton?.className ?? "").toContain("overflow-hidden");
+    const innerSpan = titleButton?.querySelector("span");
+    expect(innerSpan).not.toBeNull();
+    expect(innerSpan?.className ?? "").toContain("min-w-0");
+    expect(innerSpan?.className ?? "").toContain("truncate");
+  });
+
+  test("C-P1-18 & C-P1-01: ClipperShellHeader avoids icon-only square badge trigger and surfaces auth repair CTA", async () => {
+    let pairCalls = 0;
+    const repair = buildClipperAuthRepairDetail({
+      error: "Authentication or token is invalid. Please reconfigure.",
+      settings: { serverUrl: "http://127.0.0.1:3456", webAppUrl: "" },
+    });
+    expect(repair.authExpired).toBe(true);
+    const container = render(
+      <ClipperShellHeader
+        connectionBadge={{ connected: false, connecting: false }}
+        connectionDetail={{
+          error: "Authentication or token is invalid. Please reconfigure.",
+          authExpired: repair.authExpired,
+          onOneClickPair: () => {
+            pairCalls += 1;
+          },
+          onOpenOptions: () => undefined,
+          onRetryConnect: () => undefined,
+        }}
+        flushingOffline={false}
+        isConfigured
+        offlineCount={0}
+        onFlushOffline={() => undefined}
+      />,
+    );
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="clipper-connection-status-trigger"]',
+    );
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("data-icon-only")).not.toBe("true");
+    await act(async () => {
+      trigger?.click();
+      await Promise.resolve();
+    });
+    const popover = env!.container.ownerDocument.querySelector(
+      '[data-testid="clipper-connection-status-popover"]',
+    );
+    expect(popover).not.toBeNull();
+    expect(popover?.textContent ?? "").toContain("Sign-in or Token Expired");
+    const pairBtn = Array.from(popover?.querySelectorAll("button") ?? []).find((btn) =>
+      (btn.textContent ?? "").includes("One-Click Pair"),
+    );
+    expect(pairBtn).not.toBeUndefined();
+    act(() => {
+      pairBtn?.click();
+    });
+    expect(pairCalls).toBe(1);
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
   });
 
   test("OptionsSitesSection category strip fades only while it overflows and stays short of the right edge", () => {

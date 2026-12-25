@@ -2,12 +2,22 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   ENTITY_TYPE_MANIFEST_HASH,
+  isPlainRecord,
   LOCAL_SYNC_STORAGE_VERSION,
   stripTagPrefix,
   type OpenEntityType,
 } from "@inkade/core";
-import type { SyncSearchEnrichedHit, SyncSearchEnrichedQueryOptions } from "@inkade/sync-engine";
-import { ensureSqliteSyncSchema, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+import type {
+  LocalReplicaStore,
+  StoredSyncEntity,
+  SyncSearchEnrichedHit,
+  SyncSearchEnrichedQueryOptions,
+} from "@inkade/sync-engine";
+import {
+  ensureSqliteSyncSchema,
+  type SqliteExecutor,
+  type SqliteReplicaStore,
+} from "@inkade/sync-engine/sqlite-adapter";
 import {
   openExpoSqliteDatabase,
   type ExpoSqliteDatabaseLike,
@@ -156,6 +166,63 @@ async function ensureLocalVaultSchemaNonDestructive(executor: SqliteExecutor): P
  * Deliberately never registers the DB inside `syncKnownNamespaces` / `known_sync_namespaces`
  * and never runs `DROP_REPLICA_ZONE_SQL`. Fails closed (frozen) when registry is corrupt (`H5`).
  */
+const DOCUMENT_CODEC_NULL_DEFAULTS: Readonly<Record<string, null>> = {
+  ownerAttestedAt: null,
+  ownerAttestedBy: null,
+  ownerAttestedHash: null,
+  trashGeneration: null,
+  triage: null,
+};
+
+function fillDocumentCodecDefaults(entity: StoredSyncEntity): StoredSyncEntity {
+  if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Document || !isPlainRecord(entity.data)) {
+    return entity;
+  }
+  const data = entity.data;
+  let next: Record<string, unknown> | null = null;
+  for (const [key, fallback] of Object.entries(DOCUMENT_CODEC_NULL_DEFAULTS)) {
+    if (data[key] === undefined) {
+      next ??= { ...data };
+      next[key] = fallback;
+    }
+  }
+  return next ? { ...entity, data: next } : entity;
+}
+
+/**
+ * Non-lossy read override for the fresh `SqliteReplicaStore` created by `openLocalVaultStore`:
+ * leaves raw SQLite rows free of `omitted_by_design` keys (Oracle 1 parity) and preserves every
+ * local extension field (`Project.tags`, `Document.aliases`, etc.) while filling missing explicit
+ * `DocumentRecord` fields with `null` so `parseStoredEntity("document")` / `readReplicaDocument`
+ * accept them.
+ */
+function attachDocumentCodecDefaults(replica: SqliteReplicaStore): SqliteReplicaStore {
+  const originalGetEntity = replica.getEntity.bind(replica);
+  const originalListEntities = replica.listEntities.bind(replica);
+  const originalListAllEntities = replica.listAllEntities.bind(replica);
+  const originalQueryEntitiesByAst = replica.queryEntitiesByAst.bind(replica);
+  replica.getEntity = async <T = unknown>(t: OpenEntityType, id: string) => {
+    const e = await originalGetEntity<T>(t, id);
+    return e ? (fillDocumentCodecDefaults(e) as StoredSyncEntity<T>) : null;
+  };
+  replica.listEntities = async <T = unknown>(
+    t: OpenEntityType,
+    f?: Parameters<LocalReplicaStore["listEntities"]>[1],
+  ) => {
+    const rows = await originalListEntities<T>(t, f);
+    return rows.map((e) => fillDocumentCodecDefaults(e) as StoredSyncEntity<T>);
+  };
+  replica.listAllEntities = async () => {
+    const rows = await originalListAllEntities();
+    return rows.map(fillDocumentCodecDefaults);
+  };
+  replica.queryEntitiesByAst = async (ast, scope) => {
+    const pg = await originalQueryEntitiesByAst(ast, scope);
+    return { ...pg, items: pg.items.map(fillDocumentCodecDefaults) };
+  };
+  return replica;
+}
+
 export async function openLocalVaultStore(
   vaultId: LocalVaultId,
   options?: {
@@ -180,6 +247,7 @@ export async function openLocalVaultStore(
 
   const schemaState = await ensureLocalVaultSchemaNonDestructive(executor);
   const stores = createMobileSharedSyncStores(executor, vaultId);
+  attachDocumentCodecDefaults(stores.replicaStore);
   const registryState = readLocalVaultRegistry();
   const registryEntry =
     registryState.status === "ok"

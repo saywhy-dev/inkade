@@ -18,6 +18,7 @@ import { PopupHighlightForm } from "./popup/PopupHighlightForm.tsx";
 import { PopupNoticeCards, type PopupReceiptState } from "./popup/PopupNoticeCards.tsx";
 import { usePopupController } from "./popup/usePopupController.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
+import { buildClipperAuthRepairDetail } from "./shared/clipper-auth-repair.ts";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
   launchClipperPairingFlow,
@@ -129,13 +130,10 @@ function PopupView() {
             controller.isConfigured && store.connection.status === "error"
               ? {
                   error: store.connection.error,
-                  authExpired: /401|unauthoriz|token|auth|登录|令牌/i.test(store.connection.error),
-                  onOneClickPair: () =>
-                    void launchClipperPairingFlow({
-                      serverUrl: settings.serverUrl,
-                      webAppUrl: settings.webAppUrl,
-                      probeLocal: true,
-                    }),
+                  ...buildClipperAuthRepairDetail({
+                    error: store.connection.error,
+                    settings,
+                  }),
                   onOpenOptions: () => openClipperOptionsPage("connection"),
                   onRetryConnect: () => void controller.connectToServer(settings),
                 }

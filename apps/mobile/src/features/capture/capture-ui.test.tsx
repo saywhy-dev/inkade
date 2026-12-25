@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { enUS, useInkadeTranslation } from "@inkade/i18n";
-import React, { useState } from "react";
+import React, { act, useState } from "react";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -15,6 +15,7 @@ import {
   type CaptureMorphMode,
   type CaptureTarget,
 } from "../../lib/capture-intent.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import { applyCaptureTemplate, type CaptureTemplateId } from "./capture-templates.ts";
 
 let CaptureAccessoryToolbar: typeof import("./CaptureAccessoryToolbar.tsx").CaptureAccessoryToolbar;
@@ -98,6 +99,9 @@ function ComposerHarness({
   initialTarget = "daily",
   initialContent = "",
   optionsExpanded = false,
+  isOnline = true,
+  supportsClipUrl,
+  onOpenConnect,
   isVoiceRecording = false,
   hasQueuedVoice = false,
   mediaBusyAction = null,
@@ -106,6 +110,9 @@ function ComposerHarness({
   readonly initialTarget?: CaptureTarget;
   readonly initialContent?: string;
   readonly optionsExpanded?: boolean;
+  readonly isOnline?: boolean;
+  readonly supportsClipUrl?: boolean | undefined;
+  readonly onOpenConnect?: (() => void) | undefined;
   readonly isVoiceRecording?: boolean;
   readonly hasQueuedVoice?: boolean;
   readonly mediaBusyAction?: CaptureMediaAction | null;
@@ -130,7 +137,8 @@ function ComposerHarness({
   return (
     <CaptureComposerBody
       form={form}
-      isOnline={true}
+      isOnline={isOnline}
+      supportsClipUrl={supportsClipUrl}
       isPreview={false}
       optionsExpanded={expanded}
       clipboardUrl={null}
@@ -148,6 +156,7 @@ function ComposerHarness({
       onToggleOptions={() => setExpanded((prev) => !prev)}
       onSelectSpace={() => undefined}
       onApplyClipboardUrl={() => undefined}
+      onOpenConnect={onOpenConnect}
       onChangeContent={(next) => setField("content", next)}
       onChangeSelection={() => undefined}
       onSelectTemplate={(templateId: CaptureTemplateId) => {
@@ -389,5 +398,42 @@ describe("Capture composer card templates and mobile inputs", () => {
     expect(queuedZhScreen.getByTestId("capture-voice-queued-banner").textContent).toContain(
       "联网后将自动融合提交",
     );
+  });
+
+  test("C-P1-11: clip URL mode with supportsClipUrl=false renders local_only notice and Connect CTA", async () => {
+    let connectClicks = 0;
+    const screen = await renderMobileScreen(
+      <ComposerHarness
+        initialMode="note"
+        initialTarget="clip"
+        supportsClipUrl={false}
+        onOpenConnect={() => {
+          connectClicks += 1;
+        }}
+      />,
+    );
+    activeScreen = screen;
+
+    const notice = screen.getByTestId("capture-clip-local-only-notice");
+    expect(notice.textContent).toContain(enUS.mobile.localVault.capWebClipIngest);
+    const cta = screen.getByTestId("capture-clip-connect-cta");
+    expect(cta.textContent).toContain(enUS.mobile.localVault.connectAction);
+    await screen.press(cta);
+    expect(connectClicks).toBe(1);
+  });
+
+  test("R1-P2: omits supportsClipUrl in offline local_only mode and avoids duplicate offline banner", async () => {
+    const screen = await renderMobileScreen(
+      <ComposerHarness initialMode="note" initialTarget="clip" isOnline={false} />,
+      { connected: false, isOnline: false, locale: "en-US" },
+    );
+    activeScreen = screen;
+    act(() => {
+      useAppStore.setState({ sessionMode: "local_only", isOnline: false });
+    });
+
+    const notice = await screen.waitFor(() => screen.queryByTestId("capture-clip-local-only-notice"));
+    expect(notice.textContent).toContain(enUS.mobile.localVault.capWebClipIngest);
+    expect(screen.container.textContent ?? "").not.toContain(enUS.mobile.capture.offlineBadge);
   });
 });

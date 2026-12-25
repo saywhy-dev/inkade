@@ -4,6 +4,7 @@ import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Microphone3Icon } from "@solar-icons/react-native/linear/microphone-3";
+import { useRouter } from "expo-router";
 import React from "react";
 import {
   ActivityIndicator,
@@ -27,6 +28,7 @@ import {
 } from "../../components/native/index.ts";
 import { resolveChipColors } from "../../components/native/native-primitive-helpers.ts";
 import { isCaptureClipUrlMode, type CaptureTarget } from "../../lib/capture-intent.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureSelection } from "./capture-helpers.ts";
 import { CaptureTemplateStrip } from "./CaptureTemplateStrip.tsx";
@@ -37,6 +39,7 @@ import { MOBILE_CAPTURE_TARGETS } from "@inkade/core/pure";
 export interface CaptureComposerBodyProps {
   readonly form: CaptureFormState;
   readonly isOnline: boolean;
+  readonly supportsClipUrl?: boolean | undefined;
   readonly isPreview: boolean;
   readonly optionsExpanded: boolean;
   readonly clipboardUrl: string | null;
@@ -56,6 +59,7 @@ export interface CaptureComposerBodyProps {
   readonly onToggleOptions: () => void;
   readonly onSelectSpace: (spaceId: SpaceId) => void;
   readonly onApplyClipboardUrl: () => void;
+  readonly onOpenConnect?: (() => void) | undefined;
   readonly onChangeContent: (next: string) => void;
   readonly onChangeSelection: (selection: CaptureSelection) => void;
   readonly onSelectTemplate: (templateId: CaptureTemplateId) => void;
@@ -316,18 +320,72 @@ function CaptureFailedItemsList({
   );
 }
 
+function CaptureLocalOnlyClipNotice({
+  onOpenConnect,
+}: {
+  readonly onOpenConnect: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
+
+  return (
+    <View
+      testID="capture-clip-local-only-notice"
+      accessibilityRole="alert"
+      style={[
+        styles.noticeBanner,
+        {
+          backgroundColor: theme.colors.warningSubtle,
+          borderColor: theme.colors.surfaceRim,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: theme.radii.control,
+        },
+      ]}
+    >
+      <CloudOffIcon size={16} color={theme.colors.warning} />
+      <Text style={[styles.noticeText, { color: theme.colors.warning }]}>
+        {t("mobile.localVault.networkRequiredMessage", {
+          feature: t("mobile.localVault.capWebClipIngest"),
+        })}
+      </Text>
+      <Pressable
+        testID="capture-clip-connect-cta"
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.localVault.connectAction")}
+        onPress={onOpenConnect}
+        style={({ pressed }) => [
+          styles.discardQueuedBtn,
+          {
+            opacity: pressed ? 0.78 : 1,
+            transform: [{ scale: pressed ? pressScale : 1 }],
+          },
+        ]}
+      >
+        <Text style={[styles.discardQueuedText, { color: theme.colors.actionTint }]}>
+          {t("mobile.localVault.connectAction")}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function CaptureNotices({
   isOnline,
+  supportsClipUrl,
   target,
   mode,
   clipboardUrl,
   onApplyClipboardUrl,
+  onOpenConnect,
 }: {
   readonly isOnline: boolean;
+  readonly supportsClipUrl: boolean;
   readonly target: CaptureTarget;
   readonly mode: CaptureFormState["mode"];
   readonly clipboardUrl: string | null;
   readonly onApplyClipboardUrl: () => void;
+  readonly onOpenConnect: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -336,7 +394,11 @@ function CaptureNotices({
 
   return (
     <>
-      {!isOnline ? (
+      {clipUrlMode && !supportsClipUrl ? (
+        <CaptureLocalOnlyClipNotice onOpenConnect={onOpenConnect} />
+      ) : null}
+
+      {!isOnline && !(clipUrlMode && !supportsClipUrl) ? (
         <View
           accessibilityRole="alert"
           style={[
@@ -519,6 +581,10 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
 
 export function CaptureComposerBody(props: CaptureComposerBodyProps): React.ReactElement {
   const { theme } = useMobileTheme();
+  const router = useRouter();
+  const isLocalVaultMode = useIsLocalVaultMode();
+  const effectiveSupportsClipUrl = props.supportsClipUrl ?? !isLocalVaultMode;
+  const handleOpenConnect = props.onOpenConnect ?? (() => router.push("/connect"));
   const clipUrlMode = isCaptureClipUrlMode(props.form.mode, props.form.target);
 
   return (
@@ -552,10 +618,12 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
           />
           <CaptureNotices
             isOnline={props.isOnline}
+            supportsClipUrl={effectiveSupportsClipUrl}
             target={props.form.target}
             mode={props.form.mode}
             clipboardUrl={props.clipboardUrl}
             onApplyClipboardUrl={props.onApplyClipboardUrl}
+            onOpenConnect={handleOpenConnect}
           />
           <CaptureFailedItemsList
             failedItems={props.failedItems}

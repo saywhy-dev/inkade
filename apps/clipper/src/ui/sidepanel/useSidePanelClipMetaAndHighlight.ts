@@ -93,6 +93,7 @@ export function useSidePanelClipMetaAndHighlight(options: {
         readonly ok: boolean;
         readonly documentId?: string;
         readonly queued?: boolean;
+        readonly authRequired?: boolean;
         readonly message?: string;
         readonly error?: string;
         readonly snapshot?: unknown;
@@ -113,6 +114,20 @@ export function useSidePanelClipMetaAndHighlight(options: {
       );
       if (res) {
         if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+        if (res.authRequired) {
+          if (!isSameContext()) return;
+          patch({
+            status: statusError(
+              res.message ||
+                t("clipper.clipQueuedAuthRequired", {
+                  title: state.extracted?.title ?? state.selection.title,
+                }),
+            ),
+            connectionStatus: "error",
+            connectionError: t("clipper.errorUnauthorized"),
+          });
+          return;
+        }
         onSavedCaptureDraft?.(startedKey, "highlight");
         if (!isSameContext()) return;
         patch({

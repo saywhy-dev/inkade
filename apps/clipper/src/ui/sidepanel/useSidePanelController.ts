@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { useFlushOfflineQueue } from "../shared/useFlushOfflineQueue.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
@@ -12,7 +13,17 @@ export function useSidePanelController() {
   const settings = useClipperSettingsStore((s) => s.settings);
   const patch = useSidePanelStore((s) => s.patch);
 
-  useClipperThemeAndStorageSync();
+  const refreshContextOnSettingsChangeRef = useRef<
+    ((next: ClipperSettings) => void) | null
+  >(null);
+  const lastSyncedCredsRef = useRef<string>(`${settings.serverUrl}\0${settings.token}`);
+  const handleExternalSettingsChange = useCallback((next: ClipperSettings) => {
+    refreshContextOnSettingsChangeRef.current?.(next);
+  }, []);
+
+  useClipperThemeAndStorageSync({
+    onSettingsExternalChange: handleExternalSettingsChange,
+  });
 
   const [handoffOpen, setHandoffOpen] = useState(false);
   const openHandoff = useCallback((options?: { readonly includeSelection?: boolean }) => {
@@ -69,6 +80,24 @@ export function useSidePanelController() {
       onContextSwitchRef.current = null;
     };
   }, [ade.resetOutboundContext]);
+
+  const { refreshContext } = contextSync;
+  useEffect(() => {
+    lastSyncedCredsRef.current = `${settings.serverUrl}\0${settings.token}`;
+  }, [settings.serverUrl, settings.token]);
+
+  useEffect(() => {
+    refreshContextOnSettingsChangeRef.current = (next: ClipperSettings) => {
+      const nextCreds = `${next.serverUrl}\0${next.token}`;
+      if (nextCreds !== lastSyncedCredsRef.current) {
+        lastSyncedCredsRef.current = nextCreds;
+        void refreshContext(next, { lookupOnly: true });
+      }
+    };
+    return () => {
+      refreshContextOnSettingsChangeRef.current = null;
+    };
+  }, [refreshContext]);
 
   return {
     isConfigured,

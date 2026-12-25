@@ -142,6 +142,12 @@ export function useSidePanelAdeActions(options: {
                 : message;
               patch({
                 status: authRequired ? statusError(finalMessage) : statusSuccess(finalMessage),
+                ...(authRequired
+                  ? {
+                      connectionStatus: "error" as const,
+                      connectionError: t("clipper.errorUnauthorized"),
+                    }
+                  : {}),
               });
             },
             t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
@@ -150,18 +156,26 @@ export function useSidePanelAdeActions(options: {
         onBgSuccess: async (res) => {
           if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
           if (!isSameContext()) return;
+          if (res.authRequired) {
+            patch({
+              status: statusError(
+                res.message ||
+                  t("clipper.clipQueuedAuthRequired", { title: clipPayload.extracted.title }),
+              ),
+              connectionStatus: "error",
+              connectionError: t("clipper.errorUnauthorized"),
+            });
+            return;
+          }
           onSavedCaptureDraft?.(startedKey, "clip");
           const finalMessage =
             res.message ||
             t("clipper.clipSuccess", { title: clipPayload.extracted.title, images: 0 });
           patch({
-            status:
-              res.queued && res.authRequired
-                ? statusError(finalMessage)
-                : statusSuccess(
-                    finalMessage,
-                    res.document?.id ? asDocumentId(res.document.id) : undefined,
-                  ),
+            status: statusSuccess(
+              finalMessage,
+              res.document?.id ? asDocumentId(res.document.id) : undefined,
+            ),
           });
           if (!res.queued) await refreshContext(settings, { lookupOnly: true });
         },

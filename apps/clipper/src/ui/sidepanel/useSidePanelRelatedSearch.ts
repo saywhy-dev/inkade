@@ -441,6 +441,12 @@ export function useSidePanelRelatedSearch(
               status: authRequired
                 ? statusError(finalMessage)
                 : statusSuccess(finalMessage, undefined, { queuedOffline: true }),
+              ...(authRequired
+                ? {
+                    connectionStatus: "error" as const,
+                    connectionError: t("clipper.errorUnauthorized"),
+                  }
+                : {}),
             });
           },
           t("clipper.clipQueuedOffline", { title: hit.title }),

@@ -266,10 +266,10 @@ describe("@inkade/clipper S2.4 C06/C07/C08 content workflows", () => {
           root?.render(
             <SelectionToolbar
               enabled
-              onAskAde={() => Promise.resolve()}
-              onClipSelection={() => Promise.resolve()}
+              onAskAde={() => Promise.resolve(true)}
+              onClipSelection={() => Promise.resolve(true)}
               onCopied={() => undefined}
-              onCreateHighlight={() => Promise.resolve()}
+              onCreateHighlight={() => Promise.resolve(true)}
               onDisableSite={() => disableCalls.push(1)}
               showAiAction={showAiAction}
             />,
@@ -798,6 +798,123 @@ describe("@inkade/clipper S2.4 C06/C07/C08 content workflows", () => {
         Object.defineProperty(env.win.Range.prototype, "getClientRects", origGetClientRectsDesc);
       }
       (globalThis as { ResizeObserver?: unknown }).ResizeObserver = savedRO;
+    }
+  });
+
+  test("R1-P1-1: SelectionToolbar keeps noteText, adePrompt, selection, and open state when handlers return false (authRequired)", async () => {
+    const env = createDomEnv(
+      "<!doctype html><html><body><article><p id='p'>This is a selectable article sentence for auth testing.</p></article><div id='root'></div></body></html>",
+    );
+    restoreDom = env.restore;
+    const restoreSel = mockSelection(env.doc, env.doc.getElementById("p")!.firstChild!, 0, 26);
+    let removeAllRangesCalls = 0;
+    const sel = env.win.getSelection()!;
+    sel.removeAllRanges = () => {
+      removeAllRangesCalls += 1;
+    };
+
+    const setTextareaValue = (el: HTMLTextAreaElement, value: string) => {
+      const setterDesc = Object.getOwnPropertyDescriptor(
+        env.win.HTMLTextAreaElement.prototype,
+        "value",
+      );
+      act(() => {
+        setterDesc?.set?.call(el, value);
+        el.dispatchEvent(new env.win.Event("input", { bubbles: true }));
+      });
+    };
+
+    try {
+      let highlightCalls = 0;
+      let clipCalls = 0;
+      let adeCalls = 0;
+      root = createRoot(env.rootEl);
+      act(() => {
+        root?.render(
+          <SelectionToolbar
+            enabled
+            onAskAde={() => {
+              adeCalls += 1;
+              return Promise.resolve(false);
+            }}
+            onClipSelection={() => {
+              clipCalls += 1;
+              return Promise.resolve(false);
+            }}
+            onCopied={() => undefined}
+            onCreateHighlight={() => {
+              highlightCalls += 1;
+              return Promise.resolve(false);
+            }}
+            showAiAction
+          />,
+        );
+      });
+
+      await act(async () => {
+        env.doc.dispatchEvent(new env.win.MouseEvent("mouseup", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      // 1. Note popover returns false -> toolbar, popover, selection, and noteText all preserved.
+      const noteBtn = Array.from(
+        env.rootEl.querySelectorAll<HTMLButtonElement>(".ink-toolbar-pill button"),
+      ).find((b) => b.getAttribute("aria-label") === t("clipper.toolbarAddNote"))!;
+      act(() => {
+        noteBtn.click();
+      });
+      const noteTextarea = env.rootEl.querySelector<HTMLTextAreaElement>("textarea")!;
+      setTextareaValue(noteTextarea, "Draft note must survive 401");
+      const saveNoteBtn = Array.from(
+        env.rootEl.querySelectorAll<HTMLButtonElement>(".ink-toolbar-drawer button"),
+      ).find((b) => (b.textContent ?? "").includes(t("clipper.toolbarSaveNoteBtn")))!;
+      await act(async () => {
+        saveNoteBtn.click();
+        await Promise.resolve();
+      });
+      expect(highlightCalls).toBe(1);
+      expect(removeAllRangesCalls).toBe(0);
+      expect(env.rootEl.querySelector(".ink-toolbar-pill")).not.toBeNull();
+      expect(env.rootEl.querySelector<HTMLTextAreaElement>(".ink-toolbar-drawer textarea")?.value).toBe(
+        "Draft note must survive 401",
+      );
+
+      // 2. Clip selection returns false -> toolbar and selection stay open.
+      const clipBtn = Array.from(
+        env.rootEl.querySelectorAll<HTMLButtonElement>(".ink-toolbar-pill button"),
+      ).find((b) => b.getAttribute("aria-label") === t("clipper.toolbarClipSelection"))!;
+      await act(async () => {
+        clipBtn.click();
+        await Promise.resolve();
+      });
+      expect(clipCalls).toBe(1);
+      expect(removeAllRangesCalls).toBe(0);
+      expect(env.rootEl.querySelector(".ink-toolbar-pill")).not.toBeNull();
+
+      // 3. ADE popover returns false -> toolbar, popover, selection, and adePrompt all preserved.
+      const adeBtn = Array.from(
+        env.rootEl.querySelectorAll<HTMLButtonElement>(".ink-toolbar-pill button"),
+      ).find((b) => b.getAttribute("aria-label") === t("clipper.toolbarAskAde"))!;
+      act(() => {
+        adeBtn.click();
+      });
+      const adeTextarea = env.rootEl.querySelector<HTMLTextAreaElement>("textarea")!;
+      setTextareaValue(adeTextarea, "ADE prompt must survive 401");
+      const sendAdeBtn = Array.from(
+        env.rootEl.querySelectorAll<HTMLButtonElement>(".ink-toolbar-drawer button"),
+      ).find((b) => (b.textContent ?? "").includes(t("clipper.toolbarAskAdeSend")))!;
+      await act(async () => {
+        sendAdeBtn.click();
+        await Promise.resolve();
+      });
+      expect(adeCalls).toBe(1);
+      expect(removeAllRangesCalls).toBe(0);
+      expect(env.rootEl.querySelector(".ink-toolbar-pill")).not.toBeNull();
+      expect(env.rootEl.querySelector<HTMLTextAreaElement>(".ink-toolbar-drawer textarea")?.value).toBe(
+        "ADE prompt must survive 401",
+      );
+    } finally {
+      restoreSel();
     }
   });
 });

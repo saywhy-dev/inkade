@@ -169,10 +169,15 @@ export function usePopupClipActions(options: {
         });
       };
       const finishQueuedClip = (message: string, authRequired = false) => {
+        if (authRequired) {
+          patch({
+            status: statusError(message),
+            connection: { status: "error", error: t("clipper.errorUnauthorized") },
+          });
+          return;
+        }
         completePopupSuccess(successActions, {
-          status: authRequired
-            ? statusError(message)
-            : statusSuccess(message, undefined, { queuedOffline: true }),
+          status: statusSuccess(message, undefined, { queuedOffline: true }),
           queuedOffline: true,
         });
       };
@@ -216,9 +221,15 @@ export function usePopupClipActions(options: {
               enqueueOfflineActionViaBackground,
             ),
           onBgSuccess: (res) => {
-            if (res.queued) {
-              applyOfflineQueueSnapshotAck(res.snapshot);
-              finishQueuedClip(res.message || offlineQueuedMessage, res.authRequired === true);
+            if (res.queued || res.authRequired) {
+              if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+              finishQueuedClip(
+                res.message ||
+                  (res.authRequired
+                    ? t("clipper.clipQueuedAuthRequired", { title: clipPayload.title })
+                    : offlineQueuedMessage),
+                res.authRequired === true,
+              );
             } else {
               finishClip(res.document, res.mirroredImages ?? 0, res.message);
             }

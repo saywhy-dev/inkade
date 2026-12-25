@@ -6,6 +6,8 @@ import { getWebExt } from "../shared/webext.ts";
 /** Reply shape every background action these page helpers dispatch answers with. */
 export interface PageActionResponse {
   readonly ok: boolean;
+  readonly queued?: boolean | undefined;
+  readonly authRequired?: boolean | undefined;
   readonly message?: string | undefined;
   readonly openUrl?: string | undefined;
   readonly error?: string | undefined;
@@ -68,6 +70,20 @@ export async function runPageAction<T extends PageActionResponse>({
     message,
     fallbackError: "Failed",
     onBgSuccess: (res) => {
+      if (res.authRequired) {
+        pushToast({
+          kind: "error",
+          text:
+            res.message ||
+            t(errorKey, {
+              error: formatLocalizedClipperError(res.error || "UNAUTHORIZED", {
+                isWriteOperation: true,
+                t,
+              }),
+            }),
+        });
+        return;
+      }
       onSuccess?.(res);
       succeeded = true;
       if (successKey) pushToast({ kind: "success", text: t(successKey) });

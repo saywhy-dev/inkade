@@ -1,11 +1,32 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { asWorkflowStateId, asWorkspaceId, type WorkflowStateRecord } from "@inkade/core";
-import React, { useState } from "react";
-import { ensureRnModuleMocks } from "../../../test-utils/rn-module-mocks.ts";
+import { Database } from "bun:sqlite";
+import {
+  asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
+  asWorkspaceId,
+  todayLocalDateString,
+  type WorkflowStateRecord,
+} from "@inkade/core";
+import type { SqliteExecutor } from "@inkade/sync-engine";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import React, { act, useState } from "react";
+import { createLocalVaultSession } from "../../../api/local-vault-session.ts";
+import { MobileSdkSyncProvider } from "../../../providers/MobileSdkSyncProvider.tsx";
+import { createLocalVaultId } from "../../../storage/local-vault-id.ts";
+import {
+  openLocalVaultStore,
+  resetLocalVaultHandleCacheForTesting,
+} from "../../../storage/local-vault-store.ts";
+import { useAppStore } from "../../../store/app-store.ts";
+import {
+  ensureRnModuleMocks,
+} from "../../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../../test-utils/rn-screen-harness.tsx";
+import { computeTomorrowIsoDate } from "../task-helpers.ts";
 import type { AgendaRangeMode, AgendaSchedulePatch } from "./agenda-geometry.ts";
 import type { AgendaExternalEventInput, AgendaTaskInput } from "./agenda-entries.ts";
 import type { MobileTasksViewMode } from "../MobileTasksViewSwitch.tsx";
@@ -13,12 +34,14 @@ import type { MobileTasksViewMode } from "../MobileTasksViewSwitch.tsx";
 const FOCUS = "2026-12-08";
 
 let Surface: typeof import("./MobileAgendaSurface.tsx")["MobileAgendaSurface"];
+let AgendaView: typeof import("./MobileAgendaView.tsx")["MobileAgendaView"];
 let ViewSwitch: typeof import("../MobileTasksViewSwitch.tsx")["MobileTasksViewSwitch"];
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   ({ MobileAgendaSurface: Surface } = await import("./MobileAgendaSurface.tsx"));
+  ({ MobileAgendaView: AgendaView } = await import("./MobileAgendaView.tsx"));
   ({ MobileTasksViewSwitch: ViewSwitch } = await import("../MobileTasksViewSwitch.tsx"));
 });
 
@@ -421,5 +444,170 @@ describe("MobileAgendaView surface", () => {
         durationMin: 30,
       },
     ]);
+  });
+});
+
+describe("C-P1-42: MobileAgendaView in local_only mode with unconfigured connection", () => {
+  test("renders scheduled and unscheduled local vault tasks and persists reschedule via adapter", async () => {
+    resetLocalVaultHandleCacheForTesting();
+    const db = new Database(":memory:");
+    const executor: SqliteExecutor = {
+      exec: (sql) => {
+        db.exec(sql);
+        return Promise.resolve();
+      },
+      run: (sql, params = []) => {
+        const res = db
+          .prepare(sql)
+          .run(...(params as Parameters<ReturnType<typeof db.prepare>["run"]>));
+        return Promise.resolve({
+          changes: res.changes,
+          lastInsertRowid: Number(res.lastInsertRowid),
+        });
+      },
+      get: <T,>(sql: string, params: readonly unknown[] = []) =>
+        Promise.resolve(
+          (db
+            .prepare(sql)
+            .get(...(params as Parameters<ReturnType<typeof db.prepare>["get"]>)) as
+            | T
+            | undefined) ?? null,
+        ),
+      all: <T,>(sql: string, params: readonly unknown[] = []) =>
+        Promise.resolve(
+          db
+            .prepare(sql)
+            .all(...(params as Parameters<ReturnType<typeof db.prepare>["all"]>)) as T[],
+        ),
+      async transaction<T>(fn: (tx: SqliteExecutor) => Promise<T>) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const res = await fn(executor);
+          db.exec("COMMIT");
+          return res;
+        } catch (err) {
+          db.exec("ROLLBACK");
+          throw err;
+        }
+      },
+    };
+
+    const todayIso = todayLocalDateString();
+    const tomorrowIso = computeTomorrowIsoDate();
+    const vaultId = createLocalVaultId();
+    const handle = await openLocalVaultStore(vaultId, { executor });
+    const localSession = await createLocalVaultSession({ vaultId, storeHandle: handle });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spaceId = asSpaceId("spc_local_agenda");
+    const scheduledTaskId = asTaskId("tsk_local_sched_1");
+    const unscheduledTaskId = asTaskId("tsk_local_unsched_1");
+
+    await localSession.writer.upsertSpace({
+      id: spaceId,
+      slug: "agenda-local",
+      name: "Local Agenda",
+    });
+    await localSession.writer.upsertTask({
+      id: scheduledTaskId,
+      spaceId,
+      title: "Local Agenda Focus",
+      scheduledDate: todayIso,
+      scheduledStartMin: 10 * 60,
+      durationMin: 60,
+    });
+    await localSession.writer.upsertTask({
+      id: unscheduledTaskId,
+      spaceId,
+      title: "Local Backlog Item",
+      scheduledDate: null,
+      scheduledStartMin: null,
+      durationMin: null,
+    });
+
+    try {
+      const timelineScreen = await renderMobileScreen(
+        <QueryClientProvider client={qc}>
+          <MobileSdkSyncProvider localVaultSession={localSession} queryClient={qc}>
+            <AgendaView activePane="timeline" onOpenTaskDetail={() => undefined} />
+          </MobileSdkSyncProvider>
+        </QueryClientProvider>,
+        { connected: false, isOnline: false, locale: "en-US" },
+      );
+      activeScreen = timelineScreen;
+      act(() => {
+        useAppStore.setState({
+          sessionMode: "local_only",
+          activeLocalVaultId: vaultId,
+          connection: { status: "unconfigured" },
+          isOnline: false,
+          toasts: [],
+        });
+      });
+
+      const block = await timelineScreen.waitFor(() =>
+        timelineScreen.queryByTestId(`agenda-task-block-${scheduledTaskId}`),
+      );
+      expect(block.textContent).toContain("Local Agenda Focus");
+
+      // Toggle completion inline in local_only mode and assert reactive UI state flip.
+      const checkBtn = timelineScreen.getByTestId(`agenda-task-check-${scheduledTaskId}`);
+      expect(checkBtn.getAttribute("aria-checked")).toBe("false");
+      await timelineScreen.press(checkBtn);
+      await timelineScreen.waitFor(
+        () =>
+          timelineScreen
+            .queryByTestId(`agenda-task-check-${scheduledTaskId}`)
+            ?.getAttribute("aria-checked") === "true",
+      );
+
+      await timelineScreen.press(timelineScreen.getByTestId(`agenda-task-block-${scheduledTaskId}`));
+      await timelineScreen.waitFor(() => timelineScreen.queryByTestId("agenda-quick-sheet"));
+      await timelineScreen.press(timelineScreen.getByTestId("agenda-quick-tomorrow"));
+
+      await timelineScreen.waitFor(async () => {
+        const updated = await localSession.handle.stores.replicaStore.getEntity(
+          "task",
+          scheduledTaskId,
+        );
+        return (updated?.data as { readonly scheduledDate?: string | null } | undefined)
+          ?.scheduledDate === tomorrowIso;
+      });
+      await timelineScreen.waitFor(
+        () => timelineScreen.queryByTestId(`agenda-task-block-${scheduledTaskId}`) === null,
+      );
+      await timelineScreen.unmount();
+      activeScreen = null;
+
+      const poolScreen = await renderMobileScreen(
+        <QueryClientProvider client={qc}>
+          <MobileSdkSyncProvider localVaultSession={localSession} queryClient={qc}>
+            <AgendaView activePane="unscheduled" onOpenTaskDetail={() => undefined} />
+          </MobileSdkSyncProvider>
+        </QueryClientProvider>,
+        { connected: false, isOnline: false, locale: "en-US" },
+      );
+      activeScreen = poolScreen;
+      act(() => {
+        useAppStore.setState({
+          sessionMode: "local_only",
+          activeLocalVaultId: vaultId,
+          connection: { status: "unconfigured" },
+          isOnline: false,
+          toasts: [],
+        });
+      });
+
+      const poolItem = await poolScreen.waitFor(() =>
+        poolScreen.queryByTestId(`agenda-pool-task-${unscheduledTaskId}`),
+      );
+      expect(poolItem.textContent).toContain("Local Backlog Item");
+    } finally {
+      await activeScreen?.unmount().catch(() => undefined);
+      activeScreen = null;
+      qc.clear();
+      await localSession.dispose();
+      db.close();
+      resetLocalVaultHandleCacheForTesting();
+    }
   });
 });
