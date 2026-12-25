@@ -54,9 +54,9 @@ COPY --chown=bun:bun --from=runtime-deps /runtime-deps/node_modules ./node_modul
 COPY --chown=bun:bun --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --chown=bun:bun --from=builder /app/apps/web/dist ./apps/web/dist
 COPY --chown=bun:bun --from=builder /app/dist/ade-plugins/inkade-ade-plugins.zip ./dist/ade-plugins/inkade-ade-plugins.zip
-COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN mkdir -p /data && chown bun:bun /data
+RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown bun:bun /data
 
 USER bun
 

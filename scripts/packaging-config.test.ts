@@ -40,6 +40,8 @@ describe("Docker and desktop packaging parity (P0-10 / P1-02 / P1-08)", () => {
     expect(dockerfile).toContain("INKADE_BASE_PATH");
     expect(dockerfile).toContain("prefix + '/api/v1/health'");
     expect(dockerfile).toContain("deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh");
+    expect(dockerfile).toContain("chmod 0755 /usr/local/bin/docker-entrypoint.sh");
+    expect(dockerfile).not.toContain("--chmod=");
     expect(dockerfile).toContain('ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]');
     expect(dockerfile).toContain("WORKDIR /app");
     expect(dockerfile).toContain('CMD ["bun", "apps/server/dist/index.js"]');
