@@ -1042,6 +1042,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       },
       // Audit & Governance & Admin
       {
+        name: "GET admin memory diagnostics (admin-only)",
+        method: "GET",
+        path: "/api/v1/admin/memory-diagnostics",
+        actors: ALL_ACTORS,
+      },
+      {
         name: "GET audit logs (admin-only)",
         method: "GET",
         path: "/api/v1/audit-logs",
@@ -4219,9 +4225,11 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     const signUpBody = (await signUpRes.json()) as { readonly error?: { readonly code?: string } };
     expect(signUpBody.error?.code).toBe("SIGNUP_DISABLED");
 
-    // Unauthenticated access to private routes (including /connect/plugins/archive and /ingest/audio) fails with 401
+    // Unauthenticated access to private routes (including /connect/plugins/archive, /ingest/audio, and /admin/memory-diagnostics) fails with 401
     const unauthArchive = await fetch(`${baseUrl}/api/v1/connect/plugins/archive`);
     expect(unauthArchive.status).toBe(401);
+    const unauthMemoryDiagnostics = await fetch(`${baseUrl}/api/v1/admin/memory-diagnostics`);
+    expect(unauthMemoryDiagnostics.status).toBe(401);
     const unauthAudio = await fetch(`${baseUrl}/api/v1/ingest/audio`, {
       method: "POST",
       headers: { "content-type": "application/json" },
