@@ -33,7 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       backgroundImage: "./assets/adaptive-background.png",
-      backgroundColor: "#4f46e5",
+      backgroundColor: "#7c30f4",
     },
     intentFilters: [
       {

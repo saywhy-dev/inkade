@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "activeVariant": "4-pixel-gremlin",
+  "generationDefaults": {
+    "size": "1024x1024",
+    "framing": "full-bleed square, zero rounded corners, zero border, zero drop shadow, zero text",
+    "model": "gpt-image-2.6-sunburst"
+  },
+  "activePalette": {
+    "background": "#7c30f4",
+    "outline": "#060312",
+    "fur": "#242031",
+    "shadow": "#4e3c6b",
+    "innerEar": "#cf8de3",
+    "creamWhite": "#fff8ef",
+    "pinkAccent": "#fa6c9c",
+    "mintGlow": "#6bf2d6",
+    "iceHighlight": "#c9f8ea"
+  },
+  "variants": [
+    {
+      "id": "4-pixel-gremlin",
+      "slot": "D",
+      "name": "熬夜写字戏精像素黑猫",
+      "style": "retro-pixel-16bit",
+      "active": true,
+      "backgroundColor": "#7c30f4",
+      "rawAsset": "candidates/4-pixel-gremlin.png",
+      "productionMaster": "candidates/4-pixel-gremlin-padded.png",
+      "positivePrompt": "Full-bleed square 2D retro pixel-art app icon artwork filling the entire canvas edge to edge, no rounded corners, no border, no drop shadow, no frame, no text. Inspired by indie personal AI agent pixel mascots (Tamagotchi and 16-bit desktop pet style like Clawd/OpenClaw). Crisp chunky 2D pixel art on a clean grid (approx 32x32 visible pixel resolution scaled sharply), flat solid vivid royal violet-purple background (#6C35EB). Popping up from the bottom center is a hilariously unhinged ugly-cute scruffy chubby charcoal-black pixel cat (#17192B) with crisp darkest-indigo outlines (#070812), a tiny messy spiky pixel fur tuft between two lopsided cat ears (one straight, one drooping awkwardly with soft lavender inner ears), wildly mismatched expressive cream-white pixel eyes—one huge wide-open startled round eye and one half-lidded squinting unbothered eye—rosy pink pixel blush squares, and a crooked derpy pixel grin with a tiny pink blep tongue sticking out and one tiny white pixel fang. Floating in the upper right is a crisp glowing white pixel fountain pen nib (tilted pointing down-left) with a bright mint-cyan pixel highlight and four tiny floating pixel sparkles. Ultra-sharp nearest-neighbor pixel edges, zero blur, zero anti-aliasing muddiness, hilarious overworked late-night writing buddy desktop-pet vibe, generous padding near edges, zero text."
+    },
+    {
+      "id": "1-pixel-duo",
+      "slot": "A",
+      "name": "居中胖团子像素墨猫",
+      "style": "retro-pixel-16bit",
+      "active": false,
+      "backgroundColor": "#604efc",
+      "rawAsset": "candidates/1-pixel-duo.png",
+      "positivePrompt": "Full-bleed square 2D retro pixel-art app icon artwork filling the entire canvas edge to edge, no rounded corners, no border, no drop shadow, no frame, no text. Inspired by indie personal AI agent pixel mascots (Tamagotchi and 16-bit desktop pet style like Clawd/OpenClaw). Crisp chunky 2D pixel art on a clean grid (approx 32x32 visible pixel resolution scaled sharply), flat solid bright electric indigo-violet background (#534CF2). Centered from the bottom is a hilarious ugly-cute chubby black pixel cat with deep charcoal-ink fur (#1A1D33) and crisp darkest-navy pixel outlines (#070812), two tiny stubby pixel paws resting near the bottom edge and a small curled pixel tail poking out on the right side: one crooked floppy bent cat ear and one pointed upright cat ear with soft lavender-periwinkle pixel inner ears, uneven wide-set goofy cream-white pixel eyes with tiny black pixel pupils staring slightly wall-eyed in an empty-head stare, bright pink pixel blush squares, a tiny lavender pixel nose, and a goofy open coral-pink pixel mouth showing two tiny blocky white pixel vampire fangs. In the upper right floats a crisp glowing white pixel fountain pen nib (classic diamond nib with central keyhole slit, tilted pointing down-left) rimmed with bright mint-cyan pixel glow and four tiny floating cyan pixel sparkles. Ultra-sharp nearest-neighbor pixel edges, zero blur, zero anti-aliasing muddiness, charming indie hacker desktop-pet vibe, generous padding near edges, zero text."
+    },
+    {
+      "id": "2-pixel-peek",
+      "slot": "B",
+      "name": "原版斜角仰望像素黑猫",
+      "style": "retro-pixel-16bit",
+      "active": false,
+      "backgroundColor": "#5348fc",
+      "rawAsset": "candidates/2-pixel-peek.png",
+      "positivePrompt": "Full-bleed square 2D retro pixel-art app icon artwork filling the entire canvas edge to edge, no rounded corners, no border, no drop shadow, no frame, no text. Inspired by indie personal AI agent pixel mascots (Tamagotchi and 16-bit desktop pet style like Clawd/OpenClaw). Crisp chunky 2D pixel art on a clean grid (approx 32x32 visible pixel resolution scaled sharply), flat solid bright royal indigo-blue background (#4E46EB). Peeking up diagonally from the lower-left corner is a hilarious ugly-cute chubby round black pixel cat head with deep ink-charcoal body (#181B2E) and crisp near-black pixel outlines (#060710): two pointed cat ears with one ear clumsily bent at the tip and bright periwinkle-violet pixel inner ears, huge mismatched wide-set cream-white pixel eyes (left eye slightly larger than right) gazing up-right in a blank fascinated derpy stare with dark pupils, bright rosy-pink pixel blush squares, a tiny violet pixel nose, and a silly tiny pink pixel blep tongue sticking out the side of its mouth. Floating in the upper right is a bold crisp glowing pure-white pixel fountain pen nib (diamond calligraphy nib with keyhole slit and flat collar, angled pointing down-left toward the cat) surrounded by a bright icy-cyan pixel glow outline and four tiny floating pixel sparkle dots. Ultra-sharp nearest-neighbor pixel edges, zero blur, zero anti-aliasing muddiness, charming indie hacker desktop-pet vibe, generous padding near edges, zero text."
+    },
+    {
+      "id": "3-pixel-paper",
+      "slot": "C",
+      "name": "奶油墨纸反差像素黑猫",
+      "style": "retro-pixel-16bit",
+      "active": false,
+      "backgroundColor": "#fcf4e0",
+      "rawAsset": "candidates/3-pixel-paper.png",
+      "positivePrompt": "Full-bleed square 2D retro pixel-art app icon artwork filling the entire canvas edge to edge, no rounded corners, no border, no drop shadow, no frame, no text. Inspired by indie personal AI agent pixel mascots (Tamagotchi and 16-bit desktop pet style like Clawd/OpenClaw). Crisp chunky 2D pixel art on a clean grid (approx 32x32 visible pixel resolution scaled sharply), flat solid warm creamy ivory paper background (#F6F1E4) for maximum ink-on-paper contrast. Centered from the bottom is a hilarious ugly-cute chubby jet-black ink pixel cat (#121424) with two tiny stubby paws at the bottom and a crooked little curled ink-drop tail peeking out on the right: one clumsily folded floppy ear and one straight pointed ear with soft pink pixel inner ears, absurdly wide-set big white pixel eyes with black outlines and tiny black pupils drifting slightly wall-eyed, bright pink pixel blush squares, and a goofy wide-open pink pixel mouth showing two tiny blocky white cat fangs. Floating in the upper right is a crisp vibrant cobalt-indigo pixel fountain pen nib (angled down-left, with bright white keyhole slit) surrounded by four tiny floating electric-cyan pixel ink sparkles. Ultra-sharp nearest-neighbor pixel edges, zero blur, zero anti-aliasing muddiness, charming indie hacker desktop-pet vibe, generous padding near edges, zero text."
+    },
+    {
+      "id": "5-riso-cat",
+      "slot": "E",
+      "name": "2D 扁平贴纸 / 孔版插画黑猫",
+      "style": "flat-2d-risograph",
+      "active": false,
+      "backgroundColor": "#5c54f9",
+      "rawAsset": "candidates/5-riso-cat.png",
+      "positivePrompt": "Full-bleed square 2D illustrated app icon artwork filling the entire canvas edge to edge, no rounded corners, no border, no drop shadow, no frame, no text. A 2D flat editorial sticker / Japanese picture-book risograph illustration translating a goofy chubby black cat mascot into crisp flat 2D graphic art (no 3D rendering, no realistic lighting). A plump potato-shaped charcoal-black cat popping up from the bottom center with bold uniform near-black hand-inked contours and clean flat color fills with subtle riso print grain: one floppy ear folding clumsily to the left, one stubby pointed ear upright with flat lavender-periwinkle inner ears, absurdly wide-set uneven cream-white cartoon eyes slightly cross-eyed in a deadpan empty-head stare, smudgy flat salmon-pink cheeks, tiny violet nose, and a bewildered little open mouth showing a tiny pink blep tongue and two uneven tiny white fangs. Bright rich electric indigo-violet flat background (#5249F0) with a slightly wobbly flat crisp white glowing fountain pen nib (pointing down-left with subtle mint-cyan offset halo) floating in the upper right. Playful Tokyo indie studio mascot aesthetic, charmingly awkward and ugly-cute, crisp 2D silhouette, generous breathing room near edges, zero text."
+    }
+  ]
+}
