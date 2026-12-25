@@ -21,6 +21,8 @@ export * from "./services/index.ts";
 export * from "./realtime/sse-hub.ts";
 export * from "./sidecar-runtime.ts";
 
+(globalThis as Record<string, unknown>).__INKADE_SERVER_ENTRY_LOADED__ = true;
+
 const isMainModule =
   typeof import.meta !== "undefined" &&
   "main" in import.meta &&

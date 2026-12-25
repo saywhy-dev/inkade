@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  assertComputeJobSelfInvocation,
   assertSpaShellHtml,
   bundledBinaryName,
   defaultOutPath,
+  runSidecarNegativeBoundaryControls,
   SIDECAR_SERVER_ENTRY,
+  type SidecarEntryCompiler,
+  verifySidecarEntryStaticBoundary,
 } from "../build-sidecar.ts";
 
 const REAL_VITE_SHELL = [
@@ -79,4 +84,57 @@ describe("sidecar single-binary build contract (zero static import sidecar-cli)"
       );
     }
   });
+});
+
+describe("sidecar module boundary positive/negative controls", () => {
+  test("accepts the real sidecar-cli entry with zero static imports and rejects a server-importing fake entry", () => {
+    expect(verifySidecarEntryStaticBoundary(SIDECAR_SERVER_ENTRY)).toEqual([]);
+
+    const root = mkdtempSync(join(tmpdir(), "inkade-sidecar-static-boundary-"));
+    try {
+      const fakeEntry = join(root, "fake-sidecar-entry.ts");
+      const serverEntry = resolve(import.meta.dir, "../../apps/server/src/index.ts");
+      const computeEntry = resolve(import.meta.dir, "../../apps/server/src/services/compute/job-entry.ts");
+      writeFileSync(
+        fakeEntry,
+        [
+          `import { startServer } from ${JSON.stringify(serverEntry)};`,
+          'if (process.argv[2] === "--compute-job") {',
+          `  const { runComputeJobCli } = await import(${JSON.stringify(computeEntry)});`,
+          "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+          "}",
+          "await startServer();",
+          "",
+        ].join("\n"),
+      );
+      expect(() => verifySidecarEntryStaticBoundary(fakeEntry)).toThrow(/forbidden top-level static imports/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test(
+    "compiled sidecar passes the positive runtime control while the negative control is rejected at runtime",
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), "inkade-sidecar-runtime-boundary-"));
+      const repoRoot = resolve(import.meta.dir, "../..");
+      const runBun = async (args: readonly string[], label: string): Promise<void> => {
+        const proc = Bun.spawn([...args], { cwd: repoRoot, stdout: "ignore", stderr: "pipe" });
+        const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+        if (exitCode !== 0) throw new Error(`${label} failed (${exitCode}):\n${stderr}`);
+      };
+      const compileViaCli: SidecarEntryCompiler = async (entryPath, outPath) => {
+        await runBun(["bun", "build", entryPath, "--compile", "--outfile", outPath], "bun build --compile");
+      };
+      try {
+        const positiveBinary = join(root, "inkade-sidecar-positive");
+        await runBun(["bun", "run", "scripts/build-sidecar.ts", "--out", positiveBinary], "build-sidecar");
+        await assertComputeJobSelfInvocation(positiveBinary, root);
+        await runSidecarNegativeBoundaryControls(root, undefined, compileViaCli);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    180_000,
+  );
 });

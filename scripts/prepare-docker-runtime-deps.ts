@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -14,6 +14,13 @@ export interface PrepareDockerRuntimeDepsResult {
   readonly manifestPath: string; readonly outputDir: string; readonly packageJsonPath: string;
   readonly dependencies: Readonly<Record<string, string>>;
   readonly overrides: Readonly<Record<string, string>>;
+}
+export interface RuntimeDepsLockfileSummary {
+  readonly lockfilePath: string; readonly packageCount: number; readonly declaredCount: number; readonly lockfileBytes: number;
+}
+export type RuntimeDepsLockfileRunner = (outputDir: string) => Promise<number>;
+export interface PrepareDockerRuntimeDepsCliOptions {
+  readonly outputDir: string; readonly generateLockfile: boolean; readonly verifyLockfile: boolean;
 }
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -190,8 +197,154 @@ export function prepareDockerRuntimeDeps(options: PrepareDockerRuntimeDepsOption
   writeFileSync(packageJsonPath, `${JSON.stringify({ dependencies, overrides }, null, 2)}\n`, "utf8");
   return { manifestPath, outputDir, packageJsonPath, dependencies, overrides };
 }
+function readRuntimeDepsManifestFields(packageJsonPath: string): {
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly overrides: Readonly<Record<string, string>>;
+} {
+  if (!existsSync(packageJsonPath)) throw new Error(`Missing runtime deps package.json at ${packageJsonPath}`);
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(packageJsonPath, "utf8")); }
+  catch (err) {
+    throw new Error(`Invalid runtime deps package.json at ${packageJsonPath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!isRecord(raw)) throw new Error(`Invalid runtime deps package.json at ${packageJsonPath}: expected object`);
+  const manifest = raw;
+  const readExactPins = (field: "dependencies" | "overrides"): Readonly<Record<string, string>> => {
+    const value = manifest[field];
+    if (!isRecord(value)) throw new Error(`Invalid ${field} in runtime deps package.json at ${packageJsonPath}`);
+    const pins: Record<string, string> = {};
+    for (const [name, version] of Object.entries(value)) {
+      if (typeof version !== "string" || !EXACT_VERSION_RE.test(version)) {
+        throw new Error(`Non-exact ${field} version for "${name}" in ${packageJsonPath}: ${String(version)}`);
+      }
+      pins[name] = version;
+    }
+    return pins;
+  };
+  const dependencies = readExactPins("dependencies");
+  const overrides = readExactPins("overrides");
+  for (const [name, version] of Object.entries(overrides)) {
+    const dependencyVersion = dependencies[name];
+    if (dependencyVersion !== undefined && dependencyVersion !== version) {
+      throw new Error(`Conflicting dependency/override versions for "${name}": ${dependencyVersion} vs ${version}`);
+    }
+  }
+  return { dependencies, overrides };
+}
+function parseLockedRuntimePackages(
+  packages: Readonly<Record<string, unknown>>,
+  lockfilePath: string,
+): ReadonlyMap<string, { readonly version: string; readonly integrity: string }> {
+  const locked = new Map<string, { readonly version: string; readonly integrity: string }>();
+  for (const [key, entry] of Object.entries(packages)) {
+    if (!Array.isArray(entry)) {
+      throw new Error(`Invalid lockfile package entry "${key}" in ${lockfilePath}`);
+    }
+    const rawEntry: readonly unknown[] = entry as readonly unknown[];
+    const id = rawEntry[0];
+    if (typeof id !== "string") {
+      throw new Error(`Invalid lockfile package entry "${key}" in ${lockfilePath}`);
+    }
+    const at = id.lastIndexOf("@");
+    if (at <= 0) throw new Error(`Invalid lockfile package id "${id}" for "${key}" in ${lockfilePath}`);
+    const name = id.slice(0, at);
+    const version = id.slice(at + 1);
+    if (!EXACT_VERSION_RE.test(version)) {
+      throw new Error(`Non-exact locked version for "${name}" in ${lockfilePath}: ${version}`);
+    }
+    const integrity = rawEntry[3];
+    if (typeof integrity !== "string" || !/^sha(?:256|384|512)-/.test(integrity)) {
+      throw new Error(`Lockfile entry "${key}" (${id}) in ${lockfilePath} is missing a sha integrity hash`);
+    }
+    const existing = locked.get(name);
+    if (existing !== undefined && existing.version !== version) {
+      throw new Error(`Conflicting locked versions for "${name}" in ${lockfilePath}: ${existing.version} vs ${version}`);
+    }
+    locked.set(name, { version, integrity });
+  }
+  return locked;
+}
+/** Validates that `bun.lock` pins every declared runtime dependency/override with exact versions and sha integrity. */
+export function verifyRuntimeDepsLockfile(outputDir: string = "runtime-deps"): RuntimeDepsLockfileSummary {
+  const resolvedOutputDir = resolve(outputDir);
+  const { dependencies, overrides } = readRuntimeDepsManifestFields(join(resolvedOutputDir, "package.json"));
+  const expected: Readonly<Record<string, string>> = { ...overrides, ...dependencies };
+  const declaredCount = Object.keys(expected).length;
+  const lockfilePath = join(resolvedOutputDir, BUN_LOCK_REL);
+  if (!existsSync(lockfilePath)) {
+    throw new Error(`Missing runtime deps lockfile at ${lockfilePath}; run bun install --lockfile-only --production`);
+  }
+  const lockfileBytes = statSync(lockfilePath).size;
+  if (lockfileBytes <= 0) throw new Error(`Runtime deps lockfile is empty at ${lockfilePath}`);
+  let parsed: unknown;
+  try { parsed = Bun.JSONC.parse(readFileSync(lockfilePath, "utf8")); }
+  catch (err) {
+    throw new Error(`Invalid runtime deps lockfile JSONC at ${lockfilePath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.packages)) {
+    throw new Error(`Invalid runtime deps lockfile at ${lockfilePath}: missing packages map`);
+  }
+  const locked = parseLockedRuntimePackages(parsed.packages, lockfilePath);
+  for (const [name, version] of Object.entries(expected)) {
+    const entry = locked.get(name);
+    if (entry === undefined) throw new Error(`Runtime deps lockfile is missing "${name}@${version}" in ${lockfilePath}`);
+    if (entry.version !== version) {
+      throw new Error(`Runtime deps lockfile version mismatch for "${name}": expected ${version}, locked ${entry.version}`);
+    }
+  }
+  const unexpected = [...locked.keys()].filter((name) => expected[name] === undefined).sort();
+  if (unexpected.length > 0) {
+    throw new Error(`Runtime deps lockfile contains unexpected packages: ${unexpected.join(", ")}`);
+  }
+  if (locked.size !== declaredCount) {
+    throw new Error(`Runtime deps lockfile package count ${locked.size} does not match declared count ${declaredCount}`);
+  }
+  return { lockfilePath, packageCount: locked.size, declaredCount, lockfileBytes };
+}
+async function defaultRuntimeDepsLockfileRunner(outputDir: string): Promise<number> {
+  const proc = Bun.spawn(["bun", "install", "--lockfile-only", "--production"], {
+    cwd: outputDir, stdout: "pipe", stderr: "pipe",
+  });
+  const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+  if (exitCode !== 0) {
+    throw new Error(`bun install --lockfile-only --production failed (${exitCode}) in ${outputDir}:\n${stderr}`);
+  }
+  return exitCode;
+}
+/** Runs `bun install --lockfile-only --production` in `outputDir`, then verifies the generated lockfile. */
+export async function generateRuntimeDepsLockfile(
+  outputDir: string = "runtime-deps",
+  options: { readonly runLockfileInstall?: RuntimeDepsLockfileRunner } = {},
+): Promise<RuntimeDepsLockfileSummary> {
+  const resolvedOutputDir = resolve(outputDir);
+  const exitCode = await (options.runLockfileInstall ?? defaultRuntimeDepsLockfileRunner)(resolvedOutputDir);
+  if (exitCode !== 0) {
+    throw new Error(`bun install --lockfile-only --production exited ${exitCode} in ${resolvedOutputDir}`);
+  }
+  return verifyRuntimeDepsLockfile(resolvedOutputDir);
+}
+export function parsePrepareDockerRuntimeDepsCliArgs(argv: readonly string[]): PrepareDockerRuntimeDepsCliOptions {
+  let outputDir = "runtime-deps";
+  let generateLockfile = false;
+  let verifyLockfile = false;
+  for (const arg of argv) {
+    if (arg === "--lockfile") generateLockfile = true;
+    else if (arg === "--verify-lockfile") verifyLockfile = true;
+    else if (arg.startsWith("-")) throw new Error(`Unknown prepare-docker-runtime-deps option: ${arg}`);
+    else outputDir = arg;
+  }
+  return { outputDir, generateLockfile, verifyLockfile };
+}
 if (import.meta.main) {
-  const result = prepareDockerRuntimeDeps({ outputDir: process.argv[2] ?? "runtime-deps" });
+  const options = parsePrepareDockerRuntimeDepsCliArgs(process.argv.slice(2));
+  const result = prepareDockerRuntimeDeps({ outputDir: options.outputDir });
   const pins = Object.entries(result.dependencies).map(([name, version]) => `${name}@${version}`).join(", ");
   console.log(`[prepare-docker-runtime-deps] wrote ${result.packageJsonPath} (${pins}; overrides=${Object.keys(result.overrides).length})`);
+  if (options.generateLockfile) {
+    const lock = await generateRuntimeDepsLockfile(result.outputDir);
+    console.log(`[prepare-docker-runtime-deps] generated and verified ${lock.lockfilePath} (packages=${lock.packageCount}, bytes=${lock.lockfileBytes}, sha-integrity=ok)`);
+  } else if (options.verifyLockfile) {
+    const lock = verifyRuntimeDepsLockfile(result.outputDir);
+    console.log(`[prepare-docker-runtime-deps] verified ${lock.lockfilePath} (packages=${lock.packageCount}, bytes=${lock.lockfileBytes}, sha-integrity=ok)`);
+  }
 }

@@ -32,6 +32,44 @@ export interface BuildSidecarOptions {
 const REPO_ROOT = resolve(import.meta.dir, "..");
 export const SIDECAR_SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/sidecar-cli.ts");
 const TAURI_BINARIES_DIR = resolve(REPO_ROOT, "apps/desktop/src-tauri/binaries");
+const COMPUTE_JOB_ENTRY = resolve(REPO_ROOT, "apps/server/src/services/compute/job-entry.ts");
+const SERVER_ENTRY_MODULE = resolve(REPO_ROOT, "apps/server/src/index.ts");
+const FORBIDDEN_SIDECAR_STATIC_IMPORT_PATTERNS: readonly RegExp[] = [
+  /(?:^|[\\/])index(?:\.[cm]?[jt]sx?)?$/,
+  /(?:^|[\\/])app(?:\.[cm]?[jt]sx?)?$/,
+  /^hono(?:\/|$)/,
+  /^@inkade\/db(?:\/|$)/,
+  /^@inkade\/core(?:\/|$)/,
+  /^@inkade\/server(?:\/|$)/,
+  /^drizzle-orm(?:\/|$)/,
+];
+const BUILTIN_STATIC_IMPORT_PREFIXES = ["node:", "bun:"] as const;
+
+/**
+ * Statically scans the entry module's top-level ESM `import`/`export ... from` statements and
+ * rejects any static business import. `sidecar-cli.ts` must keep zero top-level static business
+ * imports so a `--compute-job` child never evaluates the server entry or its heavy module graph.
+ */
+export function verifySidecarEntryStaticBoundary(entryPath: string): readonly string[] {
+  const source = readFileSync(entryPath, "utf8");
+  const staticImports = new Bun.Transpiler({ loader: "ts" })
+    .scanImports(source)
+    .filter((imp) => imp.kind === "import-statement")
+    .map((imp) => imp.path);
+  const violations = staticImports.filter((specifier) => {
+    if (FORBIDDEN_SIDECAR_STATIC_IMPORT_PATTERNS.some((pattern) => pattern.test(specifier))) {
+      return true;
+    }
+    return !BUILTIN_STATIC_IMPORT_PREFIXES.some((prefix) => specifier.startsWith(prefix));
+  });
+  if (violations.length > 0) {
+    throw new Error(
+      `Sidecar entry ${entryPath} has forbidden top-level static imports: ${violations.join(", ")} ` +
+        "(expected zero static business imports; index.ts, app.ts, hono, @inkade/db, and drizzle-orm are forbidden)",
+    );
+  }
+  return staticImports;
+}
 
 export function resolveRustTargetTriple(target?: string): string {
   if (target) {
@@ -684,17 +722,25 @@ async function assertCleanSidecarShutdown(
 
 const COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES = 320 * 1024 * 1024;
 
+export interface ComputeJobSelfInvocationResult {
+  readonly peakRssBytes: number;
+  readonly envelope: Readonly<Record<string, unknown>>;
+}
+
 /**
- * Compiles a real standalone binary outside the repo, executes it with cwd `/` from an empty data
- * dir, and proves the full desktop sidecar loop: `$bunfs` inline migrations match the packaged
- * `(tag, sha256)` manifest byte-for-byte, REST write/read and FTS5 search hit, clean shutdown with
- * lock/discovery/WAL cleanup, then a cold restart on the same data dir still serves the document
- * and its FTS index. `X-Inkade-Sidecar-Secret` CSRF defense and auth boundaries stay covered.
+ * Executes a compiled binary's `--compute-job export <noop>` self-invocation with cwd `/` from an
+ * isolated data dir and asserts: exit=0, `ok:true`, `summary.serverEntryLoaded === false`,
+ * `peakRssBytes <= 320 MiB`, and no `sidecar.lock`. The sentinel check is what proves the compute
+ * child never evaluated `apps/server/src/index.ts`, not just that it emitted a small envelope.
  */
-async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: string): Promise<void> {
-  const reqPath = join(tempRoot, "compute-noop-request.json");
-  const envelopePath = join(tempRoot, "compute-noop-envelope.json");
-  const computeDataDir = join(tempRoot, "compute-data");
+export async function assertComputeJobSelfInvocation(
+  binaryPath: string,
+  tempRoot: string,
+): Promise<ComputeJobSelfInvocationResult> {
+  const invocationDir = mkdtempSync(join(tempRoot, "compute-self-invocation-"));
+  const reqPath = join(invocationDir, "compute-noop-request.json");
+  const envelopePath = join(invocationDir, "compute-noop-envelope.json");
+  const computeDataDir = join(invocationDir, "compute-data");
   writeFileSync(reqPath, JSON.stringify({ v: 1, kind: "export", op: "noop", jobId: "smoke-noop" }));
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -735,7 +781,24 @@ async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: stri
   ) {
     throw new Error(`Compiled sidecar --compute-job emitted invalid envelope: ${envelopeText}`);
   }
-  const peakRssBytes = "peakRssBytes" in envelope ? envelope.peakRssBytes : undefined;
+  const envelopeRecord = envelope as Record<string, unknown>;
+  const summary = envelopeRecord.summary;
+  if (typeof summary !== "object" || summary === null || Array.isArray(summary)) {
+    throw new Error(`Compiled sidecar --compute-job emitted envelope without summary object: ${envelopeText}`);
+  }
+  const summaryRecord = summary as Record<string, unknown>;
+  if (summaryRecord.probe !== "ok") {
+    throw new Error(
+      `Compiled sidecar --compute-job noop summary.probe=${String(summaryRecord.probe)} (expected "ok"): ${envelopeText}`,
+    );
+  }
+  const serverEntryLoaded = summaryRecord.serverEntryLoaded;
+  if (serverEntryLoaded !== false) {
+    throw new Error(
+      `Compiled sidecar --compute-job summary.serverEntryLoaded=${String(serverEntryLoaded)} (expected false): the compute entry must not evaluate the server entry`,
+    );
+  }
+  const peakRssBytes = envelopeRecord.peakRssBytes;
   if (typeof peakRssBytes !== "number" || !Number.isFinite(peakRssBytes) || peakRssBytes <= 0) {
     throw new Error(`Compiled sidecar --compute-job reported invalid peakRssBytes: ${String(peakRssBytes)}`);
   }
@@ -746,8 +809,72 @@ async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: stri
   }
   const peakRssMiB = (peakRssBytes / (1024 * 1024)).toFixed(2);
   console.log(
-    `[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, peakRss=${peakRssMiB} MiB, sidecar.lock=absent)`,
+    `[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, serverEntryLoaded=false, peakRss=${peakRssMiB} MiB, sidecar.lock=absent)`,
   );
+  return { peakRssBytes, envelope: envelopeRecord };
+}
+
+export type SidecarEntryCompiler = (
+  entryPath: string,
+  outPath: string,
+  target?: string,
+) => Promise<void>;
+
+/**
+ * Negative controls for the desktop smoke gate: a fake entry that statically imports the full
+ * server entrypoint before dispatching `--compute-job` must fail both the static boundary check
+ * and the compiled-binary runtime assertion (`summary.serverEntryLoaded === true`).
+ */
+export async function runSidecarNegativeBoundaryControls(
+  tempRoot: string,
+  target?: string,
+  compileEntry: SidecarEntryCompiler = async (entryPath, outPath, compileTarget) => {
+    await compileStandaloneBinary(entryPath, outPath, compileTarget, "sidecar-negative-control");
+  },
+): Promise<void> {
+  const controlDir = mkdtempSync(join(tempRoot, "sidecar-negative-control-"));
+  const fakeEntryPath = join(controlDir, "fake-sidecar-entry.ts");
+  const fakeEntrySource = [
+    `import { startServer } from ${JSON.stringify(SERVER_ENTRY_MODULE)};`,
+    'if (process.argv[2] === "--compute-job") {',
+    `  const { runComputeJobCli } = await import(${JSON.stringify(COMPUTE_JOB_ENTRY)});`,
+    "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+    "}",
+    "await startServer();",
+    "",
+  ].join("\n");
+  writeFileSync(fakeEntryPath, fakeEntrySource);
+
+  let staticError: Error | null = null;
+  try {
+    verifySidecarEntryStaticBoundary(fakeEntryPath);
+  } catch (err) {
+    staticError = err instanceof Error ? err : new Error(String(err));
+  }
+  if (staticError === null) {
+    throw new Error(
+      "Sidecar negative control failed: static boundary check accepted an entry statically importing index.ts",
+    );
+  }
+  console.log(`[build-sidecar --smoke] Negative control rejected statically: ${staticError.message}`);
+
+  const fakeBinaryPath = join(controlDir, defaultBinaryName(target));
+  await compileEntry(fakeEntryPath, fakeBinaryPath, target);
+  let runtimeError: Error | null = null;
+  try {
+    await assertComputeJobSelfInvocation(fakeBinaryPath, tempRoot);
+  } catch (err) {
+    runtimeError = err instanceof Error ? err : new Error(String(err));
+  }
+  if (runtimeError === null) {
+    throw new Error(
+      "Sidecar negative control failed: runtime self-invocation accepted an entry that loaded the server entry",
+    );
+  }
+  if (!runtimeError.message.includes("serverEntryLoaded=true")) {
+    throw new Error(`Sidecar negative control failed for an unexpected reason: ${runtimeError.message}`);
+  }
+  console.log(`[build-sidecar --smoke] Negative control rejected at runtime: ${runtimeError.message}`);
 }
 
 export async function runSidecarCompileSmoke(
@@ -784,11 +911,17 @@ export async function runSidecarCompileSmoke(
         .join(", ")}`,
     );
 
+    const staticImports = verifySidecarEntryStaticBoundary(SIDECAR_SERVER_ENTRY);
+    console.log(
+      `[build-sidecar --smoke] Static entry boundary verified: ${SIDECAR_SERVER_ENTRY} has ${staticImports.length} top-level static imports`,
+    );
+
     console.log(`[build-sidecar --smoke] Compiling single binary into ${tempRoot}...`);
     await buildSidecarBinary({ outPath: binaryPath, target });
     const sidecarSizeMb = (statSync(binaryPath).size / (1024 * 1024)).toFixed(2);
     console.log(`[build-sidecar --smoke] Compiled inkade-sidecar (${sidecarSizeMb} MiB). Verifying --compute-job self invocation...`);
     await assertComputeJobSelfInvocation(binaryPath, tempRoot);
+    await runSidecarNegativeBoundaryControls(tempRoot, target);
 
     const first = await spawnSidecarSession(paths, binaryPath, secret);
     proc = first.proc;
@@ -824,7 +957,7 @@ export async function runSidecarCompileSmoke(
 
     const syncedPath = syncVerifiedBinary(binaryPath, resolvedSyncOut, isWindowsTarget(target));
     console.log(
-      `[build-sidecar --smoke] PASS: single compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, --compute-job self invocation, shutdown=0, lock cleaned, SQLite quick_check=ok, migrations=${migrationManifest.entries.length} sha256-verified, search_fts=hit, restart-persistence=ok) -> synced ${syncedPath}`,
+      `[build-sidecar --smoke] PASS: single compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, --compute-job self invocation serverEntryLoaded=false, module-boundary positive/negative controls rejected, shutdown=0, lock cleaned, SQLite quick_check=ok, migrations=${migrationManifest.entries.length} sha256-verified, search_fts=hit, restart-persistence=ok) -> synced ${syncedPath}`,
     );
   } finally {
     if (proc) {

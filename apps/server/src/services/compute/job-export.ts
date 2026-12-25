@@ -14,7 +14,14 @@ function decodeMediaItems(rawMedia: NonNullable<ReturnType<typeof guardDocxExpor
 async function executeExportRequest(req: ExportJobRequest): Promise<{
   readonly resultPath?: string | undefined; readonly summary: Readonly<Record<string, string | number | boolean | null>>;
 }> {
-  if (req.op === "noop") return { summary: { probe: "ok" } };
+  if (req.op === "noop") {
+    return {
+      summary: {
+        probe: "ok",
+        serverEntryLoaded: Boolean((globalThis as Record<string, unknown>).__INKADE_SERVER_ENTRY_LOADED__),
+      },
+    };
+  }
   const input = guardDocxExportInput(parseJsonUnknown(readFileNoFollowUtf8(req.inputPath)));
   if (input === null) throw new Error("Invalid docx export input payload");
   const media = decodeMediaItems(input.media);

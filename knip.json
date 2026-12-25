@@ -9,9 +9,7 @@
     "unresolved": "error",
     "binaries": "error"
   },
-  "ignoreBinaries": [
-    "scutil"
-  ],
+  "ignoreBinaries": ["scutil"],
   "ignoreDependencies": [
     "expo-updates"
   ],
@@ -21,11 +19,11 @@
         "scripts/check-*.ts",
         "scripts/codemods/*.ts",
         "scripts/capture-showcase.ts",
+        "scripts/prune-docker-runner-modules.ts",
         "scripts/seed-showcase.ts",
         "scripts/seed-dataset.ts",
         "scripts/**/*.test.ts",
-        "e2e/**/*.ts",
-        "scripts/prepare-docker-runtime-deps.ts"
+        "e2e/**/*.ts"
       ],
       "project": [
         "scripts/**/*.{ts,mjs}",
@@ -53,9 +51,7 @@
       "entry": [
         "src/**/*.test.{ts,tsx}"
       ],
-      "project": [
-        "src/**/*.{ts,tsx}"
-      ]
+      "project": ["src/**/*.{ts,tsx}"]
     },
     "apps/mobile": {
       "entry": [
@@ -74,20 +70,15 @@
     },
     "apps/server": {
       "entry": [
-        "src/**/*.test.{ts,tsx}",
-        "src/sidecar-cli.ts"
+        "src/**/*.test.{ts,tsx}"
       ],
-      "project": [
-        "src/**/*.ts"
-      ]
+      "project": ["src/**/*.ts"]
     },
     "apps/web": {
       "entry": [
         "src/**/*.test.{ts,tsx}"
       ],
-      "project": [
-        "src/**/*.{ts,tsx,css}"
-      ]
+      "project": ["src/**/*.{ts,tsx,css}"]
     },
     "packages/editor-host": {
       "entry": [
@@ -96,17 +87,13 @@
         "src/mobile-editor-main.tsx",
         "src/**/*.test.{ts,tsx}"
       ],
-      "project": [
-        "src/**/*.{ts,tsx,css}"
-      ]
+      "project": ["src/**/*.{ts,tsx,css}"]
     },
     "packages/*": {
       "entry": [
         "src/**/*.test.{ts,tsx}"
       ],
-      "project": [
-        "src/**/*.{ts,tsx}"
-      ]
+      "project": ["src/**/*.{ts,tsx}"]
     }
   }
 }

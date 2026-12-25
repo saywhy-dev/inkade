@@ -16,17 +16,25 @@ RUN bun run check:licenses
 RUN bun run build:plugins
 RUN bun run build:web
 RUN bun run build:server
-RUN bun run scripts/prepare-docker-runtime-deps.ts /runtime-deps
+RUN bun run scripts/prepare-docker-runtime-deps.ts /runtime-deps \
+  && cd /runtime-deps \
+  && bun install --lockfile-only --production \
+  && test -s /runtime-deps/bun.lock \
+  && cd /app \
+  && bun run scripts/prepare-docker-runtime-deps.ts /runtime-deps --verify-lockfile
 
 # Install only the locked exact versions of runtime-externalized packages (shiki, gpt-tokenizer)
-# plus their exact transitive overrides from apps/server/dist/external-manifest.json. No
-# workspace/devDeps/optionalPeers, no node_modules/.bun crawling, and no MPL-2.0 lightningcss in
-# the shipped image. Acceptance: node_modules apparent content bytes <= 45 MiB (measured 40.70 MiB,
-# OCI tar 44.00 MiB); `du` 4K block accounting is not the acceptance metric.
+# plus their exact transitive overrides from apps/server/dist/external-manifest.json. The generated
+# /runtime-deps/bun.lock pins all 46 packages with exact resolutions and sha512 integrity; the
+# runtime-deps stage installs it with --frozen-lockfile. No workspace/devDeps/optionalPeers, no
+# node_modules/.bun crawling, and no MPL-2.0 lightningcss in the shipped image. Acceptance:
+# node_modules apparent content bytes <= 45 MiB (measured 42,677,750 bytes = 40.70 MiB via the
+# frozen 46-package lockfile); `du` 4K block accounting is not the acceptance metric.
 FROM oven/bun:1.3.14 AS runtime-deps
 WORKDIR /runtime-deps
 COPY --from=builder /runtime-deps/package.json ./package.json
-RUN bun install --production --no-save
+COPY --from=builder /runtime-deps/bun.lock ./bun.lock
+RUN bun install --production --frozen-lockfile
 
 FROM oven/bun:1.3.14 AS runner
 WORKDIR /app

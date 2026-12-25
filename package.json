@@ -31,6 +31,7 @@
     "build:desktop": "bun run build:sidecar && bun run build:web && cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "build:web": "bun run --filter @inkade/web build",
     "build:mobile-editor": "bun run --filter @inkade/editor-host build",
+    "prepare:docker-runtime-deps": "bun run scripts/prepare-docker-runtime-deps.ts",
     "prepare:mobile-editor": "bun run build:mobile-editor && bun run --cwd apps/mobile sync:web-dist && bun run verify:mobile-editor",
     "verify:mobile-editor": "bun run apps/mobile/scripts/verify-mobile-editor-bundle.ts",
     "verify:native-plugins": "bun run apps/mobile/scripts/verify-native-plugins.ts",
