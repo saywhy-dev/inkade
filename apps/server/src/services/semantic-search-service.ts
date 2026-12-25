@@ -3,6 +3,7 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   buildEmbeddingModelKey,
   CORE_ENTITY_TYPES,
+  isSystemInternalDocument,
   type ContextualRelatedResponse,
   type DocumentId,
   type DocumentRecord,
@@ -43,9 +44,14 @@ import {
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 import {
+  accumulateChunkVector,
   buildRelatedDocumentHits,
   CentroidLruCache,
-  rankRelatedDocumentCentroids,
+  computeFloat32CosineSimilarity,
+  computeFloat32VectorNorm,
+  finalizeTypedCentroid,
+  RelatedTopKCollector,
+  type TypedCentroidAccumulator,
 } from "./semantic/centroid-cache.ts";
 import { findContextualRelatedOp } from "./semantic/contextual-related.ts";
 import {
@@ -527,6 +533,87 @@ export class SemanticSearchService {
     };
   }
 
+  private async fetchAndCacheCentroidBatch(params: {
+    readonly workspaceId: WorkspaceId;
+    readonly modelKey: string;
+    readonly scopeFilter: ReturnType<typeof buildScopeFilter>;
+    readonly docIds: readonly DocumentId[];
+    readonly updatedAtByDocId: ReadonlyMap<DocumentId, string>;
+    readonly onCentroid: (docId: DocumentId, vector: Float32Array | null) => void;
+  }): Promise<void> {
+    const { workspaceId, modelKey, scopeFilter, docIds, updatedAtByDocId, onCentroid } = params;
+    if (docIds.length === 0) return;
+
+    const VECTOR_PAGE_SIZE = 512;
+    const accumulators = new Map<DocumentId, TypedCentroidAccumulator>();
+    let afterChunkId: string | undefined;
+    for (;;) {
+      const page = await this.kernel.searchRag.listEntityChunkVectorsTyped(workspaceId, {
+        modelKey,
+        entityTypes: ["document"],
+        entityIds: docIds,
+        spaceIds: scopeFilter.spaceIds,
+        allowedEntityTypes: scopeFilter.allowedEntityTypes,
+        tagAllowlist: scopeFilter.tagAllowlist,
+        allowedTrustTiers: scopeFilter.allowedTrustTiers,
+        includeSystem: false,
+        limit: VECTOR_PAGE_SIZE,
+        ...(afterChunkId !== undefined ? { afterChunkId } : {}),
+      });
+      if (page.length === 0) break;
+      for (const row of page) {
+        if (row.entityType !== CORE_ENTITY_TYPES.byKey.Document || row.vector.length === 0) continue;
+        accumulateChunkVector(accumulators, row.entityId as DocumentId, row.vector);
+      }
+      if (page.length < VECTOR_PAGE_SIZE) break;
+      const lastChunkId = page[page.length - 1]?.chunkId;
+      if (!lastChunkId || lastChunkId === afterChunkId) break;
+      afterChunkId = lastChunkId;
+    }
+
+    for (const docId of docIds) {
+      const updatedAt = updatedAtByDocId.get(docId);
+      if (updatedAt === undefined) continue;
+      const centroid = finalizeTypedCentroid(accumulators.get(docId));
+      this.centroidCache.updateTypedVector(workspaceId, modelKey, docId, {
+        updatedAt,
+        vector: centroid,
+      });
+      onCentroid(docId, centroid);
+    }
+  }
+
+  private async resolveSourceCentroid(params: {
+    readonly workspaceId: WorkspaceId;
+    readonly modelKey: string;
+    readonly scopeFilter: ReturnType<typeof buildScopeFilter>;
+    readonly sourceDocId: DocumentId;
+    readonly sourceUpdatedAt: string;
+  }): Promise<{ readonly vector: Float32Array; readonly norm: number } | null> {
+    const { workspaceId, modelKey, scopeFilter, sourceDocId, sourceUpdatedAt } = params;
+    const cached = this.centroidCache.getTypedVector(workspaceId, modelKey, sourceDocId);
+    if (cached && cached.updatedAt === sourceUpdatedAt) {
+      if (!cached.vector) return null;
+      const norm = computeFloat32VectorNorm(cached.vector);
+      return norm > 0 ? { vector: cached.vector, norm } : null;
+    }
+
+    let resolved: Float32Array | null = null;
+    await this.fetchAndCacheCentroidBatch({
+      workspaceId,
+      modelKey,
+      scopeFilter,
+      docIds: [sourceDocId],
+      updatedAtByDocId: new Map([[sourceDocId, sourceUpdatedAt]]),
+      onCentroid: (_docId, vector) => {
+        resolved = vector;
+      },
+    });
+    if (!resolved) return null;
+    const norm = computeFloat32VectorNorm(resolved);
+    return norm > 0 ? { vector: resolved, norm } : null;
+  }
+
   async getRelatedDocuments(
     principal: Principal,
     documentId: DocumentId,
@@ -546,11 +633,10 @@ export class SemanticSearchService {
 
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-    const VECTOR_PAGE_SIZE = 512;
-    const accumulators = new Map<DocumentId, { sum: Float64Array; count: number }>();
-    let afterChunkId: string | undefined;
-    for (;;) {
-      const page = await this.kernel.searchRag.listEntityChunkVectorsTyped(principal.workspaceId, {
+
+    const authorizedKeys = await this.kernel.searchRag.listAuthorizedVectorEntityKeys(
+      principal.workspaceId,
+      {
         modelKey,
         entityTypes: ["document"],
         spaceIds: scopeFilter.spaceIds,
@@ -558,57 +644,85 @@ export class SemanticSearchService {
         tagAllowlist: scopeFilter.tagAllowlist,
         allowedTrustTiers: scopeFilter.allowedTrustTiers,
         includeSystem: false,
-        limit: VECTOR_PAGE_SIZE,
-        ...(afterChunkId !== undefined ? { afterChunkId } : {}),
-      });
-      if (page.length === 0) break;
-      for (const row of page) {
-        if (row.entityType !== CORE_ENTITY_TYPES.byKey.Document || row.vector.length === 0) continue;
-        const docId = row.entityId as DocumentId;
-        let acc = accumulators.get(docId);
-        if (!acc) {
-          acc = { sum: new Float64Array(row.vector.length), count: 0 };
-          accumulators.set(docId, acc);
-        }
-        if (acc.sum.length !== row.vector.length) continue;
-        for (let i = 0; i < row.vector.length; i += 1) {
-          acc.sum[i] = (acc.sum[i] ?? 0) + (row.vector[i] ?? 0);
-        }
-        acc.count += 1;
+      },
+    );
+
+    const docPrefix = `${CORE_ENTITY_TYPES.byKey.Document}:`;
+    const candidateDocIds: DocumentId[] = [];
+    let sourceIndexed = false;
+    for (const key of authorizedKeys.entityKeys) {
+      if (!key.startsWith(docPrefix)) continue;
+      const docId = asDocumentId(key.slice(docPrefix.length));
+      if (docId === sourceDoc.id) {
+        sourceIndexed = true;
+      } else {
+        candidateDocIds.push(docId);
       }
-      if (page.length < VECTOR_PAGE_SIZE) break;
-      afterChunkId = page[page.length - 1]?.chunkId;
     }
 
-    const centroids = new Map<DocumentId, readonly number[]>();
-    for (const [docId, acc] of accumulators) {
-      if (acc.count === 0) continue;
-      const avg = new Array<number>(acc.sum.length);
-      for (let i = 0; i < acc.sum.length; i += 1) {
-        avg[i] = (acc.sum[i] ?? 0) / acc.count;
-      }
-      centroids.set(docId, avg);
-    }
-
-    const { sourceCentroid, scoredDocIds } = rankRelatedDocumentCentroids({
-      cache: this.centroidCache,
-      workspaceId: principal.workspaceId,
-      modelKey,
-      centroids,
-      sourceDoc: { id: sourceDoc.id, updatedAt: sourceDoc.updatedAt },
-      limit,
-    });
-
-    if (!sourceCentroid || sourceCentroid.length === 0) {
+    if (!sourceIndexed) {
       this.scheduleIndexDocument(principal.workspaceId, sourceDoc.id);
       return [];
     }
 
+    const source = await this.resolveSourceCentroid({
+      workspaceId: principal.workspaceId,
+      modelKey,
+      scopeFilter,
+      sourceDocId: sourceDoc.id,
+      sourceUpdatedAt: sourceDoc.updatedAt,
+    });
+    if (!source) {
+      this.scheduleIndexDocument(principal.workspaceId, sourceDoc.id);
+      return [];
+    }
+    if (candidateDocIds.length === 0) return [];
+
     const docsById = await this.kernel.proseTree.getDocumentSummariesByIds(
       principal.workspaceId,
-      scoredDocIds.map((entry) => entry.docId),
+      candidateDocIds,
     );
-    return buildRelatedDocumentHits(scoredDocIds, docsById);
+
+    const topK = new RelatedTopKCollector(limit);
+    const staleOrMissingDocIds: DocumentId[] = [];
+    const updatedAtByDocId = new Map<DocumentId, string>();
+    for (const docId of candidateDocIds) {
+      const doc = docsById.get(docId);
+      if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) {
+        this.centroidCache.evictDocument(principal.workspaceId, docId);
+        continue;
+      }
+      const cached = this.centroidCache.peekTypedVector(principal.workspaceId, modelKey, docId);
+      if (cached && cached.updatedAt === doc.updatedAt) {
+        if (cached.vector !== null) {
+          topK.offer(
+            docId,
+            computeFloat32CosineSimilarity(source.vector, cached.vector, source.norm),
+          );
+        }
+        continue;
+      }
+      staleOrMissingDocIds.push(docId);
+      updatedAtByDocId.set(docId, doc.updatedAt);
+    }
+
+    const CENTROID_FETCH_DOC_BATCH_SIZE = 200;
+    for (let offset = 0; offset < staleOrMissingDocIds.length; offset += CENTROID_FETCH_DOC_BATCH_SIZE) {
+      const batchIds = staleOrMissingDocIds.slice(offset, offset + CENTROID_FETCH_DOC_BATCH_SIZE);
+      await this.fetchAndCacheCentroidBatch({
+        workspaceId: principal.workspaceId,
+        modelKey,
+        scopeFilter,
+        docIds: batchIds,
+        updatedAtByDocId,
+        onCentroid: (docId, vector) => {
+          if (vector === null) return;
+          topK.offer(docId, computeFloat32CosineSimilarity(source.vector, vector, source.norm));
+        },
+      });
+    }
+
+    return buildRelatedDocumentHits(topK.toSortedArray(), docsById);
   }
 
   findContextualRelated(
