@@ -141,7 +141,7 @@ let highlighterPromise: Promise<HighlighterCore> | null = null;
  * returning `null` for plaintext, mermaid, or unsupported languages so callers keep
  * the plain `<pre><code>` markup without loading Shiki.
  */
-export function resolveGardenShikiLanguage(rawLang: string | null | undefined): string | null {
+function resolveGardenShikiLanguage(rawLang: string | null | undefined): string | null {
   const cleaned = (rawLang ?? "").trim().toLowerCase();
   if (!cleaned) return null;
   const aliased = SHIKI_LANGUAGE_ALIASES[cleaned] ?? cleaned;

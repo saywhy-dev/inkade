@@ -11,7 +11,7 @@ import { COMPUTE_ERROR_CODES } from "./job-protocol.ts";
  * - Waiters are served strictly `interactive > background > export`, FIFO within each priority.
  */
 
-export const COMPUTE_JOB_PRIORITIES = ["interactive", "background", "export"] as const;
+const COMPUTE_JOB_PRIORITIES = ["interactive", "background", "export"] as const;
 export type ComputeJobPriority = (typeof COMPUTE_JOB_PRIORITIES)[number];
 
 const PRIORITY_ORDER: readonly ComputeJobPriority[] = COMPUTE_JOB_PRIORITIES;

@@ -1,6 +1,5 @@
 import {
   extractPdfDerivativesWith,
-  PDF_DERIVATIVE_KIND_KEYS,
   toPdfExtractionWireResult,
   type ExtractedPdfDerivatives,
   type ExtractPdfDerivativesOptions,
@@ -20,7 +19,6 @@ import {
  * `unpdf` imports so `worker.js` never statically inlines `unpdf` and `job-pdf.js` stays minimal.
  */
 export {
-  PDF_DERIVATIVE_KIND_KEYS,
   toPdfExtractionWireResult,
   type ExtractedPdfDerivatives,
   type ExtractPdfDerivativesOptions,

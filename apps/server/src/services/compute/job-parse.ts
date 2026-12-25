@@ -106,7 +106,7 @@ function extractWeightedFeatures(text: string): Map<string, number> {
   return counts;
 }
 
-export function computeLocalTextEmbeddingLite(
+function computeLocalTextEmbeddingLite(
   text: string,
   dimensions = DEFAULT_LOCAL_EMBEDDING_DIMENSIONS_LITE,
 ): number[] {

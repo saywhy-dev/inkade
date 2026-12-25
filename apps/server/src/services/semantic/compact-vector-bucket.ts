@@ -150,11 +150,6 @@ export function formatVectorEntityKey(entityType: OpenEntityType, entityId: stri
   return `${entityType}:${entityId}`;
 }
 
-export function extractVectorEntityIdFromKey(entityKey: string): string {
-  const sepIdx = entityKey.indexOf(":");
-  return sepIdx >= 0 ? entityKey.slice(sepIdx + 1) : entityKey;
-}
-
 export function estimateVectorEntryBytes(vectorByteLength: number, extraBytes = 0): number {
   return Math.max(0, vectorByteLength) + VECTOR_INDEX_FIXED_OVERHEAD_BYTES + Math.max(0, extraBytes);
 }

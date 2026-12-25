@@ -60,7 +60,7 @@ services:
       INKADE_LOG_LEVEL: ${INKADE_LOG_LEVEL:-info}
       # Memory profile: `auto` (default, detects cgroup v2 -> cgroup v1 -> host RAM), `micro`
       # (<= 1.5 GiB, recommends `bun --smol` with full-speed JIT, 1 concurrent heavy job),
-      # `standard` (1.5-6 GiB, 1 concurrent heavy job), or `large` (>= 6 GiB, 4 heavy jobs).
+      # `standard` (1.5-6 GiB, 2 total / 1 background / 1 reserved interactive), or `large` (>= 6 GiB, 4 total / 3 background / 1 interactive).
       INKADE_MEMORY_PROFILE: ${INKADE_MEMORY_PROFILE:-auto}
       INKADE_TOKEN_COUNTING_MODE: ${INKADE_TOKEN_COUNTING_MODE:-estimate}
       # Stage 2 compute-plane passthrough. Defaults keep the stock single-container deployment

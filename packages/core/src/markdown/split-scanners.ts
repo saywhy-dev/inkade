@@ -102,7 +102,7 @@ export function readLine(source: string, lineStart: number): {
   };
 }
 
-export function countLeadingSpaces(text: string): number {
+function countLeadingSpaces(text: string): number {
   let spaces = 0;
   while (spaces < text.length && text.charCodeAt(spaces) === 0x20) spaces += 1;
   return spaces;
@@ -116,7 +116,7 @@ function isLineEndingCode(code: number): boolean {
  * Consumes up to `maxDepth` CommonMark blockquote markers starting at `startPos`, expanding
  * `>` followed by `\t` using 4-column tab stops (eating 1 optional column and preserving the rest).
  */
-export function consumeBlockquoteMarkersAt(
+function consumeBlockquoteMarkersAt(
   source: string,
   startPos: number,
   maxDepth: number,

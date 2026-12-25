@@ -6,7 +6,7 @@ import {
 } from "@inkade/core";
 
 export const TOKEN_COUNTING_MODE_ENV_KEY = "INKADE_TOKEN_COUNTING_MODE";
-export const TOKEN_COUNTING_MODES = ["estimate", "bpe"] as const;
+const TOKEN_COUNTING_MODES = ["estimate", "bpe"] as const;
 
 export interface TokenCountingConfigLogger {
   readonly warn?: (obj: unknown, message?: string) => void;

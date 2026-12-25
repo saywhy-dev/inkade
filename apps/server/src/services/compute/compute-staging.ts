@@ -39,7 +39,6 @@ import {
 
 export const COMPUTE_STRUCTURED_PARSE_MIN_BYTES = 128 * 1024;
 export const COMPUTE_ANY_TEXT_MIN_BYTES = 2 * 1024 * 1024;
-export const COMPUTE_DOCX_SUBPROCESS_MIN_BYTES = 1024 * 1024;
 
 export const BUN_JSC_STRIPPED_VARS = [
   "BUN_JSC_useDFGJIT",
@@ -294,18 +293,13 @@ export function resolveComputeInvocation(
   };
 }
 
-export function normalizePositiveInt(value: number | undefined, fallback: number): number {
-  if (value === undefined || !Number.isFinite(value) || value < 1) return fallback;
-  return Math.floor(value);
-}
-
 export function formatSignalCode(signalCode: string | number | null): string | null {
   if (signalCode === null) return null;
   if (typeof signalCode === "string") return signalCode;
   return String(signalCode);
 }
 
-export function isPathInsideRoot(rootReal: string, targetPath: string): boolean {
+function isPathInsideRoot(rootReal: string, targetPath: string): boolean {
   const rel = relative(rootReal, targetPath);
   return (
     rel.length === 0 || (!rel.startsWith("..") && !isAbsolute(rel) && !rel.includes(`..${sep}`))

@@ -86,7 +86,7 @@ function compareVectorChunkHits(a: VectorChunkHit, b: VectorChunkHit): number {
  * `CompactVectorIndex` bucket is degraded over budget. Enforces concurrency gating, adaptive
  * event-loop yields, `AbortSignal` cancellation, and the SQL `kind` filter.
  */
-export async function runSqliteVectorFallbackScan(params: {
+async function runSqliteVectorFallbackScan(params: {
   readonly kernel: SemanticSearchKernel;
   readonly workspaceId: WorkspaceId;
   readonly modelKey: string;

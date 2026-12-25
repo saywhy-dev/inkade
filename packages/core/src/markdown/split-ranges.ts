@@ -19,8 +19,6 @@ import {
   type HtmlBlockState,
 } from "./split-scanners.ts";
 
-export { normalizeLinkRefIdentifier };
-
 const LARGE_STRUCTURED_MARKDOWN_MIN_CHARS = 128 * 1024;
 const HEADING_SPLIT_TARGET_CHARS = 64 * 1024;
 

@@ -17,7 +17,6 @@ import {
 } from "@inkade/core/pure";
 import type { ChunkEntityInput } from "@inkade/core/compute-lite";
 import {
-  COMPUTE_ENVELOPE_FD,
   COMPUTE_ENVELOPE_FD_ENV,
   COMPUTE_ENVELOPE_PATH_ENV,
   COMPUTE_PROTOCOL_VERSION,
@@ -37,7 +36,6 @@ import {
 } from "./job-protocol-io.ts";
 
 export {
-  COMPUTE_ENVELOPE_FD,
   COMPUTE_ENVELOPE_FD_ENV,
   COMPUTE_ENVELOPE_PATH_ENV,
   COMPUTE_PROTOCOL_VERSION,
@@ -48,7 +46,6 @@ export {
   parseJsonUnknown,
   parseLinuxVmHwmBytes,
   readFileNoFollowBytes,
-  readFileNoFollowBytesBounded,
   readFileNoFollowUtf8,
   readPeakRssBytes,
   writeComputeErrorEnvelope,
@@ -67,13 +64,12 @@ type ComputeEntityRef = NonNullable<ComputeOutlineNode["embeddedEntity"]>;
  * Strictly zero `zod`, zero `@inkade/db`, zero `hono`, and zero unsafe `as T` casts.
  */
 
-export const COMPUTE_JOB_KINDS = ["pdf", "parse", "export"] as const;
+const COMPUTE_JOB_KINDS = ["pdf", "parse", "export"] as const;
 export type ComputeJobKind = (typeof COMPUTE_JOB_KINDS)[number];
 
-export const PARSE_JOB_OPS = ["parse", "tokenize_fts", "chunk_and_embed"] as const;
-export type ParseJobOp = (typeof PARSE_JOB_OPS)[number];
+export type ParseJobOp = "parse" | "tokenize_fts" | "chunk_and_embed";
 
-export const EXPORT_JOB_OPS = ["noop", "docx"] as const;
+const EXPORT_JOB_OPS = ["noop", "docx"] as const;
 export type ExportJobOp = (typeof EXPORT_JOB_OPS)[number];
 
 export const COMPUTE_ERROR_CODES = {

@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import { ignoreExpectedError } from "@inkade/core";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import { resolveMemoryProfile, type ResolvedMemoryProfile } from "./lib/memory-profile.ts";
+import { configureServerTokenCountingFromEnv } from "./lib/token-counting-config.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
 import {
   acquireSidecarLock,
@@ -142,6 +143,7 @@ export function resolveStandardServerAppOptions(
 function logResolvedMemoryProfile(
   instance: InkadeAppInstance,
   memoryProfile: ResolvedMemoryProfile,
+  tokenCountingMode: string,
 ): void {
   const hasSmolFlag = process.execArgv.includes("--smol");
   instance.logger.info(
@@ -151,6 +153,7 @@ function logResolvedMemoryProfile(
       detectedBytes: memoryProfile.detectedBytes,
       useSmol: memoryProfile.useSmol,
       hasSmolFlag,
+      tokenCountingMode,
       maxConcurrentComputeTotal: memoryProfile.maxConcurrentComputeTotal,
       maxConcurrentBackgroundCompute: memoryProfile.maxConcurrentBackgroundCompute,
       reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
@@ -181,8 +184,15 @@ async function runStandardServer(): Promise<void> {
     reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
   });
 
-  await instance.ready;
-  logResolvedMemoryProfile(instance, memoryProfile);
+  let tokenCountingMode: string;
+  try {
+    tokenCountingMode = configureServerTokenCountingFromEnv(process.env, instance.logger);
+    await instance.ready;
+  } catch (err) {
+    instance.close();
+    throw err;
+  }
+  logResolvedMemoryProfile(instance, memoryProfile, tokenCountingMode);
 
   const server = Bun.serve({
     port,
@@ -343,8 +353,9 @@ async function runSidecarServer(): Promise<void> {
       },
     });
 
+    const tokenCountingMode = configureServerTokenCountingFromEnv(process.env, instance.logger);
     await instance.ready;
-    logResolvedMemoryProfile(instance, memoryProfile);
+    logResolvedMemoryProfile(instance, memoryProfile, tokenCountingMode);
     runStartupHotBackup(instance.sqlite, dataDir);
 
     const preferredPort = parsePreferredSidecarPort(

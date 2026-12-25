@@ -15,7 +15,7 @@ import {
  */
 
 export const COMPUTE_PROTOCOL_VERSION = 1 as const;
-export const COMPUTE_ENVELOPE_FD = 3 as const;
+const COMPUTE_ENVELOPE_FD = 3 as const;
 export const COMPUTE_ENVELOPE_FD_ENV = "INKADE_COMPUTE_ENVELOPE_FD" as const;
 export const COMPUTE_ENVELOPE_PATH_ENV = "INKADE_COMPUTE_ENVELOPE_PATH" as const;
 
