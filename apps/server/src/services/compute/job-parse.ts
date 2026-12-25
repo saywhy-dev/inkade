@@ -48,9 +48,6 @@ function assertChunkInputMarkdownWithinLimit(input: GuardedChunkEntityInput, max
     const mdSource = trimmedMarkdown || trimmedText;
     if (mdSource.length > 0) assertBoundedMarkdownParseLimit(mdSource, maxUnboundedBytes);
   }
-  if (trimmedMarkdown.length > 0 && trimmedText.length > 0 && trimmedText !== trimmedMarkdown) {
-    assertTextFieldWithinLimit(trimmedText, maxUnboundedBytes, "content-text-exceeds-unbounded-limit");
-  }
 }
 const ASCII_WORD_TOKEN_RE = /^[a-z0-9_]+$/;
 function isWhitespaceCode(code: number): boolean {

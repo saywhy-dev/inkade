@@ -12,6 +12,7 @@ import {
   type SyncPushMutationResult,
 } from "@inkade/core";
 import type { SyncClientIdAliasKey } from "@inkade/db";
+import { MarkdownBoundedParseLimitError } from "@inkade/core/compute-lite";
 import type { Principal } from "../../types.ts";
 import { ComputeJobError, mapComputeJobError } from "../compute/compute-job-runner.ts";
 import { resolvePrincipalActorKey } from "../scope-guard.ts";
@@ -111,6 +112,9 @@ export function mapMutationErrorToRejectedResult(
   if (err instanceof ComputeJobError) {
     const mapped = mapComputeJobError(err);
     return { ...base, errorCode: mapped.syncErrorCode, errorMessage: err.message };
+  }
+  if (err instanceof MarkdownBoundedParseLimitError) {
+    return { ...base, errorCode: "SERVICE_UNAVAILABLE", errorMessage: err.message };
   }
   if (isSqlitePrimaryKeyCollision(err)) {
     return {

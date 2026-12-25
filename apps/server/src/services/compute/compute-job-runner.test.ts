@@ -517,20 +517,35 @@ process.exit(code);
     expect((oversizedOutlineErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
     expect((oversizedOutlineErr as ComputeJobError).message).toContain("outline-node-exceeds-unbounded-limit");
 
-    const oversizedContentTextErr = await envRunner.chunkAndEmbedEntity({
+    const plainText = "b".repeat(140 * 1024);
+    const ignoredContentTextResult = await envRunner.chunkAndEmbedEntity({
       entityType: "document",
-      entityId: asDocumentId("doc_content_text_limit"),
+      entityId: asDocumentId("doc_content_text_unused"),
       scopeRootType: "document",
-      scopeRootId: "doc_content_text_limit",
+      scopeRootId: "doc_content_text_unused",
       trustTier: "owner_authored",
-      title: "Content Text Limit",
+      title: "Unused Content Text",
       kind: "article",
-      contentMarkdown: "# Small heading",
-      contentText: "t".repeat(140 * 1024),
+      contentMarkdown: `## Body\n\n${plainText}`,
+      contentText: `Body ${plainText}`,
+    }, { embedLocal: false, dimensions: 0 });
+    expect(ignoredContentTextResult.drafts.length).toBeGreaterThan(0);
+    expect(ignoredContentTextResult.drafts.every((d) => d.headingPath === "Body")).toBe(true);
+
+    const fallbackContentTextErr = await envRunner.chunkAndEmbedEntity({
+      entityType: "document",
+      entityId: asDocumentId("doc_content_text_fallback_limit"),
+      scopeRootType: "document",
+      scopeRootId: "doc_content_text_fallback_limit",
+      trustTier: "owner_authored",
+      title: "Content Text Fallback Limit",
+      kind: "article",
+      contentMarkdown: "",
+      contentText: `<pre>\n${"t".repeat(140 * 1024)}`,
     }, { embedLocal: false, dimensions: 0 }).catch((e: unknown) => e);
-    expect(oversizedContentTextErr).toBeInstanceOf(ComputeJobError);
-    expect((oversizedContentTextErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
-    expect((oversizedContentTextErr as ComputeJobError).message).toContain("content-text-exceeds-unbounded-limit");
+    expect(fallbackContentTextErr).toBeInstanceOf(ComputeJobError);
+    expect((fallbackContentTextErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((fallbackContentTextErr as ComputeJobError).message).toContain("bounded-plan-unavailable");
   });
 
   test("[P1-1 v5.2] maps ComputeJobError across HTTP and Sync Push boundaries without 500 INTERNAL_ERROR", async () => {

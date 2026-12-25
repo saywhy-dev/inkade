@@ -143,6 +143,123 @@ describe("sidecar module boundary positive/negative controls", () => {
         ].join("\n"),
       );
       expect(() => verifySidecarEntryStaticBoundary(earlyIndexEntry)).toThrow(/before the --compute-job exit guard/);
+
+      const bypassCases: ReadonlyArray<{ name: string; content: string; pattern: RegExp }> = [
+        {
+          name: "backtick-template-import.ts",
+          content: [
+            "await import(`./index.ts`);",
+            'if (process.argv[2] === "--compute-job") {',
+            '  const { runComputeJobCli } = await import("./services/compute/job-entry.ts");',
+            "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+            "}",
+            "",
+          ].join("\n"),
+          pattern: /forbidden dynamic-import form/,
+        },
+        {
+          name: "options-import.ts",
+          content: [
+            'await import("./index.ts", {});',
+            'if (process.argv[2] === "--compute-job") {',
+            '  const { runComputeJobCli } = await import("./services/compute/job-entry.ts");',
+            "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+            "}",
+            "",
+          ].join("\n"),
+          pattern: /forbidden dynamic-import form/,
+        },
+        {
+          name: "variable-import.ts",
+          content: [
+            'const target = "./app.ts";',
+            "await import(target);",
+            "",
+          ].join("\n"),
+          pattern: /forbidden dynamic-import form/,
+        },
+        {
+          name: "create-require.ts",
+          content: [
+            'import { createRequire } from "node:module";',
+            "const req = createRequire(import.meta.url);",
+            'req("./app.ts");',
+            "",
+          ].join("\n"),
+          pattern: /forbidden require or createRequire/,
+        },
+        {
+          name: "global-this-require.ts",
+          content: ['globalThis.require("./app.ts");', ""].join("\n"),
+          pattern: /forbidden require or createRequire/,
+        },
+        {
+          name: "indirect-require.ts",
+          content: ['(0, require)("./app.ts");', ""].join("\n"),
+          pattern: /forbidden require or createRequire/,
+        },
+        {
+          name: "bracket-require.ts",
+          content: ['globalThis["require"]("./app.ts");', ""].join("\n"),
+          pattern: /forbidden require or createRequire/,
+        },
+        {
+          name: "template-expr-require.ts",
+          content: ["const s = `${globalThis.require(\"./app.ts\")}`;", "void s;", ""].join("\n"),
+          pattern: /forbidden require or createRequire/,
+        },
+        {
+          name: "conditional-if-exit.ts",
+          content: [
+            'if (process.argv[2] === "--compute-job") {',
+            "  if (false) process.exit(0);",
+            "}",
+            'await import("./index.ts");',
+            "",
+          ].join("\n"),
+          pattern: /unconditional top-level process\.exit/,
+        },
+        {
+          name: "short-circuit-exit.ts",
+          content: [
+            'if (process.argv[2] === "--compute-job") {',
+            "  false && process.exit(0);",
+            "}",
+            'await import("./index.ts");',
+            "",
+          ].join("\n"),
+          pattern: /unconditional top-level process\.exit/,
+        },
+        {
+          name: "ternary-exit.ts",
+          content: [
+            'if (process.argv[2] === "--compute-job") {',
+            "  Math.random() > 2 ? process.exit(0) : 0;",
+            "}",
+            'await import("./index.ts");',
+            "",
+          ].join("\n"),
+          pattern: /unconditional top-level process\.exit/,
+        },
+        {
+          name: "nested-guard.ts",
+          content: [
+            "if (false) {",
+            '  if (process.argv[2] === "--compute-job") {',
+            "    process.exit(0);",
+            "  }",
+            "}",
+            'await import("./index.ts");',
+            "",
+          ].join("\n"),
+          pattern: /top-level --compute-job early-exit guard/,
+        },
+      ];
+      for (const tc of bypassCases) {
+        const entry = join(root, tc.name);
+        writeFileSync(entry, tc.content);
+        expect(() => verifySidecarEntryStaticBoundary(entry), tc.name).toThrow(tc.pattern);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

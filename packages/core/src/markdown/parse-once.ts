@@ -18,8 +18,10 @@ import {
 } from "./split-ranges.ts";
 
 export {
+  resolveBoundedMarkdownPlan,
   splitLargeMarkdownAtTopLevelHeadings,
   splitOversizedMarkdownForParse,
+  type BoundedMarkdownPlan,
   type MarkdownChunkRange,
 };
 
@@ -185,7 +187,7 @@ export function finalizeExcerptSegments(
   return trimReadableExcerpt(joined, maxLength);
 }
 
-function parseChunkSliceForPlan(
+export function parseChunkSliceForPlan(
   chunkText: string,
   range: MarkdownChunkRange,
   plan: BoundedMarkdownPlan,
@@ -418,7 +420,7 @@ function extractSectionsFromTree(tree: Root, markdownLength: number): TocEntry[]
 
 const PLAIN_PROSE_MIN_CHARS = 65_536;
 const PLAIN_PROSE_FORBIDDEN_RE =
-  /[\r\t\u000b\u000c#$`~*_<>[\]\\|&!+=@]|^[ ]{0,3}(?:-|\d+[.)](?:[ \t]|$))|^[ ]{4}|[ ]{2,}\n|:\/\/|www\.|mailto:|xmpp:/im;
+  /[\u0000\r\t\u000b\u000c#$`~*_<>[\]\\|&!+=@]|^[ ]{0,3}(?:-|\d+[.)](?:[ \t]|$))|^[ ]{4}|[ ]{2,}\n|:\/\/|www\.|mailto:|xmpp:/im;
 
 /**
  * Conservatively detects oversized plain-prose Markdown (> 64 KiB) that contains zero syntax

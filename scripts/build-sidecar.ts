@@ -34,42 +34,99 @@ const ALLOWED_SIDECAR_DYNAMIC_IMPORTS: ReadonlySet<string> = new Set([
   "./index.ts",
 ]);
 
-function assertDynamicImportsAfterComputeJobExit(entryPath: string, source: string): void {
-  const clean = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match, offset: number) => {
-    const prev = offset > 0 ? source[offset - 1] : "";
-    return prev === ":" || prev === '"' || prev === "'" ? match : match.replace(/[^\n]/g, " ");
+function blankNl(s: string): string { return s.replace(/[^\n]/g, " "); }
+function findMatchClose(s: string, open: number, o: string, c: string): number {
+  let d = 0;
+  for (let i = open; i < s.length; i += 1) {
+    if (s[i] === o) d += 1;
+    else if (s[i] === c && --d === 0) return i;
+  }
+  return -1;
+}
+function scanSidecarLayers(src: string): { raw: string; code: string } {
+  const raw: string[] = []; const code: string[] = []; const tpl: number[] = []; let inTpl = false;
+  for (let i = 0; i < src.length; ) {
+    const ch = src[i] ?? ""; const nx = src[i + 1] ?? "";
+    if (inTpl) {
+      if (ch === "\\") { const p = src.slice(i, i + 2); raw.push(p); code.push(blankNl(p)); i += 2; continue; }
+      if (ch === "`") { raw.push(ch); code.push(ch); inTpl = false; i += 1; continue; }
+      if (ch === "$" && nx === "{") { raw.push("${"); code.push("${"); tpl.push(0); inTpl = false; i += 2; continue; }
+      raw.push(ch); code.push(ch === "\n" ? "\n" : " "); i += 1; continue;
+    }
+    if (ch === "/" && (nx === "/" || nx === "*")) {
+      const stop = nx === "/" ? (src.indexOf("\n", i + 2) + 1 || src.length + 1) - 1 : ((src.indexOf("*/", i + 2) + 2) || src.length);
+      const b = blankNl(src.slice(i, stop)); raw.push(b); code.push(b); i = stop; continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1; while (j < src.length && src[j] !== ch) j += src[j] === "\\" ? 2 : 1;
+      const end = Math.min(src.length, j + 1);
+      raw.push(src.slice(i, end)); code.push(`${ch}${blankNl(src.slice(i + 1, j))}${j < src.length ? ch : ""}`); i = end; continue;
+    }
+    if (ch === "`") { raw.push(ch); code.push(ch); inTpl = true; i += 1; continue; }
+    if (tpl.length > 0 && ch === "{") tpl[tpl.length - 1] = (tpl[tpl.length - 1] ?? 0) + 1;
+    else if (tpl.length > 0 && ch === "}") {
+      const top = tpl[tpl.length - 1] ?? 0;
+      if (top === 0) { tpl.pop(); inTpl = true; } else tpl[tpl.length - 1] = top - 1;
+    }
+    raw.push(ch); code.push(ch); i += 1;
+  }
+  return { raw: raw.join(""), code: code.join("") };
+}
+function hasTopLevelProcessExit(inner: string): boolean {
+  let b = 0; let p = 0; let k = 0; let start = 0;
+  const stmts: string[] = [];
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "{") b += 1; else if (ch === "}") b = Math.max(0, b - 1);
+    else if (ch === "(") p += 1; else if (ch === ")") p = Math.max(0, p - 1);
+    else if (ch === "[") k += 1; else if (ch === "]") k = Math.max(0, k - 1);
+    else if ((ch === ";" || ch === "\n") && b === 0 && p === 0 && k === 0) { stmts.push(inner.slice(start, i).trim()); start = i + 1; }
+  }
+  stmts.push(inner.slice(start).trim());
+  return stmts.some((st) => {
+    const m = /^process\.exit\s*\(/.exec(st);
+    const close = m ? findMatchClose(st, m[0].length - 1, "(", ")") : -1;
+    return close >= 0 && st.slice(close + 1).trim().length === 0;
   });
-  const branchRe = /\bif\s*\(\s*process\.argv\s*\[\s*2\s*\]\s*===\s*(["'])--compute-job\1\s*\)\s*\{/;
-  const branchMatch = branchRe.exec(clean);
-  if (branchMatch === null) {
-    throw new Error(`Sidecar entry ${entryPath} dynamically imports ./index.ts without a --compute-job early-exit guard`);
+}
+function assertComputeJobGuard(entryPath: string, raw: string, code: string, imports: ReadonlyArray<{ spec: string; idx: number }>): void {
+  const br = /\bif\s*\(\s*process\.argv\s*\[\s*2\s*\]\s*===\s*(["'])--compute-job\1\s*\)\s*\{/.exec(raw);
+  let d = 0; for (let i = 0; br && i < br.index; i += 1) { if (code[i] === "{") d += 1; else if (code[i] === "}") d -= 1; }
+  let pv = (br?.index ?? 0) - 1; while (pv >= 0 && /\s/.test(code[pv] ?? "")) pv -= 1;
+  const leadBad = pv >= 0 && code[pv] !== ";" && code[pv] !== "{" && code[pv] !== "}";
+  const end = br && d === 0 && !leadBad ? findMatchClose(code, br.index + br[0].length - 1, "{", "}") : -1;
+  if (!br || end < 0) throw new Error(`Sidecar entry ${entryPath} dynamically imports ./index.ts without a top-level --compute-job early-exit guard`);
+  if (!hasTopLevelProcessExit(code.slice(br.index + br[0].length, end))) throw new Error(`Sidecar entry ${entryPath} --compute-job guard must contain an unconditional top-level process.exit(...)`);
+  for (const it of imports) {
+    if (it.spec === "./index.ts" && it.idx <= end) throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic import of ./index.ts before the --compute-job exit guard`);
+    if (it.spec === "./services/compute/job-entry.ts" && (it.idx < br.index || it.idx > end)) throw new Error(`Sidecar entry ${entryPath} imports ./services/compute/job-entry.ts outside the --compute-job guard`);
   }
-  let depth = 0;
-  let blockEnd = -1;
-  for (let i = branchMatch.index + branchMatch[0].length - 1; i < clean.length; i += 1) {
-    if (clean[i] === "{") depth += 1;
-    else if (clean[i] === "}" && --depth === 0) { blockEnd = i; break; }
+}
+function assertDynamicImportsAfterComputeJobExit(entryPath: string, source: string): void {
+  const { raw, code } = scanSidecarLayers(source);
+  if (/\b(?:createRequire|require)\b/.test(code) || /\[\s*["'`]require["'`]\s*\]/.test(raw)) {
+    throw new Error(`Sidecar entry ${entryPath} has forbidden require or createRequire reference`);
   }
-  const branchBody = blockEnd > 0 ? clean.slice(branchMatch.index, blockEnd + 1) : "";
-  if (blockEnd < 0 || !/\bprocess\.exit\s*\(/.test(branchBody)) {
-    throw new Error(`Sidecar entry ${entryPath} has an unclosed or non-exiting --compute-job guard`);
+  const imports: Array<{ spec: string; idx: number }> = [];
+  for (const m of code.matchAll(/\bimport\s*\(/g)) {
+    const idx = m.index ?? 0;
+    let pv = idx - 1; while (pv >= 0 && /\s/.test(code[pv] ?? "")) pv -= 1;
+    if (pv >= 0 && code[pv] === ".") continue;
+    const close = findMatchClose(code, idx + m[0].length - 1, "(", ")");
+    const arg = close >= 0 ? raw.slice(idx + m[0].length, close).trim() : "";
+    const lit = /^(["'])([^"'\\]+)\1$/.exec(arg);
+    if (!lit || lit[2] === undefined) throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic-import form: import(${arg})`);
+    if (!ALLOWED_SIDECAR_DYNAMIC_IMPORTS.has(lit[2])) throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic-import specifiers: ${lit[2]}`);
+    imports.push({ spec: lit[2], idx });
   }
-  for (const match of clean.matchAll(/\bimport\s*\(\s*(["'])([^"']+)\1\s*\)/g)) {
-    const spec = match[2];
-    const idx = match.index ?? 0;
-    if (spec === "./index.ts" && idx <= blockEnd) {
-      throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic import of ./index.ts before the --compute-job exit guard`);
-    }
-    if (spec === "./services/compute/job-entry.ts" && (idx < branchMatch.index || idx > blockEnd)) {
-      throw new Error(`Sidecar entry ${entryPath} imports ./services/compute/job-entry.ts outside the --compute-job guard`);
-    }
-  }
+  if (imports.some((it) => it.spec === "./index.ts")) assertComputeJobGuard(entryPath, raw, code, imports);
 }
 
 /**
  * Statically scans the entry module's imports (`import`, `export ... from`, `require`, `import()`).
- * `sidecar-cli.ts` must keep zero top-level static business imports, zero `require-call`s, and only
- * allowlisted dynamic imports with `./index.ts` strictly after the `--compute-job` early exit.
+ * `sidecar-cli.ts` must keep zero top-level static business imports, zero `require`/`createRequire`
+ * usages, and only strict literal allowlisted dynamic imports with `./index.ts` strictly after an
+ * unconditional top-level `--compute-job` early exit.
  */
 export function verifySidecarEntryStaticBoundary(entryPath: string): readonly string[] {
   const source = readFileSync(entryPath, "utf8");
@@ -92,32 +149,29 @@ export function verifySidecarEntryStaticBoundary(entryPath: string): readonly st
   if (requireCalls.length > 0) {
     throw new Error(`Sidecar entry ${entryPath} has forbidden require-call imports: ${requireCalls.join(", ")}`);
   }
+  assertDynamicImportsAfterComputeJobExit(entryPath, source);
   const dynamicImports = scanned.filter((imp) => imp.kind === "dynamic-import").map((imp) => imp.path);
   const forbiddenDynamic = dynamicImports.filter((spec) => !ALLOWED_SIDECAR_DYNAMIC_IMPORTS.has(spec));
   if (forbiddenDynamic.length > 0) {
     throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic-import specifiers: ${forbiddenDynamic.join(", ")}`);
   }
-  if (dynamicImports.includes("./index.ts")) assertDynamicImportsAfterComputeJobExit(entryPath, source);
   return staticImports;
 }
 
+const TARGET_TRIPLES: ReadonlyArray<readonly [string, string, string]> = [
+  ["darwin", "arm64", "aarch64-apple-darwin"],
+  ["darwin", "x64", "x86_64-apple-darwin"],
+  ["windows", "arm64", "aarch64-pc-windows-msvc"],
+  ["windows", "x64", "x86_64-pc-windows-msvc"],
+  ["linux", "arm64", "aarch64-unknown-linux-gnu"],
+  ["linux", "x64", "x86_64-unknown-linux-gnu"],
+];
+
 export function resolveRustTargetTriple(target?: string): string {
-  if (target) {
-    if (target.includes("darwin") && target.includes("arm64")) return "aarch64-apple-darwin";
-    if (target.includes("darwin") && target.includes("x64")) return "x86_64-apple-darwin";
-    if (target.includes("windows") && target.includes("arm64")) return "aarch64-pc-windows-msvc";
-    if (target.includes("windows") && target.includes("x64")) return "x86_64-pc-windows-msvc";
-    if (target.includes("linux") && target.includes("arm64")) return "aarch64-unknown-linux-gnu";
-    if (target.includes("linux") && target.includes("x64")) return "x86_64-unknown-linux-gnu";
-    throw new Error(`Unsupported Bun sidecar compile target: "${target}"`);
-  }
-  if (process.platform === "darwin" && process.arch === "arm64") return "aarch64-apple-darwin";
-  if (process.platform === "darwin" && process.arch === "x64") return "x86_64-apple-darwin";
-  if (process.platform === "win32" && process.arch === "arm64") return "aarch64-pc-windows-msvc";
-  if (process.platform === "win32" && process.arch === "x64") return "x86_64-pc-windows-msvc";
-  if (process.platform === "linux" && process.arch === "arm64") return "aarch64-unknown-linux-gnu";
-  if (process.platform === "linux" && process.arch === "x64") return "x86_64-unknown-linux-gnu";
-  throw new Error(`Unsupported host platform/arch for sidecar: ${process.platform}/${process.arch}`);
+  const key = target ?? `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const hit = TARGET_TRIPLES.find(([os, arch]) => key.includes(os) && key.includes(arch));
+  if (hit) return hit[2];
+  throw new Error(target ? `Unsupported Bun sidecar compile target: "${target}"` : `Unsupported host platform/arch for sidecar: ${process.platform}/${process.arch}`);
 }
 
 function isWindowsTarget(target?: string): boolean {
@@ -144,18 +198,12 @@ function syncVerifiedBinary(sourcePath: string, destPath: string, isWindows: boo
   const tmpDest = `${resolvedDest}.${process.pid}.tmp`;
   try {
     copyFileSync(sourcePath, tmpDest);
-    if (!isWindows) {
-      chmodSync(tmpDest, 0o755);
-    }
+    if (!isWindows) chmodSync(tmpDest, 0o755);
     renameSync(tmpDest, resolvedDest);
-    if (!isWindows) {
-      chmodSync(resolvedDest, 0o755);
-    }
+    if (!isWindows) chmodSync(resolvedDest, 0o755);
     return resolvedDest;
   } catch (err) {
-    try {
-      rmSync(tmpDest, { force: true });
-    } catch (cleanupErr) {
+    try { rmSync(tmpDest, { force: true }); } catch (cleanupErr) {
       console.warn("[build-sidecar] failed to clean temporary staging binary:", tmpDest, cleanupErr);
     }
     throw err;
@@ -163,30 +211,18 @@ function syncVerifiedBinary(sourcePath: string, destPath: string, isWindows: boo
 }
 
 async function compileStandaloneBinary(
-  entrypoint: string,
-  outPath: string,
-  target: string | undefined,
-  label: string,
+  entrypoint: string, outPath: string, target: string | undefined, label: string,
 ): Promise<string> {
   const resolvedOut = resolve(outPath);
   mkdirSync(dirname(resolvedOut), { recursive: true });
-
   const result = await Bun.build({
     entrypoints: [entrypoint],
     compile: target ? { outfile: resolvedOut, target: target as Bun.Build.CompileTarget } : { outfile: resolvedOut },
     sourcemap: "none",
     minify: false,
   });
-
-  if (!result.success) {
-    const details = result.logs.map((log) => log.message).join("\n");
-    throw new Error(`bun build --compile (${label}) failed:\n${details}`);
-  }
-
-  if (!existsSync(resolvedOut)) {
-    throw new Error(`Compiled ${label} binary missing at ${resolvedOut}`);
-  }
-
+  if (!result.success) throw new Error(`bun build --compile (${label}) failed:\n${result.logs.map((log) => log.message).join("\n")}`);
+  if (!existsSync(resolvedOut)) throw new Error(`Compiled ${label} binary missing at ${resolvedOut}`);
   return resolvedOut;
 }
 
@@ -766,29 +802,20 @@ export async function assertComputeJobSelfInvocation(
   }
   const summaryRecord = summary as Record<string, unknown>;
   if (summaryRecord.probe !== "ok") {
-    throw new Error(
-      `Compiled sidecar --compute-job noop summary.probe=${String(summaryRecord.probe)} (expected "ok"): ${envelopeText}`,
-    );
+    throw new Error(`Compiled sidecar --compute-job noop summary.probe=${String(summaryRecord.probe)} (expected "ok"): ${envelopeText}`);
   }
   const serverEntryLoaded = summaryRecord.serverEntryLoaded;
   if (serverEntryLoaded !== false) {
-    throw new Error(
-      `Compiled sidecar --compute-job summary.serverEntryLoaded=${String(serverEntryLoaded)} (expected false): the compute entry must not evaluate the server entry`,
-    );
+    throw new Error(`Compiled sidecar --compute-job summary.serverEntryLoaded=${String(serverEntryLoaded)} (expected false): the compute entry must not evaluate the server entry`);
   }
   const peakRssBytes = envelopeRecord.peakRssBytes;
   if (typeof peakRssBytes !== "number" || !Number.isFinite(peakRssBytes) || peakRssBytes <= 0) {
     throw new Error(`Compiled sidecar --compute-job reported invalid peakRssBytes: ${String(peakRssBytes)}`);
   }
   if (peakRssBytes > COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES) {
-    throw new Error(
-      `Compiled sidecar --compute-job peakRssBytes=${peakRssBytes} (${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB) exceeds ${COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES / (1024 * 1024)} MiB; server modules may have been loaded`,
-    );
+    throw new Error(`Compiled sidecar --compute-job peakRssBytes=${peakRssBytes} (${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB) exceeds ${COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES / (1024 * 1024)} MiB; server modules may have been loaded`);
   }
-  const peakRssMiB = (peakRssBytes / (1024 * 1024)).toFixed(2);
-  console.log(
-    `[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, serverEntryLoaded=false, peakRss=${peakRssMiB} MiB, sidecar.lock=absent)`,
-  );
+  console.log(`[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, serverEntryLoaded=false, peakRss=${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB, sidecar.lock=absent)`);
   return { peakRssBytes, envelope: envelopeRecord };
 }
 

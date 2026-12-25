@@ -6,9 +6,11 @@ import { parseAst } from "./markdown/ast.ts";
 import { classifyInkadeFenceLang } from "./markdown/fence.ts";
 import {
   isPlainProseWithoutMarkdownSyntax,
-  splitLargeMarkdownAtTopLevelHeadings,
-  splitOversizedMarkdownForParse,
+  parseChunkSliceForPlan,
+  resolveBoundedMarkdownPlan,
   trimReadableExcerpt,
+  type BoundedMarkdownPlan,
+  type MarkdownChunkRange,
 } from "./markdown/parse-once.ts";
 import type {
   ContentTrustTier,
@@ -275,10 +277,9 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
     return blocks.length > 0 ? [{ headingPath: null, nodeId: null, blocks }] : [];
   }
 
-  const headingChunks =
-    splitLargeMarkdownAtTopLevelHeadings(trimmed) ??
-    splitOversizedMarkdownForParse(trimmed);
-  const ranges = headingChunks ?? [{ start: 0, end: trimmed.length }];
+  const plan: BoundedMarkdownPlan | null = resolveBoundedMarkdownPlan(trimmed);
+  const ranges: readonly MarkdownChunkRange[] = plan?.ranges ?? [{ start: 0, end: trimmed.length }];
+  const defCursor = { index: 0 };
 
   const sections: Array<{
     headingPath: string | null;
@@ -304,7 +305,19 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
       range.start === 0 && range.end === trimmed.length
         ? trimmed
         : trimmed.slice(range.start, range.end);
-    const tree: Root = parseAst(slice);
+    if (isPlainProseWithoutMarkdownSyntax(slice)) {
+      const plainBlocks = slice
+        .split(/\n[ \t]*\n+/)
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      for (const blockText of plainBlocks) {
+        currentBlocks.push(blockText);
+      }
+      continue;
+    }
+    const tree: Root = plan
+      ? parseChunkSliceForPlan(slice, range, plan, defCursor)
+      : parseAst(slice);
     for (const child of tree.children) {
       if (child.type === "yaml") continue;
       if (child.type === "heading") {

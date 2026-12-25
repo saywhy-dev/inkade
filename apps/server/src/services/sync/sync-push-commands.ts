@@ -17,10 +17,12 @@ import {
   type SyncPushMutationResult,
   type WorkspaceId,
 } from "@inkade/core";
+import { MarkdownBoundedParseLimitError } from "@inkade/core/compute-lite";
 import type { SyncClientIdAliasKey } from "@inkade/db";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
+import { ComputeJobError } from "../compute/compute-job-runner.ts";
 import {
   GroupRollbackSignal,
   mapMutationErrorToRejectedResult,
@@ -105,6 +107,7 @@ export interface SyncMutationCommandPrepared {
   readonly preparedOp: SyncMutationOp;
   readonly parsedMarkdown?: PreparedParsedMarkdown | undefined;
   readonly taskOp?: PreparedSyncTaskOp | undefined;
+  readonly prepareError?: unknown;
 }
 
 /** Narrow port the command needs from `SyncPushService`; keeps the ledger helpers private. */
@@ -301,9 +304,9 @@ async function resolvePreparedStagedBody(
   principal: Principal,
   input: SyncMutationCommandInput,
   op: SyncMutationOp,
-): Promise<PreparedStagedBody> {
+): Promise<{ readonly stagedBody: PreparedStagedBody; readonly inlinePreflightAuthorized?: boolean }> {
   const extracted = extractStagedDocumentOp(op);
-  if (!extracted) return NO_PREPARED_STAGED_BODY;
+  if (!extracted) return { stagedBody: NO_PREPARED_STAGED_BODY };
   const stagedOp = extracted.op;
   const rawSha256 = extracted.rawSha256;
   if (!rawSha256) {
@@ -316,7 +319,10 @@ async function resolvePreparedStagedBody(
         ? validateDocumentContentMarkdownBudget(inlineMarkdown)
         : null;
     if (inlineCheck !== null && !inlineCheck.ok) {
-      return resolveInlineBodyOverflow(runtime, principal, input, stagedOp, inlineCheck);
+      return {
+        stagedBody: await resolveInlineBodyOverflow(runtime, principal, input, stagedOp, inlineCheck),
+        inlinePreflightAuthorized: false,
+      };
     }
     if (stagedOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert && input.groupContext !== undefined) {
       const preflight = await preflightStagedDocumentOp(
@@ -333,8 +339,14 @@ async function resolvePreparedStagedBody(
         NO_PREPARED_STAGED_BODY,
         input.groupContext,
       );
+      // Reuse the pre-record preflight verdict: `recordPendingDocumentUpsertState` marks this doc
+      // as present in `groupContext`, so a second preflight call would misclassify it as ignored.
+      return {
+        stagedBody: NO_PREPARED_STAGED_BODY,
+        inlinePreflightAuthorized: preflight.kind === "authorized",
+      };
     }
-    return NO_PREPARED_STAGED_BODY;
+    return { stagedBody: NO_PREPARED_STAGED_BODY };
   }
 
   // Sync V3 accepts case-insensitive hex at ingress; normalize once before key construction and checks.
@@ -365,10 +377,10 @@ async function resolvePreparedStagedBody(
     } else if (stagedOp.op === SYNC_OP_NAMES.byKey.ProsePatch && input.groupContext !== undefined) {
       input.groupContext.pendingDocumentTargets.set(stagedOp.documentId, { kind: "uncertain" });
     }
-    return denied;
+    return { stagedBody: denied };
   }
   if (preflight.kind === "ignored") {
-    return { kind: "ignored" };
+    return { stagedBody: { kind: "ignored" } };
   }
 
   const budget = input.preparedBytesBudget;
@@ -429,7 +441,7 @@ async function resolvePreparedStagedBody(
       input.groupContext,
     );
   }
-  return resultBody;
+  return { stagedBody: resultBody };
 }
 
 async function prepareDailyRedirectMarkdown(
@@ -501,6 +513,7 @@ async function prepareSyncDocumentMarkdown(
   op: SyncMutationOp,
   stagedBody: PreparedStagedBody,
   groupContext?: SyncGroupPrepareContext,
+  inlinePreflightAuthorized?: boolean,
 ): Promise<PreparedParsedMarkdown | undefined> {
   if (!computeJobRunner) return undefined;
   const extracted = extractStagedDocumentOp(op);
@@ -517,8 +530,12 @@ async function prepareSyncDocumentMarkdown(
   }
   if (typeof markdown !== "string" || markdown.length === 0) return undefined;
   if (stagedBody.kind === "none") {
-    const preflight = await preflightStagedDocumentOp(kernel, principal, targetOp, groupContext);
-    if (preflight.kind !== "authorized") return undefined;
+    const authorized =
+      inlinePreflightAuthorized !== undefined
+        ? inlinePreflightAuthorized
+        : (await preflightStagedDocumentOp(kernel, principal, targetOp, groupContext)).kind ===
+          "authorized";
+    if (!authorized) return undefined;
   }
   const parsed = await computeJobRunner.parseDocument(markdown, { priority: "interactive" });
   const dailyRedirect =
@@ -591,7 +608,12 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         input.envelope.op,
         input.groupContext?.pendingAliases,
       );
-      const stagedBody = await resolvePreparedStagedBody(runtime, principal, input, rewrittenOp);
+      const { stagedBody, inlinePreflightAuthorized } = await resolvePreparedStagedBody(
+        runtime,
+        principal,
+        input,
+        rewrittenOp,
+      );
       if (stagedBody.kind === "denied" || stagedBody.kind === "body_too_large") {
         return { stagedBody, inlineRefs: new Map(), preparedOp: rewrittenOp };
       }
@@ -619,21 +641,34 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
         ...(stagedBody.kind === "resolved" ? { stagedMarkdown: stagedBody.markdown } : {}),
         ...(input.groupContext !== undefined ? { groupContext: input.groupContext } : {}),
       });
-      const parsedMarkdown = await prepareSyncDocumentMarkdown(
-        kernel,
-        principal,
-        runtime.deps.computeJobRunner,
-        rewrittenOp,
-        stagedBody,
-        input.groupContext,
-      );
-      const taskOp = await prepareSyncTaskOp(principal, rewrittenOp);
+      let parsedMarkdown: PreparedParsedMarkdown | undefined;
+      let prepareError: unknown;
+      try {
+        parsedMarkdown = await prepareSyncDocumentMarkdown(
+          kernel,
+          principal,
+          runtime.deps.computeJobRunner,
+          rewrittenOp,
+          stagedBody,
+          input.groupContext,
+          inlinePreflightAuthorized,
+        );
+      } catch (err) {
+        if (err instanceof ComputeJobError || err instanceof MarkdownBoundedParseLimitError) {
+          prepareError = err;
+        } else {
+          throw err;
+        }
+      }
+      const taskOp =
+        prepareError !== undefined ? undefined : await prepareSyncTaskOp(principal, rewrittenOp);
       return {
         stagedBody,
         inlineRefs,
         preparedOp: rewrittenOp,
         parsedMarkdown,
         ...(taskOp !== undefined ? { taskOp } : {}),
+        ...(prepareError !== undefined ? { prepareError } : {}),
       };
     },
     commit: async ({ kernel, principal, input, prepared, execCtx }) => {
@@ -659,6 +694,16 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       try {
         assertNoProtectedSyncFields(input.envelope.op);
         assertNoProtectedSyncFields(rewrittenOp);
+        if (prepared.prepareError !== undefined) {
+          throw prepared.prepareError instanceof Error
+            ? prepared.prepareError
+            : new InkadeError(
+                "INTERNAL_ERROR",
+                typeof prepared.prepareError === "string"
+                  ? prepared.prepareError
+                  : "Sync mutation prepare error",
+              );
+        }
         handled = await kernel.withTx(() =>
           dispatchOperation(
             {

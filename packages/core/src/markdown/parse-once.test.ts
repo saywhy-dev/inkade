@@ -1144,4 +1144,19 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       expect(() => assertBoundedMarkdownParseLimit(doc, 512 * 1024)).not.toThrow();
     }
   });
+
+  test("[F4 v5.2] >64 KiB plain prose containing U+0000 rejects fast path and matches parseAst U+FFFD replacement", () => {
+    const nulProse = `Hello\u0000World\n\n${"Plain prose sentence without syntax.\n\n".repeat(1_800)}Tail\u0000End`;
+    expect(nulProse.length).toBeGreaterThan(65_536);
+    expect(isPlainProseWithoutMarkdownSyntax(nulProse)).toBe(false);
+
+    const parsed = expectFullParseParity(nulProse);
+    expect(parsed.plainText).toContain("Hello\uFFFDWorld");
+    expect(parsed.plainText).toContain("Tail\uFFFDEnd");
+    expect(parsed.plainText).not.toContain("\u0000");
+    expect(parsed.excerpt).toContain("Hello\uFFFDWorld");
+    expect(parsed.excerpt).not.toContain("\u0000");
+    expect(markdownToPlainText(nulProse)).toBe(parsed.plainText);
+    expect(extractExcerpt(nulProse)).toBe(parsed.excerpt);
+  });
 });
