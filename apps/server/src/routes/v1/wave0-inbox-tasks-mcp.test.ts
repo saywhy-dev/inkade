@@ -496,10 +496,16 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     }
     expect(seenIds.length).toBe(3);
     expect(new Set(seenIds).size).toBe(3);
+    expect(seenIds).toEqual([...seenIds].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0)));
     expect(seenIds).toContain(`triage:${tiedClip.id}`);
     expect(seenIds).toContain(`agent_update:${tiedAgentDoc.id}`);
     expect(seenIds).toContain(tiedAgentReply.id);
     expect(seenIds).not.toContain(tiedComment.id);
+
+    // Exact limit equal to total eligible items must not report a bogus nextCursor
+    const exactPage = await owner.inbox.feed({ limit: 3 });
+    expect(exactPage.items).toHaveLength(3);
+    expect(exactPage.nextCursor).toBeNull();
 
     // Mark agent update read: hidden when includeRead=false, visible as isRead=true when includeRead=true;
     // human-edited doc must never leak into agent_update even when includeRead=true.

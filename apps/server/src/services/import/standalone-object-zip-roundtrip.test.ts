@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
+  asObjectId,
   createId,
   ID_PREFIXES,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
@@ -15,6 +16,8 @@ import {
   inspectStandaloneObjectArchiveForPreview,
   validateStandaloneObjectArchive,
 } from "./standalone-object-zip.ts";
+import { commitStandaloneObjects } from "./commit/standalone-objects.ts";
+import { createExecutionContext } from "../../application/execution-context.ts";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -1040,6 +1043,161 @@ describe("V3.2 Wave 4B standalone object ZIP round-trip", () => {
       expect(spaces.some((s) => s.slug === "orphan-guard")).toBe(false);
       expect((await kernel.object.listObjects(owner.workspaceId, { typeId: lockedType })).objects).toHaveLength(0);
       expect((await kernel.object.listObjects(owner.workspaceId, { typeId: allowedType })).objects).toHaveLength(0);
+
+      // Required-by-agent schema field rejects agent import when missing
+      const requiredType = "custom:agent_req" as const;
+      await kernel.object.createObjectType(owner.workspaceId, {
+        typeId: requiredType,
+        name: "Agent Required",
+        pluralName: "Agent Required",
+        allowAgentWrite: true,
+      });
+      await kernel.object.upsertPropertySchema(owner.workspaceId, {
+        id: createId(ID_PREFIXES.entityPropertySchema),
+        entityType: requiredType,
+        scopeType: "workspace",
+        scopeId: null,
+        fields: [
+          {
+            key: "summaryNote",
+            label: "Summary",
+            type: "text",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: true,
+          },
+        ],
+      });
+      await expectInkadeError(
+        services.importHub.commitImport(agentPrincipal, {
+          format: "obsidian",
+          filename: "missing-agent-req.zip",
+          payloadBase64: Buffer.from(
+            zipSync(buildZip(requiredType, DEFAULT_SPACE_IDS.research, "research")),
+          ).toString("base64"),
+          targetSpaceId: DEFAULT_SPACE_IDS.research,
+          conflictPolicy: "rename",
+        }),
+        { code: "VALIDATION_ERROR" },
+      );
+
+      // Deleted custom object type rejects import with VALIDATION_ERROR
+      const deletedType = "custom:deleted_import" as const;
+      await kernel.object.createObjectType(owner.workspaceId, {
+        typeId: deletedType,
+        name: "Deleted Import",
+        pluralName: "Deleted Import",
+        allowAgentWrite: true,
+      });
+      instance.sqlite
+        .query("UPDATE object_types SET deleted_at = ? WHERE workspace_id = ? AND type_id = ?")
+        .run("2026-01-01T00:00:00.000Z", owner.workspaceId, deletedType);
+      await expectInkadeError(
+        services.importHub.commitImport(owner, {
+          format: "obsidian",
+          filename: "deleted-type.zip",
+          payloadBase64: Buffer.from(
+            zipSync(buildZip(deletedType, DEFAULT_SPACE_IDS.research, "research")),
+          ).toString("base64"),
+          targetSpaceId: DEFAULT_SPACE_IDS.research,
+          conflictPolicy: "rename",
+        }),
+        { code: "CONFLICT" },
+      );
+
+      // Direct defense-in-depth check on commitStandaloneObjects for soft-deleted object type
+      const allSpacesNow = await kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+        includeArchived: true,
+      });
+      const rootSpaceNow = allSpacesNow.find((s) => s.id === DEFAULT_SPACE_IDS.research)!;
+      const directValidated = {
+        manifest: {
+          version: 1 as const,
+          completeness: "complete" as const,
+          objectTypes: [],
+          objects: [
+            {
+              objectId: asObjectId("obj_direct_deleted"),
+              typeId: deletedType,
+              spacePath: "research",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "Deleted Type Object",
+              summary: "",
+              icon: null,
+              trustTier: "owner_authored" as const,
+              visibility: "user" as const,
+              data: {},
+              tags: [],
+              coverBlobId: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+              files: [],
+            },
+          ],
+          objectLinks: [],
+          missingFiles: [],
+        },
+        bytesByArchivePath: new Map<string, Uint8Array>(),
+      };
+      await expectInkadeError(
+        commitStandaloneObjects({
+          deps: {
+            kernel,
+            attachmentService: services.attachment,
+            objectTypes: services.objectTypes,
+            objects: services.objects,
+            commandPipeline: services.commandPipeline,
+          },
+          validated: directValidated,
+          principal: owner,
+          execCtx: createExecutionContext({ transport: "system" }),
+          allSpaces: allSpacesNow,
+          rootSpace: rootSpaceNow,
+          spaceIdBySourceId: new Map(),
+          batchId: "bat_deleted_type",
+          writtenStorageKeys: [],
+        }),
+        { code: "VALIDATION_ERROR" },
+      );
+
+      // Nested spacePath resolves child space by display name (not just slug) and empty spacePath falls back to root space
+      const parentSpace = await kernel.workspaceAuth.createSpace(owner.workspaceId, {
+        name: "Parent Nest",
+        slug: "parent-nest",
+      });
+      const childSpace = await kernel.workspaceAuth.createSpace(owner.workspaceId, {
+        name: "Child Nest",
+        slug: "child-nest",
+        parentId: parentSpace.id,
+      });
+      const nestedPathRes = await services.importHub.commitImport(owner, {
+        format: "obsidian",
+        filename: "nested-space-path.zip",
+        payloadBase64: Buffer.from(
+          zipSync(buildZip(allowedType, "spc_missing_nested", "Parent Nest/Child Nest")),
+        ).toString("base64"),
+        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        conflictPolicy: "rename",
+      });
+      expect(nestedPathRes.objectImport?.createdObjectIds).toHaveLength(1);
+      const nestedId = nestedPathRes.objectImport!.createdObjectIds[0]!;
+      const listedAllowed = await kernel.object.listObjects(owner.workspaceId, {
+        typeId: allowedType,
+      });
+      expect(listedAllowed.objects.find((o) => o.id === nestedId)?.spaceId).toBe(childSpace.id);
+
+      // Empty spacePath falls back to target root space cleanly
+      const emptyPathRes = await services.importHub.commitImport(owner, {
+        format: "obsidian",
+        filename: "empty-space-path.zip",
+        payloadBase64: Buffer.from(
+          zipSync(buildZip(allowedType, "spc_missing_src", "/")),
+        ).toString("base64"),
+        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        conflictPolicy: "rename",
+      });
+      expect(emptyPathRes.objectImport?.createdObjectIds).toHaveLength(1);
     } finally {
       await app.cleanup();
     }
