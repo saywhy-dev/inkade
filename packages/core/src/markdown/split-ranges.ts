@@ -14,7 +14,17 @@ const LINK_REF_PREFIX_RE = /^[ ]{0,3}\[([^\]]+)\]:[ \t]+(.*)$/;
 const TITLE_ONLY_LINE_RE = /^(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\))$/;
 const HTML_DECL_OPEN_RE = /^<![A-Za-z]/;
 const HTML_TAG_OPEN_RE = /^<([A-Za-z][A-Za-z0-9-]*)(?=[\s/>]|$)/;
-const HTML_CLOSE_TAG_RE = /^<\/[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)/;
+const HTML_CLOSE_TAG_RE = /^<\/([A-Za-z][A-Za-z0-9-]*)(?=[\s/>]|$)/;
+const HTML_TYPE1_OPEN_RE = /^<(pre|script|style|textarea)(?=[ \t>]|$)/i;
+const HTML_TYPE6_TAGS: ReadonlySet<string> = new Set([
+  "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center",
+  "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset",
+  "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4",
+  "h5", "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link", "main",
+  "menu", "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "search",
+  "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr",
+  "track", "ul",
+]);
 
 export interface MarkdownChunkRange { readonly start: number; readonly end: number; }
 interface LinkRefDefinitionLocation { readonly id: string; readonly start: number; }
@@ -22,13 +32,30 @@ interface LinkRefIndex { readonly rawLabelById: ReadonlyMap<string, string>; rea
 export interface BoundedMarkdownPlan { readonly ranges: readonly MarkdownChunkRange[]; readonly linkRefs: LinkRefIndex | null; }
 
 type TableScanState = "none" | "header" | "body";
-interface BlockScanState { readonly fenceChar: string | null; readonly fenceLen: number; readonly inComment: boolean; }
+type RawHtmlType1Tag = "pre" | "script" | "style" | "textarea";
+interface BlockScanState {
+  readonly fenceChar: string | null;
+  readonly fenceLen: number;
+  readonly inComment: boolean;
+  readonly rawHtmlTag: RawHtmlType1Tag | null;
+  readonly inType6Html: boolean;
+}
 interface ChunkBreakState { chunkStart: number; lastSafeBreak: number; lastSafeBlankBreak: number; readonly bodyStart: number; readonly targetChars: number; readonly ranges: MarkdownChunkRange[]; }
 interface BreakDecision { readonly nextTableState: TableScanState; readonly isSafe: boolean; }
 interface LineBlockStep { readonly state: BlockScanState; readonly protectedLine: boolean; readonly blockSyntaxLine: boolean; readonly blockClosedLine: boolean; readonly bail: boolean; }
 interface BodyScanResult { readonly ranges: MarkdownChunkRange[]; readonly linkRefs: LinkRefIndex | null; }
+type RawHtmlStartKind = "none" | "closed" | "bail" | "type1" | "type6";
+interface RawHtmlStart { readonly kind: RawHtmlStartKind; readonly tag: RawHtmlType1Tag | null; }
 
-const EMPTY_BLOCK_STATE: BlockScanState = { fenceChar: null, fenceLen: 0, inComment: false };
+const EMPTY_BLOCK_STATE: BlockScanState = { fenceChar: null, fenceLen: 0, inComment: false, rawHtmlTag: null, inType6Html: false };
+const RAW_HTML_NONE: RawHtmlStart = { kind: "none", tag: null };
+const RAW_HTML_CLOSED: RawHtmlStart = { kind: "closed", tag: null };
+const RAW_HTML_BAIL: RawHtmlStart = { kind: "bail", tag: null };
+const RAW_HTML_TYPE6: RawHtmlStart = { kind: "type6", tag: null };
+
+function isOpenBlockState(state: BlockScanState): boolean {
+  return state.fenceChar !== null || state.inComment || state.rawHtmlTag !== null || state.inType6Html;
+}
 
 function createChunkBreakState(bodyStart: number, targetChars: number): ChunkBreakState { return { chunkStart: 0, lastSafeBreak: -1, lastSafeBlankBreak: -1, bodyStart, targetChars, ranges: [] }; }
 
@@ -114,18 +141,22 @@ function hasUnclosedInlineComment(line: string): boolean {
   return false;
 }
 
-function inspectRawHtmlLine(line: string): "none" | "safe" | "bail" {
-  if (!/^ {0,3}</.test(line)) return "none";
+function inspectTopLevelHtmlLine(line: string): RawHtmlStart {
+  if (!/^ {0,3}</.test(line)) return RAW_HTML_NONE;
   const body = line.trimStart();
-  if (body.startsWith("<!--")) return "none";
-  if (body.startsWith("<?")) return body.includes("?>") ? "safe" : "bail";
-  if (body.startsWith("<![CDATA[")) return body.includes("]]>") ? "safe" : "bail";
-  if (HTML_DECL_OPEN_RE.test(body)) return body.includes(">") ? "safe" : "bail";
-  if (HTML_CLOSE_TAG_RE.test(body)) return "bail";
-  const tag = HTML_TAG_OPEN_RE.exec(body)?.[1]?.toLowerCase();
-  if (tag === undefined) return "none";
-  if (tag !== "pre" && tag !== "script" && tag !== "style" && tag !== "textarea") return "bail";
-  return body.toLowerCase().includes(`</${tag}`) ? "safe" : "bail";
+  if (body.startsWith("<!--")) return RAW_HTML_NONE;
+  if (body.startsWith("<?")) return body.includes("?>") ? RAW_HTML_CLOSED : RAW_HTML_BAIL;
+  if (body.startsWith("<![CDATA[")) return body.includes("]]>") ? RAW_HTML_CLOSED : RAW_HTML_BAIL;
+  if (HTML_DECL_OPEN_RE.test(body)) return body.includes(">") ? RAW_HTML_CLOSED : RAW_HTML_BAIL;
+  const type1Tag = HTML_TYPE1_OPEN_RE.exec(body)?.[1]?.toLowerCase() as RawHtmlType1Tag | undefined;
+  if (type1Tag !== undefined) {
+    return body.toLowerCase().includes(`</${type1Tag}>`) ? RAW_HTML_CLOSED : { kind: "type1", tag: type1Tag };
+  }
+  const closeTag = HTML_CLOSE_TAG_RE.exec(body)?.[1]?.toLowerCase();
+  if (closeTag !== undefined) return HTML_TYPE6_TAGS.has(closeTag) ? RAW_HTML_TYPE6 : RAW_HTML_BAIL;
+  const openTag = HTML_TAG_OPEN_RE.exec(body)?.[1]?.toLowerCase();
+  if (openTag === undefined) return RAW_HTML_NONE;
+  return HTML_TYPE6_TAGS.has(openTag) ? RAW_HTML_TYPE6 : RAW_HTML_BAIL;
 }
 
 function advanceLineBlockState(state: BlockScanState, line: string): LineBlockStep {
@@ -137,15 +168,33 @@ function advanceLineBlockState(state: BlockScanState, line: string): LineBlockSt
     const inComment = scanCommentState(line, true);
     return { state: inComment ? state : EMPTY_BLOCK_STATE, protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false };
   }
+  if (state.rawHtmlTag !== null) {
+    const closed = line.toLowerCase().includes(`</${state.rawHtmlTag}>`);
+    return { state: closed ? EMPTY_BLOCK_STATE : state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: closed, bail: false };
+  }
+  if (state.inType6Html) {
+    if (!isBlankLine(line)) return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
+    return { state: EMPTY_BLOCK_STATE, protectedLine: false, blockSyntaxLine: false, blockClosedLine: true, bail: false };
+  }
   const fence = matchFenceOpen(line);
-  if (fence !== null) return { state: { fenceChar: fence.char, fenceLen: fence.len, inComment: false }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
+  if (fence !== null) {
+    return { state: { ...EMPTY_BLOCK_STATE, fenceChar: fence.char, fenceLen: fence.len }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
+  }
   if (COMMENT_START_RE.test(line)) {
     const inComment = scanCommentState(line, false);
-    return { state: inComment ? { fenceChar: null, fenceLen: 0, inComment: true } : EMPTY_BLOCK_STATE, protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false };
+    return { state: inComment ? { ...EMPTY_BLOCK_STATE, inComment: true } : EMPTY_BLOCK_STATE, protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false };
   }
-  const raw = inspectRawHtmlLine(line);
-  if (raw === "bail" || (raw === "none" && hasUnclosedInlineComment(line))) return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: true };
-  if (raw === "safe") return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: true, bail: false };
+  const raw = inspectTopLevelHtmlLine(line);
+  if (raw.kind === "bail" || (raw.kind === "none" && hasUnclosedInlineComment(line))) {
+    return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: true };
+  }
+  if (raw.kind === "closed") return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: true, bail: false };
+  if (raw.kind === "type1") {
+    return { state: { ...EMPTY_BLOCK_STATE, rawHtmlTag: raw.tag }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
+  }
+  if (raw.kind === "type6") {
+    return { state: { ...EMPTY_BLOCK_STATE, inType6Html: true }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
+  }
   return { state, protectedLine: PROTECTED_LINE_RE.test(line), blockSyntaxLine: false, blockClosedLine: false, bail: false };
 }
 
@@ -341,7 +390,7 @@ function scanBodyForChunks(body: string, bodyStart: number, collectLinkRefs: boo
       if (outcome === "bail") return null;
       isDefLine = outcome === "def";
     }
-    const blockOpen = blockState.fenceChar !== null || blockState.inComment;
+    const blockOpen = isOpenBlockState(blockState);
     if (blockOpen) tableState = "none";
     else if (nextPos < body.length) {
       const isBlank = !step.blockSyntaxLine && isBlankLine(line);
@@ -356,7 +405,8 @@ function scanBodyForChunks(body: string, bodyStart: number, collectLinkRefs: boo
         tableState = decision.nextTableState;
         recordSafeLineBreak(breakState, nextPos, isBlank, decision.isSafe);
       }
-    } else if (breakState.ranges.length === 0) {
+    }
+    if (nextPos >= body.length && breakState.ranges.length === 0) {
       flushBreakAtTarget(breakState, nextPos);
     }
     prevLineWasDef = isDefLine;
@@ -371,8 +421,9 @@ function scanBodyForChunks(body: string, bodyStart: number, collectLinkRefs: boo
 
 /**
  * Splits oversized Markdown (> 128 KiB) lacking top-level heading split points into ~64 KiB
- * ranges after stripping any leading YAML frontmatter. Closed HTML comment blocks are protected;
- * rare open raw HTML blocks, link reference definitions, or single-line documents return `null`.
+ * ranges after stripping any leading YAML frontmatter. Closed HTML comment blocks and CommonMark
+ * Type 1/Type 6 raw HTML blocks are protected without disabling later safe splits; rare unclosed
+ * declarations, link reference definitions, or single-line documents return `null`.
  */
 export function splitOversizedMarkdownForParse(markdown: string): MarkdownChunkRange[] | null {
   if (markdown.length <= LARGE_STRUCTURED_MARKDOWN_MIN_CHARS) return null;
@@ -403,7 +454,7 @@ export function splitLargeMarkdownAtTopLevelHeadings(markdown: string): Markdown
     const step = advanceLineBlockState(blockState, line);
     if (step.bail) return null;
     blockState = step.state;
-    const blockOpen = blockState.fenceChar !== null || blockState.inComment;
+    const blockOpen = isOpenBlockState(blockState);
     if (blockOpen || step.blockSyntaxLine) {
       prevLineBlank = false;
     } else if (isBlankLine(line)) {

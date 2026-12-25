@@ -20,6 +20,7 @@ export const COMPUTE_ERROR_CODES = {
   Busy: "COMPUTE_BUSY", QueueTimeout: "COMPUTE_QUEUE_TIMEOUT", ExecTimeout: "COMPUTE_EXEC_TIMEOUT", Aborted: "COMPUTE_ABORTED",
   Oom: "COMPUTE_OOM", ProcessFailed: "COMPUTE_PROCESS_FAILED", InvalidEnvelope: "COMPUTE_INVALID_ENVELOPE",
   InvalidRequest: "COMPUTE_INVALID_REQUEST", StagingError: "COMPUTE_STAGING_ERROR", Unavailable: "COMPUTE_UNAVAILABLE",
+  ResourceLimit: "COMPUTE_RESOURCE_LIMIT",
 } as const;
 export type ComputeErrorCode = (typeof COMPUTE_ERROR_CODES)[keyof typeof COMPUTE_ERROR_CODES];
 export type ComputeScalar = string | number | boolean | null;

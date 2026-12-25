@@ -265,6 +265,9 @@ export class ComputeJobRunner {
       }
       if (envelope === null) throw new ComputeJobError(COMPUTE_ERROR_CODES.InvalidEnvelope, `Compute job ${options.jobId} exited (${exitCode}) without a valid envelope: ${stderr.trim() || "no stderr"}`, { retryable: true, signalCode, exitCode });
       if (!envelope.ok) {
+        if (envelope.errorCode === COMPUTE_ERROR_CODES.ResourceLimit) {
+          throw new ComputeJobError(COMPUTE_ERROR_CODES.ResourceLimit, envelope.errorMessage, { retryable: true, peakRssBytes: envelope.peakRssBytes, signalCode, exitCode });
+        }
         if (options.kind === "pdf" && BLOB_EXTRACTION_ERROR_CODES.is(envelope.errorCode)) throw new BlobProcessorError(envelope.errorCode);
         throw new ComputeJobError(COMPUTE_ERROR_CODES.ProcessFailed, envelope.errorMessage, { retryable: envelope.retryable, peakRssBytes: envelope.peakRssBytes, signalCode, exitCode });
       }

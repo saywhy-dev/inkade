@@ -8,11 +8,13 @@ import {
   extractExcerpt,
   finalizeExcerptSegments,
   isPlainProseWithoutMarkdownSyntax,
+  MarkdownBoundedParseLimitError,
   markdownToPlainText,
   parseDocumentOnce,
   splitLargeMarkdownAtTopLevelHeadings,
   splitOversizedMarkdownForParse,
 } from "./parse-once.ts";
+import { computeUtf8ByteLength } from "../utf8-pure.ts";
 import { hasCandidateLinkRefDef, resolveBoundedMarkdownPlan } from "./split-ranges.ts";
 
 function fullParseAstReference(markdown: string): ReturnType<typeof parseDocumentOnce> {
@@ -397,28 +399,28 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       { length: 2_000 },
       (_, i) => `hidden ${i} [[phantom-${i}]] #phantom-${i} padding padding padding`,
     ).join("\n");
-    const cases: ReadonlyArray<{ open: string; close: string }> = [
-      { open: "<!--", close: "-->" },
-      { open: "<![CDATA[", close: "]]>" },
-      { open: "<?xml", close: "?>" },
-      { open: "<pre>", close: "</pre>" },
-      { open: "<script>", close: "</SCRIPT>" },
-      { open: "<style>", close: "</style>" },
-      { open: "<textarea>", close: "</textarea>" },
+    const cases: ReadonlyArray<{ open: string; close: string; mode: "closed" | "bail" }> = [
+      { open: "<!--", close: "-->", mode: "closed" },
+      { open: "<![CDATA[", close: "]]>", mode: "bail" },
+      { open: "<?xml", close: "?>", mode: "bail" },
+      { open: "<pre>", close: "</pre>", mode: "closed" },
+      { open: "<script>", close: "</SCRIPT>", mode: "closed" },
+      { open: "<style>", close: "</style>", mode: "closed" },
+      { open: "<textarea>", close: "</textarea>", mode: "closed" },
     ];
-    for (const { open, close } of cases) {
+    for (const { open, close, mode } of cases) {
       const block = `${open}\n${innerCommentLines}\n${close}\n\n`;
       const doc = `${before}${block}${after}`;
       const splits = splitOversizedMarkdownForParse(doc);
       const blockStart = doc.indexOf(open);
       const blockEnd = doc.indexOf(close, blockStart) + close.length;
-      if (open === "<!--") {
+      if (mode === "closed") {
         expect(splits).not.toBeNull();
         for (const range of splits ?? []) {
           expect(range.end <= blockStart || range.end >= blockEnd).toBe(true);
         }
       } else {
-        // Non-comment raw HTML blocks conservatively fall back to whole-document parsing.
+        // Rare multiline declarations still conservatively fall back to whole-document parsing.
         expect(splits).toBeNull();
         expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
       }
@@ -441,6 +443,18 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const parsedUnclosed = parseDocumentOnce(unclosedToEof);
     expect(parsedUnclosed.inlineTags).toEqual(["realt"]);
     expect(parsedUnclosed.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
+
+    // An unclosed Type 1 raw HTML block running to EOF stays protected until the end.
+    const unclosedPreDoc = `${before}<pre>\n${innerCommentLines}\n`;
+    const unclosedPreStart = unclosedPreDoc.indexOf("<pre>");
+    const unclosedPreSplits = splitOversizedMarkdownForParse(unclosedPreDoc);
+    expect(unclosedPreSplits).not.toBeNull();
+    for (const range of unclosedPreSplits ?? []) {
+      expect(range.end <= unclosedPreStart || range.end === unclosedPreDoc.length).toBe(true);
+    }
+    const parsedUnclosedPre = parseDocumentOnce(unclosedPreDoc);
+    expect(parsedUnclosedPre.inlineTags).toEqual(["realt"]);
+    expect(parsedUnclosedPre.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
 
     // Inline code backticks containing `<!--` must NOT suppress subsequent splitting.
     const codeTickDoc = `Use \`<!--\` to start an HTML comment.\n\n${before}${after}`;
@@ -843,7 +857,7 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       expectFullParseParity(doc);
     }
 
-    // P1-2: non-type-1 raw HTML blocks must bail to full parse (never same-line safe).
+    // P1-2: Type 6 raw HTML blocks stay protected until the next blank line (never same-line safe).
     const htmlCases = [
       "<div>closed</div>",
       "</div>",
@@ -854,13 +868,22 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     ];
     for (const html of htmlCases) {
       const doc = `${FIX_PREFIX}${html}\n# Heading after html no blank\nraw paragraph [[Wiki]] #tag\n\n${FIX_SUFFIX}`;
-      expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
+      const plan = resolveBoundedMarkdownPlan(doc);
+      expect(plan).not.toBeNull();
+      const htmlStart = FIX_PREFIX.length;
+      const htmlBlockEnd = doc.indexOf("\n\n", htmlStart);
+      for (const range of plan?.ranges ?? []) {
+        expect(range.end <= htmlStart || range.end >= htmlBlockEnd).toBe(true);
+      }
       const parsed = expectFullParseParity(doc);
       expect(parsed.inlineTags).not.toContain("tag");
       expect(parsed.wikilinks).toEqual([]);
+      expect(parsed.sections.some((section) => section.text.includes("Heading after html"))).toBe(false);
     }
     const divDefDoc = `${FIX_PREFIX}<div>closed</div>\n[later]: https://example.com\n\nUse [click][later].\n\n${FIX_SUFFIX}`;
-    expect(resolveBoundedMarkdownPlan(divDefDoc)).toBeNull();
+    const divDefPlan = resolveBoundedMarkdownPlan(divDefDoc);
+    expect(divDefPlan).not.toBeNull();
+    expect(divDefPlan?.linkRefs).toBeNull();
     expect(expectFullParseParity(divDefDoc).plainText).toContain("[click][later]");
 
     // P1-3: oversized GFM table without safe blank boundaries falls back whole-document.
@@ -920,5 +943,88 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const closedInlineCommentDoc = `${FIX_PREFIX}text before <!-- closed --> after text\n\n${FIX_SUFFIX}`;
     expect(resolveBoundedMarkdownPlan(closedInlineCommentDoc)).not.toBeNull();
     expectFullParseParity(closedInlineCommentDoc);
+  });
+
+  test("[B1 v5.2] closed multiline <pre> prefix keeps bounded chunking and full-field parity", () => {
+    const preHead = "<pre>\nconst alpha = 1;\nconst beta = 2;\n</pre>\n\n";
+    const unit = "Paragraph with [[Wiki Target]] and [ref][r1] and #tag1 prose content.\n\n";
+    const doc =
+      preHead + unit.repeat(Math.ceil((136 * 1024 - preHead.length) / unit.length)) +
+      "[r1]: https://example.com/ref1\n";
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const plan = resolveBoundedMarkdownPlan(doc);
+    expect(plan).not.toBeNull();
+    expect(plan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    const preEnd = doc.indexOf("</pre>") + "</pre>".length;
+    for (const range of plan?.ranges ?? []) {
+      expect(range.end).toBeGreaterThanOrEqual(preEnd);
+    }
+
+    const parsed = parseDocumentOnce(doc);
+    expect(parsed).toEqual(fullParseAstReference(doc));
+    expect(parsed.plainText).toBe(markdownToPlainText(doc));
+    expect(parsed.excerpt).toBe(extractExcerpt(doc));
+    expect(parsed.wikilinks.length).toBeGreaterThan(0);
+    expect(parsed.inlineTags).toContain("tag1");
+  });
+
+  test("[B1 v5.2] closed multiline <div> prefix chunks safely; no-blank type6 never leaks signals", () => {
+    const divHead = "<div>\nclosed block\n</div>\n\n";
+    const unit = "Paragraph with [[Wiki Target]] and [ref][r1] and #tag1 prose content.\n\n";
+    const doc =
+      divHead + unit.repeat(Math.ceil((136 * 1024 - divHead.length) / unit.length)) +
+      "[r1]: https://example.com/ref1\n";
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const plan = resolveBoundedMarkdownPlan(doc);
+    expect(plan).not.toBeNull();
+    expect(plan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    const divEnd = doc.indexOf("</div>") + "</div>".length;
+    for (const range of plan?.ranges ?? []) {
+      expect(range.end).toBeGreaterThanOrEqual(divEnd);
+    }
+
+    const parsed = parseDocumentOnce(doc);
+    expect(parsed).toEqual(fullParseAstReference(doc));
+    expect(parsed.plainText).toBe(markdownToPlainText(doc));
+    expect(parsed.excerpt).toBe(extractExcerpt(doc));
+    expect(parsed.wikilinks.length).toBeGreaterThan(0);
+    expect(parsed.inlineTags).toContain("tag1");
+
+    const noBlankDoc =
+      "Filler paragraph text.\n\n".repeat(3_000) +
+      "<div>closed</div>\n# Heading no blank\nraw paragraph [[Leak]] #leak\n\n" +
+      "Tail paragraph text.\n\n".repeat(3_000);
+    expect(noBlankDoc.length).toBeGreaterThan(128 * 1024);
+    expect(resolveBoundedMarkdownPlan(noBlankDoc)).not.toBeNull();
+    const parsedNoBlank = expectFullParseParity(noBlankDoc);
+    expect(parsedNoBlank.inlineTags).not.toContain("leak");
+    expect(parsedNoBlank.wikilinks).toEqual([]);
+    expect(parsedNoBlank.sections.some((section) => section.text.includes("Heading no blank"))).toBe(false);
+  });
+
+  test("[B1 v5.2] unsegmentable markdown exceeding maxUnboundedBytes throws MarkdownBoundedParseLimitError", () => {
+    const maxUnboundedBytes = 64 * 1024;
+    const unclosedPre = `<pre>\n${"hidden prose line\n".repeat(Math.ceil((200 * 1024) / 18))}`;
+    expect(resolveBoundedMarkdownPlan(unclosedPre)).toBeNull();
+    const utf8Bytes = computeUtf8ByteLength(unclosedPre);
+    expect(utf8Bytes).toBeGreaterThan(maxUnboundedBytes);
+
+    let thrown: unknown;
+    try {
+      parseDocumentOnce(unclosedPre, { maxUnboundedBytes });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(MarkdownBoundedParseLimitError);
+    const limitErr = thrown as MarkdownBoundedParseLimitError;
+    expect(limitErr.utf8Bytes).toBe(utf8Bytes);
+    expect(limitErr.maxUnboundedBytes).toBe(maxUnboundedBytes);
+    expect(limitErr.reason.length).toBeGreaterThan(0);
+
+    const hugeNoBlankBlock = `<div>${"x".repeat(200 * 1024)}`;
+    expect(resolveBoundedMarkdownPlan(hugeNoBlankBlock)).toBeNull();
+    expect(() => parseDocumentOnce(hugeNoBlankBlock, { maxUnboundedBytes })).toThrow(MarkdownBoundedParseLimitError);
   });
 });

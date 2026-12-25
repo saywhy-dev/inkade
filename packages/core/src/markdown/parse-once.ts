@@ -7,6 +7,7 @@ import { parseAst, parseAstWithoutFrontmatter } from "./ast.ts";
 import { classifyInkadeFenceLang } from "./fence.ts";
 import { collectInlineTagsFromText, collectWikilinksFromText } from "./links.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
+import { computeUtf8ByteLength } from "../utf8-pure.ts";
 import {
   buildLinkRefStubSuffix,
   resolveBoundedMarkdownPlan,
@@ -28,6 +29,21 @@ export interface ParsedMarkdownDocument {
   readonly inlineTags: readonly string[];
   readonly wikilinks: readonly ExtractedWikilink[];
   readonly sections: readonly TocEntry[];
+}
+
+export class MarkdownBoundedParseLimitError extends Error {
+  readonly utf8Bytes: number;
+  readonly maxUnboundedBytes: number;
+  readonly reason: string;
+  constructor(details: { readonly utf8Bytes: number; readonly maxUnboundedBytes: number; readonly reason: string }) {
+    super(
+      `Unbounded Markdown parse required (${details.reason}): ${details.utf8Bytes} UTF-8 bytes exceeds limit ${details.maxUnboundedBytes}`,
+    );
+    this.name = "MarkdownBoundedParseLimitError";
+    this.utf8Bytes = details.utf8Bytes;
+    this.maxUnboundedBytes = details.maxUnboundedBytes;
+    this.reason = details.reason;
+  }
 }
 
 function isComparisonPrefixBlockquote(node: Nodes, sourceMarkdown: string | undefined): boolean {
@@ -510,11 +526,13 @@ function parseChunkedStructuredDocument(
 
 /**
  * Parses Markdown into a single remark AST and synchronously derives plainText,
- * excerpt, inlineTags, wikilinks, and section TOC entries in one pass.
+ * excerpt, inlineTags, wikilinks, and section TOC entries in one pass. When
+ * `maxUnboundedBytes` is set, documents that cannot be safely chunked and exceed the
+ * UTF-8 byte ceiling fail explicitly with {@link MarkdownBoundedParseLimitError}.
  */
 export function parseDocumentOnce(
   markdown: string,
-  options?: { readonly excerptMaxLength?: number | undefined },
+  options?: { readonly excerptMaxLength?: number | undefined; readonly maxUnboundedBytes?: number | undefined },
 ): ParsedMarkdownDocument {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
   const maxLength = options?.excerptMaxLength ?? 200;
@@ -535,6 +553,17 @@ export function parseDocumentOnce(
   const chunkPlan = resolveBoundedMarkdownPlan(safeMarkdown);
   if (chunkPlan) {
     return parseChunkedStructuredDocument(safeMarkdown, chunkPlan, maxLength);
+  }
+
+  if (options?.maxUnboundedBytes !== undefined) {
+    const utf8Bytes = computeUtf8ByteLength(safeMarkdown);
+    if (utf8Bytes > options.maxUnboundedBytes) {
+      throw new MarkdownBoundedParseLimitError({
+        utf8Bytes,
+        maxUnboundedBytes: options.maxUnboundedBytes,
+        reason: "bounded-plan-unavailable",
+      });
+    }
   }
 
   const tree = parseAst(safeMarkdown);

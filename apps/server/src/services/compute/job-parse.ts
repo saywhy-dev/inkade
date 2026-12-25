@@ -1,15 +1,33 @@
 import { closeSync, writeSync } from "node:fs";
-import { chunkEntityContent, parseDocumentOnce, tokenizeForFtsIndex, type ChunkingOptions } from "@inkade/core/compute-lite";
-import { tokenizeForSearch } from "@inkade/core/pure";
+import {
+  chunkEntityContent, computeUtf8ByteLength, isPlainProseWithoutMarkdownSyntax, MarkdownBoundedParseLimitError,
+  parseDocumentOnce, tokenizeForFtsIndex, type ChunkingOptions,
+} from "@inkade/core/compute-lite";
+import { DOCUMENT_KINDS, tokenizeForSearch } from "@inkade/core/pure";
 import {
   COMPUTE_ERROR_CODES, COMPUTE_PROTOCOL_VERSION, encodeFloat32Base64, guardChunkEntityInput, guardParseJobRequest,
   openWriteMode0600, parseJsonUnknown, readFileNoFollowUtf8, readPeakRssBytes, writeComputeErrorEnvelope,
-  writeEnvelopeFdOrFallback, writeFileMode0600, type ChunkJsonlDraftRecord, type ParseChunkAndEmbedJobRequest,
-  type ParseJobRequest,
+  writeEnvelopeFdOrFallback, writeFileMode0600, type ChunkJsonlDraftRecord, type GuardedChunkEntityInput,
+  type ParseChunkAndEmbedJobRequest, type ParseJobRequest,
 } from "./job-protocol.ts";
 /** Isolated parse/chunk/FTS/local-embedding job entrypoint; zero unpdf/docx/shiki/@inkade/db. */
 const DEFAULT_LOCAL_EMBEDDING_DIMENSIONS_LITE = 128;
 const MAX_LOCAL_EMBEDDING_TEXT_CHARS = 20_000;
+const DEFAULT_MAX_UNBOUNDED_MARKDOWN_BYTES = 512 * 1024;
+const MAX_UNBOUNDED_MARKDOWN_BYTES_ENV = "INKADE_MAX_UNBOUNDED_MARKDOWN_BYTES";
+function resolveMaxUnboundedMarkdownBytes(): number {
+  const raw = process.env[MAX_UNBOUNDED_MARKDOWN_BYTES_ENV];
+  if (raw === undefined || raw.trim().length === 0) return DEFAULT_MAX_UNBOUNDED_MARKDOWN_BYTES;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_MAX_UNBOUNDED_MARKDOWN_BYTES;
+}
+function assertChunkInputMarkdownWithinLimit(input: GuardedChunkEntityInput, maxUnboundedBytes: number): void {
+  if (input.kind === DOCUMENT_KINDS.byKey.Outline && input.outlineNodes !== undefined && input.outlineNodes.length > 0) return;
+  const mdSource = input.contentMarkdown.trim() || (input.contentText ?? "").trim();
+  if (mdSource.length === 0 || computeUtf8ByteLength(mdSource) <= maxUnboundedBytes) return;
+  if (isPlainProseWithoutMarkdownSyntax(mdSource)) return;
+  parseDocumentOnce(mdSource, { maxUnboundedBytes });
+}
 const ASCII_WORD_TOKEN_RE = /^[a-z0-9_]+$/;
 function isWhitespaceCode(code: number): boolean {
   return code === 0x20 || (code >= 0x09 && code <= 0x0d) || code === 0x00a0 || code === 0x1680 ||
@@ -90,6 +108,7 @@ function executeChunkAndEmbed(req: ParseChunkAndEmbedJobRequest): {
 } {
   const input = guardChunkEntityInput(parseJsonUnknown(readFileNoFollowUtf8(req.inputPath)));
   if (input === null) throw new Error("Invalid chunk_and_embed input payload");
+  assertChunkInputMarkdownWithinLimit(input, resolveMaxUnboundedMarkdownBytes());
   // Vector chunking in short-lived compute jobs always uses estimate (never BPE cl100k_base).
   const chunkOptions: ChunkingOptions = {
     tokenCounter: "estimate",
@@ -123,7 +142,9 @@ function executeChunkAndEmbed(req: ParseChunkAndEmbedJobRequest): {
 }
 function executeParseRequest(req: ParseJobRequest): { readonly summary: Readonly<Record<string, string | number | boolean | null>> } {
   if (req.op === "parse") {
-    const parsed = parseDocumentOnce(readFileNoFollowUtf8(req.inputPath));
+    const parsed = parseDocumentOnce(readFileNoFollowUtf8(req.inputPath), {
+      maxUnboundedBytes: resolveMaxUnboundedMarkdownBytes(),
+    });
     writeFileMode0600(req.outputPath, JSON.stringify(parsed));
     return { summary: { sectionCount: parsed.sections.length, tagCount: parsed.inlineTags.length, wikilinkCount: parsed.wikilinks.length } };
   }
@@ -168,6 +189,13 @@ export async function runParseJob(args: readonly string[]): Promise<number> {
     });
     return 0;
   } catch (err) {
+    if (err instanceof MarkdownBoundedParseLimitError) {
+      writeComputeErrorEnvelope({
+        jobId, kind: "parse", op, errorCode: COMPUTE_ERROR_CODES.ResourceLimit,
+        errorMessage: err.message, retryable: true, startedAtMs,
+      });
+      return 1;
+    }
     writeComputeErrorEnvelope({
       jobId, kind: "parse", op, errorCode: COMPUTE_ERROR_CODES.ProcessFailed,
       errorMessage: err instanceof Error ? err.message : String(err), retryable: false, startedAtMs,

@@ -29,6 +29,7 @@ export {
 export {
   extractExcerpt,
   isPlainProseWithoutMarkdownSyntax,
+  MarkdownBoundedParseLimitError,
   markdownToPlainText,
   parseDocumentOnce,
   splitLargeMarkdownAtTopLevelHeadings,

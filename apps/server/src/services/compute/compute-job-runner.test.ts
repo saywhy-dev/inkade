@@ -421,6 +421,43 @@ process.exit(code);
     expect(Array.from(chunked.localVectors?.[0] ?? [])).toEqual(Array.from(expectedVec));
   });
 
+  test("job-parse maps unsegmentable over-limit markdown to retryable COMPUTE_RESOURCE_LIMIT", async () => {
+    const dataDir = makeTempDir("inkade-compute-resource-limit-");
+    const runner = makeRunner(dataDir);
+    const unclosedPre = `<pre>\n${"hidden prose line\n".repeat(Math.ceil((600 * 1024) / 18))}`;
+    expect(computeUtf8ByteLength(unclosedPre)).toBeGreaterThan(512 * 1024);
+    const parseErr = await runner.parseDocument(unclosedPre).catch((e: unknown) => e);
+    expect(parseErr).toBeInstanceOf(ComputeJobError);
+    expect((parseErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((parseErr as ComputeJobError).retryable).toBe(true);
+    expect((parseErr as ComputeJobError).message).toContain("Unbounded Markdown parse required");
+
+    const envRunner = makeRunner(makeTempDir("inkade-compute-resource-limit-env-"), {
+      childEnvOverrides: { INKADE_MAX_UNBOUNDED_MARKDOWN_BYTES: String(64 * 1024) },
+    });
+    const smallerUnclosed = `<pre>\n${"hidden prose line\n".repeat(Math.ceil((140 * 1024) / 18))}`;
+    expect(computeUtf8ByteLength(smallerUnclosed)).toBeGreaterThan(64 * 1024);
+    expect(computeUtf8ByteLength(smallerUnclosed)).toBeLessThan(512 * 1024);
+    const envErr = await envRunner.parseDocument(smallerUnclosed).catch((e: unknown) => e);
+    expect(envErr).toBeInstanceOf(ComputeJobError);
+    expect((envErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((envErr as ComputeJobError).retryable).toBe(true);
+
+    const chunkErr = await envRunner.chunkAndEmbedEntity({
+      entityType: "document",
+      entityId: asDocumentId("doc_resource_limit"),
+      scopeRootType: "document",
+      scopeRootId: "doc_resource_limit",
+      trustTier: "owner_authored",
+      title: "Resource Limit",
+      kind: "article",
+      contentMarkdown: smallerUnclosed,
+    }, { embedLocal: false, dimensions: 0 }).catch((e: unknown) => e);
+    expect(chunkErr).toBeInstanceOf(ComputeJobError);
+    expect((chunkErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((chunkErr as ComputeJobError).retryable).toBe(true);
+  });
+
   test("job-export runs noop and docx in isolated subprocess", async () => {
     const dataDir = makeTempDir("inkade-compute-export-");
     const runner = makeRunner(dataDir);
