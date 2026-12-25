@@ -73,7 +73,7 @@ export type ComputeJobKind = (typeof COMPUTE_JOB_KINDS)[number];
 export const PARSE_JOB_OPS = ["parse", "tokenize_fts", "chunk_and_embed"] as const;
 export type ParseJobOp = (typeof PARSE_JOB_OPS)[number];
 
-export const EXPORT_JOB_OPS = ["noop", "docx", "garden_highlight"] as const;
+export const EXPORT_JOB_OPS = ["noop", "docx"] as const;
 export type ExportJobOp = (typeof EXPORT_JOB_OPS)[number];
 
 export const COMPUTE_ERROR_CODES = {
@@ -151,15 +151,6 @@ export interface ExportNoopJobRequest {
   readonly jobId: string;
 }
 
-export interface ExportGardenHighlightJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "export";
-  readonly op: "garden_highlight";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-}
-
 export interface ExportDocxJobRequest {
   readonly v: typeof COMPUTE_PROTOCOL_VERSION;
   readonly kind: "export";
@@ -169,10 +160,7 @@ export interface ExportDocxJobRequest {
   readonly outputPath: string;
 }
 
-export type ExportJobRequest =
-  | ExportNoopJobRequest
-  | ExportGardenHighlightJobRequest
-  | ExportDocxJobRequest;
+export type ExportJobRequest = ExportNoopJobRequest | ExportDocxJobRequest;
 
 export type ComputeJobRequest = PdfJobRequest | ParseJobRequest | ExportJobRequest;
 
@@ -235,11 +223,6 @@ export interface ChunkJsonlDraftRecord {
   readonly localVectorDimensions?: number | undefined;
 }
 
-export interface GardenHighlightInputPayload {
-  readonly code: string;
-  readonly lang?: string | null | undefined;
-}
-
 export interface DocxMediaInputPayload {
   readonly url: string;
   readonly dataBase64: string;
@@ -300,16 +283,6 @@ function readOptionalStringField(
   const value = record[key];
   if (typeof value !== "string") return { ok: false };
   return { ok: true, value };
-}
-
-function readOptionalNullableStringField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: string | null | undefined } | { readonly ok: false } {
-  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined };
-  const value = record[key];
-  if (value === null || typeof value === "string") return { ok: true, value };
-  return { ok: false };
 }
 
 function readNullableStringField(
@@ -642,16 +615,6 @@ export function guardExportJobRequest(value: unknown): ExportJobRequest | null {
   const inputPath = readNonEmptyStringField(value, "inputPath");
   const outputPath = readNonEmptyStringField(value, "outputPath");
   if (inputPath === null || outputPath === null) return null;
-  if (exportOp === "garden_highlight") {
-    return {
-      v: COMPUTE_PROTOCOL_VERSION,
-      kind: "export",
-      op: "garden_highlight",
-      jobId,
-      inputPath,
-      outputPath,
-    };
-  }
   if (exportOp === "docx") {
     return {
       v: COMPUTE_PROTOCOL_VERSION,
@@ -843,17 +806,6 @@ export function guardChunkJsonlDraftRecord(value: unknown): ChunkJsonlDraftRecor
     contentHash,
     ...(vecBase64.value !== undefined ? { localVectorF32Base64: vecBase64.value } : {}),
     ...(vecDim.value !== undefined ? { localVectorDimensions: vecDim.value } : {}),
-  };
-}
-
-export function guardGardenHighlightInput(value: unknown): GardenHighlightInputPayload | null {
-  if (!isPlainRecord(value)) return null;
-  const code = readStringField(value, "code");
-  const lang = readOptionalNullableStringField(value, "lang");
-  if (code === null || !lang.ok) return null;
-  return {
-    code,
-    ...(lang.value !== undefined ? { lang: lang.value } : {}),
   };
 }
 

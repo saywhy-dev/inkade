@@ -53,7 +53,12 @@ export interface MemoryProfileRecommendation {
   readonly jitNote: string;
   readonly vectorIndexBudgetBytes: number;
   readonly centroidCacheMaxEntries: number;
-  readonly maxConcurrentHeavyJobs: number;
+  /** Hard cap for all compute jobs (interactive + background + export). */
+  readonly maxConcurrentComputeTotal: number;
+  /** Background/export compute cap (`LocalJobLoop` and remote workers consume only this). */
+  readonly maxConcurrentBackgroundCompute: number;
+  /** Slots physically reserved for interactive compute so foreground work never queues behind background. */
+  readonly reservedInteractiveComputeSlots: number;
 }
 
 const FULL_SPEED_JIT_NOTE =
@@ -71,7 +76,9 @@ const MEMORY_PROFILE_RECOMMENDATIONS: Readonly<
     jitNote: `${FULL_SPEED_JIT_NOTE} Micro defaults to --smol for tighter heap footprint.`,
     vectorIndexBudgetBytes: 64 * MIB,
     centroidCacheMaxEntries: 64,
-    maxConcurrentHeavyJobs: 1,
+    maxConcurrentComputeTotal: 1,
+    maxConcurrentBackgroundCompute: 1,
+    reservedInteractiveComputeSlots: 0,
   },
   standard: {
     profile: "standard",
@@ -82,7 +89,9 @@ const MEMORY_PROFILE_RECOMMENDATIONS: Readonly<
     jitNote: FULL_SPEED_JIT_NOTE,
     vectorIndexBudgetBytes: 256 * MIB,
     centroidCacheMaxEntries: 256,
-    maxConcurrentHeavyJobs: 1,
+    maxConcurrentComputeTotal: 2,
+    maxConcurrentBackgroundCompute: 1,
+    reservedInteractiveComputeSlots: 1,
   },
   large: {
     profile: "large",
@@ -93,7 +102,9 @@ const MEMORY_PROFILE_RECOMMENDATIONS: Readonly<
     jitNote: FULL_SPEED_JIT_NOTE,
     vectorIndexBudgetBytes: 1024 * MIB,
     centroidCacheMaxEntries: 1024,
-    maxConcurrentHeavyJobs: 4,
+    maxConcurrentComputeTotal: 4,
+    maxConcurrentBackgroundCompute: 3,
+    reservedInteractiveComputeSlots: 1,
   },
 };
 

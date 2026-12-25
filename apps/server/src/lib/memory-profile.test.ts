@@ -175,6 +175,23 @@ describe("memory-profile", () => {
     ).toThrow(/Invalid INKADE_MEMORY_PROFILE/);
   });
 
+  test("exposes orthogonal compute concurrency fields per profile", () => {
+    const micro = resolveMemoryProfile({ profile: "micro" });
+    expect(micro.maxConcurrentComputeTotal).toBe(1);
+    expect(micro.maxConcurrentBackgroundCompute).toBe(1);
+    expect(micro.reservedInteractiveComputeSlots).toBe(0);
+
+    const standard = resolveMemoryProfile({ profile: "standard" });
+    expect(standard.maxConcurrentComputeTotal).toBe(2);
+    expect(standard.maxConcurrentBackgroundCompute).toBe(1);
+    expect(standard.reservedInteractiveComputeSlots).toBe(1);
+
+    const large = resolveMemoryProfile({ profile: "large" });
+    expect(large.maxConcurrentComputeTotal).toBe(4);
+    expect(large.maxConcurrentBackgroundCompute).toBe(3);
+    expect(large.reservedInteractiveComputeSlots).toBe(1);
+  });
+
   test("maps threshold boundaries deterministically", () => {
     expect(selectMemoryProfileForBytes(MICRO_MEMORY_THRESHOLD_BYTES)).toBe("micro");
     expect(selectMemoryProfileForBytes(MICRO_MEMORY_THRESHOLD_BYTES + 1)).toBe("standard");

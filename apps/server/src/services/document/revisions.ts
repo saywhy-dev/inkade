@@ -85,7 +85,7 @@ export async function prepareRestoreRevisionOp(
   }
   const rev = await deps.kernel.proseTree.getRevision(documentId, targetVersion);
   if (!rev) return undefined;
-  const parsed = await deps.computeJobRunner.parseDocument(rev.contentMarkdown);
+  const parsed = await deps.computeJobRunner.parseDocument(rev.contentMarkdown, { priority: "interactive" });
   return { revisionId: rev.id, version: rev.version, markdown: rev.contentMarkdown, parsed };
 }
 

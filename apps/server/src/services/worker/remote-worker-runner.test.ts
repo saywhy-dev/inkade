@@ -661,7 +661,7 @@ describe("remote worker runner wiring (in-memory client)", () => {
     const runner = createRemoteWorkerRunner({
       client,
       kinds: ["fts_tokenize", "blob_extract_pdf"],
-      maxConcurrentHeavyJobs: 1,
+      maxConcurrentBackgroundCompute: 1,
       claimWaitMs: 0,
       leaseMs: 10_000,
       deps: {

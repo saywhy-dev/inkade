@@ -450,7 +450,7 @@ async function prepareDailyRedirectMarkdown(
     canonicalDoc.contentMarkdown.trim().length > 0
       ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
       : incomingContent;
-  const parsedNext = await computeJobRunner.parseDocument(nextArticleContent);
+  const parsedNext = await computeJobRunner.parseDocument(nextArticleContent, { priority: "interactive" });
   return {
     canonicalDocumentId: canonicalDoc.id,
     baseVersion: canonicalDoc.version,
@@ -481,7 +481,7 @@ async function prepareMergeMarkdown(
   );
   const parsedMerged =
     mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Merged && mergeRes.mergedMarkdown !== localMarkdown
-      ? await computeJobRunner.parseDocument(mergeRes.mergedMarkdown)
+      ? await computeJobRunner.parseDocument(mergeRes.mergedMarkdown, { priority: "interactive" })
       : undefined;
   return {
     documentId: serverDoc.id,
@@ -520,7 +520,7 @@ async function prepareSyncDocumentMarkdown(
     const preflight = await preflightStagedDocumentOp(kernel, principal, targetOp, groupContext);
     if (preflight.kind !== "authorized") return undefined;
   }
-  const parsed = await computeJobRunner.parseDocument(markdown);
+  const parsed = await computeJobRunner.parseDocument(markdown, { priority: "interactive" });
   const dailyRedirect =
     targetOp.op === SYNC_OP_NAMES.byKey.ObjectUpsert
       ? await prepareDailyRedirectMarkdown(

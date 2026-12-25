@@ -125,7 +125,9 @@ export function createInkadeApp(
     memoryProfile,
     vectorIndexBudgetBytes: options.vectorIndexBudgetBytes,
     centroidCacheMaxEntries: options.centroidCacheMaxEntries,
-    maxConcurrentHeavyJobs: options.maxConcurrentHeavyJobs,
+    maxConcurrentComputeTotal: options.maxConcurrentComputeTotal,
+    maxConcurrentBackgroundCompute: options.maxConcurrentBackgroundCompute,
+    reservedInteractiveComputeSlots: options.reservedInteractiveComputeSlots,
     now: options.now,
   });
 

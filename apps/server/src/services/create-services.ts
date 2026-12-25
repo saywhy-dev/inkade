@@ -114,15 +114,20 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     deps.vectorIndexBudgetBytes ?? deps.memoryProfile?.vectorIndexBudgetBytes;
   const centroidCacheMaxEntries =
     deps.centroidCacheMaxEntries ?? deps.memoryProfile?.centroidCacheMaxEntries;
-  const maxConcurrentHeavyJobs =
-    deps.maxConcurrentHeavyJobs ?? deps.memoryProfile?.maxConcurrentHeavyJobs;
+  const maxConcurrentComputeTotal =
+    deps.maxConcurrentComputeTotal ?? deps.memoryProfile?.maxConcurrentComputeTotal;
+  const maxConcurrentBackgroundCompute =
+    deps.maxConcurrentBackgroundCompute ?? deps.memoryProfile?.maxConcurrentBackgroundCompute;
+  const reservedInteractiveComputeSlots =
+    deps.reservedInteractiveComputeSlots ?? deps.memoryProfile?.reservedInteractiveComputeSlots;
   const vectorIndex = new CompactVectorIndex(
     vectorIndexBudgetBytes !== undefined ? { maxBudgetBytes: vectorIndexBudgetBytes } : undefined,
   );
   const computeJobRunner = new ComputeJobRunner({
     dataDir: deps.dataDir,
     logger: deps.logger,
-    ...(maxConcurrentHeavyJobs !== undefined ? { maxConcurrentHeavyJobs } : {}),
+    ...(maxConcurrentComputeTotal !== undefined ? { maxConcurrentComputeTotal } : {}),
+    ...(reservedInteractiveComputeSlots !== undefined ? { reservedInteractiveComputeSlots } : {}),
   });
   const jobNotifier = createJobActivityNotifier({
     tx: kernel.tx,
@@ -205,7 +210,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     blobStore: deps.blobStore,
     pdfExtract: async (bytes, opts) =>
       toPdfExtractionTaskResult(await computeJobRunner.extractPdf(bytes, opts)),
-    ...(maxConcurrentHeavyJobs !== undefined ? { maxConcurrentHeavyJobs } : {}),
+    ...(maxConcurrentBackgroundCompute !== undefined ? { maxConcurrentBackgroundCompute } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
     commitSink: { sseHub, onDocumentChanged: notifyDocumentChanged },
     ...(deps.now !== undefined ? { now: deps.now } : {}),

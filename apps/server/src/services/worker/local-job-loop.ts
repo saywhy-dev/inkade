@@ -63,7 +63,7 @@ export interface LocalJobLoopOptions {
     options?: { readonly signal?: AbortSignal | undefined },
   ) => Promise<PdfExtractionTaskResult>;
   /** Overrides static `WORKER_TASK_SPECS[jobType].concurrency` from `MemoryProfile`. */
-  readonly maxConcurrentHeavyJobs?: number | undefined;
+  readonly maxConcurrentBackgroundCompute?: number | undefined;
   readonly commitSink?: Pick<JobCommitDeps, "sseHub" | "onDocumentChanged"> | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly jobQueue?: JobQueuePort | undefined;
@@ -194,14 +194,14 @@ export class LocalJobLoop {
         ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
-    const configuredHeavy =
-      options.maxConcurrentHeavyJobs !== undefined &&
-      Number.isFinite(options.maxConcurrentHeavyJobs) &&
-      options.maxConcurrentHeavyJobs >= 1
-        ? Math.floor(options.maxConcurrentHeavyJobs)
+    const configuredBackground =
+      options.maxConcurrentBackgroundCompute !== undefined &&
+      Number.isFinite(options.maxConcurrentBackgroundCompute) &&
+      options.maxConcurrentBackgroundCompute >= 1
+        ? Math.floor(options.maxConcurrentBackgroundCompute)
         : undefined;
     for (const jobType of API_COMMITTED_JOB_TYPES) {
-      const concurrency = configuredHeavy ?? WORKER_TASK_SPECS[jobType].concurrency;
+      const concurrency = configuredBackground ?? WORKER_TASK_SPECS[jobType].concurrency;
       this.gates.set(jobType, createConcurrencyGate(concurrency));
     }
     this.executorDeps = {

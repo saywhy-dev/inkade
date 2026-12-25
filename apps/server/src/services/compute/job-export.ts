@@ -1,11 +1,9 @@
 import { markdownToDocxBytes } from "../../lib/docx/export.ts";
-import { highlightGardenCodeToHast } from "../../lib/garden-export/shiki-loader.ts";
 import {
   COMPUTE_ERROR_CODES,
   COMPUTE_PROTOCOL_VERSION,
   guardDocxExportInput,
   guardExportJobRequest,
-  guardGardenHighlightInput,
   parseJsonUnknown,
   readFileNoFollowUtf8,
   readPeakRssBytes,
@@ -18,7 +16,7 @@ import {
 /**
  * Isolated export job entrypoint (`dist/job-export.js` or `inkade-compute export`).
  *
- * Reuses `lib/garden-export/shiki-loader.ts` and `lib/docx/export.ts`.
+ * Reuses `lib/docx/export.ts`.
  * Strictly zero `unpdf`, zero `@inkade/db`, zero `hono`, and zero `@shikijs/*` imports.
  */
 
@@ -47,20 +45,6 @@ async function executeExportRequest(req: ExportJobRequest): Promise<{
     return {
       summary: {
         probe: "ok",
-      },
-    };
-  }
-  if (req.op === "garden_highlight") {
-    const input = guardGardenHighlightInput(parseJsonUnknown(readFileNoFollowUtf8(req.inputPath)));
-    if (input === null) {
-      throw new Error("Invalid garden_highlight input payload");
-    }
-    const hast = await highlightGardenCodeToHast(input.code, input.lang);
-    writeFileMode0600(req.outputPath, JSON.stringify({ hast }));
-    return {
-      resultPath: req.outputPath,
-      summary: {
-        highlighted: hast !== null,
       },
     };
   }

@@ -73,7 +73,7 @@ export async function createDocumentInternalOp(
     );
     parsedDocument =
       deps.computeJobRunner && !deps.kernel.tx.isInTransaction()
-        ? await deps.computeJobRunner.parseDocument(input.contentMarkdown)
+        ? await deps.computeJobRunner.parseDocument(input.contentMarkdown, { priority: "interactive" })
         : parseDocumentOnceCached(input.contentMarkdown);
   }
   const { properties, sourceMeta, trustTier } = await planDocumentCreateWrite(

@@ -151,7 +151,9 @@ function logResolvedMemoryProfile(
       detectedBytes: memoryProfile.detectedBytes,
       useSmol: memoryProfile.useSmol,
       hasSmolFlag,
-      maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
+      maxConcurrentComputeTotal: memoryProfile.maxConcurrentComputeTotal,
+      maxConcurrentBackgroundCompute: memoryProfile.maxConcurrentBackgroundCompute,
+      reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
       vectorIndexBudgetBytes: memoryProfile.vectorIndexBudgetBytes,
     },
     "Resolved server memory profile",
@@ -174,7 +176,9 @@ async function runStandardServer(): Promise<void> {
   const instance = createInkadeApp({
     ...resolveStandardServerAppOptions(process.env),
     memoryProfile,
-    maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
+    maxConcurrentComputeTotal: memoryProfile.maxConcurrentComputeTotal,
+    maxConcurrentBackgroundCompute: memoryProfile.maxConcurrentBackgroundCompute,
+    reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
   });
 
   await instance.ready;
@@ -322,7 +326,9 @@ async function runSidecarServer(): Promise<void> {
       sidecarSecret,
       authSecret: process.env.INKADE_AUTH_SECRET ?? sidecarSecret,
       memoryProfile,
-      maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
+      maxConcurrentComputeTotal: memoryProfile.maxConcurrentComputeTotal,
+      maxConcurrentBackgroundCompute: memoryProfile.maxConcurrentBackgroundCompute,
+      reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
       // A desktop sidecar is a single-user embedded runtime. Lock the compute plane to the
       // in-process loops and disable `/internal/worker/*` unconditionally: an `INKADE_WORKER_MODE`
       // or `INKADE_WORKER_SECRET` inherited from the host shell must never turn this process into

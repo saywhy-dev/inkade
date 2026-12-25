@@ -93,8 +93,12 @@ export interface CreateInkadeAppOptions {
    * the desktop sidecar uses it so an exported host variable can never open the worker ingress.
    */
   readonly workerSecret?: string | null | undefined;
-  /** Optional heavy compute concurrency cap derived from `MemoryProfile`. */
-  readonly maxConcurrentHeavyJobs?: number | undefined;
+  /** Optional total compute concurrency cap derived from `MemoryProfile`. */
+  readonly maxConcurrentComputeTotal?: number | undefined;
+  /** Optional background/export compute concurrency cap derived from `MemoryProfile`. */
+  readonly maxConcurrentBackgroundCompute?: number | undefined;
+  /** Optional interactive compute slot reservation derived from `MemoryProfile`. */
+  readonly reservedInteractiveComputeSlots?: number | undefined;
   readonly now?: (() => number) | undefined;
 }
 

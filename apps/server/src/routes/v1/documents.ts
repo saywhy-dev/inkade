@@ -103,7 +103,7 @@ async function prepareDocumentBody(
   contentMarkdown: string | undefined,
 ): Promise<VerifiedParsedDocument | undefined> {
   if (contentMarkdown === undefined) return undefined;
-  const parsed = await services.computeJobRunner.parseDocument(contentMarkdown);
+  const parsed = await services.computeJobRunner.parseDocument(contentMarkdown, { priority: "interactive" });
   return { markdown: contentMarkdown, parsed };
 }
 

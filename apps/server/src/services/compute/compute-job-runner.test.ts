@@ -19,6 +19,7 @@ import {
 } from "@inkade/core/compute-lite";
 import { asDocumentId, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS } from "@inkade/core";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
+import { BlobProcessorError } from "../blob/processor-errors.ts";
 import { buildMinimalPdfBytes } from "../../test/harness.ts";
 import {
   buildCleanChildEnv,
@@ -42,7 +43,6 @@ import {
   COMPUTE_ERROR_CODES,
   COMPUTE_PROTOCOL_VERSION,
 } from "./job-protocol.ts";
-import { guardGardenHighlightOutput } from "./compute-job-guards.ts";
 import { parseJsonlFileStream, removeStagingJobDirSafe } from "./compute-staging.ts";
 
 const tempDirs: string[] = [];
@@ -75,6 +75,60 @@ afterEach(async () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+async function readLogLines(logPath: string): Promise<string[]> {
+  if (!existsSync(logPath)) return [];
+  return (await Bun.file(logPath).text())
+    .split("\n")
+    .filter((line) => line.length > 0);
+}
+
+async function waitForLogLines(
+  logPath: string,
+  predicate: (lines: readonly string[]) => boolean,
+  timeoutMs = 5_000,
+): Promise<string[]> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const lines = await readLogLines(logPath);
+    if (predicate(lines)) return lines;
+    await Bun.sleep(5);
+  }
+  throw new Error(`Timed out waiting for log events in ${logPath}`);
+}
+
+function buildLargeStructuredMarkdown(): string {
+  return [
+    "# Priority Probe",
+    "",
+    ...Array.from(
+      { length: 1600 },
+      (_, idx) => `## Section ${idx}\n\nParagraph ${idx} ${"x".repeat(80)}\n`,
+    ),
+  ].join("\n");
+}
+
+function writeParseProbeScript(dir: string): void {
+  const realParsePath = join(import.meta.dir, "job-parse.ts");
+  writeFileSync(
+    join(dir, "job-parse.ts"),
+    `
+import { appendFileSync, readFileSync } from "node:fs";
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const logPath = process.env.COMPUTE_TEST_EVENT_LOG;
+const log = (line) => { if (logPath) appendFileSync(logPath, line + "\\n"); };
+log("start:" + req.op + ":" + req.jobId);
+if (req.op === "tokenize_fts") {
+  const delayMs = Number(process.env.COMPUTE_TEST_TOKENIZE_DELAY_MS ?? "0");
+  if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+const { runParseJob } = await import(${JSON.stringify(realParsePath)});
+const code = await runParseJob(process.argv.slice(2));
+log("end:" + req.op + ":" + req.jobId);
+process.exit(code);
+`,
+  );
+}
 
 describe("UTF-8 byte threshold routing (multi-byte CJK safe)", () => {
   test("classifies multi-byte CJK strictly by computeUtf8ByteLength, never .length", () => {
@@ -276,58 +330,6 @@ describe("protocol runtime guards and environment sanitization", () => {
     expect(parseLinuxVmHwmBytes(statusSample)).toBe(49152 * 1024);
     expect(parseLinuxVmHwmBytes("Name:\tbun\nVmRSS:\t20480 kB\n")).toBeNull();
   });
-
-  test("guardGardenHighlightOutput preserves HAST tree & style properties, bounds depth, and rejects unsafe keys", () => {
-    const valid = guardGardenHighlightOutput({
-      hast: {
-        type: "root",
-        children: [
-          {
-            type: "element",
-            tagName: "pre",
-            properties: { class: "shiki github-light", style: "background-color:#fff;color:#24292e" },
-            children: [
-              {
-                type: "element",
-                tagName: "code",
-                properties: {},
-                children: [
-                  {
-                    type: "element",
-                    tagName: "span",
-                    properties: { style: "color:#d73a49" },
-                    children: [{ type: "text", value: "const" }],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    });
-    expect(valid?.hast?.type).toBe("root");
-    const pre = valid?.hast?.children[0];
-    expect(pre?.tagName).toBe("pre");
-    expect(pre?.properties?.style).toBe("background-color:#fff;color:#24292e");
-    const code = pre?.children?.[0];
-    expect(code?.tagName).toBe("code");
-    const span = code?.children?.[0];
-    expect(span?.properties?.style).toBe("color:#d73a49");
-    expect(span?.children?.[0]?.value).toBe("const");
-
-    // Rejects prototype pollution keys.
-    const polluted = JSON.parse(
-      '{"hast":{"type":"root","children":[{"type":"element","tagName":"span","properties":{"__proto__":{"x":1}}}]}}',
-    ) as unknown;
-    expect(guardGardenHighlightOutput(polluted)).toBeNull();
-
-    // Rejects nesting deeper than 16.
-    let deep: Record<string, unknown> = { type: "text", value: "leaf" };
-    for (let i = 0; i < 18; i += 1) {
-      deep = { type: "element", tagName: "span", children: [deep] };
-    }
-    expect(guardGardenHighlightOutput({ hast: { type: "root", children: [deep] } })).toBeNull();
-  });
 });
 
 describe("ComputeJobRunner real subprocess execution", () => {
@@ -421,27 +423,13 @@ process.exit(code);
     expect(Array.from(chunked.localVectors?.[0] ?? [])).toEqual(Array.from(expectedVec));
   });
 
-  test("job-export runs noop, garden_highlight, and docx in isolated subprocess", async () => {
+  test("job-export runs noop and docx in isolated subprocess", async () => {
     const dataDir = makeTempDir("inkade-compute-export-");
     const runner = makeRunner(dataDir);
 
     const probe = await runner.probeExportHealth();
     expect(probe.ok).toBe(true);
     if (probe.ok) expect(probe.summary?.probe).toBe("ok");
-
-    const highlighted = await runner.highlightGardenCode("const answer: number = 42;", "ts");
-    expect(highlighted.hast).not.toBeNull();
-    const preNode = highlighted.hast?.children[0];
-    expect(preNode?.tagName).toBe("pre");
-    expect(typeof preNode?.properties?.style).toBe("string");
-    const codeNode = preNode?.children?.[0];
-    expect(codeNode?.tagName).toBe("code");
-    const collectText = (node: typeof preNode): string => {
-      if (!node) return "";
-      if (node.type === "text") return node.value ?? "";
-      return (node.children ?? []).map(collectText).join("");
-    };
-    expect(collectText(codeNode)).toContain("const answer: number = 42;");
 
     const docx = await runner.exportDocx({
       title: "Compute Export",
@@ -570,7 +558,8 @@ process.exit(0);
     const runner = makeRunner(dir, {
       scriptDir: dir,
       mode: "script",
-      maxConcurrentHeavyJobs: 1,
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
       maxQueueLength: 1,
       queueTimeoutMs: 120,
       execTimeoutMs: 1_500,
@@ -597,7 +586,8 @@ process.exit(0);
     const runnerSep = makeRunner(makeTempDir("inkade-compute-sep-"), {
       scriptDir: dir,
       mode: "script",
-      maxConcurrentHeavyJobs: 1,
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
       maxQueueLength: 4,
       queueTimeoutMs: 2_000,
       execTimeoutMs: 700,
@@ -786,7 +776,8 @@ process.exit(0);
     const runner = makeRunner(dir, {
       scriptDir: dir,
       mode: "script",
-      maxConcurrentHeavyJobs: 1,
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
     });
     const originalAssert = runner.assertSafeStagingPath.bind(runner);
     let failOnce = true;
@@ -860,5 +851,495 @@ process.exit(0);
     expect(ftsErr).toBeInstanceOf(ComputeJobError);
     expect((ftsErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.InvalidEnvelope);
     expect((ftsErr as ComputeJobError).retryable).toBe(true);
+  });
+});
+
+describe("ComputeJobRunner priority queue isolation", () => {
+  test("standard profile keeps a second background queued while interactive parseDocument gets the reserved slot immediately", async () => {
+    const dir = makeTempDir("inkade-compute-priority-std-");
+    const logPath = join(dir, "events.log");
+    writeParseProbeScript(dir);
+    const runner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      maxConcurrentComputeTotal: 2,
+      reservedInteractiveComputeSlots: 1,
+      maxQueueLength: 8,
+      queueTimeoutMs: 5_000,
+      execTimeoutMs: 5_000,
+      childEnvOverrides: {
+        COMPUTE_TEST_EVENT_LOG: logPath,
+        COMPUTE_TEST_TOKENIZE_DELAY_MS: "700",
+      },
+    });
+    const largeText = `alpha ${"汉".repeat(700_000)} tail`;
+    const structuredMd = buildLargeStructuredMarkdown();
+
+    const bg1 = runner.tokenizeForFts(largeText);
+    await waitForLogLines(logPath, (lines) =>
+      lines.some((line) => line.startsWith("start:tokenize_fts:")),
+    );
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 1,
+      activeByPriority: { interactive: 0, background: 1, export: 0 },
+      maxConcurrentComputeTotal: 2,
+      reservedInteractiveComputeSlots: 1,
+      maxConcurrentBackgroundCompute: 1,
+    });
+
+    const bg2 = runner.tokenizeForFts(largeText);
+    await Bun.sleep(20);
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 1,
+      queueDepth: 1,
+      queueDepthByPriority: { interactive: 0, background: 1, export: 0 },
+    });
+
+    const interactive = runner.parseDocument(structuredMd, { priority: "interactive" });
+    await waitForLogLines(logPath, (lines) =>
+      lines.some((line) => line.startsWith("start:parse:")),
+    );
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 2,
+      activeByPriority: { interactive: 1, background: 1, export: 0 },
+      queueDepth: 1,
+      queueDepthByPriority: { interactive: 0, background: 1, export: 0 },
+    });
+    const beforeParseEnd = await readLogLines(logPath);
+    expect(beforeParseEnd.some((line) => line.startsWith("end:tokenize_fts:"))).toBe(false);
+
+    const parsed = await interactive;
+    expect(parsed.plainText.length).toBeGreaterThan(0);
+    await Promise.all([bg1, bg2]);
+    const lines = await readLogLines(logPath);
+    const starts = lines.filter((line) => line.startsWith("start:"));
+    expect(starts).toHaveLength(3);
+    expect(starts[0]).toContain("start:tokenize_fts:");
+    expect(starts[1]).toContain("start:parse:");
+    expect(starts[2]).toContain("start:tokenize_fts:");
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 0,
+      queueDepth: 0,
+      queueDepthByPriority: { interactive: 0, background: 0, export: 0 },
+    });
+  });
+
+  test("micro profile serves queued interactive > background > export at the runner boundary", async () => {
+    const dir = makeTempDir("inkade-compute-priority-micro-");
+    const logPath = join(dir, "events.log");
+    writeParseProbeScript(dir);
+    const realExportPath = join(import.meta.dir, "job-export.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { appendFileSync, readFileSync } from "node:fs";
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const logPath = process.env.COMPUTE_TEST_EVENT_LOG;
+const log = (line) => { if (logPath) appendFileSync(logPath, line + "\\n"); };
+log("start:" + req.op + ":" + req.jobId);
+const delayMs = Number(process.env.COMPUTE_TEST_EXPORT_DELAY_MS ?? "200");
+if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+const { runExportJob } = await import(${JSON.stringify(realExportPath)});
+const code = await runExportJob(process.argv.slice(2));
+log("end:" + req.op + ":" + req.jobId);
+process.exit(code);
+`,
+    );
+    const runner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
+      maxQueueLength: 8,
+      queueTimeoutMs: 5_000,
+      execTimeoutMs: 5_000,
+      childEnvOverrides: {
+        COMPUTE_TEST_EVENT_LOG: logPath,
+        COMPUTE_TEST_EXPORT_DELAY_MS: "250",
+        COMPUTE_TEST_TOKENIZE_DELAY_MS: "20",
+      },
+    });
+    const largeText = `alpha ${"汉".repeat(700_000)} tail`;
+    const structuredMd = buildLargeStructuredMarkdown();
+
+    const activeExport = runner.probeExportHealth();
+    await waitForLogLines(logPath, (lines) =>
+      lines.some((line) => line.startsWith("start:noop:")),
+    );
+    const queuedExport = runner.probeExportHealth();
+    const background = runner.tokenizeForFts(largeText);
+    const interactive = runner.parseDocument(structuredMd);
+    expect(runner.getDiagnostics().queueDepthByPriority).toEqual({
+      interactive: 1,
+      background: 1,
+      export: 1,
+    });
+
+    const [activeRes, interactiveRes, backgroundRes, queuedRes] = await Promise.all([
+      activeExport,
+      interactive,
+      background,
+      queuedExport,
+    ]);
+    expect(activeRes.ok).toBe(true);
+    expect(interactiveRes.plainText.length).toBeGreaterThan(0);
+    expect(typeof backgroundRes).toBe("string");
+    expect(queuedRes.ok).toBe(true);
+
+    const starts = (await readLogLines(logPath)).filter((line) => line.startsWith("start:"));
+    expect(starts).toHaveLength(4);
+    expect(starts[0]).toContain("start:noop:");
+    expect(starts[1]).toContain("start:parse:");
+    expect(starts[2]).toContain("start:tokenize_fts:");
+    expect(starts[3]).toContain("start:noop:");
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 0,
+      queueDepth: 0,
+      queueDepthByPriority: { interactive: 0, background: 0, export: 0 },
+    });
+  });
+
+  test("default method priorities land in the right queue buckets and aborting queued work leaks no slot", async () => {
+    const dir = makeTempDir("inkade-compute-priority-defaults-");
+    const realExportPath = join(import.meta.dir, "job-export.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { readFileSync } from "node:fs";
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+if (req.op === "noop") await new Promise((resolve) => setTimeout(resolve, 300));
+const { runExportJob } = await import(${JSON.stringify(realExportPath)});
+process.exit(await runExportJob(process.argv.slice(2)));
+`,
+    );
+    const runner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
+      maxQueueLength: 8,
+      queueTimeoutMs: 5_000,
+      execTimeoutMs: 5_000,
+    });
+    const controller = new AbortController();
+    const structuredMd = buildLargeStructuredMarkdown();
+    const largeText = `alpha ${"汉".repeat(700_000)} tail`;
+    const chunkInput = {
+      entityType: "document" as const,
+      entityId: asDocumentId("doc_priority_defaults"),
+      scopeRootType: "document" as const,
+      scopeRootId: "doc_priority_defaults",
+      trustTier: "owner_authored" as const,
+      title: "Priority Defaults",
+      kind: "article" as const,
+      contentMarkdown: structuredMd,
+      tags: ["compute"],
+    };
+
+    const active = runner.probeExportHealth();
+    const queued = [
+      runner.extractPdf(buildMinimalPdfBytes("priority"), {
+        signal: controller.signal,
+      }),
+      runner.chunkAndEmbedEntity(chunkInput, {
+        embedLocal: false,
+        dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+        signal: controller.signal,
+      }),
+      runner.tokenizeForFts(largeText, { signal: controller.signal }),
+      runner.exportDocx(
+        { markdown: "# Priority\n\nBody\n", title: "Priority" },
+        { signal: controller.signal },
+      ),
+      runner.parseDocument(structuredMd, { signal: controller.signal }),
+    ];
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 1,
+      activeByPriority: { interactive: 0, background: 0, export: 1 },
+      queueDepth: 5,
+      queueDepthByPriority: { interactive: 1, background: 3, export: 1 },
+    });
+
+    controller.abort();
+    const outcomes = await Promise.all(
+      queued.map((promise) =>
+        promise.then(
+          () => null,
+          (err: unknown) => err,
+        ),
+      ),
+    );
+    for (const err of outcomes) {
+      expect(err).toBeInstanceOf(ComputeJobError);
+      expect((err as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Aborted);
+    }
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 1,
+      queueDepth: 0,
+      queueDepthByPriority: { interactive: 0, background: 0, export: 0 },
+    });
+    expect((await active).ok).toBe(true);
+    expect(runner.getDiagnostics()).toMatchObject({
+      active: 0,
+      queueDepth: 0,
+    });
+  });
+});
+
+describe("ComputeJobRunner priority queue isolation extra fidelity", () => {
+  test("uses fd:3 envelope transport on POSIX and keeps only the last five peak RSS samples", async () => {
+    const dir = makeTempDir("inkade-compute-fd3-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { writeEnvelopeFdOrFallback, readPeakRssBytes } from ${JSON.stringify(protocolPath)};
+const expectedFd3 = process.platform !== "win32";
+const actualFd3 = process.env.INKADE_COMPUTE_ENVELOPE_FD === "3";
+if (actualFd3 !== expectedFd3) process.exit(42);
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: "fd3-probe",
+  kind: "export",
+  op: "noop",
+  summary: { probe: "ok" },
+  peakRssBytes: 1024 * 1024,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    for (let i = 0; i < 6; i += 1) {
+      const probe = await runner.probeExportHealth();
+      expect(probe.ok).toBe(true);
+    }
+    expect(runner.getDiagnostics().last5PeaksMb).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  test("ignores zero peakRssBytes so the peak window stays untouched", async () => {
+    const dir = makeTempDir("inkade-compute-zero-peak-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { writeEnvelopeFdOrFallback } from ${JSON.stringify(protocolPath)};
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: "zero-peak",
+  kind: "export",
+  op: "noop",
+  summary: { probe: "ok" },
+  peakRssBytes: 0,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    expect((await runner.probeExportHealth()).ok).toBe(true);
+    expect(runner.getDiagnostics().last5PeaksMb).toEqual([]);
+  });
+
+  test("pdf error envelopes with closed blob codes surface as BlobProcessorError", async () => {
+    const dir = makeTempDir("inkade-compute-pdf-err-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(dir, "job-pdf.ts"),
+      `
+import { writeEnvelopeFdOrFallback } from ${JSON.stringify(protocolPath)};
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: false,
+  jobId: "pdf-error",
+  kind: "pdf",
+  op: "extract",
+  errorCode: "EXTRACTION_LIMIT_EXCEEDED",
+  errorMessage: "too large",
+  retryable: false,
+  peakRssBytes: 0,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    const err = await runner.extractPdf(buildMinimalPdfBytes("pdf error")).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BlobProcessorError);
+    expect((err as BlobProcessorError).code).toBe("EXTRACTION_LIMIT_EXCEEDED");
+  });
+
+  test("tokenizeForFts forwards main-route includeShortCjkRuns and preserveOversizedTokens options", async () => {
+    const runner = makeRunner(makeTempDir("inkade-compute-fts-opts-"));
+    const shortCjk = "中文测试";
+    expect(await runner.tokenizeForFts(shortCjk, { includeShortCjkRuns: true })).toBe(
+      tokenizeForFtsIndex(shortCjk, { includeShortCjkRuns: true }),
+    );
+    expect(await runner.tokenizeForFts(shortCjk)).toBe(tokenizeForFtsIndex(shortCjk));
+    const oversized = "a".repeat(200);
+    expect(
+      await runner.tokenizeForFts(oversized, { preserveOversizedTokens: true }),
+    ).toBe(tokenizeForFtsIndex(oversized, { preserveOversizedTokens: true }));
+    expect(await runner.tokenizeForFts(oversized)).toBe(tokenizeForFtsIndex(oversized));
+  });
+
+  test("chunkAndEmbedEntity forwards minTokens, maxTokens, and overlapRatio to the subprocess", async () => {
+    const runner = makeRunner(makeTempDir("inkade-compute-chunk-opts-"));
+    const structuredMd = `# Long\n\n${"alpha beta gamma delta ".repeat(9000)}`;
+    const chunkOptions = { minTokens: 10, maxTokens: 120, overlapRatio: 0.3 };
+    const input = {
+      entityType: "document" as const,
+      entityId: asDocumentId("doc_chunk_opts"),
+      scopeRootType: "document" as const,
+      scopeRootId: "doc_chunk_opts",
+      trustTier: "owner_authored" as const,
+      title: "Chunk Options",
+      kind: "article" as const,
+      contentMarkdown: structuredMd,
+      tags: ["compute"],
+    };
+    const expected = chunkEntityContent(input, {
+      ...chunkOptions,
+      tokenCounter: "estimate",
+    });
+    const actual = await runner.chunkAndEmbedEntity(input, {
+      embedLocal: false,
+      dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+      chunkingOptions: chunkOptions,
+    });
+    expect(actual.drafts.length).toBe(expected.length);
+    expect(actual.drafts.map((draft) => draft.contentHash)).toEqual(
+      expected.map((draft) => draft.contentHash),
+    );
+  });
+
+  test("chunkAndEmbedEntity keeps structured-size plain prose on the main thread", async () => {
+    const runner = makeRunner(makeTempDir("inkade-compute-chunk-prose-"));
+    const plainProse = "plain prose paragraph words ".repeat(5000);
+    expect(computeUtf8ByteLength(plainProse)).toBeGreaterThanOrEqual(
+      COMPUTE_STRUCTURED_PARSE_MIN_BYTES,
+    );
+    expect(computeUtf8ByteLength(plainProse)).toBeLessThan(COMPUTE_ANY_TEXT_MIN_BYTES);
+    const input = {
+      entityType: "document" as const,
+      entityId: asDocumentId("doc_plain_prose_chunk"),
+      scopeRootType: "document" as const,
+      scopeRootId: "doc_plain_prose_chunk",
+      trustTier: "owner_authored" as const,
+      title: "Plain Prose",
+      kind: "article" as const,
+      contentMarkdown: plainProse,
+      tags: ["compute"],
+    };
+    const result = await runner.chunkAndEmbedEntity(input, {
+      embedLocal: false,
+      dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+    });
+    expect(result.ranAsync).toBe(false);
+    expect(result.localVectors).toBeNull();
+    expect(result.drafts.length).toBeGreaterThan(0);
+  });
+
+  test("surfaces no stderr fallback for empty stderr and keeps non-pdf closed codes as ProcessFailed", async () => {
+    const dir = makeTempDir("inkade-compute-envelope-edges-");
+    writeFileSync(join(dir, "job-export.ts"), "process.exit(1);\n");
+    const silentRunner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    const silentErr = await silentRunner.probeExportHealth().catch((e: unknown) => e);
+    expect(silentErr).toBeInstanceOf(ComputeJobError);
+    expect((silentErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.InvalidEnvelope);
+    expect((silentErr as ComputeJobError).message).toContain("no stderr");
+
+    const parseDir = makeTempDir("inkade-compute-non-pdf-code-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(parseDir, "job-parse.ts"),
+      `
+import { readFileSync } from "node:fs";
+import { writeEnvelopeFdOrFallback } from ${JSON.stringify(protocolPath)};
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: false,
+  jobId: req.jobId,
+  kind: "parse",
+  op: req.op,
+  errorCode: "EXTRACTION_LIMIT_EXCEEDED",
+  errorMessage: "non-pdf closed code",
+  retryable: false,
+  peakRssBytes: 0,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const parseRunner = makeRunner(parseDir, { scriptDir: parseDir, mode: "script" });
+    const parseErr = await parseRunner.tokenizeForFts(`alpha ${"汉".repeat(700_000)}`).catch(
+      (e: unknown) => e,
+    );
+    expect(parseErr).toBeInstanceOf(ComputeJobError);
+    expect(parseErr).not.toBeInstanceOf(BlobProcessorError);
+    expect((parseErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ProcessFailed);
+  });
+
+  test("rejects empty PDF bytes and routes the exact structured parse byte threshold to a subprocess", async () => {
+    const runner = makeRunner(makeTempDir("inkade-compute-thresholds-"));
+    const emptyErr = await runner.extractPdf(new Uint8Array()).catch((e: unknown) => e);
+    expect(emptyErr).toBeInstanceOf(BlobProcessorError);
+    expect((emptyErr as BlobProcessorError).code).toBe("EXTRACTION_LIMIT_EXCEEDED");
+
+    const prefix = "# H\n\n";
+    const exactThresholdMd = `${prefix}${"a".repeat(COMPUTE_STRUCTURED_PARSE_MIN_BYTES - prefix.length)}`;
+    expect(computeUtf8ByteLength(exactThresholdMd)).toBe(COMPUTE_STRUCTURED_PARSE_MIN_BYTES);
+    const input = {
+      entityType: "document" as const,
+      entityId: asDocumentId("doc_exact_threshold"),
+      scopeRootType: "document" as const,
+      scopeRootId: "doc_exact_threshold",
+      trustTier: "owner_authored" as const,
+      title: "Exact Threshold",
+      kind: "article" as const,
+      contentMarkdown: exactThresholdMd,
+      tags: ["compute"],
+    };
+    const result = await runner.chunkAndEmbedEntity(input, {
+      embedLocal: false,
+      dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+    });
+    expect(result.ranAsync).toBe(true);
+    expect(result.drafts.length).toBeGreaterThan(0);
+  });
+
+  test("exportDocx defaults missing mediaCount/hyperlinkCount summary metrics to zero", async () => {
+    const dir = makeTempDir("inkade-compute-docx-summary-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeEnvelopeFdOrFallback } from ${JSON.stringify(protocolPath)};
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+writeFileSync(req.outputPath, Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: req.jobId,
+  kind: "export",
+  op: "docx",
+  resultPath: req.outputPath,
+  summary: { probe: "ok" },
+  peakRssBytes: 0,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, { scriptDir: dir, mode: "script" });
+    const exported = await runner.exportDocx({ markdown: "# Minimal", title: "Minimal" });
+    expect(exported.bytes.byteLength).toBe(4);
+    expect(exported.mediaCount).toBe(0);
+    expect(exported.hyperlinkCount).toBe(0);
   });
 });

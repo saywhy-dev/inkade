@@ -232,7 +232,7 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
         return {};
       }
       await preflightMcpUpsertDocument(deps, principal, args);
-      const parsed = await services.computeJobRunner.parseDocument(args.contentMarkdown);
+      const parsed = await services.computeJobRunner.parseDocument(args.contentMarkdown, { priority: "interactive" });
       return { preparedMarkdown: { markdown: args.contentMarkdown, parsed } };
     },
     commit: async (principal, args, prepared, ctx) => {

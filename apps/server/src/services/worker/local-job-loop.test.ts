@@ -189,7 +189,7 @@ describe("LocalJobLoop claim scope", () => {
 });
 
 describe("LocalJobLoop concurrency override and lease-loss abort", () => {
-  test("accepts maxConcurrentHeavyJobs override and aborts AbortSignal immediately when heartbeat returns false", async () => {
+  test("accepts maxConcurrentBackgroundCompute override and aborts AbortSignal immediately when heartbeat returns false", async () => {
     const probe = await seedPendingPdfJob();
     let aborted = false;
     let heartbeatCalls = 0;
@@ -216,7 +216,7 @@ describe("LocalJobLoop concurrency override and lease-loss abort", () => {
     };
     const { loop } = await runLoopOnce(probe, {
       jobQueue: baseQueue,
-      maxConcurrentHeavyJobs: 1,
+      maxConcurrentBackgroundCompute: 1,
       pdfExtract: (_bytes, opts) =>
         new Promise<PdfExtractionTaskResult>((_resolve, reject) => {
           const signal = opts?.signal;

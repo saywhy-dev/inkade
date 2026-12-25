@@ -16,11 +16,13 @@ import { MAX_PDF_BYTES } from "../blob/blob-limits.ts";
 import type { PdfExtractionWireResult } from "../blob/pdf-extract.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
 import {
-  guardGardenHighlightOutput,
   guardParsedMarkdownDocument,
   guardPdfExtractionWireResult,
-  type GardenHighlightOutput,
 } from "./compute-job-guards.ts";
+import {
+  ComputePriorityQueue,
+  type ComputeJobPriority,
+} from "./compute-priority-queue.ts";
 import {
   assertPathInsideStaging,
   buildCleanChildEnv,
@@ -36,7 +38,6 @@ import {
   formatSignalCode,
   isOomTermination,
   measureChunkInputUtf8Bytes,
-  normalizePositiveInt,
   parseJsonlFileStream,
   readOptionalFileUtf8Bounded,
   removeStagingJobDirSafe,
@@ -58,10 +59,13 @@ import {
   writeFileMode0600,
   type ChunkJsonlDraftRecord,
   type ComputeJobEnvelope,
+  type ComputeJobEnvelopeOk,
   type ComputeJobKind,
   type ComputeJobRequest,
   type DocxExportInputPayload,
 } from "./job-protocol.ts";
+
+export type { ComputeJobPriority } from "./compute-priority-queue.ts";
 
 export {
   buildCleanChildEnv,
@@ -85,9 +89,6 @@ export {
  * Strictly zero `zod`, zero `@inkade/db`, zero `hono`, and zero unsafe `as T` casts.
  */
 
-const DEFAULT_MAX_CONCURRENT_HEAVY_JOBS = 1;
-const DEFAULT_MAX_QUEUE_LENGTH = 16;
-const DEFAULT_QUEUE_TIMEOUT_MS = 10_000;
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
 const DEFAULT_PDF_EXEC_TIMEOUT_MS = 15_000;
 const DEFAULT_EXPORT_EXEC_TIMEOUT_MS = 30_000;
@@ -98,7 +99,10 @@ const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 export interface ComputeJobRunnerOptions {
   readonly dataDir: string;
   readonly logger?: ServerLogger | undefined;
-  readonly maxConcurrentHeavyJobs?: number | undefined;
+  /** Total compute slots across interactive, background, and export priorities. */
+  readonly maxConcurrentComputeTotal?: number | undefined;
+  /** Slots physically reserved for interactive work so background can never consume them. */
+  readonly reservedInteractiveComputeSlots?: number | undefined;
   readonly maxQueueLength?: number | undefined;
   readonly queueTimeoutMs?: number | undefined;
   readonly execTimeoutMs?: number | undefined;
@@ -122,8 +126,12 @@ export interface ComputeStagingDiagnostics {
 
 export interface ComputeRunnerDiagnostics {
   readonly active: number;
+  readonly activeByPriority: Readonly<Record<ComputeJobPriority, number>>;
   readonly queueDepth: number;
-  readonly maxConcurrentHeavyJobs: number;
+  readonly queueDepthByPriority: Readonly<Record<ComputeJobPriority, number>>;
+  readonly maxConcurrentComputeTotal: number;
+  readonly reservedInteractiveComputeSlots: number;
+  readonly maxConcurrentBackgroundCompute: number;
   readonly kills: number;
   readonly last5PeaksMb: readonly number[];
   readonly staging: ComputeStagingDiagnostics;
@@ -141,16 +149,6 @@ export interface DocxExportSubprocessResult {
   readonly hyperlinkCount: number;
 }
 
-interface QueuedWaiter {
-  readonly jobId: string;
-  readonly kind: ComputeJobKind;
-  grant: () => void;
-  reject: (err: Error) => void;
-  queueTimer: ReturnType<typeof setTimeout> | null;
-  abortCleanup: (() => void) | null;
-  settled: boolean;
-}
-
 interface ActiveProcess {
   readonly jobId: string;
   readonly proc: Bun.Subprocess<"ignore", number, number>;
@@ -160,7 +158,7 @@ interface ActiveProcess {
 }
 
 interface ExecutedJobOutput {
-  readonly envelope: ComputeJobEnvelope;
+  readonly envelope: ComputeJobEnvelopeOk;
   readonly jobDir: string;
   readonly outputPath: string | null;
   readonly stdout: string;
@@ -211,9 +209,7 @@ function parseJsonArtifact<T>(
 export class ComputeJobRunner {
   private readonly stagingDir: string;
   private readonly logger: ServerLogger | undefined;
-  private readonly maxConcurrentHeavyJobs: number;
-  private readonly maxQueueLength: number;
-  private readonly queueTimeoutMs: number;
+  private readonly priorityQueue: ComputePriorityQueue;
   private readonly execTimeoutMs: number;
   private readonly pdfExecTimeoutMs: number;
   private readonly exportExecTimeoutMs: number;
@@ -224,10 +220,8 @@ export class ComputeJobRunner {
   private readonly computeBinaryPath: string | undefined;
   private readonly childEnvOverrides: Readonly<Record<string, string | undefined>> | undefined;
 
-  private readonly queue: QueuedWaiter[] = [];
   private readonly active = new Map<string, ActiveProcess>();
   private readonly lastPeaksMb: number[] = [];
-  private activeCount = 0;
   private kills = 0;
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
@@ -237,12 +231,16 @@ export class ComputeJobRunner {
 
   constructor(options: ComputeJobRunnerOptions) {
     this.logger = options.logger;
-    this.maxConcurrentHeavyJobs = normalizePositiveInt(
-      options.maxConcurrentHeavyJobs,
-      DEFAULT_MAX_CONCURRENT_HEAVY_JOBS,
-    );
-    this.maxQueueLength = normalizePositiveInt(options.maxQueueLength, DEFAULT_MAX_QUEUE_LENGTH);
-    this.queueTimeoutMs = Math.max(1, options.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS);
+    this.priorityQueue = new ComputePriorityQueue({
+      ...(options.maxConcurrentComputeTotal !== undefined
+        ? { maxConcurrentComputeTotal: options.maxConcurrentComputeTotal }
+        : {}),
+      ...(options.reservedInteractiveComputeSlots !== undefined
+        ? { reservedInteractiveComputeSlots: options.reservedInteractiveComputeSlots }
+        : {}),
+      ...(options.maxQueueLength !== undefined ? { maxQueueLength: options.maxQueueLength } : {}),
+      ...(options.queueTimeoutMs !== undefined ? { queueTimeoutMs: options.queueTimeoutMs } : {}),
+    });
     this.execTimeoutMs = Math.max(1, options.execTimeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS);
     this.pdfExecTimeoutMs = Math.max(1, options.pdfExecTimeoutMs ?? DEFAULT_PDF_EXEC_TIMEOUT_MS);
     this.exportExecTimeoutMs = Math.max(
@@ -267,10 +265,15 @@ export class ComputeJobRunner {
   }
 
   getDiagnostics(): ComputeRunnerDiagnostics {
+    const queue = this.priorityQueue.getDiagnostics();
     return {
-      active: this.activeCount,
-      queueDepth: this.queue.length,
-      maxConcurrentHeavyJobs: this.maxConcurrentHeavyJobs,
+      active: queue.activeTotal,
+      activeByPriority: queue.activeByPriority,
+      queueDepth: queue.queueDepth,
+      queueDepthByPriority: queue.queueDepthByPriority,
+      maxConcurrentComputeTotal: queue.maxConcurrentComputeTotal,
+      reservedInteractiveComputeSlots: queue.reservedInteractiveComputeSlots,
+      maxConcurrentBackgroundCompute: queue.maxConcurrentBackgroundCompute,
       kills: this.kills,
       last5PeaksMb: [...this.lastPeaksMb],
       staging: {
@@ -295,115 +298,9 @@ export class ComputeJobRunner {
   }
 
   private recordPeakRss(peakRssBytes: number): void {
-    if (!Number.isFinite(peakRssBytes) || peakRssBytes < 0) return;
+    // Envelope guards already reject non-finite/negative values; callers pass only positive peaks.
     this.lastPeaksMb.push(Number((peakRssBytes / (1024 * 1024)).toFixed(2)));
     while (this.lastPeaksMb.length > LAST_PEAKS_WINDOW) this.lastPeaksMb.shift();
-  }
-
-  private async acquireSlot(
-    jobId: string,
-    kind: ComputeJobKind,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (this.shuttingDown) {
-      throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, "ComputeJobRunner is shutting down", {
-        retryable: true,
-      });
-    }
-    if (signal?.aborted === true) {
-      throw new ComputeJobError(
-        COMPUTE_ERROR_CODES.Aborted,
-        `Compute job ${jobId} aborted before queue`,
-        { retryable: true },
-      );
-    }
-    if (this.activeCount < this.maxConcurrentHeavyJobs) {
-      this.activeCount += 1;
-      return;
-    }
-    if (this.queue.length >= this.maxQueueLength) {
-      throw new ComputeJobError(
-        COMPUTE_ERROR_CODES.Busy,
-        `Compute queue is full (${this.queue.length}/${this.maxQueueLength})`,
-        { retryable: true },
-      );
-    }
-    await new Promise<void>((resolveSlot, rejectSlot) => {
-      const waiter: QueuedWaiter = {
-        jobId,
-        kind,
-        grant: () => {
-          if (waiter.settled) return;
-          waiter.settled = true;
-          this.cleanupWaiter(waiter);
-          resolveSlot();
-        },
-        reject: (err) => {
-          if (waiter.settled) return;
-          waiter.settled = true;
-          this.cleanupWaiter(waiter);
-          rejectSlot(err);
-        },
-        queueTimer: null,
-        abortCleanup: null,
-        settled: false,
-      };
-      waiter.queueTimer = setTimeout(() => {
-        this.removeQueuedWaiter(waiter);
-        waiter.reject(
-          new ComputeJobError(
-            COMPUTE_ERROR_CODES.QueueTimeout,
-            `Compute job ${jobId} exceeded queue timeout of ${this.queueTimeoutMs}ms`,
-            { retryable: true },
-          ),
-        );
-      }, this.queueTimeoutMs);
-      (waiter.queueTimer as { readonly unref?: () => void }).unref?.();
-      if (signal !== undefined) {
-        const onAbort = (): void => {
-          this.removeQueuedWaiter(waiter);
-          waiter.reject(
-            new ComputeJobError(
-              COMPUTE_ERROR_CODES.Aborted,
-              `Compute job ${jobId} aborted while queued`,
-              { retryable: true },
-            ),
-          );
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-        waiter.abortCleanup = () => signal.removeEventListener("abort", onAbort);
-      }
-      this.queue.push(waiter);
-    });
-  }
-
-  private cleanupWaiter(waiter: QueuedWaiter): void {
-    if (waiter.queueTimer !== null) {
-      clearTimeout(waiter.queueTimer);
-      waiter.queueTimer = null;
-    }
-    if (waiter.abortCleanup !== null) {
-      waiter.abortCleanup();
-      waiter.abortCleanup = null;
-    }
-  }
-
-  private removeQueuedWaiter(waiter: QueuedWaiter): void {
-    const idx = this.queue.indexOf(waiter);
-    if (idx !== -1) this.queue.splice(idx, 1);
-  }
-
-  private releaseSlot(): void {
-    if (this.shuttingDown) {
-      this.activeCount = Math.max(0, this.activeCount - 1);
-      return;
-    }
-    const next = this.queue.shift();
-    if (next !== undefined) {
-      next.grant();
-      return;
-    }
-    this.activeCount = Math.max(0, this.activeCount - 1);
   }
 
   private terminateActiveProcess(entry: ActiveProcess): Promise<void> {
@@ -426,7 +323,7 @@ export class ComputeJobRunner {
           await entry.proc.exited;
         }
       } finally {
-        if (graceTimer !== undefined) clearTimeout(graceTimer);
+        clearTimeout(graceTimer);
       }
     })();
     return entry.killPromise;
@@ -435,12 +332,7 @@ export class ComputeJobRunner {
   beginShutdown(): Promise<void> {
     if (this.shutdownPromise !== null) return this.shutdownPromise;
     this.shuttingDown = true;
-    const shutdownErr = new ComputeJobError(
-      COMPUTE_ERROR_CODES.Aborted,
-      "ComputeJobRunner is shutting down",
-      { retryable: true },
-    );
-    while (this.queue.length > 0) this.queue.shift()?.reject(shutdownErr);
+    this.priorityQueue.beginShutdown();
     const entries = [...this.active.values()];
     this.shutdownPromise = (async () => {
       try {
@@ -478,26 +370,36 @@ export class ComputeJobRunner {
     });
     const stdoutFd = openWriteMode0600(stdoutPath);
     const stderrFd = openWriteMode0600(stderrPath);
-    const envelopeFd = useFd3 ? openWriteMode0600(envelopePath) : null;
+    if (useFd3) {
+      const envelopeFd = openWriteMode0600(envelopePath);
+      try {
+        return Bun.spawn([...invocation.command], {
+          cwd: jobDir,
+          env: childEnv,
+          stdio: ["ignore", stdoutFd, stderrFd, envelopeFd],
+        });
+      } finally {
+        closeSync(stdoutFd);
+        closeSync(stderrFd);
+        closeSync(envelopeFd);
+      }
+    }
     try {
       return Bun.spawn([...invocation.command], {
         cwd: jobDir,
         env: childEnv,
-        stdio:
-          envelopeFd !== null
-            ? ["ignore", stdoutFd, stderrFd, envelopeFd]
-            : ["ignore", stdoutFd, stderrFd],
+        stdio: ["ignore", stdoutFd, stderrFd],
       });
     } finally {
       closeSync(stdoutFd);
       closeSync(stderrFd);
-      if (envelopeFd !== null) closeSync(envelopeFd);
     }
   }
 
   private async runSubprocess(options: {
     readonly jobId: string;
     readonly kind: ComputeJobKind;
+    readonly priority: ComputeJobPriority;
     readonly request: ComputeJobRequest;
     readonly execTimeoutMs: number;
     readonly signal?: AbortSignal | undefined;
@@ -512,7 +414,7 @@ export class ComputeJobRunner {
       );
     }
     const jobDir = this.assertSafeStagingPath(join(this.stagingDir, options.jobId));
-    await this.acquireSlot(options.jobId, options.kind, options.signal);
+    await this.priorityQueue.acquire(options.jobId, options.priority, options.signal);
     try {
       if (this.shuttingDown) {
         throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, "ComputeJobRunner is shutting down", {
@@ -570,7 +472,7 @@ export class ComputeJobRunner {
       } finally {
         clearTimeout(execTimer);
         options.signal?.removeEventListener("abort", onAbort);
-        if (activeEntry.killPromise !== null) await activeEntry.killPromise;
+        await activeEntry.killPromise;
         this.active.delete(options.jobId);
       }
 
@@ -641,7 +543,7 @@ export class ComputeJobRunner {
       return envelope;
     } finally {
       removeStagingJobDirSafe(this.stagingDir, jobDir);
-      this.releaseSlot();
+      this.priorityQueue.release(options.priority);
     }
   }
 
@@ -649,6 +551,7 @@ export class ComputeJobRunner {
     bytes: Uint8Array,
     options?: {
       readonly mimeType?: string | undefined;
+      readonly priority?: ComputeJobPriority | undefined;
       readonly signal?: AbortSignal | undefined;
       readonly execTimeoutMs?: number | undefined;
     },
@@ -664,6 +567,7 @@ export class ComputeJobRunner {
     await this.runSubprocess({
       jobId,
       kind: "pdf",
+      priority: options?.priority ?? "background",
       request: {
         v: COMPUTE_PROTOCOL_VERSION,
         kind: "pdf",
@@ -693,6 +597,7 @@ export class ComputeJobRunner {
   async parseDocument(
     markdown: string,
     options?: {
+      readonly priority?: ComputeJobPriority | undefined;
       readonly signal?: AbortSignal | undefined;
       readonly execTimeoutMs?: number | undefined;
     },
@@ -706,6 +611,7 @@ export class ComputeJobRunner {
     await this.runSubprocess({
       jobId,
       kind: "parse",
+      priority: options?.priority ?? "interactive",
       request: {
         v: COMPUTE_PROTOCOL_VERSION,
         kind: "parse",
@@ -736,19 +642,13 @@ export class ComputeJobRunner {
     options?: {
       readonly preserveOversizedTokens?: boolean | undefined;
       readonly includeShortCjkRuns?: boolean | undefined;
+      readonly priority?: ComputeJobPriority | undefined;
       readonly signal?: AbortSignal | undefined;
       readonly execTimeoutMs?: number | undefined;
     },
   ): Promise<string> {
     if (classifyFtsComputeRoute(text) === "main") {
-      return tokenizeForFtsIndex(text, {
-        ...(options?.preserveOversizedTokens !== undefined
-          ? { preserveOversizedTokens: options.preserveOversizedTokens }
-          : {}),
-        ...(options?.includeShortCjkRuns !== undefined
-          ? { includeShortCjkRuns: options.includeShortCjkRuns }
-          : {}),
-      });
+      return tokenizeForFtsIndex(text, options);
     }
     const jobId = `fts-${randomUUID()}`;
     const jobDir = join(this.stagingDir, jobId);
@@ -758,6 +658,7 @@ export class ComputeJobRunner {
     await this.runSubprocess({
       jobId,
       kind: "parse",
+      priority: options?.priority ?? "background",
       request: {
         v: COMPUTE_PROTOCOL_VERSION,
         kind: "parse",
@@ -798,10 +699,12 @@ export class ComputeJobRunner {
       readonly chunkingOptions?: ChunkingOptions | undefined;
       readonly embedLocal: boolean;
       readonly dimensions: number;
+      readonly priority?: ComputeJobPriority | undefined;
       readonly signal?: AbortSignal | undefined;
       readonly execTimeoutMs?: number | undefined;
     },
   ): Promise<ChunkAndEmbedStreamResult> {
+    // Vector chunking always uses estimate mode; never load a BPE codec in short-lived jobs.
     const chunkingOptions: ChunkingOptions = {
       ...options.chunkingOptions,
       tokenCounter: "estimate",
@@ -838,6 +741,7 @@ export class ComputeJobRunner {
     await this.runSubprocess({
       jobId,
       kind: "parse",
+      priority: options.priority ?? "background",
       request: {
         v: COMPUTE_PROTOCOL_VERSION,
         kind: "parse",
@@ -870,6 +774,7 @@ export class ComputeJobRunner {
   }
 
   async probeExportHealth(options?: {
+    readonly priority?: ComputeJobPriority | undefined;
     readonly signal?: AbortSignal | undefined;
     readonly execTimeoutMs?: number | undefined;
   }): Promise<ComputeJobEnvelope> {
@@ -877,6 +782,7 @@ export class ComputeJobRunner {
     return await this.runSubprocess({
       jobId,
       kind: "export",
+      priority: options?.priority ?? "export",
       request: { v: COMPUTE_PROTOCOL_VERSION, kind: "export", op: "noop", jobId },
       execTimeoutMs: options?.execTimeoutMs ?? this.exportExecTimeoutMs,
       signal: options?.signal,
@@ -886,50 +792,10 @@ export class ComputeJobRunner {
     });
   }
 
-  async highlightGardenCode(
-    code: string,
-    lang?: string | null,
-    options?: {
-      readonly signal?: AbortSignal | undefined;
-      readonly execTimeoutMs?: number | undefined;
-    },
-  ): Promise<GardenHighlightOutput> {
-    const jobId = `export-hl-${randomUUID()}`;
-    const jobDir = join(this.stagingDir, jobId);
-    const inputPath = join(jobDir, "input.json");
-    const outputPath = join(jobDir, "output.json");
-    let result: GardenHighlightOutput = { hast: null };
-    await this.runSubprocess({
-      jobId,
-      kind: "export",
-      request: {
-        v: COMPUTE_PROTOCOL_VERSION,
-        kind: "export",
-        op: "garden_highlight",
-        jobId,
-        inputPath,
-        outputPath,
-      },
-      execTimeoutMs: options?.execTimeoutMs ?? this.exportExecTimeoutMs,
-      signal: options?.signal,
-      setup: () =>
-        writeFileMode0600(inputPath, JSON.stringify({ code, ...(lang !== undefined ? { lang } : {}) })),
-      outputPath,
-      consumeOutput: () => {
-        result = parseJsonArtifact(
-          jobId,
-          "Garden highlight",
-          outputPath,
-          guardGardenHighlightOutput,
-        );
-      },
-    });
-    return result;
-  }
-
   async exportDocx(
     input: DocxExportInputPayload,
     options?: {
+      readonly priority?: ComputeJobPriority | undefined;
       readonly signal?: AbortSignal | undefined;
       readonly execTimeoutMs?: number | undefined;
     },
@@ -942,6 +808,7 @@ export class ComputeJobRunner {
     await this.runSubprocess({
       jobId,
       kind: "export",
+      priority: options?.priority ?? "export",
       request: {
         v: COMPUTE_PROTOCOL_VERSION,
         kind: "export",
@@ -957,11 +824,9 @@ export class ComputeJobRunner {
       consumeOutput: ({ envelope }) => {
         const bytes = readFileNoFollowBytes(outputPath);
         const mediaCount =
-          envelope.ok && typeof envelope.summary?.mediaCount === "number"
-            ? envelope.summary.mediaCount
-            : 0;
+          typeof envelope.summary?.mediaCount === "number" ? envelope.summary.mediaCount : 0;
         const hyperlinkCount =
-          envelope.ok && typeof envelope.summary?.hyperlinkCount === "number"
+          typeof envelope.summary?.hyperlinkCount === "number"
             ? envelope.summary.hyperlinkCount
             : 0;
         result = { bytes, mediaCount, hyperlinkCount };

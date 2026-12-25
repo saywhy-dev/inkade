@@ -328,7 +328,7 @@ async function planImportCreate(
   );
   const parseAsync = async (md: string): Promise<ParsedMarkdownDocument | undefined> =>
     md.length > 0 && ctx.deps.computeJobRunner && !kernel.tx.isInTransaction()
-      ? await ctx.deps.computeJobRunner.parseDocument(md)
+      ? await ctx.deps.computeJobRunner.parseDocument(md, { priority: "background" })
       : undefined;
   const preParsedBody = await parseAsync(input.markdownBody);
   const preParsedPreview =

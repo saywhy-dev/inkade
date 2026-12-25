@@ -220,7 +220,7 @@ export async function preparePatchDocumentSectionOp(
     if (err instanceof InkadeError) return undefined;
     throw err;
   }
-  const parsed = await deps.computeJobRunner.parseDocument(nextMarkdown);
+  const parsed = await deps.computeJobRunner.parseDocument(nextMarkdown, { priority: "interactive" });
   return { baseVersion: current.version, markdown: nextMarkdown, parsed };
 }
 

@@ -56,8 +56,8 @@ export interface RemoteWorkerRunnerOptions {
   readonly leaseMs?: number | undefined;
   readonly claimWaitMs?: number | undefined;
   readonly maxJobs?: number | undefined;
-  /** Overrides heavy-kind (`blob_extract_pdf`) concurrency from `MemoryProfile`. */
-  readonly maxConcurrentHeavyJobs?: number | undefined;
+  /** Overrides background compute concurrency (e.g. `blob_extract_pdf`) from `MemoryProfile`. */
+  readonly maxConcurrentBackgroundCompute?: number | undefined;
   /** Optional RSS high-water mark (MiB) triggering graceful `beginDrain()`; defaults to `INKADE_WORKER_MAX_RSS_MB`. */
   readonly maxRssMb?: number | undefined;
   /** Test seam for observing process RSS bytes without allocating real memory. */
@@ -121,7 +121,7 @@ function resolveMaxRssMb(explicit: number | undefined): number | null {
   return parsed;
 }
 
-function normalizeHeavyConcurrency(value: number | undefined): number | null {
+function normalizeBackgroundConcurrency(value: number | undefined): number | null {
   if (value === undefined || !Number.isFinite(value) || value < 1) return null;
   return Math.floor(value);
 }
@@ -159,12 +159,12 @@ export class RemoteWorkerRunner {
     this.kinds = jobKindsFor(options.kinds);
     this.leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
     this.claimWaitMs = options.claimWaitMs ?? DEFAULT_CLAIM_WAIT_MS;
-    const heavyOverride = normalizeHeavyConcurrency(options.maxConcurrentHeavyJobs);
+    const backgroundOverride = normalizeBackgroundConcurrency(options.maxConcurrentBackgroundCompute);
     const maxRssMb = resolveMaxRssMb(options.maxRssMb);
     this.maxRssBytes = maxRssMb !== null ? maxRssMb * 1024 * 1024 : null;
     this.getRssBytes = options.getRssBytes ?? (() => process.memoryUsage.rss());
     const concurrencyForKind = (kind: WorkerJobType): number => {
-      if (kind === "blob_extract_pdf" && heavyOverride !== null) return heavyOverride;
+      if (kind === "blob_extract_pdf" && backgroundOverride !== null) return backgroundOverride;
       return WORKER_TASK_SPECS[kind].concurrency;
     };
     this.maxJobs =
