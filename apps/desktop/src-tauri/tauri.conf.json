@@ -7,8 +7,7 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/inkade-sidecar",
-      "binaries/inkade-compute"
+      "binaries/inkade-sidecar"
     ],
     "icon": [
       "icons/32x32.png",

@@ -1,11 +1,5 @@
-/**
- * Unified desktop dual-binary compute entrypoint (`inkade-compute`).
- *
- * Dispatches `process.argv[2]` (`"pdf" | "parse" | "export"`) via dynamic import so running
- * one job kind avoids eagerly evaluating unrelated heavy codecs.
- */
-
-export async function dispatchComputeEntry(args: readonly string[]): Promise<number> {
+/** Unified desktop single-binary compute entrypoint (`--compute-job <pdf|parse|export> <reqPath>`). */
+export async function runComputeJobCli(args: readonly string[]): Promise<number> {
   const command = args[0];
   const rest = args.slice(1);
   if (command === "pdf") {
@@ -20,13 +14,7 @@ export async function dispatchComputeEntry(args: readonly string[]): Promise<num
     const { runExportJob } = await import("./job-export.ts");
     return await runExportJob(rest);
   }
-  process.stderr.write(
-    `Unknown inkade-compute subcommand "${command ?? ""}"; expected "pdf", "parse", or "export"\n`,
-  );
+  process.stderr.write(`Unknown inkade-compute subcommand "${command ?? ""}"; expected "pdf", "parse", or "export"\n`);
   return 2;
 }
-
-if (import.meta.main) {
-  const exitCode = await dispatchComputeEntry(process.argv.slice(2));
-  process.exit(exitCode);
-}
+if (import.meta.main) process.exit(await runComputeJobCli(process.argv.slice(2)));

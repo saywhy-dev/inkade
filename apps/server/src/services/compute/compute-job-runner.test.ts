@@ -32,7 +32,7 @@ import {
   ComputeJobRunner,
   resolveComputeInvocation,
 } from "./compute-job-runner.ts";
-import { dispatchComputeEntry } from "./job-entry.ts";
+import { runComputeJobCli } from "./job-entry.ts";
 import {
   guardComputeJobEnvelope,
   guardExportJobRequest,
@@ -240,7 +240,7 @@ describe("protocol runtime guards and environment sanitization", () => {
     expect(cleaned.CUSTOM_TEST_FLAG).toBe("ok");
   });
 
-  test("resolveComputeInvocation supports Docker script mode and Desktop binary mode", () => {
+  test("resolveComputeInvocation supports Docker script mode and single-binary --compute-job self invocation", () => {
     const dir = makeTempDir("inkade-compute-inv-");
     const scriptPath = join(dir, "job-pdf.js");
     writeFileSync(scriptPath, "");
@@ -252,64 +252,62 @@ describe("protocol runtime guards and environment sanitization", () => {
     expect(scriptInv.mode).toBe("script");
     expect(scriptInv.command).toEqual(["/usr/bin/bun", scriptPath, "/tmp/req.json"]);
 
-    const binPath = join(dir, "inkade-compute");
+    const binPath = join(dir, "inkade-sidecar");
     writeFileSync(binPath, "");
     const binInv = resolveComputeInvocation("parse", "/tmp/req.json", {
       mode: "binary",
       computeBinaryPath: binPath,
     });
     expect(binInv.mode).toBe("binary");
-    expect(binInv.command).toEqual([binPath, "parse", "/tmp/req.json"]);
+    expect(binInv.command).toEqual([binPath, "--compute-job", "parse", "/tmp/req.json"]);
 
     const autoBinInv = resolveComputeInvocation("export", "/tmp/req.json", {
       mode: "auto",
       computeBinaryPath: binPath,
     });
     expect(autoBinInv.mode).toBe("binary");
-    expect(autoBinInv.command).toEqual([binPath, "export", "/tmp/req.json"]);
+    expect(autoBinInv.command).toEqual([binPath, "--compute-job", "export", "/tmp/req.json"]);
 
-    // Compiled mode (/$bunfs/ and /~BUN/) falls back to inkade-compute-<triple>[.exe].
+    // Compiled single binary (/$bunfs/ and /~BUN/) self-invokes via --compute-job.
     const tripleDir = makeTempDir("inkade-compute-triple-");
-    const tripleBin = join(tripleDir, "inkade-compute-aarch64-apple-darwin");
-    writeFileSync(tripleBin, "");
+    const tripleExec = join(tripleDir, "inkade-sidecar-aarch64-apple-darwin");
     const tripleInv = resolveComputeInvocation("parse", "/tmp/req.json", {
       mode: "auto",
-      execPath: join(tripleDir, "inkade-sidecar-aarch64-apple-darwin"),
+      execPath: tripleExec,
       moduleUrl: "file:///$bunfs/root/index.js",
       platform: "darwin",
     });
     expect(tripleInv.mode).toBe("binary");
-    expect(tripleInv.entrypoint).toBe(tripleBin);
+    expect(tripleInv.entrypoint).toBe(tripleExec);
+    expect(tripleInv.command).toEqual([tripleExec, "--compute-job", "parse", "/tmp/req.json"]);
 
     const winDir = makeTempDir("inkade-compute-win-");
-    const winTripleBin = join(winDir, "inkade-compute-x86_64-pc-windows-msvc.exe");
-    writeFileSync(winTripleBin, "");
+    const winExec = join(winDir, "inkade-sidecar-x86_64-pc-windows-msvc.exe");
     const winInv = resolveComputeInvocation("pdf", "/tmp/req.json", {
       mode: "auto",
-      execPath: join(winDir, "inkade-sidecar-x86_64-pc-windows-msvc.exe"),
+      execPath: winExec,
       moduleUrl: "file:///~BUN/root/index.js",
       platform: "win32",
     });
     expect(winInv.mode).toBe("binary");
-    expect(winInv.entrypoint).toBe(winTripleBin);
+    expect(winInv.entrypoint).toBe(winExec);
+    expect(winInv.command).toEqual([winExec, "--compute-job", "pdf", "/tmp/req.json"]);
 
-    // Missing compiled binary reports Unavailable containing expected siblingBinary path.
+    // Missing script entrypoint outside compiled mode reports Unavailable.
     const emptyDir = makeTempDir("inkade-compute-missing-");
-    const expectedSibling = join(emptyDir, "inkade-compute");
     let unavailableErr: unknown = null;
     try {
       resolveComputeInvocation("export", "/tmp/req.json", {
-        mode: "auto",
-        execPath: join(emptyDir, "inkade-sidecar-aarch64-apple-darwin"),
-        moduleUrl: "file:///$bunfs/root/index.js",
-        platform: "darwin",
+        mode: "script",
+        scriptDir: emptyDir,
+        moduleDir: emptyDir,
       });
     } catch (err) {
       unavailableErr = err;
     }
     expect(unavailableErr).toBeInstanceOf(ComputeJobError);
     expect((unavailableErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Unavailable);
-    expect((unavailableErr as ComputeJobError).message).toContain(expectedSibling);
+    expect((unavailableErr as ComputeJobError).message).toContain("No compute entrypoint found");
   });
 
   test("parseSummary skips prototype-pollution keys and parseLinuxVmHwmBytes reads VmHWM in KiB", () => {
@@ -668,10 +666,10 @@ await new Promise((resolve) => setTimeout(resolve, 10_000));
     const prevEnv = process.env.INKADE_COMPUTE_ENVELOPE_PATH;
     process.env.INKADE_COMPUTE_ENVELOPE_PATH = envPath;
     try {
-      const okCode = await dispatchComputeEntry(["export", reqPath]);
+      const okCode = await runComputeJobCli(["export", reqPath]);
       expect(okCode).toBe(0);
       expect(existsSync(envPath)).toBe(true);
-      const badCode = await dispatchComputeEntry(["unknown-kind"]);
+      const badCode = await runComputeJobCli(["unknown-kind"]);
       expect(badCode).toBe(2);
     } finally {
       if (prevEnv === undefined) delete process.env.INKADE_COMPUTE_ENVELOPE_PATH;

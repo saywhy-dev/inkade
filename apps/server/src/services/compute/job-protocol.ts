@@ -1,866 +1,261 @@
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, writeSync } from "node:fs";
+import { z } from "zod";
 import {
-  asApiTokenId,
-  asDocumentId,
-  asOutlineNodeId,
-  asThreadBindingId,
-  asUserId,
-  CONTENT_TRUST_TIERS,
-  CORE_ENTITY_TYPES,
-  DOCUMENT_KINDS,
-  HUMAN_AGENT_ACTOR_TYPES,
-  isCustomEntityType,
-  type ContentTrustTier,
-  type CustomEntityType,
-  type DocumentKind,
-  type EntityType,
-  type HumanAgentActorType,
+  asApiTokenId, asDocumentId, asOutlineNodeId, asThreadBindingId, asUserId, ATTACHMENT_EXTRACTION_STATUSES,
+  CONTENT_TRUST_TIERS, CORE_ENTITY_TYPES, DOCUMENT_KINDS, HUMAN_AGENT_ACTOR_TYPES, isCustomEntityType,
+  type CustomEntityType, type EntityType,
 } from "@inkade/core/pure";
-import type { ChunkEntityInput } from "@inkade/core/compute-lite";
-import {
-  COMPUTE_ENVELOPE_FD_ENV,
-  COMPUTE_ENVELOPE_PATH_ENV,
-  COMPUTE_PROTOCOL_VERSION,
-  decodeFloat32Base64,
-  encodeFloat32Base64,
-  hasErrnoCode,
-  openWriteMode0600,
-  parseJsonUnknown,
-  parseLinuxVmHwmBytes,
-  readFileNoFollowBytes,
-  readFileNoFollowBytesBounded,
-  readFileNoFollowUtf8,
-  readPeakRssBytes,
-  writeComputeErrorEnvelope,
-  writeEnvelopeFdOrFallback,
-  writeFileMode0600,
-} from "./job-protocol-io.ts";
-
-export {
-  COMPUTE_ENVELOPE_FD_ENV,
-  COMPUTE_ENVELOPE_PATH_ENV,
-  COMPUTE_PROTOCOL_VERSION,
-  decodeFloat32Base64,
-  encodeFloat32Base64,
-  hasErrnoCode,
-  openWriteMode0600,
-  parseJsonUnknown,
-  parseLinuxVmHwmBytes,
-  readFileNoFollowBytes,
-  readFileNoFollowUtf8,
-  readPeakRssBytes,
-  writeComputeErrorEnvelope,
-  writeEnvelopeFdOrFallback,
-  writeFileMode0600,
-};
-
-type ComputeOpenEntityType = EntityType | CustomEntityType;
-type ComputeOutlineNode = NonNullable<ChunkEntityInput["outlineNodes"]>[number];
-type ComputeEntityRef = NonNullable<ComputeOutlineNode["embeddedEntity"]>;
-
-/**
- * Pure TypeScript IPC protocol, field-by-field runtime guards, and `fd:3` envelope transport
- * for isolated short-lived compute subprocesses (`job-pdf`, `job-parse`, `job-export`).
- *
- * Strictly zero `zod`, zero `@inkade/db`, zero `hono`, and zero unsafe `as T` casts.
- */
-
+import { BLOB_EXTRACTION_ERROR_CODES } from "@inkade/core/worker-safe";
+import type { ParsedMarkdownDocument } from "@inkade/core/compute-lite";
+import { PDF_DERIVATIVE_KIND_KEYS, type PdfExtractionWireResult } from "../blob/pdf-extract-pure.ts";
+/** Compute IPC protocol, Zod request/artifact guards, and `fd:3` envelope transport (direct zod, no core root). */
+export const COMPUTE_PROTOCOL_VERSION = 1 as const;
+export const COMPUTE_ENVELOPE_FD_ENV = "INKADE_COMPUTE_ENVELOPE_FD" as const;
+export const COMPUTE_ENVELOPE_PATH_ENV = "INKADE_COMPUTE_ENVELOPE_PATH" as const;
 const COMPUTE_JOB_KINDS = ["pdf", "parse", "export"] as const;
 export type ComputeJobKind = (typeof COMPUTE_JOB_KINDS)[number];
-
 export type ParseJobOp = "parse" | "tokenize_fts" | "chunk_and_embed";
-
-const EXPORT_JOB_OPS = ["noop", "docx"] as const;
-export type ExportJobOp = (typeof EXPORT_JOB_OPS)[number];
-
+export type ExportJobOp = "noop" | "docx";
 export const COMPUTE_ERROR_CODES = {
-  Busy: "COMPUTE_BUSY",
-  QueueTimeout: "COMPUTE_QUEUE_TIMEOUT",
-  ExecTimeout: "COMPUTE_EXEC_TIMEOUT",
-  Aborted: "COMPUTE_ABORTED",
-  Oom: "COMPUTE_OOM",
-  ProcessFailed: "COMPUTE_PROCESS_FAILED",
-  InvalidEnvelope: "COMPUTE_INVALID_ENVELOPE",
-  InvalidRequest: "COMPUTE_INVALID_REQUEST",
-  StagingError: "COMPUTE_STAGING_ERROR",
-  Unavailable: "COMPUTE_UNAVAILABLE",
+  Busy: "COMPUTE_BUSY", QueueTimeout: "COMPUTE_QUEUE_TIMEOUT", ExecTimeout: "COMPUTE_EXEC_TIMEOUT", Aborted: "COMPUTE_ABORTED",
+  Oom: "COMPUTE_OOM", ProcessFailed: "COMPUTE_PROCESS_FAILED", InvalidEnvelope: "COMPUTE_INVALID_ENVELOPE",
+  InvalidRequest: "COMPUTE_INVALID_REQUEST", StagingError: "COMPUTE_STAGING_ERROR", Unavailable: "COMPUTE_UNAVAILABLE",
 } as const;
-
-export type ComputeErrorCode =
-  (typeof COMPUTE_ERROR_CODES)[keyof typeof COMPUTE_ERROR_CODES];
-
+export type ComputeErrorCode = (typeof COMPUTE_ERROR_CODES)[keyof typeof COMPUTE_ERROR_CODES];
 export type ComputeScalar = string | number | boolean | null;
 export type ComputeSummary = Readonly<Record<string, ComputeScalar>>;
-
-export interface PdfJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "pdf";
-  readonly op: "extract";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-  readonly mimeType?: string | undefined;
-}
-
-export interface ParseMarkdownJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "parse";
-  readonly op: "parse";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-}
-
-export interface ParseTokenizeFtsJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "parse";
-  readonly op: "tokenize_fts";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-  readonly preserveOversizedTokens?: boolean | undefined;
-  readonly includeShortCjkRuns?: boolean | undefined;
-}
-
-export interface ParseChunkAndEmbedJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "parse";
-  readonly op: "chunk_and_embed";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-  readonly embedLocal: boolean;
-  readonly dimensions: number;
-  readonly minTokens?: number | undefined;
-  readonly maxTokens?: number | undefined;
-  readonly overlapRatio?: number | undefined;
-}
-
-export type ParseJobRequest =
-  | ParseMarkdownJobRequest
-  | ParseTokenizeFtsJobRequest
-  | ParseChunkAndEmbedJobRequest;
-
-export interface ExportNoopJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "export";
-  readonly op: "noop";
-  readonly jobId: string;
-}
-
-export interface ExportDocxJobRequest {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly kind: "export";
-  readonly op: "docx";
-  readonly jobId: string;
-  readonly inputPath: string;
-  readonly outputPath: string;
-}
-
-export type ExportJobRequest = ExportNoopJobRequest | ExportDocxJobRequest;
-
+export type OpenComputeEntityType = EntityType | CustomEntityType;
+const nonEmpty = z.string().min(1);
+const vSchema = z.literal(COMPUTE_PROTOCOL_VERSION);
+const nullableString = z.string().nullable();
+const finiteNumber = z.number().finite();
+const nonNegativeInt = z.number().int().min(0);
+const openEntityTypeSchema = z.union([z.enum(CORE_ENTITY_TYPES.values), z.custom<CustomEntityType>((value) => typeof value === "string" && isCustomEntityType(value))]);
+const trustTierSchema = z.enum(CONTENT_TRUST_TIERS.values);
+const documentKindSchema = z.enum(DOCUMENT_KINDS.values);
+const actorTypeSchema = z.enum(HUMAN_AGENT_ACTOR_TYPES.values);
+const pdfJobRequestSchema = z.object({ v: vSchema, kind: z.literal("pdf"), op: z.literal("extract"), jobId: nonEmpty, inputPath: nonEmpty, outputPath: nonEmpty, mimeType: z.string().optional() });
+export type PdfJobRequest = z.infer<typeof pdfJobRequestSchema>;
+const parseBase = { v: vSchema, kind: z.literal("parse"), jobId: nonEmpty, inputPath: nonEmpty, outputPath: nonEmpty };
+const parseMarkdownJobRequestSchema = z.object({ ...parseBase, op: z.literal("parse") });
+const parseTokenizeFtsJobRequestSchema = z.object({ ...parseBase, op: z.literal("tokenize_fts"), preserveOversizedTokens: z.boolean().optional(), includeShortCjkRuns: z.boolean().optional() });
+const parseChunkAndEmbedJobRequestSchema = z.object({
+  ...parseBase, op: z.literal("chunk_and_embed"), embedLocal: z.boolean(), dimensions: nonNegativeInt, minTokens: finiteNumber.optional(), maxTokens: finiteNumber.optional(), overlapRatio: finiteNumber.optional(),
+});
+const parseJobRequestSchema = z.discriminatedUnion("op", [parseMarkdownJobRequestSchema, parseTokenizeFtsJobRequestSchema, parseChunkAndEmbedJobRequestSchema]);
+export type ParseMarkdownJobRequest = z.infer<typeof parseMarkdownJobRequestSchema>;
+export type ParseTokenizeFtsJobRequest = z.infer<typeof parseTokenizeFtsJobRequestSchema>;
+export type ParseChunkAndEmbedJobRequest = z.infer<typeof parseChunkAndEmbedJobRequestSchema>;
+export type ParseJobRequest = z.infer<typeof parseJobRequestSchema>;
+const exportNoopJobRequestSchema = z.object({ v: vSchema, kind: z.literal("export"), op: z.literal("noop"), jobId: nonEmpty });
+const exportDocxJobRequestSchema = z.object({
+  v: vSchema, kind: z.literal("export"), op: z.literal("docx"), jobId: nonEmpty, inputPath: nonEmpty, outputPath: nonEmpty,
+});
+const exportJobRequestSchema = z.discriminatedUnion("op", [exportNoopJobRequestSchema, exportDocxJobRequestSchema]);
+export type ExportNoopJobRequest = z.infer<typeof exportNoopJobRequestSchema>;
+export type ExportDocxJobRequest = z.infer<typeof exportDocxJobRequestSchema>;
+export type ExportJobRequest = z.infer<typeof exportJobRequestSchema>;
 export type ComputeJobRequest = PdfJobRequest | ParseJobRequest | ExportJobRequest;
-
-export interface ComputeJobEnvelopeOk {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly ok: true;
-  readonly jobId: string;
-  readonly kind: ComputeJobKind;
-  readonly op: string;
-  readonly resultPath?: string | undefined;
-  readonly summary?: ComputeSummary | undefined;
-  readonly peakRssBytes: number;
-  readonly durationMs: number;
-}
-
-export interface ComputeJobEnvelopeErr {
-  readonly v: typeof COMPUTE_PROTOCOL_VERSION;
-  readonly ok: false;
-  readonly jobId: string;
-  readonly kind: ComputeJobKind;
-  readonly op: string;
-  readonly errorCode: string;
-  readonly errorMessage: string;
-  readonly retryable: boolean;
-  readonly peakRssBytes: number;
-  readonly durationMs: number;
-}
-
-export type ComputeJobEnvelope = ComputeJobEnvelopeOk | ComputeJobEnvelopeErr;
-
-export interface GuardedChunkEntityInput {
-  readonly entityType: ComputeOpenEntityType;
-  readonly entityId: string;
-  readonly scopeRootType?: ComputeOpenEntityType | undefined;
-  readonly scopeRootId?: string | undefined;
-  readonly trustTier?: ContentTrustTier | undefined;
-  readonly title: string;
-  readonly kind?: DocumentKind | undefined;
-  readonly contentMarkdown: string;
-  readonly contentText?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly outlineNodes?: readonly ComputeOutlineNode[] | undefined;
-  readonly pdfPages?: readonly { readonly page: number; readonly text: string }[] | undefined;
-}
-
-export interface ChunkJsonlDraftRecord {
-  readonly entityType: ComputeOpenEntityType;
-  readonly entityId: string;
-  readonly scopeRootType: ComputeOpenEntityType;
-  readonly scopeRootId: string;
-  readonly trustTier: ContentTrustTier;
-  readonly chunkIndex: number;
-  readonly headingPath: string | null;
-  readonly nodeId: string | null;
-  readonly tokenCount: number;
-  readonly snippet: string;
-  readonly contentText: string;
-  readonly contentHash: string;
-  readonly localVectorF32Base64?: string | undefined;
-  readonly localVectorDimensions?: number | undefined;
-}
-
-export interface DocxMediaInputPayload {
-  readonly url: string;
-  readonly dataBase64: string;
-  readonly mimeType: string;
-  readonly filename?: string | undefined;
-}
-
-export interface DocxExportInputPayload {
-  readonly title?: string | undefined;
-  readonly markdown: string;
-  readonly creator?: string | undefined;
-  readonly createdAt?: string | undefined;
-  readonly updatedAt?: string | undefined;
-  readonly media?: readonly DocxMediaInputPayload[] | undefined;
-}
-
-const VALID_OPEN_ENTITY_TYPE_VALUES: ReadonlySet<string> = new Set(CORE_ENTITY_TYPES.values);
-const VALID_CONTENT_TRUST_TIER_VALUES: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS.values);
-const VALID_DOCUMENT_KIND_VALUES: ReadonlySet<string> = new Set(DOCUMENT_KINDS.values);
-const VALID_HUMAN_AGENT_VALUES: ReadonlySet<string> = new Set(HUMAN_AGENT_ACTOR_TYPES.values);
-
-export function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readStringField(record: Record<string, unknown>, key: string): string | null {
-  const value = record[key];
-  if (typeof value === "string") return value;
-  return null;
-}
-
-function readBooleanOrUndefined(value: unknown): boolean | undefined {
-  if (typeof value === "boolean") return value;
-  return undefined;
-}
-
-function readNullableBooleanOrUndefined(value: unknown): boolean | null | undefined {
-  if (value === null || typeof value === "boolean") return value;
-  return undefined;
-}
-
-function readNullableFiniteNumberOrUndefined(value: unknown): number | null | undefined {
-  if (value === null) return null;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  return undefined;
-}
-
-function readNonEmptyStringField(record: Record<string, unknown>, key: string): string | null {
-  const value = record[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function readOptionalStringField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: string | undefined } | { readonly ok: false } {
-  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined };
-  const value = record[key];
-  if (typeof value !== "string") return { ok: false };
-  return { ok: true, value };
-}
-
-function readNullableStringField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
-  const value = record[key];
-  if (value === null || typeof value === "string") return { ok: true, value };
-  return { ok: false };
-}
-
-function readOptionalBooleanField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: boolean | undefined } | { readonly ok: false } {
-  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined };
-  const value = record[key];
-  if (typeof value !== "boolean") return { ok: false };
-  return { ok: true, value };
-}
-
-function readFiniteNumberField(record: Record<string, unknown>, key: string): number | null {
-  const value = record[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function readNonNegativeIntField(record: Record<string, unknown>, key: string): number | null {
-  const value = record[key];
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
-}
-
-function readOptionalFiniteNumberField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: number | undefined } | { readonly ok: false } {
-  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined };
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value)) return { ok: false };
-  return { ok: true, value };
-}
-
-function readOptionalStringArrayField(
-  record: Record<string, unknown>,
-  key: string,
-): { readonly ok: true; readonly value: string[] | undefined } | { readonly ok: false } {
-  if (!(key in record) || record[key] === undefined) return { ok: true, value: undefined };
-  const value = record[key];
-  if (!Array.isArray(value)) return { ok: false };
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") return { ok: false };
-    out.push(item);
-  }
-  return { ok: true, value: out };
-}
-
-function narrowComputeJobKind(value: unknown): ComputeJobKind | null {
-  if (typeof value !== "string") return null;
-  return COMPUTE_JOB_KINDS.find((entry) => entry === value) ?? null;
-}
-
-function narrowOpenEntityType(value: unknown): ComputeOpenEntityType | null {
-  if (typeof value !== "string") return null;
-  const known = CORE_ENTITY_TYPES.values.find((entry) => entry === value);
-  if (known !== undefined) return known;
-  if (VALID_OPEN_ENTITY_TYPE_VALUES.has(value) || isCustomEntityType(value)) {
-    return isCustomEntityType(value) ? value : null;
-  }
-  return null;
-}
-
-function narrowContentTrustTier(value: unknown): ContentTrustTier | null {
-  if (typeof value !== "string" || !VALID_CONTENT_TRUST_TIER_VALUES.has(value)) return null;
-  return CONTENT_TRUST_TIERS.values.find((entry) => entry === value) ?? null;
-}
-
-function narrowDocumentKind(value: unknown): DocumentKind | null {
-  if (typeof value !== "string" || !VALID_DOCUMENT_KIND_VALUES.has(value)) return null;
-  return DOCUMENT_KINDS.values.find((entry) => entry === value) ?? null;
-}
-
-function narrowHumanAgentActorType(value: unknown): HumanAgentActorType | null {
-  if (typeof value !== "string" || !VALID_HUMAN_AGENT_VALUES.has(value)) return null;
-  return HUMAN_AGENT_ACTOR_TYPES.values.find((entry) => entry === value) ?? null;
-}
-
-function parseEntityRef(value: unknown): ComputeEntityRef | null {
-  if (!isPlainRecord(value)) return null;
-  const entityType = narrowOpenEntityType(value.entityType);
-  const entityId = readStringField(value, "entityId");
-  if (entityType === null || entityId === null) return null;
-  return { entityType, entityId };
-}
-
-function parseOutlineNodeTextFields(value: Record<string, unknown>): {
-  readonly id: string;
-  readonly documentId: string;
-  readonly parentNodeId: string | null;
-  readonly orderKey: string;
-  readonly contentMarkdown: string;
-  readonly contentText: string;
-  readonly noteMarkdown: string;
-  readonly noteText: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly deletedAt: string | null;
-} | null {
-  const id = readNonEmptyStringField(value, "id");
-  const documentId = readNonEmptyStringField(value, "documentId");
-  const parentNodeId = readNullableStringField(value, "parentNodeId");
-  const orderKey = readStringField(value, "orderKey");
-  const contentMarkdown = readStringField(value, "contentMarkdown");
-  const contentText = readStringField(value, "contentText");
-  const noteMarkdown = readStringField(value, "noteMarkdown");
-  const noteText = readStringField(value, "noteText");
-  const createdAt = readStringField(value, "createdAt");
-  const updatedAt = readStringField(value, "updatedAt");
-  const deletedAt = readNullableStringField(value, "deletedAt");
-  if (
-    id === null ||
-    documentId === null ||
-    !parentNodeId.ok ||
-    orderKey === null ||
-    contentMarkdown === null ||
-    contentText === null ||
-    noteMarkdown === null ||
-    noteText === null ||
-    createdAt === null ||
-    updatedAt === null ||
-    !deletedAt.ok
-  ) {
-    return null;
-  }
-  return {
-    id,
-    documentId,
-    parentNodeId: parentNodeId.value,
-    orderKey,
-    contentMarkdown,
-    contentText,
-    noteMarkdown,
-    noteText,
-    createdAt,
-    updatedAt,
-    deletedAt: deletedAt.value,
-  };
-}
-
-function parseOutlineNode(value: unknown): ComputeOutlineNode | null {
-  if (!isPlainRecord(value)) return null;
-  const textFields = parseOutlineNodeTextFields(value);
-  const checked = readNullableBooleanOrUndefined(value.checked);
-  const collapsed = readBooleanOrUndefined(value.collapsed);
-  const authorType = narrowHumanAgentActorType(value.authorType);
-  const authorId = readNullableStringField(value, "authorId");
-  const sourceBindingId = readNullableStringField(value, "sourceBindingId");
-  const mirrorOfNodeId = readNullableStringField(value, "mirrorOfNodeId");
-  const mirrorCount = readNullableFiniteNumberOrUndefined(value.mirrorCount);
-  const rolledOverToDocId = readNullableStringField(value, "rolledOverToDocId");
-  const embeddedEntity =
-    value.embeddedEntity === null ? null : parseEntityRef(value.embeddedEntity);
-  if (
-    textFields === null ||
-    checked === undefined ||
-    collapsed === undefined ||
-    authorType === null ||
-    !authorId.ok ||
-    !sourceBindingId.ok ||
-    !mirrorOfNodeId.ok ||
-    mirrorCount === undefined ||
-    !rolledOverToDocId.ok ||
-    (value.embeddedEntity !== null && embeddedEntity === null)
-  ) {
-    return null;
-  }
-  let typedAuthorId: ComputeOutlineNode["authorId"] = null;
-  if (authorId.value !== null) {
-    if (authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Human) {
-      typedAuthorId = asUserId(authorId.value);
-    } else {
-      typedAuthorId = asApiTokenId(authorId.value);
-    }
-  }
-  return {
-    id: asOutlineNodeId(textFields.id),
-    documentId: asDocumentId(textFields.documentId),
-    parentNodeId:
-      textFields.parentNodeId === null ? null : asOutlineNodeId(textFields.parentNodeId),
-    orderKey: textFields.orderKey,
-    contentMarkdown: textFields.contentMarkdown,
-    contentText: textFields.contentText,
-    noteMarkdown: textFields.noteMarkdown,
-    noteText: textFields.noteText,
-    checked,
-    collapsed,
-    authorType,
-    authorId: typedAuthorId,
-    sourceBindingId:
-      sourceBindingId.value === null ? null : asThreadBindingId(sourceBindingId.value),
-    mirrorOfNodeId:
-      mirrorOfNodeId.value === null ? null : asOutlineNodeId(mirrorOfNodeId.value),
-    mirrorCount,
-    rolledOverToDocId:
-      rolledOverToDocId.value === null ? null : asDocumentId(rolledOverToDocId.value),
-    embeddedEntity,
-    createdAt: textFields.createdAt,
-    updatedAt: textFields.updatedAt,
-    deletedAt: textFields.deletedAt,
-  };
-}
-
-const FORBIDDEN_RECORD_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-const MAX_ENVELOPE_BYTES = 64 * 1024;
-
-function parseSummary(value: unknown): ComputeSummary | null {
-  if (!isPlainRecord(value)) return null;
+const FORBIDDEN_RECORD_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const scalarSchema = z.union([z.string(), finiteNumber, z.boolean(), z.null()]);
+const summarySchema = z.record(z.string(), scalarSchema).transform((record) => {
   const out: Record<string, ComputeScalar> = {};
-  for (const key of Object.keys(value)) {
-    if (FORBIDDEN_RECORD_KEYS.has(key) || !Object.hasOwn(value, key)) continue;
-    const entry = value[key];
-    if (
-      entry === null ||
-      typeof entry === "string" ||
-      typeof entry === "boolean" ||
-      (typeof entry === "number" && Number.isFinite(entry))
-    ) {
-      out[key] = entry;
-      continue;
-    }
-    return null;
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (!FORBIDDEN_RECORD_KEYS.has(key) && value !== undefined) out[key] = value;
   }
   return out;
-}
-
-export function guardPdfJobRequest(value: unknown): PdfJobRequest | null {
-  if (!isPlainRecord(value)) return null;
-  const targetKind = narrowComputeJobKind(value.kind);
-  if (value.v !== COMPUTE_PROTOCOL_VERSION || targetKind !== "pdf" || value.op !== "extract") {
-    return null;
-  }
-  const jobId = readNonEmptyStringField(value, "jobId");
-  const inputPath = readNonEmptyStringField(value, "inputPath");
-  const outputPath = readNonEmptyStringField(value, "outputPath");
-  const mimeType = readOptionalStringField(value, "mimeType");
-  if (jobId === null || inputPath === null || outputPath === null || !mimeType.ok) return null;
+});
+const envelopeBase = {
+  v: vSchema, jobId: nonEmpty, kind: z.enum(COMPUTE_JOB_KINDS), op: nonEmpty,
+  peakRssBytes: z.number().finite().min(0), durationMs: z.number().finite().min(0),
+};
+const computeJobEnvelopeOkSchema = z.object({ ...envelopeBase, ok: z.literal(true), resultPath: z.string().optional(), summary: summarySchema.optional() });
+const computeJobEnvelopeErrSchema = z.object({ ...envelopeBase, ok: z.literal(false), errorCode: nonEmpty, errorMessage: z.string(), retryable: z.boolean() });
+const computeJobEnvelopeSchema = z.discriminatedUnion("ok", [computeJobEnvelopeOkSchema, computeJobEnvelopeErrSchema]);
+export type ComputeJobEnvelopeOk = z.infer<typeof computeJobEnvelopeOkSchema>;
+export type ComputeJobEnvelopeErr = z.infer<typeof computeJobEnvelopeErrSchema>;
+export type ComputeJobEnvelope = ComputeJobEnvelopeOk | ComputeJobEnvelopeErr;
+const entityRefSchema = z.object({ entityType: openEntityTypeSchema, entityId: z.string() });
+const outlineNodeSchema = z.object({
+  id: nonEmpty, documentId: nonEmpty, parentNodeId: nullableString, orderKey: z.string(), contentMarkdown: z.string(),
+  contentText: z.string(), noteMarkdown: z.string(), noteText: z.string(), checked: z.boolean().nullable(), collapsed: z.boolean(),
+  authorType: actorTypeSchema, authorId: nullableString, sourceBindingId: nullableString, mirrorOfNodeId: nullableString,
+  mirrorCount: finiteNumber.nullable(), rolledOverToDocId: nullableString, embeddedEntity: entityRefSchema.nullable(), createdAt: z.string(), updatedAt: z.string(), deletedAt: nullableString,
+}).transform((node) => {
+  let authorId: ReturnType<typeof asUserId> | ReturnType<typeof asApiTokenId> | null = null;
+  if (node.authorId !== null) authorId = node.authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Human ? asUserId(node.authorId) : asApiTokenId(node.authorId);
   return {
-    v: COMPUTE_PROTOCOL_VERSION,
-    kind: "pdf",
-    op: "extract",
-    jobId,
-    inputPath,
-    outputPath,
-    ...(mimeType.value !== undefined ? { mimeType: mimeType.value } : {}),
+    ...node, id: asOutlineNodeId(node.id), documentId: asDocumentId(node.documentId), authorId,
+    parentNodeId: node.parentNodeId === null ? null : asOutlineNodeId(node.parentNodeId),
+    sourceBindingId: node.sourceBindingId === null ? null : asThreadBindingId(node.sourceBindingId),
+    mirrorOfNodeId: node.mirrorOfNodeId === null ? null : asOutlineNodeId(node.mirrorOfNodeId),
+    rolledOverToDocId: node.rolledOverToDocId === null ? null : asDocumentId(node.rolledOverToDocId),
   };
+});
+export type ComputeOutlineNode = z.infer<typeof outlineNodeSchema>;
+const chunkEntityInputSchema = z.object({
+  entityType: openEntityTypeSchema, entityId: z.string(), scopeRootType: openEntityTypeSchema.optional(), scopeRootId: z.string().optional(), trustTier: trustTierSchema.optional(), title: z.string(),
+  kind: documentKindSchema.optional(), contentMarkdown: z.string(), contentText: z.string().optional(), tags: z.array(z.string()).optional(), outlineNodes: z.array(outlineNodeSchema).optional(),
+  pdfPages: z.array(z.object({ page: nonNegativeInt, text: z.string() })).optional(),
+});
+export type GuardedChunkEntityInput = z.infer<typeof chunkEntityInputSchema>;
+const chunkJsonlDraftRecordSchema = z.object({
+  entityType: openEntityTypeSchema, entityId: z.string(), scopeRootType: openEntityTypeSchema, scopeRootId: z.string(),
+  trustTier: trustTierSchema, chunkIndex: nonNegativeInt, headingPath: nullableString, nodeId: nullableString,
+  tokenCount: nonNegativeInt, snippet: z.string(), contentText: z.string(), contentHash: z.string(),
+  localVectorF32Base64: z.string().optional(), localVectorDimensions: finiteNumber.optional(),
+});
+export type ChunkJsonlDraftRecord = z.infer<typeof chunkJsonlDraftRecordSchema>;
+const docxMediaInputSchema = z.object({ url: z.string(), dataBase64: z.string(), mimeType: z.string(), filename: z.string().optional() });
+const docxExportInputSchema = z.object({
+  title: z.string().optional(), markdown: z.string(), creator: z.string().optional(), createdAt: z.string().optional(), updatedAt: z.string().optional(), media: z.array(docxMediaInputSchema).optional(),
+});
+export type DocxMediaInputPayload = z.infer<typeof docxMediaInputSchema>;
+export type DocxExportInputPayload = z.infer<typeof docxExportInputSchema>;
+const tocEntrySchema = z.object({ depth: finiteNumber, text: z.string(), slug: z.string(), path: z.array(z.string()), startOffset: finiteNumber, endOffset: finiteNumber });
+const wikilinkSchema = z.object({ raw: z.string(), targetSlugOrTitle: z.string(), anchorText: nullableString, alias: nullableString, contextSnippet: z.string() });
+const parsedMarkdownDocumentSchema = z.object({ plainText: z.string(), excerpt: z.string(), inlineTags: z.array(z.string()), wikilinks: z.array(wikilinkSchema), sections: z.array(tocEntrySchema) });
+const pdfKinds = [PDF_DERIVATIVE_KIND_KEYS.PdfPages, PDF_DERIVATIVE_KIND_KEYS.Metadata, PDF_DERIVATIVE_KIND_KEYS.ExtractedText] as const;
+const pdfDerivativeSchema = z.object({
+  kind: z.enum(pdfKinds), payloadJson: z.string(), byteSize: nonNegativeInt, errorCode: z.enum(BLOB_EXTRACTION_ERROR_CODES.values).nullable().optional(),
+}).refine((item) => item.byteSize === Buffer.byteLength(item.payloadJson, "utf8"));
+const pdfExtractionWireResultSchema = z.object({
+  status: z.literal(ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready), derivatives: z.array(pdfDerivativeSchema), indexText: z.string().optional(),
+});
+export const guardPdfJobRequest = (value: unknown): PdfJobRequest | null => pdfJobRequestSchema.safeParse(value).data ?? null;
+export const guardParseJobRequest = (value: unknown): ParseJobRequest | null => parseJobRequestSchema.safeParse(value).data ?? null;
+export const guardExportJobRequest = (value: unknown): ExportJobRequest | null => exportJobRequestSchema.safeParse(value).data ?? null;
+export const guardComputeJobEnvelope = (value: unknown): ComputeJobEnvelope | null => computeJobEnvelopeSchema.safeParse(value).data ?? null;
+export const guardChunkEntityInput = (value: unknown): GuardedChunkEntityInput | null => chunkEntityInputSchema.safeParse(value).data ?? null;
+export const guardChunkJsonlDraftRecord = (value: unknown): ChunkJsonlDraftRecord | null => chunkJsonlDraftRecordSchema.safeParse(value).data ?? null;
+export const guardDocxExportInput = (value: unknown): DocxExportInputPayload | null => docxExportInputSchema.safeParse(value).data ?? null;
+export const guardParsedMarkdownDocument = (value: unknown): ParsedMarkdownDocument | null => parsedMarkdownDocumentSchema.safeParse(value).data ?? null;
+export const guardPdfExtractionWireResult = (value: unknown): PdfExtractionWireResult | null => pdfExtractionWireResultSchema.safeParse(value).data ?? null;
+export interface ComputeEnvelopeWirePayload {
+  readonly v: typeof COMPUTE_PROTOCOL_VERSION; readonly ok: boolean; readonly jobId: string; readonly kind: ComputeJobKind; readonly op: string;
+  readonly resultPath?: string | undefined; readonly summary?: ComputeSummary | undefined; readonly errorCode?: string | undefined;
+  readonly errorMessage?: string | undefined; readonly retryable?: boolean | undefined; readonly peakRssBytes: number; readonly durationMs: number;
 }
-
-export function guardParseJobRequest(value: unknown): ParseJobRequest | null {
-  if (!isPlainRecord(value) || value.v !== COMPUTE_PROTOCOL_VERSION || value.kind !== "parse") {
-    return null;
+const COMPUTE_ENVELOPE_FD = 3 as const;
+const MAX_ENVELOPE_BYTES = 64 * 1024;
+const FD_UNAVAILABLE_ERRNOS: ReadonlySet<string> = new Set(["EBADF", "EINVAL", "EPIPE", "ENXIO"]);
+const PROC_UNAVAILABLE_ERRNOS: ReadonlySet<string> = new Set(["ENOENT", "EACCES", "ENOTDIR"]);
+const ENOENT_ERRNOS: ReadonlySet<string> = new Set(["ENOENT"]);
+const VM_HWM_RE = /^VmHWM:\s*(\d+)\s*kB$/m;
+const O_NOFOLLOW_FLAG = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+export const parseJsonUnknown = (raw: string): unknown => JSON.parse(raw);
+export const hasErrnoCode = (err: unknown, codes: ReadonlySet<string>): boolean =>
+  typeof err === "object" && err !== null && "code" in err && typeof err.code === "string" && codes.has(err.code);
+export function parseLinuxVmHwmBytes(statusText: string): number | null {
+  const match = VM_HWM_RE.exec(statusText);
+  const kb = match?.[1] === undefined ? Number.NaN : Number(match[1]);
+  return Number.isFinite(kb) && kb >= 0 ? kb * 1024 : null;
+}
+function readLinuxVmHwmBytes(): number | null {
+  if (process.platform !== "linux") return null;
+  try { return parseLinuxVmHwmBytes(readFileSync("/proc/self/status", "utf8")); }
+  catch (err) { if (hasErrnoCode(err, PROC_UNAVAILABLE_ERRNOS)) return null; throw err; }
+}
+export function readPeakRssBytes(): number {
+  const currentRss = process.memoryUsage.rss();
+  const linuxVmHwm = readLinuxVmHwmBytes();
+  if (linuxVmHwm !== null) return Math.max(currentRss, linuxVmHwm);
+  const ruMax = process.resourceUsage().maxRSS;
+  return Math.max(currentRss, process.platform === "darwin" ? ruMax : ruMax * 1024);
+}
+function writeAllSync(fd: number, bytes: Uint8Array): void {
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    const written = writeSync(fd, bytes, offset, bytes.byteLength - offset);
+    if (written <= 0) throw new Error(`Short write to compute descriptor ${fd}`);
+    offset += written;
   }
-  const jobId = readNonEmptyStringField(value, "jobId");
-  const inputPath = readNonEmptyStringField(value, "inputPath");
-  const outputPath = readNonEmptyStringField(value, "outputPath");
-  if (jobId === null || inputPath === null || outputPath === null) return null;
-
-  if (value.op === "parse") {
-    return { v: COMPUTE_PROTOCOL_VERSION, kind: "parse", op: "parse", jobId, inputPath, outputPath };
-  }
-  if (value.op === "tokenize_fts") {
-    const preserve = readOptionalBooleanField(value, "preserveOversizedTokens");
-    const includeShort = readOptionalBooleanField(value, "includeShortCjkRuns");
-    if (!preserve.ok || !includeShort.ok) return null;
-    return {
-      v: COMPUTE_PROTOCOL_VERSION,
-      kind: "parse",
-      op: "tokenize_fts",
-      jobId,
-      inputPath,
-      outputPath,
-      ...(preserve.value !== undefined ? { preserveOversizedTokens: preserve.value } : {}),
-      ...(includeShort.value !== undefined ? { includeShortCjkRuns: includeShort.value } : {}),
-    };
-  }
-  if (value.op === "chunk_and_embed") {
-    const embedLocal = value.embedLocal;
-    const dimensions = readNonNegativeIntField(value, "dimensions");
-    const minTokens = readOptionalFiniteNumberField(value, "minTokens");
-    const maxTokens = readOptionalFiniteNumberField(value, "maxTokens");
-    const overlapRatio = readOptionalFiniteNumberField(value, "overlapRatio");
-    if (
-      typeof embedLocal !== "boolean" ||
-      dimensions === null ||
-      !minTokens.ok ||
-      !maxTokens.ok ||
-      !overlapRatio.ok
-    ) {
-      return null;
+}
+export function readFileNoFollowBytes(filePath: string): Uint8Array {
+  const fd = openSync(filePath, constants.O_RDONLY | O_NOFOLLOW_FLAG);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`Compute input path is not a regular file: ${filePath}`);
+    return new Uint8Array(readFileSync(fd));
+  } finally { closeSync(fd); }
+}
+function readFileNoFollowBytesBounded(filePath: string, maxBytes: number): Uint8Array | null {
+  let fd: number;
+  try { fd = openSync(filePath, constants.O_RDONLY | O_NOFOLLOW_FLAG); }
+  catch (err) { if (hasErrnoCode(err, ENOENT_ERRNOS)) return null; throw err; }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxBytes) return null;
+    const buf = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const readBytes = readSync(fd, buf, offset, stat.size - offset, offset);
+      if (readBytes <= 0) break;
+      offset += readBytes;
     }
-    return {
-      v: COMPUTE_PROTOCOL_VERSION,
-      kind: "parse",
-      op: "chunk_and_embed",
-      jobId,
-      inputPath,
-      outputPath,
-      embedLocal,
-      dimensions,
-      ...(minTokens.value !== undefined ? { minTokens: minTokens.value } : {}),
-      ...(maxTokens.value !== undefined ? { maxTokens: maxTokens.value } : {}),
-      ...(overlapRatio.value !== undefined ? { overlapRatio: overlapRatio.value } : {}),
-    };
-  }
-  return null;
+    return new Uint8Array(buf.buffer, buf.byteOffset, offset);
+  } finally { closeSync(fd); }
 }
-
-export function guardExportJobRequest(value: unknown): ExportJobRequest | null {
-  if (!isPlainRecord(value) || value.v !== COMPUTE_PROTOCOL_VERSION || value.kind !== "export") {
-    return null;
-  }
-  const jobId = readNonEmptyStringField(value, "jobId");
-  if (jobId === null) return null;
-  const exportOp = EXPORT_JOB_OPS.find((entry) => entry === value.op) ?? null;
-  if (exportOp === "noop") {
-    return { v: COMPUTE_PROTOCOL_VERSION, kind: "export", op: "noop", jobId };
-  }
-  const inputPath = readNonEmptyStringField(value, "inputPath");
-  const outputPath = readNonEmptyStringField(value, "outputPath");
-  if (inputPath === null || outputPath === null) return null;
-  if (exportOp === "docx") {
-    return {
-      v: COMPUTE_PROTOCOL_VERSION,
-      kind: "export",
-      op: "docx",
-      jobId,
-      inputPath,
-      outputPath,
-    };
-  }
-  return null;
+export function readFileNoFollowUtf8(filePath: string): string {
+  const bytes = readFileNoFollowBytes(filePath);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
 }
-
-export function guardComputeJobEnvelope(value: unknown): ComputeJobEnvelope | null {
-  if (!isPlainRecord(value) || value.v !== COMPUTE_PROTOCOL_VERSION) return null;
-  const ok = value.ok;
-  const jobId = readNonEmptyStringField(value, "jobId");
-  const kind = narrowComputeJobKind(value.kind);
-  const op = readNonEmptyStringField(value, "op");
-  const peakRssBytes = readFiniteNumberField(value, "peakRssBytes");
-  const durationMs = readFiniteNumberField(value, "durationMs");
-  if (
-    typeof ok !== "boolean" ||
-    jobId === null ||
-    kind === null ||
-    op === null ||
-    peakRssBytes === null ||
-    peakRssBytes < 0 ||
-    durationMs === null ||
-    durationMs < 0
-  ) {
-    return null;
-  }
-  if (ok) {
-    const resultPath = readOptionalStringField(value, "resultPath");
-    if (!resultPath.ok) return null;
-    const rawSummary = value.summary;
-    const summary = rawSummary === undefined ? undefined : parseSummary(rawSummary);
-    if (summary === null) return null;
-    return {
-      v: COMPUTE_PROTOCOL_VERSION,
-      ok: true,
-      jobId,
-      kind,
-      op,
-      ...(resultPath.value !== undefined ? { resultPath: resultPath.value } : {}),
-      ...(summary !== undefined ? { summary } : {}),
-      peakRssBytes,
-      durationMs,
-    };
-  }
-  const errorCode = readNonEmptyStringField(value, "errorCode");
-  const errorMessage = readStringField(value, "errorMessage");
-  const retryable = value.retryable;
-  if (errorCode === null || errorMessage === null || typeof retryable !== "boolean") {
-    return null;
-  }
-  return {
-    v: COMPUTE_PROTOCOL_VERSION,
-    ok: false,
-    jobId,
-    kind,
-    op,
-    errorCode,
-    errorMessage,
-    retryable,
-    peakRssBytes,
-    durationMs,
-  };
+export function openWriteMode0600(filePath: string): number {
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | O_NOFOLLOW_FLAG;
+  return openSync(filePath, flags, 0o600);
 }
-
-function parseOptionalPdfPages(
-  value: unknown,
-): { readonly ok: true; readonly value: { page: number; text: string }[] | undefined } | { readonly ok: false } {
-  if (value === undefined) return { ok: true, value: undefined };
-  if (!Array.isArray(value)) return { ok: false };
-  const out: { page: number; text: string }[] = [];
-  for (const item of value) {
-    if (!isPlainRecord(item)) return { ok: false };
-    const page = readNonNegativeIntField(item, "page");
-    const text = readStringField(item, "text");
-    if (page === null || text === null) return { ok: false };
-    out.push({ page, text });
-  }
-  return { ok: true, value: out };
+export function writeFileMode0600(filePath: string, data: Uint8Array | string): void {
+  const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+  const fd = openWriteMode0600(filePath);
+  try { writeAllSync(fd, bytes); } finally { closeSync(fd); }
 }
-
-function parseOptionalOutlineNodes(
-  value: unknown,
-): { readonly ok: true; readonly value: ComputeOutlineNode[] | undefined } | { readonly ok: false } {
-  if (value === undefined) return { ok: true, value: undefined };
-  if (!Array.isArray(value)) return { ok: false };
-  const out: ComputeOutlineNode[] = [];
-  for (const item of value) {
-    const node = parseOutlineNode(item);
-    if (node === null) return { ok: false };
-    out.push(node);
-  }
-  return { ok: true, value: out };
-}
-
-export function guardChunkEntityInput(value: unknown): GuardedChunkEntityInput | null {
-  if (!isPlainRecord(value)) return null;
-  const entityType = narrowOpenEntityType(value.entityType);
-  const entityId = readStringField(value, "entityId");
-  const title = readStringField(value, "title");
-  const contentMarkdown = readStringField(value, "contentMarkdown");
-  if (entityType === null || entityId === null || title === null || contentMarkdown === null) {
-    return null;
-  }
-  const scopeRootType =
-    value.scopeRootType === undefined ? undefined : narrowOpenEntityType(value.scopeRootType);
-  if (value.scopeRootType !== undefined && scopeRootType === null) return null;
-  const scopeRootId = readOptionalStringField(value, "scopeRootId");
-  const trustTier =
-    value.trustTier === undefined ? undefined : narrowContentTrustTier(value.trustTier);
-  if (value.trustTier !== undefined && trustTier === null) return null;
-  const kind = value.kind === undefined ? undefined : narrowDocumentKind(value.kind);
-  if (value.kind !== undefined && kind === null) return null;
-  const contentText = readOptionalStringField(value, "contentText");
-  const tags = readOptionalStringArrayField(value, "tags");
-  const outlineNodes = parseOptionalOutlineNodes(value.outlineNodes);
-  const pdfPages = parseOptionalPdfPages(value.pdfPages);
-  if (!scopeRootId.ok || !contentText.ok || !tags.ok || !outlineNodes.ok || !pdfPages.ok) {
-    return null;
-  }
-  return {
-    entityType,
-    entityId,
-    ...(scopeRootType !== undefined && scopeRootType !== null ? { scopeRootType } : {}),
-    ...(scopeRootId.value !== undefined ? { scopeRootId: scopeRootId.value } : {}),
-    ...(trustTier !== undefined && trustTier !== null ? { trustTier } : {}),
-    title,
-    ...(kind !== undefined && kind !== null ? { kind } : {}),
-    contentMarkdown,
-    ...(contentText.value !== undefined ? { contentText: contentText.value } : {}),
-    ...(tags.value !== undefined ? { tags: tags.value } : {}),
-    ...(outlineNodes.value !== undefined ? { outlineNodes: outlineNodes.value } : {}),
-    ...(pdfPages.value !== undefined ? { pdfPages: pdfPages.value } : {}),
-  };
-}
-
-export function guardChunkJsonlDraftRecord(value: unknown): ChunkJsonlDraftRecord | null {
-  if (!isPlainRecord(value)) return null;
-  const entityType = narrowOpenEntityType(value.entityType);
-  const entityId = readStringField(value, "entityId");
-  const scopeRootType = narrowOpenEntityType(value.scopeRootType);
-  const scopeRootId = readStringField(value, "scopeRootId");
-  const trustTier = narrowContentTrustTier(value.trustTier);
-  const chunkIndex = readNonNegativeIntField(value, "chunkIndex");
-  const headingPath = readNullableStringField(value, "headingPath");
-  const nodeId = readNullableStringField(value, "nodeId");
-  const tokenCount = readNonNegativeIntField(value, "tokenCount");
-  const snippet = readStringField(value, "snippet");
-  const contentText = readStringField(value, "contentText");
-  const contentHash = readStringField(value, "contentHash");
-  const vecBase64 = readOptionalStringField(value, "localVectorF32Base64");
-  const vecDim = readOptionalFiniteNumberField(value, "localVectorDimensions");
-  if (
-    entityType === null ||
-    entityId === null ||
-    scopeRootType === null ||
-    scopeRootId === null ||
-    trustTier === null ||
-    chunkIndex === null ||
-    !headingPath.ok ||
-    !nodeId.ok ||
-    tokenCount === null ||
-    snippet === null ||
-    contentText === null ||
-    contentHash === null ||
-    !vecBase64.ok ||
-    !vecDim.ok
-  ) {
-    return null;
-  }
-  return {
-    entityType,
-    entityId,
-    scopeRootType,
-    scopeRootId,
-    trustTier,
-    chunkIndex,
-    headingPath: headingPath.value,
-    nodeId: nodeId.value,
-    tokenCount,
-    snippet,
-    contentText,
-    contentHash,
-    ...(vecBase64.value !== undefined ? { localVectorF32Base64: vecBase64.value } : {}),
-    ...(vecDim.value !== undefined ? { localVectorDimensions: vecDim.value } : {}),
-  };
-}
-
-export function guardDocxExportInput(value: unknown): DocxExportInputPayload | null {
-  if (!isPlainRecord(value)) return null;
-  const title = readOptionalStringField(value, "title");
-  const markdown = readStringField(value, "markdown");
-  const creator = readOptionalStringField(value, "creator");
-  const createdAt = readOptionalStringField(value, "createdAt");
-  const updatedAt = readOptionalStringField(value, "updatedAt");
-  if (!title.ok || markdown === null || !creator.ok || !createdAt.ok || !updatedAt.ok) {
-    return null;
-  }
-  let media: DocxMediaInputPayload[] | undefined;
-  if (value.media !== undefined) {
-    if (!Array.isArray(value.media)) return null;
-    media = [];
-    for (const item of value.media) {
-      if (!isPlainRecord(item)) return null;
-      const url = readStringField(item, "url");
-      const dataBase64 = readStringField(item, "dataBase64");
-      const mimeType = readStringField(item, "mimeType");
-      const filename = readOptionalStringField(item, "filename");
-      if (url === null || dataBase64 === null || mimeType === null || !filename.ok) return null;
-      media.push({
-        url,
-        dataBase64,
-        mimeType,
-        ...(filename.value !== undefined ? { filename: filename.value } : {}),
-      });
+export function writeEnvelopeFdOrFallback(
+  envelope: ComputeEnvelopeWirePayload,
+  options?: { readonly fd?: number | undefined; readonly fallbackPath?: string | undefined },
+): void {
+  const bytes = Buffer.from(`${JSON.stringify(envelope)}\n`, "utf8");
+  const envFdRaw = options?.fd !== undefined ? String(options.fd) : process.env[COMPUTE_ENVELOPE_FD_ENV];
+  const envFd = envFdRaw !== undefined && /^\d+$/.test(envFdRaw) ? Number(envFdRaw) : null;
+  const fallbackPath = options?.fallbackPath ?? process.env[COMPUTE_ENVELOPE_PATH_ENV];
+  if (envFd !== null && envFd >= COMPUTE_ENVELOPE_FD) {
+    try { writeAllSync(envFd, bytes); return; }
+    catch (err) {
+      if (fallbackPath === undefined || fallbackPath.length === 0 || !hasErrnoCode(err, FD_UNAVAILABLE_ERRNOS)) throw err;
     }
   }
-  return {
-    ...(title.value !== undefined ? { title: title.value } : {}),
-    markdown,
-    ...(creator.value !== undefined ? { creator: creator.value } : {}),
-    ...(createdAt.value !== undefined ? { createdAt: createdAt.value } : {}),
-    ...(updatedAt.value !== undefined ? { updatedAt: updatedAt.value } : {}),
-    ...(media !== undefined ? { media } : {}),
-  };
+  if (fallbackPath === undefined || fallbackPath.length === 0) throw new Error("No compute envelope channel configured (neither fd:3 nor envelope path)");
+  writeFileMode0600(fallbackPath, bytes);
 }
-
+export function encodeFloat32Base64(values: readonly number[]): string {
+  const f32 = new Float32Array(values.length);
+  for (let i = 0; i < values.length; i += 1) f32[i] = values[i] ?? 0;
+  return Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength).toString("base64");
+}
+export function decodeFloat32Base64(encoded: string, expectedDimensions?: number): Float32Array {
+  const buf = Buffer.from(encoded, "base64");
+  if (buf.byteLength % 4 !== 0) throw new Error(`Invalid Float32 Base64 byte length: ${buf.byteLength}`);
+  const owned = new ArrayBuffer(buf.byteLength);
+  new Uint8Array(owned).set(buf);
+  const f32 = new Float32Array(owned);
+  if (expectedDimensions !== undefined && f32.length !== expectedDimensions) throw new Error(`Float32 vector dimension mismatch: expected ${expectedDimensions}, got ${f32.length}`);
+  return f32;
+}
+export function writeComputeErrorEnvelope(input: {
+  readonly jobId: string; readonly kind: ComputeJobKind; readonly op: string; readonly errorCode: string; readonly errorMessage: string; readonly retryable: boolean; readonly startedAtMs: number;
+}): void {
+  writeEnvelopeFdOrFallback({
+    v: COMPUTE_PROTOCOL_VERSION, ok: false, jobId: input.jobId, kind: input.kind, op: input.op,
+    errorCode: input.errorCode, errorMessage: input.errorMessage, retryable: input.retryable,
+    peakRssBytes: readPeakRssBytes(), durationMs: Math.max(0, performance.now() - input.startedAtMs),
+  });
+}
 export function readEnvelopeFromFile(filePath: string): ComputeJobEnvelope | null {
   const rawBytes = readFileNoFollowBytesBounded(filePath, MAX_ENVELOPE_BYTES);
   if (rawBytes === null) return null;
-  const rawText = Buffer.from(
-    rawBytes.buffer,
-    rawBytes.byteOffset,
-    rawBytes.byteLength,
-  )
-    .toString("utf8")
-    .trim();
+  const rawText = Buffer.from(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength).toString("utf8").trim();
   if (rawText.length === 0) return null;
   let parsedUnknown: unknown;
-  try {
-    parsedUnknown = parseJsonUnknown(rawText);
-  } catch (err) {
-    if (err instanceof SyntaxError) return null;
-    throw err;
-  }
+  try { parsedUnknown = parseJsonUnknown(rawText); }
+  catch (err) { if (err instanceof SyntaxError) return null; throw err; }
   return guardComputeJobEnvelope(parsedUnknown);
 }

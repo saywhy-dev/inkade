@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -29,11 +30,7 @@ export interface BuildSidecarOptions {
 }
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
-export const SIDECAR_SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/index.ts");
-export const SIDECAR_COMPUTE_ENTRY = resolve(
-  REPO_ROOT,
-  "apps/server/src/services/compute/job-entry.ts",
-);
+export const SIDECAR_SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/sidecar-cli.ts");
 const TAURI_BINARIES_DIR = resolve(REPO_ROOT, "apps/desktop/src-tauri/binaries");
 
 export function resolveRustTargetTriple(target?: string): string {
@@ -63,28 +60,14 @@ function defaultBinaryName(target?: string): string {
   return isWindowsTarget(target) ? "inkade-sidecar.exe" : "inkade-sidecar";
 }
 
-function defaultComputeBinaryName(target?: string): string {
-  return isWindowsTarget(target) ? "inkade-compute.exe" : "inkade-compute";
-}
-
 export function bundledBinaryName(target?: string): string {
   const triple = resolveRustTargetTriple(target);
   const ext = isWindowsTarget(target) ? ".exe" : "";
   return `inkade-sidecar-${triple}${ext}`;
 }
 
-export function bundledComputeBinaryName(target?: string): string {
-  const triple = resolveRustTargetTriple(target);
-  const ext = isWindowsTarget(target) ? ".exe" : "";
-  return `inkade-compute-${triple}${ext}`;
-}
-
 export function defaultOutPath(target?: string): string {
   return resolve(TAURI_BINARIES_DIR, bundledBinaryName(target));
-}
-
-export function defaultComputeOutPath(target?: string): string {
-  return resolve(TAURI_BINARIES_DIR, bundledComputeBinaryName(target));
 }
 
 function syncVerifiedBinary(sourcePath: string, destPath: string, isWindows: boolean): string {
@@ -147,48 +130,12 @@ async function compileStandaloneBinary(
 }
 
 /**
- * Compiles `apps/server/src/index.ts` into the standalone `inkade-sidecar` binary via
- * `bun build --compile`, keeping compute jobs in the separate `inkade-compute` binary to avoid
- * paying ~96-104 MB extra RSS per short-lived compute child.
+ * Compiles the zero-static-import `sidecar-cli.ts` entrypoint into the single standalone
+ * `inkade-sidecar` binary via `bun build --compile`. Short-lived compute children self-invoke
+ * `[execPath, "--compute-job", kind, reqPath]` without eagerly loading the full server index.
  */
 export async function buildSidecarBinary(options: BuildSidecarOptions): Promise<string> {
   return compileStandaloneBinary(SIDECAR_SERVER_ENTRY, options.outPath, options.target, "sidecar");
-}
-
-/**
- * Compiles `apps/server/src/services/compute/job-entry.ts` into the dedicated standalone
- * `inkade-compute` binary dispatched by subcommand (`pdf` / `parse` / `export`).
- */
-export async function buildComputeBinary(options: BuildSidecarOptions): Promise<string> {
-  return compileStandaloneBinary(SIDECAR_COMPUTE_ENTRY, options.outPath, options.target, "compute");
-}
-
-export interface BuildDualSidecarOptions {
-  readonly sidecarOutPath: string;
-  readonly computeOutPath: string;
-  readonly target?: string | undefined;
-}
-
-export interface BuildDualSidecarResult {
-  readonly sidecarPath: string;
-  readonly computePath: string;
-}
-
-/**
- * Compiles both desktop standalone binaries (`inkade-sidecar` and `inkade-compute`).
- */
-export async function buildDualSidecarBinaries(
-  options: BuildDualSidecarOptions,
-): Promise<BuildDualSidecarResult> {
-  const sidecarPath = await buildSidecarBinary({
-    outPath: options.sidecarOutPath,
-    target: options.target,
-  });
-  const computePath = await buildComputeBinary({
-    outPath: options.computeOutPath,
-    target: options.target,
-  });
-  return { sidecarPath, computePath };
 }
 
 interface SidecarReadyBeacon {
@@ -713,18 +660,11 @@ async function assertCleanSidecarShutdown(
   if (exitCode !== 0) {
     throw new Error(`Expected sidecar exit code 0, got ${exitCode}. stderr:\n${stderrText}`);
   }
-  if (
-    stderrText.includes("inkade-compute") &&
-    (stderrText.includes("ENOENT") || stderrText.includes("No compute entrypoint found"))
-  ) {
-    throw new Error(
-      `Compiled sidecar failed to locate sibling inkade-compute binary:\n${stderrText}`,
-    );
+  if (stderrText.includes("No compute entrypoint found")) {
+    throw new Error(`Compiled sidecar failed to resolve --compute-job self invocation:\n${stderrText}`);
   }
   if (stderrText.includes("ComputeJobRunner error")) {
-    throw new Error(
-      `Compiled sidecar encountered compute subprocess error:\n${stderrText}`,
-    );
+    throw new Error(`Compiled sidecar encountered compute subprocess error:\n${stderrText}`);
   }
   const lockPath = join(paths.dataDir, "sidecar.lock");
   if (existsSync(lockPath)) {
@@ -749,10 +689,36 @@ async function assertCleanSidecarShutdown(
  * lock/discovery/WAL cleanup, then a cold restart on the same data dir still serves the document
  * and its FTS index. `X-Inkade-Sidecar-Secret` CSRF defense and auth boundaries stay covered.
  */
+async function assertComputeJobSelfInvocation(binaryPath: string, tempRoot: string): Promise<void> {
+  const reqPath = join(tempRoot, "compute-noop-request.json");
+  const envelopePath = join(tempRoot, "compute-noop-envelope.json");
+  writeFileSync(reqPath, JSON.stringify({ v: 1, kind: "export", op: "noop", jobId: "smoke-noop" }));
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && key !== "INKADE_COMPUTE_ENVELOPE_FD") env[key] = value;
+  }
+  env.INKADE_COMPUTE_ENVELOPE_PATH = envelopePath;
+  const proc = Bun.spawn([binaryPath, "--compute-job", "export", reqPath], {
+    cwd: process.platform === "win32" ? tempRoot : "/",
+    env,
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const exitCode = await proc.exited;
+  const stderrText = await new Response(proc.stderr).text();
+  if (exitCode !== 0) {
+    throw new Error(`Compiled sidecar --compute-job self invocation failed (${exitCode}):\n${stderrText}`);
+  }
+  const envelopeText = existsSync(envelopePath) ? readFileSync(envelopePath, "utf8") : "";
+  if (!envelopeText.includes('"ok":true') || !envelopeText.includes('"jobId":"smoke-noop"')) {
+    throw new Error(`Compiled sidecar --compute-job emitted invalid envelope: ${envelopeText}`);
+  }
+  console.log("[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true)");
+}
+
 export async function runSidecarCompileSmoke(
   target?: string,
   syncOutPath?: string,
-  computeSyncOutPath?: string,
 ): Promise<void> {
   const webDistDir = resolve(REPO_ROOT, "apps/web/dist");
   if (!existsSync(join(webDistDir, "index.html"))) {
@@ -769,10 +735,8 @@ export async function runSidecarCompileSmoke(
     webDistDir,
   };
   const binaryPath = join(tempRoot, defaultBinaryName(target));
-  const computeBinaryPath = join(tempRoot, defaultComputeBinaryName(target));
   const secret = randomBytes(32).toString("hex");
   const resolvedSyncOut = syncOutPath ?? defaultOutPath(target);
-  const resolvedComputeSyncOut = computeSyncOutPath ?? defaultComputeOutPath(target);
   const migrationManifest = loadPackagedMigrationManifestFromDisk(
     resolve(REPO_ROOT, "packages/db/drizzle"),
   );
@@ -786,17 +750,11 @@ export async function runSidecarCompileSmoke(
         .join(", ")}`,
     );
 
-    console.log(`[build-sidecar --smoke] Compiling dual binaries into ${tempRoot}...`);
-    await buildDualSidecarBinaries({
-      sidecarOutPath: binaryPath,
-      computeOutPath: computeBinaryPath,
-      target,
-    });
+    console.log(`[build-sidecar --smoke] Compiling single binary into ${tempRoot}...`);
+    await buildSidecarBinary({ outPath: binaryPath, target });
     const sidecarSizeMb = (statSync(binaryPath).size / (1024 * 1024)).toFixed(2);
-    const computeSizeMb = (statSync(computeBinaryPath).size / (1024 * 1024)).toFixed(2);
-    console.log(
-      `[build-sidecar --smoke] Compiled inkade-sidecar (${sidecarSizeMb} MiB) + inkade-compute (${computeSizeMb} MiB). Spawning from cwd=/ ...`,
-    );
+    console.log(`[build-sidecar --smoke] Compiled inkade-sidecar (${sidecarSizeMb} MiB). Verifying --compute-job self invocation...`);
+    await assertComputeJobSelfInvocation(binaryPath, tempRoot);
 
     const first = await spawnSidecarSession(paths, binaryPath, secret);
     proc = first.proc;
@@ -831,13 +789,8 @@ export async function runSidecarCompileSmoke(
     assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #2 shutdown");
 
     const syncedPath = syncVerifiedBinary(binaryPath, resolvedSyncOut, isWindowsTarget(target));
-    const syncedComputePath = syncVerifiedBinary(
-      computeBinaryPath,
-      resolvedComputeSyncOut,
-      isWindowsTarget(target),
-    );
     console.log(
-      `[build-sidecar --smoke] PASS: dual compiled $bunfs binaries verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, shutdown=0, lock cleaned, SQLite quick_check=ok, migrations=${migrationManifest.entries.length} sha256-verified, search_fts=hit, restart-persistence=ok) -> synced ${syncedPath} + ${syncedComputePath}`,
+      `[build-sidecar --smoke] PASS: single compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, --compute-job self invocation, shutdown=0, lock cleaned, SQLite quick_check=ok, migrations=${migrationManifest.entries.length} sha256-verified, search_fts=hit, restart-persistence=ok) -> synced ${syncedPath}`,
     );
   } finally {
     if (proc) {
@@ -857,7 +810,6 @@ async function main(): Promise<void> {
     args: process.argv.slice(2),
     options: {
       out: { type: "string" },
-      "compute-out": { type: "string" },
       target: { type: "string" },
       smoke: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -867,26 +819,18 @@ async function main(): Promise<void> {
   });
 
   if (values.help) {
-    console.log(
-      "Usage: bun run scripts/build-sidecar.ts [--out <path>] [--compute-out <path>] [--target <bun-target>] [--smoke]",
-    );
+    console.log("Usage: bun run scripts/build-sidecar.ts [--out <path>] [--target <bun-target>] [--smoke]");
     return;
   }
 
   if (values.smoke) {
-    await runSidecarCompileSmoke(values.target, values.out, values["compute-out"]);
+    await runSidecarCompileSmoke(values.target, values.out);
     return;
   }
 
   const sidecarOutPath = values.out ?? defaultOutPath(values.target);
-  const computeOutPath = values["compute-out"] ?? defaultComputeOutPath(values.target);
-  const built = await buildDualSidecarBinaries({
-    sidecarOutPath,
-    computeOutPath,
-    target: values.target,
-  });
-  console.log(`Built sidecar binary: ${built.sidecarPath}`);
-  console.log(`Built compute binary: ${built.computePath}`);
+  const sidecarPath = await buildSidecarBinary({ outPath: sidecarOutPath, target: values.target });
+  console.log(`Built sidecar binary: ${sidecarPath}`);
 }
 
 if (import.meta.main) {
