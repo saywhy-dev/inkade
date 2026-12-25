@@ -93,7 +93,7 @@ interface PackCollectContext {
 }
 
 function createPackBudgetTracker(pack: ContextPack, budgetTokens: number) {
-  const headerText = `# Context Pack: ${pack.name}\nURI: inkade://pack/${pack.slug}\n${pack.description ? `${pack.description}\n` : ""}\n`;
+  const headerText = `# Context Pack: ${pack.name}\nURI: inkade://pack/${pack.slug}\n${pack.description ? `${pack.description}\n` : ""}`;
   let usedTokens = countBpeTokens(headerText);
   return {
     remainingTokens: () => budgetTokens - usedTokens,
@@ -101,7 +101,7 @@ function createPackBudgetTracker(pack: ContextPack, budgetTokens: number) {
       if (c.exclusionReason || c.excluded) return true;
       const h = formatContextSectionHeader(c, { summaryOnly: c.summaryOnly });
       const rem = budgetTokens - usedTokens;
-      if (rem <= countBpeTokens(h) + 24) return false;
+      if (rem <= countBpeTokens(h) + 2) return false;
       usedTokens += Math.min(rem, countBpeTokens(`${h}${c.bodyText.trim()}\n\n`));
       return true;
     },

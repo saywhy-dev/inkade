@@ -74,7 +74,9 @@ export function configureServerTokenCountingFromEnv(
   }
 
   const runtimeUrl = options?.runtimeUrl ?? import.meta.url;
-  if (isCompiledBinaryRuntime(runtimeUrl)) {
+  const checkResolvable = options?.verifyResolvable ?? verifyBpeCodecResolvable;
+  const compiled = isCompiledBinaryRuntime(runtimeUrl);
+  if (compiled && !checkResolvable()) {
     emitWarning(
       logger,
       { requested, active: "estimate", runtimeUrl },
@@ -83,9 +85,7 @@ export function configureServerTokenCountingFromEnv(
     configureTokenCountingMode("estimate");
     return getTokenCountingMode();
   }
-
-  const checkResolvable = options?.verifyResolvable ?? verifyBpeCodecResolvable;
-  if (!checkResolvable()) {
+  if (!compiled && !checkResolvable()) {
     throw new Error(
       `${TOKEN_COUNTING_MODE_ENV_KEY}="bpe" requires "gpt-tokenizer/encoding/cl100k_base" to be resolvable at startup, but it was not found from this runtime (install dependencies or set ${TOKEN_COUNTING_MODE_ENV_KEY}="estimate").`,
     );

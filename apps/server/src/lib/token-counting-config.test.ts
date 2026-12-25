@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   countBpeTokens,
   getTokenCountingMode,
@@ -70,7 +73,7 @@ describe("server token counting env configuration", () => {
     );
   });
 
-  test("compiled single-binary runtime ($bunfs) warns clearly and safely falls back to estimate", () => {
+  test("compiled single-binary runtime ($bunfs) warns and falls back only when bpe is unresolvable", () => {
     expect(isCompiledBinaryRuntime("file:///$bunfs/root/apps/server/dist/index.js")).toBe(true);
     expect(isCompiledBinaryRuntime("file:///app/apps/server/dist/index.js")).toBe(false);
     expect(isCompiledBinaryRuntime("file:///B:/~BUN/root/index.js")).toBe(true);
@@ -82,17 +85,44 @@ describe("server token counting env configuration", () => {
         warnings.push({ obj, msg });
       },
     };
+    let verifyCalls = 0;
     const mode = configureServerTokenCountingFromEnv(
       { [TOKEN_COUNTING_MODE_ENV_KEY]: "bpe" },
       logger,
-      { runtimeUrl: "file:///$bunfs/root/apps/server/dist/index.js" },
+      {
+        runtimeUrl: "file:///$bunfs/root/apps/server/dist/index.js",
+        verifyResolvable: () => {
+          verifyCalls += 1;
+          return false;
+        },
+      },
     );
+    expect(verifyCalls).toBe(1);
     expect(mode).toBe("estimate");
     expect(getTokenCountingMode()).toBe("estimate");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.msg).toContain("INKADE_TOKEN_COUNTING_MODE");
     expect(warnings[0]?.msg).toContain("bpe");
     expect(warnings[0]?.msg).toContain("estimate");
+
+    resetTokenCountingForTests();
+    warnings.length = 0;
+    verifyCalls = 0;
+    const resolvedMode = configureServerTokenCountingFromEnv(
+      { [TOKEN_COUNTING_MODE_ENV_KEY]: "bpe" },
+      logger,
+      {
+        runtimeUrl: "file:///$bunfs/root/apps/server/dist/index.js",
+        verifyResolvable: () => {
+          verifyCalls += 1;
+          return true;
+        },
+      },
+    );
+    expect(verifyCalls).toBe(1);
+    expect(resolvedMode).toBe("bpe");
+    expect(getTokenCountingMode()).toBe("bpe");
+    expect(warnings).toHaveLength(0);
   });
 
   test("regular runtime unresolvable bpe fails closed with clear diagnostics and preserves the active mode", () => {
@@ -116,5 +146,52 @@ describe("server token counting env configuration", () => {
       ),
     ).toThrow(/Invalid INKADE_TOKEN_COUNTING_MODE/);
     expect(getTokenCountingMode()).toBe("estimate");
+  });
+
+  test("startup config failure consumes instance.ready rejection in standard and sidecar modes", async () => {
+    const repoRoot = resolve(import.meta.dir, "../../../..");
+    const run = async (extraEnv: Record<string, string>) => {
+      const dataDir = mkdtempSync(join(tmpdir(), "inkade-token-startup-"));
+      try {
+        mkdirSync(join(dataDir, "sync-blobs"), { recursive: true });
+        writeFileSync(join(dataDir, "sync-blobs/legacy.bin"), "legacy", "utf8");
+        const proc = Bun.spawn([process.execPath, "apps/server/src/index.ts"], {
+          cwd: repoRoot,
+          env: {
+            ...process.env,
+            INKADE_DATA_DIR: dataDir,
+            INKADE_DB_PATH: join(dataDir, "inkade.db"),
+            INKADE_TOKEN_COUNTING_MODE: "bogus",
+            INKADE_SIDECAR_MODE: "false",
+            PORT: "0",
+            ...extraEnv,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const timeout = Bun.sleep(10_000).then(() => {
+          proc.kill();
+          return -1;
+        });
+        const exitCode = await Promise.race([proc.exited, timeout]);
+        const stderr = await new Response(proc.stderr).text();
+        return { exitCode, stderr };
+      } finally {
+        rmSync(dataDir, { recursive: true, force: true });
+      }
+    };
+
+    const standard = await run({});
+    expect(standard.exitCode).toBe(1);
+    expect(standard.stderr).toContain("Invalid INKADE_TOKEN_COUNTING_MODE");
+    expect(standard.stderr).not.toMatch(/unhandledRejection|UnhandledPromiseRejection/i);
+
+    const sidecar = await run({
+      INKADE_SIDECAR_MODE: "true",
+      INKADE_SIDECAR_SECRET: "test-sidecar-secret",
+    });
+    expect(sidecar.exitCode).toBe(1);
+    expect(sidecar.stderr).toContain("Invalid INKADE_TOKEN_COUNTING_MODE");
+    expect(sidecar.stderr).not.toMatch(/unhandledRejection|UnhandledPromiseRejection/i);
   });
 });

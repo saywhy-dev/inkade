@@ -160,8 +160,20 @@ function fitLayerContentToBudget(
   if (fullTokens <= maxTokens) {
     return { contentMarkdown: trimmed, tokens: fullTokens, truncated: false };
   }
-  const sliced = truncateToTokenBudget(trimmed, maxTokens);
-  return { contentMarkdown: sliced, tokens: countBpeTokens(sliced), truncated: true };
+  let sliced = truncateToTokenBudget(trimmed, maxTokens);
+  let tokens = countBpeTokens(sliced);
+  while (sliced && tokens > maxTokens) {
+    const next = truncateToTokenBudget(sliced, Math.max(0, maxTokens - 1));
+    const nextTokens = countBpeTokens(next);
+    if (nextTokens >= tokens) {
+      sliced = "";
+      tokens = 0;
+      break;
+    }
+    sliced = next;
+    tokens = nextTokens;
+  }
+  return { contentMarkdown: sliced, tokens, truncated: true };
 }
 
 function toDropped(

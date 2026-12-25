@@ -154,45 +154,57 @@ function tryFitCandidateBlock(params: {
   const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
   const sectionHeaderTokens = countBpeTokens(sectionHeader);
   const remaining = budgetTokens - usedTokens;
-  if (remaining <= sectionHeaderTokens + 24) return { kind: "omit" };
+  if (remaining <= sectionHeaderTokens) return { kind: "omit" };
 
   const cleanBody = candidate.bodyText.trim();
-  const bodyBudget = remaining - sectionHeaderTokens - 2;
-  let finalBody = cleanBody;
-  let docTruncated = false;
-  if (countBpeTokens(cleanBody) > bodyBudget) {
-    finalBody = truncateToTokenBudget(cleanBody, Math.max(16, bodyBudget - 4));
-    if (finalBody) finalBody = `${finalBody}\n…`;
-    docTruncated = true;
-  }
-
-  const block = `${sectionHeader}${finalBody}\n\n`;
-  const blockGateTokens = countBpeTokens(block);
-  if (usedTokens + blockGateTokens <= budgetTokens) {
+  const fullBlock = `${sectionHeader}${cleanBody}\n\n`;
+  const fullBlockTokens = countBpeTokens(fullBlock);
+  if (usedTokens + fullBlockTokens <= budgetTokens) {
     return {
       kind: "include",
-      block,
-      tokens: blockGateTokens,
-      content: finalBody,
-      itemTruncated: docTruncated,
-      status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
-      packTruncated: docTruncated,
+      block: fullBlock,
+      tokens: fullBlockTokens,
+      content: cleanBody,
+      itemTruncated: false,
+      status: isSummaryOnly ? "summary_only" : "included",
+      packTruncated: false,
     };
   }
 
-  const tighter = truncateToTokenBudget(
-    finalBody,
-    Math.max(8, budgetTokens - usedTokens - sectionHeaderTokens - 6),
-  );
-  if (!tighter) return { kind: "omit" };
-  const safeBlock = `${sectionHeader}${tighter}\n`;
-  const safeTokens = countBpeTokens(safeBlock);
-  if (usedTokens + safeTokens > budgetTokens) return { kind: "omit" };
+  const tightBlock = `${sectionHeader}${cleanBody}\n`;
+  const tightTokens = countBpeTokens(tightBlock);
+  if (usedTokens + tightTokens <= budgetTokens) {
+    return {
+      kind: "include",
+      block: tightBlock,
+      tokens: tightTokens,
+      content: cleanBody,
+      itemTruncated: true,
+      status: "truncated",
+      packTruncated: true,
+    };
+  }
+
+  const bodyBudget = remaining - sectionHeaderTokens - 2;
+  if (bodyBudget <= 0) return { kind: "omit" };
+  let finalBody = truncateToTokenBudget(cleanBody, bodyBudget);
+  if (!finalBody) return { kind: "omit" };
+  finalBody = `${finalBody}\n…`;
+  let block = `${sectionHeader}${finalBody}\n`;
+  let tokens = countBpeTokens(block);
+  if (usedTokens + tokens > budgetTokens) {
+    const tighter = truncateToTokenBudget(finalBody, Math.max(0, bodyBudget - 2));
+    if (!tighter) return { kind: "omit" };
+    finalBody = tighter;
+    block = `${sectionHeader}${finalBody}\n`;
+    tokens = countBpeTokens(block);
+    if (usedTokens + tokens > budgetTokens) return { kind: "omit" };
+  }
   return {
     kind: "include",
-    block: safeBlock,
-    tokens: safeTokens,
-    content: tighter,
+    block,
+    tokens,
+    content: finalBody,
     itemTruncated: true,
     status: "truncated",
     packTruncated: true,
@@ -226,6 +238,58 @@ function resolveCandidateFlags(
   return { isPinned, isSummaryOnly, exclusionReason, baseReason };
 }
 
+function buildContextPackHeader(pack: ContextPack, budgetTokens: number): string {
+  const build = (name: string, slug: string, description: string): string =>
+    [
+      `# Context Pack: ${name}`,
+      `URI: inkade://pack/${slug}`,
+      ...(description ? [description] : []),
+      "",
+    ].join("\n");
+  const full = build(pack.name, pack.slug, pack.description);
+  if (countBpeTokens(full) <= budgetTokens) return full;
+
+  if (pack.description) {
+    const base = build(pack.name, pack.slug, "");
+    const baseTokens = countBpeTokens(base);
+    if (baseTokens < budgetTokens) {
+      let descBudget = budgetTokens - baseTokens;
+      let fitted = truncateToTokenBudget(pack.description, descBudget);
+      let header = build(pack.name, pack.slug, fitted);
+      while (fitted && countBpeTokens(header) > budgetTokens) {
+        descBudget -= 1;
+        if (descBudget <= 0) {
+          fitted = "";
+          break;
+        }
+        fitted = truncateToTokenBudget(pack.description, descBudget);
+        header = build(pack.name, pack.slug, fitted);
+      }
+      if (countBpeTokens(header) <= budgetTokens) return header;
+    }
+  }
+
+  const baseNoName = build("", pack.slug, "");
+  const baseNoNameTokens = countBpeTokens(baseNoName);
+  if (baseNoNameTokens < budgetTokens) {
+    let nameBudget = budgetTokens - baseNoNameTokens;
+    let fitted = truncateToTokenBudget(pack.name, nameBudget);
+    let header = build(fitted, pack.slug, "");
+    while (fitted && countBpeTokens(header) > budgetTokens) {
+      nameBudget -= 1;
+      if (nameBudget <= 0) {
+        fitted = "";
+        break;
+      }
+      fitted = truncateToTokenBudget(pack.name, nameBudget);
+      header = build(fitted, pack.slug, "");
+    }
+    if (countBpeTokens(header) <= budgetTokens) return header;
+  }
+
+  return truncateToTokenBudget(baseNoName, budgetTokens);
+}
+
 export function assembleContextPack(options: {
   readonly pack: ContextPack;
   readonly candidates: readonly AssembleContextPackCandidate[];
@@ -252,12 +316,7 @@ export function assembleContextPack(options: {
     return b.updatedAt.localeCompare(a.updatedAt);
   });
 
-  const headerText = [
-    `# Context Pack: ${options.pack.name}`,
-    `URI: inkade://pack/${options.pack.slug}`,
-    ...(options.pack.description ? [options.pack.description] : []),
-    "",
-  ].join("\n");
+  const headerText = buildContextPackHeader(options.pack, budgetTokens);
   let usedTokens = countBpeTokens(headerText);
 
   const items: ContextPackItem[] = [];

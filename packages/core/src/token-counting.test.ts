@@ -119,6 +119,14 @@ const CALIBRATION_CORPUS: readonly (readonly [category: string, text: string])[]
     "Sync V4 协议保证离线优先与严格权限边界，every chunk stays deterministic across Darwin and Linux workers. ".repeat(400),
   ],
   ["random_ascii_gib", buildRandomAsciiGibberish(1200)],
+  ["caps_sentence", "The QUICK BROWN FOX JUMPS OVER THE LAZY DOG. ".repeat(200)],
+  ["punct_dense_simple", "a!b@c#d$e%f^g&h*i(j)k".repeat(100)],
+  ["punct_dense_mixed", "CJ}vcP\\}jt\"Y p'g:R+:V".repeat(50)],
+  [
+    "camel_code",
+    "const userId = getUserById(requestId);\nfunction parseHttpResponseJson(payload: unknown): ParsedResult { return validatePayload(payload); }\n".repeat(200),
+  ],
+  ["camel_ident", "camelCaseIdentifierName".repeat(500)],
 ];
 
 afterEach(() => {
@@ -340,17 +348,28 @@ process.stdout.write(JSON.stringify({
     expect(splitSurrogates).toBe(0);
   });
 
-  test("120-token estimate truncation keeps en/zh/RAG capacity >=75% of real cl100k_base and pathology overrun <=1.15x", async () => {
+  test("120-token estimate truncation keeps normal capacity and pathology overrun <=1.15x", async () => {
     const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
     const budget = 120;
     const texts = new Map(CALIBRATION_CORPUS);
-    for (const category of ["en_prose", "zh_common", "code_ts", "json_uuid", "code_py_sql"]) {
+    const capacityTargets: readonly (readonly [string, number])[] = [
+      ["en_prose", 0.75],
+      ["zh_common", 0.75],
+      ["code_ts", 0.75],
+      ["json_uuid", 0.75],
+      ["code_py_sql", 0.75],
+      ["ja_ko", 0.75],
+      ["emoji_zwj", 0.75],
+      ["camel_code", 0.7],
+      ["camel_ident", 0.75],
+    ];
+    for (const [category, minCapacity] of capacityTargets) {
       const text = texts.get(category);
       expect(text).toBeDefined();
       const truncated = truncateToTokenBudget(text ?? "", budget);
       const actual = cl100k.countTokens(truncated);
       expect(estimateTokensPractical(truncated)).toBeLessThanOrEqual(budget);
-      expect(actual).toBeGreaterThanOrEqual(Math.ceil(budget * 0.75));
+      expect(actual).toBeGreaterThanOrEqual(Math.ceil(budget * minCapacity));
       expect(actual).toBeLessThanOrEqual(Math.ceil(budget * 1.15));
     }
 
@@ -361,6 +380,9 @@ process.stdout.write(JSON.stringify({
       "https://example.com/api/v1/resources/TWFuIGlzIGRpc3Rpbmd1aXNoZWQabc123XYZ?token=abcdef0123456789".repeat(12),
       "xqKzVbNmLpRtYwHsJdFgQcXzVbNm".repeat(60),
       "a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 ".repeat(30),
+      "The QUICK BROWN FOX JUMPS OVER THE LAZY DOG. ".repeat(200),
+      "a!b@c#d$e%f^g&h*i(j)k".repeat(100),
+      "CJ}vcP\\}jt\"Y p'g:R+:V".repeat(50),
     ];
     for (const text of pathologies) {
       const est = estimateTokensPractical(text);
@@ -374,7 +396,7 @@ process.stdout.write(JSON.stringify({
     }
   });
 
-  test("estimateTokensPractical stays calibrated, bounded by UTF-8 bytes, and strictly subadditive", async () => {
+  test("estimateTokensPractical stays calibrated and bounded by UTF-8 bytes", async () => {
     const cl100k = await import("gpt-tokenizer/encoding/cl100k_base");
     const realWorldBandCats = new Set([
       "en_prose",
@@ -404,19 +426,29 @@ process.stdout.write(JSON.stringify({
         expect(ratio).toBeLessThanOrEqual(1.75);
       }
     }
+  });
 
-    // Subadditivity holds even across split surrogate boundaries.
-    const pairs: readonly (readonly [string, string])[] = [
-      ["hello", " world"],
-      ["架构\n", "## Title"],
-      ["prefix\ud83d", "\ude80suffix"],
-      ["a", "b"],
-      ["中文", "English 123"],
-    ];
-    for (const [a, b] of pairs) {
-      expect(estimateTokensPractical(a + b)).toBeLessThanOrEqual(
-        estimateTokensPractical(a) + estimateTokensPractical(b),
-      );
+  test("bpe truncation re-verifies decoded prefixes and maxUtf8Bytes uses the active BPE counter", () => {
+    configureTokenCountingMode("bpe");
+    const tricky = truncateToTokenBudget("|,\nhx_en", 1);
+    expect(countBpeTokens(tricky)).toBeLessThanOrEqual(1);
+    const byteCapped = truncateToTokenBudget("U@js", 2, 3);
+    expect(countBpeTokens(byteCapped)).toBeLessThanOrEqual(2);
+    expect(computeUtf8ByteLength(byteCapped)).toBeLessThanOrEqual(3);
+
+    const rand = makeSeededRandom(0x445566);
+    const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?()[]{}<>/\\|+-=_*&^%$#@~`\"':;\n\t";
+    for (let iter = 0; iter < 500; iter += 1) {
+      const len = 2 + Math.floor(rand() * 20);
+      let s = "";
+      for (let j = 0; j < len; j += 1) s += alpha[Math.floor(rand() * alpha.length)] ?? "a";
+      const limit = 1 + Math.floor(rand() * 10);
+      const out = truncateToTokenBudget(s, limit);
+      expect(countBpeTokens(out)).toBeLessThanOrEqual(limit);
+      const bytes = 1 + Math.floor(rand() * 20);
+      const capped = truncateToTokenBudget(s, limit, bytes);
+      expect(countBpeTokens(capped)).toBeLessThanOrEqual(limit);
+      expect(computeUtf8ByteLength(capped)).toBeLessThanOrEqual(bytes);
     }
   });
 

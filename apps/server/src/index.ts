@@ -140,6 +140,14 @@ export function resolveStandardServerAppOptions(
   };
 }
 
+function consumeReadyRejection(instance: InkadeAppInstance): void {
+  // Startup errors are surfaced by the caller; consume the parallel ready rejection.
+  void instance.ready.then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 function logResolvedMemoryProfile(
   instance: InkadeAppInstance,
   memoryProfile: ResolvedMemoryProfile,
@@ -189,6 +197,7 @@ async function runStandardServer(): Promise<void> {
     tokenCountingMode = configureServerTokenCountingFromEnv(process.env, instance.logger);
     await instance.ready;
   } catch (err) {
+    consumeReadyRejection(instance);
     instance.close();
     throw err;
   }
@@ -403,7 +412,10 @@ async function runSidecarServer(): Promise<void> {
     process.stdout.write(`${JSON.stringify(readyPayload)}\n`);
   } catch (err) {
     removeLocalServerDiscoveryFile(process.pid, configDir);
-    instance?.close();
+    if (instance) {
+      consumeReadyRejection(instance);
+      instance.close();
+    }
     sidecarLock.release();
     process.stderr.write(
       `Failed to boot Inkade sidecar: ${err instanceof Error ? err.message : String(err)}\n`,

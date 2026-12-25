@@ -36,27 +36,32 @@ const TOKENIZER_SPECIFIER = "gpt-tokenizer/encoding/cl100k_base";
  * >=75% of real BPE capacity when truncated through `estimateTokensPractical`.
  */
 const LOWER_WEIGHT = 0.135;
-const UPPER_WEIGHT = 0.21;
+const UPPER_WEIGHT = 0.34;
 const DIGIT_WEIGHT = 0.43;
 const SPACE_WEIGHT = 0.13;
 const NEWLINE_WEIGHT = 0.5;
-const PUNCT_WEIGHT = 0.72;
-const CJK_WEIGHT = 1.3;
-const EXT_A_WEIGHT = 2.8;
-const KANA_HANGUL_WEIGHT = 2.05;
+const PUNCT_HIGH_WEIGHT = 1.25;
+const PUNCT_LOW_WEIGHT = 0.75;
+const PERIOD_WEIGHT = 0.5;
+const BRACKET_WEIGHT = 0.5;
+const CJK_WEIGHT = 1.2;
+const EXT_A_WEIGHT = 2.9;
+const KANA_HANGUL_WEIGHT = 1.5;
 const FULLWIDTH_WEIGHT = 1.2;
 const LATIN2_WEIGHT = 1.3;
 const OTHER_BMP_WEIGHT = 1.7;
-const ASTRAL_WEIGHT = 4.0;
+const ASTRAL_WEIGHT = 3.8;
 const LONE_SURROGATE_WEIGHT = 2.4;
 
 /**
- * High-frequency character-class transitions (letter<->digit, lower<->upper, base64 symbol
- * boundaries) are charged a per-transition floor because `cl100k_base` splits those runs into
- * short tokens instead of merging them like prose words.
+ * Dense character-class transitions (random base64/hex/alternating runs) are charged a
+ * per-transition surcharge that fades out for word-like runs such as camelCase identifiers.
  */
-const TRANSITION_SURCHARGE = 1.0;
+const TRANSITION_HIGH_SURCHARGE = 0.75;
+const TRANSITION_FADE_START = 1.8;
+const TRANSITION_FADE_END = 2.4;
 const ISOLATED_WORD_FLOOR = 1.0;
+const ISOLATED_CJK_FLOOR = 2.0;
 
 let configuredMode: TokenCountingMode = "estimate";
 let cachedBpeCodec: BpeCodecApi | null | undefined;
@@ -347,14 +352,10 @@ function bmpUtf8Bytes(code: number): number {
 }
 
 function classifyBmpTokenWeight(code: number): number {
-  if (code < 0x80) {
-    if (code >= 0x41 && code <= 0x5a) return UPPER_WEIGHT;
-    if (code >= 0x61 && code <= 0x7a) return LOWER_WEIGHT;
-    if (code >= 0x30 && code <= 0x39) return DIGIT_WEIGHT;
-    if (code === 0x20 || code === 0x09) return SPACE_WEIGHT;
-    if (code === 0x0a || code === 0x0d) return NEWLINE_WEIGHT;
-    return PUNCT_WEIGHT;
-  }
+  if (code >= 0x41 && code <= 0x5a) return UPPER_WEIGHT;
+  if (code >= 0x61 && code <= 0x7a) return LOWER_WEIGHT;
+  if (code >= 0x30 && code <= 0x39) return DIGIT_WEIGHT;
+  if (code < 0x80) return PUNCT_LOW_WEIGHT;
   if (code < 0x800) return LATIN2_WEIGHT;
   if (code >= 0x4e00 && code <= 0x9fff) return CJK_WEIGHT;
   if (code >= 0x3400 && code <= 0x4dbf) return EXT_A_WEIGHT;
@@ -377,7 +378,7 @@ function bmpTokenWeightAt(text: string, index: number, code: number, minIndex = 
     const next = index + 1 < text.length ? text.charCodeAt(index + 1) : -1;
     const prevCjk = prev >= 0x4e00 && prev <= 0x9fff;
     const nextCjk = next >= 0x4e00 && next <= 0x9fff;
-    if (!prevCjk && !nextCjk) weight = Math.max(weight, 2.0);
+    if (!prevCjk && !nextCjk) weight = Math.max(weight, ISOLATED_CJK_FLOOR);
   }
   return weight;
 }
@@ -386,25 +387,61 @@ function asciiRunClass(code: number): number {
   if (code >= 0x61 && code <= 0x7a) return 0;
   if (code >= 0x41 && code <= 0x5a) return 1;
   if (code >= 0x30 && code <= 0x39) return 2;
-  if (code === 0x2b || code === 0x2f || code === 0x3d) return 3;
   return -1;
+}
+
+function isAsciiAlnum(code: number): boolean {
+  return asciiRunClass(code) >= 0;
+}
+
+function nextAlnumRunLen(text: string, start: number): number {
+  let len = 0;
+  while (len < 4 && start + len < text.length && isAsciiAlnum(text.charCodeAt(start + len))) {
+    len += 1;
+  }
+  return len;
+}
+
+function asciiPunctWeight(text: string, index: number, prevRunLen: number): number {
+  const code = text.charCodeAt(index);
+  if (code === 0x2e) return PERIOD_WEIGHT;
+  const prevAdj = index > 0 && isAsciiAlnum(text.charCodeAt(index - 1));
+  const nextAdj = index + 1 < text.length && isAsciiAlnum(text.charCodeAt(index + 1));
+  if (prevAdj && nextAdj && prevRunLen <= 3 && nextAlnumRunLen(text, index + 1) <= 3) {
+    return PUNCT_HIGH_WEIGHT;
+  }
+  if (code === 0x28 || code === 0x29 || code === 0x7b || code === 0x7d) {
+    return BRACKET_WEIGHT;
+  }
+  return PUNCT_LOW_WEIGHT;
 }
 
 function runFlushScore(
   text: string,
   runStart: number,
   runLen: number,
-  runAlnumLen: number,
   runBase: number,
   runTrans: number,
   afterCode: number,
-  atEnd: boolean,
   boundaryStart = 0,
 ): number {
-  let score = runBase + runTrans * TRANSITION_SURCHARGE;
-  if (runLen === 1 && runAlnumLen === 1) {
+  const avgSegLen = runLen / (runTrans + 1);
+  const surcharge =
+    avgSegLen >= TRANSITION_FADE_END
+      ? 0
+      : TRANSITION_HIGH_SURCHARGE *
+        Math.min(
+          1,
+          Math.max(
+            0,
+            (TRANSITION_FADE_END - avgSegLen) /
+              (TRANSITION_FADE_END - TRANSITION_FADE_START),
+          ),
+        );
+  let score = runBase + runTrans * surcharge;
+  if (runLen === 1) {
     const before = runStart === boundaryStart ? 0x20 : text.charCodeAt(runStart - 1);
-    if (isSplitWhitespace(before) && (atEnd || isSplitWhitespace(afterCode))) {
+    if (asciiRunClass(before) < 0 && asciiRunClass(afterCode) < 0) {
       score = Math.max(score, ISOLATED_WORD_FLOOR);
     }
   }
@@ -424,7 +461,6 @@ export function estimateTokensPractical(text: string): number {
   let utf8Bytes = 0;
   let runStart = 0;
   let runLen = 0;
-  let runAlnumLen = 0;
   let runBase = 0;
   let runTrans = 0;
   let runPrevClass = -1;
@@ -435,19 +471,20 @@ export function estimateTokensPractical(text: string): number {
     let bytes: number;
     let step = 1;
     let inRun = false;
-    let isAlnum = false;
     let cls = -1;
     if (code < 0x80) {
       const rawCls = asciiRunClass(code);
-      const symbolContinuation = rawCls === 3 && runLen > 0;
-      if (rawCls >= 0 && rawCls <= 2) {
+      if (rawCls >= 0) {
         inRun = true;
-        isAlnum = true;
         cls = rawCls;
-      } else if (symbolContinuation) {
-        inRun = true;
+        weight = classifyBmpTokenWeight(code);
+      } else if (code === 0x20 || code === 0x09) {
+        weight = SPACE_WEIGHT;
+      } else if (code === 0x0a || code === 0x0d) {
+        weight = NEWLINE_WEIGHT;
+      } else {
+        weight = asciiPunctWeight(text, i, runLen);
       }
-      weight = classifyBmpTokenWeight(code);
       bytes = 1;
     } else if (code >= 0xd800 && code <= 0xdbff) {
       const next = text.charCodeAt(i + 1);
@@ -468,18 +505,8 @@ export function estimateTokensPractical(text: string): number {
     }
 
     if (!inRun && runLen > 0) {
-      score += runFlushScore(
-        text,
-        runStart,
-        runLen,
-        runAlnumLen,
-        runBase,
-        runTrans,
-        code,
-        false,
-      );
+      score += runFlushScore(text, runStart, runLen, runBase, runTrans, code);
       runLen = 0;
-      runAlnumLen = 0;
       runBase = 0;
       runTrans = 0;
       runPrevClass = -1;
@@ -488,11 +515,8 @@ export function estimateTokensPractical(text: string): number {
       if (runLen === 0) runStart = i;
       runLen += 1;
       runBase += weight;
-      if (isAlnum) {
-        runAlnumLen += 1;
-        if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
-        runPrevClass = cls;
-      }
+      if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
+      runPrevClass = cls;
     } else {
       score += weight;
     }
@@ -500,16 +524,7 @@ export function estimateTokensPractical(text: string): number {
     i += step;
   }
   if (runLen > 0) {
-    score += runFlushScore(
-      text,
-      runStart,
-      runLen,
-      runAlnumLen,
-      runBase,
-      runTrans,
-      0x20,
-      true,
-    );
+    score += runFlushScore(text, runStart, runLen, runBase, runTrans, 0x20);
   }
   return Math.min(utf8Bytes, Math.max(1, Math.ceil(score)));
 }
@@ -575,7 +590,6 @@ function findMaxEstimatePrefixEnd(
   let bestEnd = startIndex;
   let runStart = 0;
   let runLen = 0;
-  let runAlnumLen = 0;
   let runBase = 0;
   let runTrans = 0;
   let runPrevClass = -1;
@@ -589,19 +603,20 @@ function findMaxEstimatePrefixEnd(
     let bytes: number;
     let step = 1;
     let inRun = false;
-    let isAlnum = false;
     let cls = -1;
     if (code < 0x80) {
       const rawCls = asciiRunClass(code);
-      const symbolContinuation = rawCls === 3 && runLen > 0;
-      if (rawCls >= 0 && rawCls <= 2) {
+      if (rawCls >= 0) {
         inRun = true;
-        isAlnum = true;
         cls = rawCls;
-      } else if (symbolContinuation) {
-        inRun = true;
+        weight = classifyBmpTokenWeight(code);
+      } else if (code === 0x20 || code === 0x09) {
+        weight = SPACE_WEIGHT;
+      } else if (code === 0x0a || code === 0x0d) {
+        weight = NEWLINE_WEIGHT;
+      } else {
+        weight = asciiPunctWeight(text, i, runLen);
       }
-      weight = classifyBmpTokenWeight(code);
       bytes = 1;
     } else if (code >= 0xd800 && code <= 0xdbff) {
       const next = text.charCodeAt(i + 1);
@@ -622,19 +637,8 @@ function findMaxEstimatePrefixEnd(
     }
 
     if (!inRun && runLen > 0) {
-      score += runFlushScore(
-        text,
-        runStart,
-        runLen,
-        runAlnumLen,
-        runBase,
-        runTrans,
-        code,
-        false,
-        startIndex,
-      );
+      score += runFlushScore(text, runStart, runLen, runBase, runTrans, code, startIndex);
       runLen = 0;
-      runAlnumLen = 0;
       runBase = 0;
       runTrans = 0;
       runPrevClass = -1;
@@ -643,11 +647,8 @@ function findMaxEstimatePrefixEnd(
       if (runLen === 0) runStart = i;
       runLen += 1;
       runBase += weight;
-      if (isAlnum) {
-        runAlnumLen += 1;
-        if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
-        runPrevClass = cls;
-      }
+      if (runPrevClass !== -1 && cls !== runPrevClass) runTrans += 1;
+      runPrevClass = cls;
     } else {
       score += weight;
     }
@@ -664,7 +665,9 @@ function findMaxEstimatePrefixEnd(
         const nextCode = text.charCodeAt(nextIdx);
         if (nextCode >= 0x4e00 && nextCode <= 0x9fff) {
           const prev = lastIndex > startIndex ? text.charCodeAt(lastIndex - 1) : -1;
-          if (!(prev >= 0x4e00 && prev <= 0x9fff)) prefixScore += 2.0 - CJK_WEIGHT;
+          if (!(prev >= 0x4e00 && prev <= 0x9fff)) {
+            prefixScore += ISOLATED_CJK_FLOOR - CJK_WEIGHT;
+          }
         }
       }
     }
@@ -673,11 +676,9 @@ function findMaxEstimatePrefixEnd(
         text,
         runStart,
         runLen,
-        runAlnumLen,
         runBase,
         runTrans,
         0x20,
-        true,
         startIndex,
       );
     }
@@ -685,8 +686,7 @@ function findMaxEstimatePrefixEnd(
     if (prefixEstimate > limit) {
       const isolatedPending =
         runLen === 1 &&
-        runAlnumLen === 1 &&
-        (runStart === startIndex || isSplitWhitespace(text.charCodeAt(runStart - 1)));
+        (runStart === startIndex || asciiRunClass(text.charCodeAt(runStart - 1)) < 0);
       if (!isolatedPending) break;
     }
     if (prefixEstimate <= limit) bestEnd = i;
@@ -698,12 +698,13 @@ function applyMaxUtf8Bytes(
   text: string,
   maxUtf8Bytes: number | undefined,
   limit: number,
+  countTokens: (value: string) => number,
 ): string {
   if (maxUtf8Bytes === undefined || !text) return text;
   const byteLimit = Math.max(0, Math.floor(maxUtf8Bytes));
   if (computeUtf8ByteLength(text) <= byteLimit) return text;
   let out = sliceUtf16Clean(text, findMaxUtf8PrefixEnd(text, byteLimit)).trimEnd();
-  while (out && estimateTokensPractical(out) > limit) {
+  while (out && countTokens(out) > limit) {
     out = sliceUtf16Clean(out, stepBackUtf16(out, out.length)).trimEnd();
   }
   return out;
@@ -740,7 +741,7 @@ export function truncateToTokenBudgetEstimate(
         for (let idx = end - 1; idx >= searchFloor; idx -= 1) {
           if (isSplitWhitespace(text.charCodeAt(idx))) {
             const snapped = sliceUtf16Clean(text, idx).trimEnd();
-            if (snapped && estimateTokensPractical(snapped) >= Math.ceil(limit * 0.75)) {
+            if (snapped && estimateTokensPractical(snapped) >= Math.ceil(limit * 0.91)) {
               end = idx;
             }
             break;
@@ -755,7 +756,7 @@ export function truncateToTokenBudgetEstimate(
     }
     out = candidate;
   }
-  return applyMaxUtf8Bytes(out, maxUtf8Bytes, limit);
+  return applyMaxUtf8Bytes(out, maxUtf8Bytes, limit, estimateTokensPractical);
 }
 
 function advanceByEstimatedTokens(text: string, start: number, budgetTokens: number): number {
@@ -869,11 +870,29 @@ export function countTokensForMode(text: string, mode: TokenCountingMode): numbe
   return countBpeTokensSegmented(requireBpeCodec(), text);
 }
 
+function decodeBpePrefixWithinLimit(
+  codec: BpeCodecApi,
+  ids: readonly number[],
+  limit: number,
+): string {
+  let take = Math.min(limit, ids.length);
+  while (take > 0) {
+    const result = codec
+      .decode(ids.slice(0, take))
+      .replace(/\uFFFD+$/g, "")
+      .trimEnd();
+    const count = countBpeTokensSegmented(codec, result);
+    if (count <= limit) return result;
+    take -= Math.max(1, count - limit);
+  }
+  return "";
+}
+
 function truncateToTokenBudgetBpe(codec: BpeCodecApi, text: string, limit: number): string {
   if (text.length <= MAX_BPE_COUNT_INPUT_CHARS) {
     const ids = codec.encode(text);
     if (ids.length <= limit) return text;
-    return codec.decode(ids.slice(0, limit)).replace(/\uFFFD+$/g, "").trimEnd();
+    return decodeBpePrefixWithinLimit(codec, ids, limit);
   }
   const collected: number[] = [];
   let offset = 0;
@@ -890,7 +909,7 @@ function truncateToTokenBudgetBpe(codec: BpeCodecApi, text: string, limit: numbe
   if (collected.length <= limit && offset >= text.length) {
     return text;
   }
-  return codec.decode(collected.slice(0, limit)).replace(/\uFFFD+$/g, "").trimEnd();
+  return decodeBpePrefixWithinLimit(codec, collected, limit);
 }
 
 /**
@@ -911,6 +930,9 @@ export function truncateToTokenBudget(
   if (configuredMode === "estimate") {
     return truncateToTokenBudgetEstimate(text, limit, maxUtf8Bytes);
   }
-  const truncated = truncateToTokenBudgetBpe(requireBpeCodec(), text, limit);
-  return applyMaxUtf8Bytes(truncated, maxUtf8Bytes, limit);
+  const codec = requireBpeCodec();
+  const truncated = truncateToTokenBudgetBpe(codec, text, limit);
+  return applyMaxUtf8Bytes(truncated, maxUtf8Bytes, limit, (value) =>
+    countBpeTokensSegmented(codec, value),
+  );
 }

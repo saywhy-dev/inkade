@@ -536,4 +536,30 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
       Math.ceil(120 * 1.15),
     );
   });
+
+  test("bpe mode per-layer truncation never exceeds maxTokensPerLayer for re-tokenizing prefixes", () => {
+    try {
+      configureTokenCountingMode("bpe");
+      const body = "|,\nhx_en";
+      const hash = computeGuidanceContentHash("Guidance", body);
+      const candidate = makeCandidate({
+        layerKind: "project",
+        scopeId: "prj_bpe",
+        docId: asDocumentId("doc_bpe"),
+        title: "Guidance",
+        contentMarkdown: body,
+        contentHash: hash,
+        ownerAttestedHash: hash,
+      });
+      const res = resolveHierarchicalGuidance([candidate], {
+        maxTokensPerLayer: 1,
+        maxTotalTokens: 1,
+      });
+      expect(res.layers[0]?.tokens).toBeLessThanOrEqual(1);
+      expect(res.totalTokens).toBeLessThanOrEqual(1);
+      expect(countBpeTokens(res.layers[0]?.contentMarkdown ?? "")).toBeLessThanOrEqual(1);
+    } finally {
+      resetTokenCountingForTests();
+    }
+  });
 });

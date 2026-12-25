@@ -7,6 +7,7 @@ import {
   configureTokenCountingMode,
   countBpeTokens,
   countTokensForMode,
+  createContextPackInputSchema,
   estimateTokensPractical,
   getTokenCountingMode,
   resetTokenCountingForTests,
@@ -296,5 +297,53 @@ describe("apps/server context-pack-assembler", () => {
     expect(rendered.renderedMarkdown).toContain("[UNTRUSTED] [DATA ISOLATION / external_clip]");
     expect(rendered.renderedMarkdown).not.toContain("Trust: owner_authored");
     expect(rendered.renderedMarkdown).toContain(rawClipBody);
+  });
+
+  test("assembleContextPack truncates an oversized header description/name to stay within budget", () => {
+    const parsed = createContextPackInputSchema.parse({
+      name: "知识库".repeat(40),
+      description: "知识库需要把离线同步权限边界增量分块与全文检索统一在一个稳定的内核里".repeat(20).slice(0, 500),
+      slug: "a".repeat(120),
+      maxTokens: 500,
+    });
+    const basePack = makePack("pack_hdr", parsed.slug ?? "slug", parsed.name, parsed.description, parsed.maxTokens);
+    const pack: ContextPack = { ...basePack, rules: parsed.rules };
+    const doc = makeDoc({ id: asDocumentId("doc_hdr"), title: "Doc One" });
+    try {
+      for (const mode of ["estimate", "bpe"] as const) {
+        resetTokenCountingForTests();
+        configureTokenCountingMode(mode);
+        const rendered = assembleContextPack({ pack, candidates: [docCandidate(doc, "short body")] });
+        expect(rendered.totalTokens).toBeLessThanOrEqual(rendered.budgetTokens);
+        expect(countBpeTokens(rendered.renderedMarkdown)).toBeLessThanOrEqual(rendered.budgetTokens);
+        expect(rendered.totalTokens).toBe(countBpeTokens(rendered.renderedMarkdown));
+      }
+    } finally {
+      resetTokenCountingForTests();
+    }
+  });
+
+  test("assembleContextPack includes short candidates that fit exactly instead of omitting on a fixed margin", () => {
+    const doc1 = makeDoc({ id: asDocumentId("doc_big"), title: "Big Doc", updatedAt: "2026-11-25T10:00:00.000Z" });
+    const doc2 = makeDoc({ id: asDocumentId("doc_short"), title: "Short Doc", updatedAt: "2026-11-24T10:00:00.000Z" });
+    try {
+      resetTokenCountingForTests();
+      const estimateRendered = assembleContextPack({
+        pack: makePack("pack_margin_est", "margin-est", "Margin", "", 100),
+        candidates: [docCandidate(doc1, "word ".repeat(10)), docCandidate(doc2, "hi")],
+      });
+      expect(estimateRendered.items.map((i) => i.target.entityId)).toEqual([doc1.id, doc2.id]);
+      expect(estimateRendered.totalTokens).toBeLessThanOrEqual(100);
+
+      configureTokenCountingMode("bpe");
+      const bpeRendered = assembleContextPack({
+        pack: makePack("pack_margin_bpe", "margin", "Margin", "", 101),
+        candidates: [docCandidate(doc1, "word "), docCandidate(doc2, "hi")],
+      });
+      expect(bpeRendered.items.map((i) => i.target.entityId)).toEqual([doc1.id, doc2.id]);
+      expect(bpeRendered.totalTokens).toBeLessThanOrEqual(101);
+    } finally {
+      resetTokenCountingForTests();
+    }
   });
 });
