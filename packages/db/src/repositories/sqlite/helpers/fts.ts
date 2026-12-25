@@ -266,15 +266,18 @@ export function deletePendingIndexJobSync(sqlite: Database, entityKey: string): 
 export function upsertSearchIndexAndFtsSync(
   sqlite: Database,
   params: UpsertSearchIndexAndFtsParams,
+  precomputedTokens?: string,
 ): void {
   upsertSearchIndexOnlySync(sqlite, params);
-  upsertFtsRowSync(sqlite, params);
+  upsertFtsRowSync(sqlite, params, precomputedTokens);
   deletePendingIndexJobSync(sqlite, params.entityKey);
 }
 
 /**
  * Routes document indexing synchronously for `< 64 KiB` (clearing stale pending jobs) and
  * defers `>= 64 KiB` active non-outline bodies to `pending_index_jobs` with immediate metadata sync.
+ * When `precomputedTokens` is provided, writes `search_fts` directly using those tokens without
+ * re-tokenizing or deferring.
  */
 export function upsertDocumentSearchIndexEntrySync(
   sqlite: Database,
@@ -292,9 +295,15 @@ export function upsertDocumentSearchIndexEntrySync(
     readonly title: string;
     readonly body: string;
     readonly isOutline: boolean;
+    readonly precomputedTokens?: string | undefined;
   },
 ): void {
-  if (!params.isOutline && params.trashedAt === null && params.body.length >= ASYNC_FTS_THRESHOLD_CHARS) {
+  if (
+    params.precomputedTokens === undefined &&
+    !params.isOutline &&
+    params.trashedAt === null &&
+    params.body.length >= ASYNC_FTS_THRESHOLD_CHARS
+  ) {
     upsertSearchIndexOnlySync(sqlite, {
       entityKey: params.entityKey,
       workspaceId: params.workspaceId,
@@ -321,20 +330,24 @@ export function upsertDocumentSearchIndexEntrySync(
     });
     return;
   }
-  upsertSearchIndexAndFtsSync(sqlite, {
-    entityKey: params.entityKey,
-    workspaceId: params.workspaceId,
-    entityType: CORE_ENTITY_TYPES.byKey.Document,
-    entitySubtype: params.entitySubtype,
-    entityId: params.entityId,
-    scopeRootId: params.scopeRootId,
-    spaceId: params.spaceId,
-    trustTier: params.trustTier,
-    trashedAt: params.trashedAt,
-    updatedAt: params.updatedAt,
-    title: params.title,
-    body: params.body,
-  });
+  upsertSearchIndexAndFtsSync(
+    sqlite,
+    {
+      entityKey: params.entityKey,
+      workspaceId: params.workspaceId,
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
+      entitySubtype: params.entitySubtype,
+      entityId: params.entityId,
+      scopeRootId: params.scopeRootId,
+      spaceId: params.spaceId,
+      trustTier: params.trustTier,
+      trashedAt: params.trashedAt,
+      updatedAt: params.updatedAt,
+      title: params.title,
+      body: params.body,
+    },
+    params.precomputedTokens,
+  );
 }
 
 export function deleteSearchIndexByWorkspaceSync(sqlite: Database, workspaceId: string): void {

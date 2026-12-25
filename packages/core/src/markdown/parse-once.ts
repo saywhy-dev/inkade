@@ -7,6 +7,20 @@ import { parseAst } from "./ast.ts";
 import { classifyInkadeFenceLang } from "./fence.ts";
 import { collectInlineTagsFromText, collectWikilinksFromText } from "./links.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
+import {
+  buildLinkRefStubSuffix,
+  resolveBoundedMarkdownPlan,
+  splitLargeMarkdownAtTopLevelHeadings,
+  splitOversizedMarkdownForParse,
+  type BoundedMarkdownPlan,
+  type MarkdownChunkRange,
+} from "./split-ranges.ts";
+
+export {
+  splitLargeMarkdownAtTopLevelHeadings,
+  splitOversizedMarkdownForParse,
+  type MarkdownChunkRange,
+};
 
 export interface ParsedMarkdownDocument {
   readonly plainText: string;
@@ -155,6 +169,33 @@ export function finalizeExcerptSegments(
   return trimReadableExcerpt(joined, maxLength);
 }
 
+function parseChunkSliceForPlan(
+  markdown: string,
+  range: MarkdownChunkRange,
+  plan: BoundedMarkdownPlan,
+  defCursor: { index: number },
+): { readonly chunkText: string; readonly tree: Root } {
+  const chunkText = markdown.slice(range.start, range.end);
+  const linkRefs = plan.linkRefs;
+  if (linkRefs === null) {
+    return { chunkText, tree: parseAst(chunkText) };
+  }
+  const defs = linkRefs.defs;
+  while (defCursor.index < defs.length && (defs[defCursor.index]?.start ?? range.end) < range.start) {
+    defCursor.index += 1;
+  }
+  const localDefIds = new Set<string>();
+  while (defCursor.index < defs.length) {
+    const def = defs[defCursor.index];
+    if (!def || def.start >= range.end) break;
+    localDefIds.add(def.id);
+    defCursor.index += 1;
+  }
+  const stubSuffix = buildLinkRefStubSuffix(chunkText, linkRefs.rawLabelById, localDefIds);
+  const parseInput = stubSuffix.length > 0 ? `${chunkText}${stubSuffix}` : chunkText;
+  return { chunkText, tree: parseAst(parseInput) };
+}
+
 /**
  * Converts Markdown into clean plain text suitable for FTS5 indexing.
  */
@@ -165,12 +206,12 @@ export function markdownToPlainText(
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
   if (!safeMarkdown.trim()) return "";
   const segments: string[] = [];
-  const ranges = resolveBoundedMarkdownRanges(safeMarkdown);
-  if (ranges) {
-    for (const range of ranges) {
-      const slice = safeMarkdown.slice(range.start, range.end);
-      const tree = parseAst(slice);
-      collectPlainSegments(tree, segments, options, slice);
+  const plan = resolveBoundedMarkdownPlan(safeMarkdown);
+  if (plan) {
+    const defCursor = { index: 0 };
+    for (const range of plan.ranges) {
+      const { chunkText, tree } = parseChunkSliceForPlan(safeMarkdown, range, plan, defCursor);
+      collectPlainSegments(tree, segments, options, chunkText);
     }
     return finalizePlainTextSegments(segments);
   }
@@ -187,12 +228,12 @@ export function extractExcerpt(markdown: string, maxLength = 200): string {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
   if (!safeMarkdown.trim()) return "";
   const segments: string[] = [];
-  const ranges = resolveBoundedMarkdownRanges(safeMarkdown);
-  if (ranges) {
-    for (const range of ranges) {
-      const slice = safeMarkdown.slice(range.start, range.end);
-      const tree = parseAst(slice);
-      collectPlainSegments(tree, segments, { skipCodeBlocks: true }, slice);
+  const plan = resolveBoundedMarkdownPlan(safeMarkdown);
+  if (plan) {
+    const defCursor = { index: 0 };
+    for (const range of plan.ranges) {
+      const { chunkText, tree } = parseChunkSliceForPlan(safeMarkdown, range, plan, defCursor);
+      collectPlainSegments(tree, segments, { skipCodeBlocks: true }, chunkText);
       if (segments.join(" ").length > Math.max(2_048, maxLength * 8)) break;
     }
     return finalizeExcerptSegments(segments, maxLength);
@@ -336,209 +377,8 @@ function extractSectionsFromTree(tree: Root, markdownLength: number): TocEntry[]
 }
 
 const PLAIN_PROSE_MIN_CHARS = 65_536;
-const LARGE_STRUCTURED_MARKDOWN_MIN_CHARS = 128 * 1024;
-const HEADING_SPLIT_TARGET_CHARS = 64 * 1024;
 const PLAIN_PROSE_FORBIDDEN_RE =
   /[\r\t\u000b\u000c#$`~*_<>[\]\\|&!+=@]|^[ ]{0,3}(?:-|\d+[.)](?:[ \t]|$))|^[ ]{4}|[ ]{2,}\n|:\/\/|www\.|mailto:|xmpp:/im;
-const LINK_REF_DEF_RE = /^(?:[ ]{0,3}>[ \t]?|[ ]{0,3}(?:[-+*]|\d+[.)])[ \t]+)*[ ]{0,3}\[[^\]]+\]:/m;
-const MULTILINE_HTML_BLOCK_RE =
-  /<!--|<!\[CDATA\[|<\?|<(?:pre|script|style|textarea)(?:[\s>/]|$)/i;
-const FRONTMATTER_START_RE = /^---(?:\r?\n|$)/;
-const TOP_LEVEL_ATX_HEADING_RE = /^#{1,6}[ \t]/;
-const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
-
-export interface MarkdownChunkRange {
-  readonly start: number;
-  readonly end: number;
-}
-
-function findFrontmatterBodyStart(markdown: string): number {
-  if (!FRONTMATTER_START_RE.test(markdown)) return 0;
-  const firstNl = markdown.indexOf("\n");
-  if (firstNl < 0) return 0;
-  let pos = firstNl + 1;
-  while (pos < markdown.length) {
-    const nl = markdown.indexOf("\n", pos);
-    const lineEnd = nl >= 0 ? nl : markdown.length;
-    const rawLine = markdown.slice(pos, lineEnd);
-    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    if (line === "---" || line === "...") {
-      return nl >= 0 ? nl + 1 : markdown.length;
-    }
-    if (nl < 0) break;
-    pos = nl + 1;
-  }
-  return 0;
-}
-
-function findSafeLineChunkEnd(markdown: string, start: number, targetChars: number): number {
-  const hardEnd = Math.min(markdown.length, start + targetChars);
-  if (hardEnd >= markdown.length) return markdown.length;
-  const searchFloor = Math.max(start + Math.floor(targetChars * 0.5), start + 1);
-  const blankIdx = markdown.lastIndexOf("\n\n", hardEnd);
-  if (blankIdx >= searchFloor) return blankIdx + 2;
-  const nlIdx = markdown.lastIndexOf("\n", hardEnd);
-  if (nlIdx >= searchFloor) return nlIdx + 1;
-  // Fall back to a whitespace boundary before hard-cutting so identifiers spanning ~64 KiB stay intact.
-  const spaceIdx = markdown.lastIndexOf(" ", hardEnd);
-  const tabIdx = markdown.lastIndexOf("\t", hardEnd);
-  const wsIdx = Math.max(spaceIdx, tabIdx);
-  if (wsIdx >= start) return wsIdx + 1;
-  let safeEnd = hardEnd;
-  const lastCode = markdown.charCodeAt(safeEnd - 1);
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    safeEnd -= 1;
-  }
-  return Math.max(start + 1, safeEnd);
-}
-
-interface FenceState {
-  readonly char: string | null;
-  readonly len: number;
-  readonly bqDepth: number;
-}
-
-const EMPTY_FENCE_STATE: FenceState = { char: null, len: 0, bqDepth: 0 };
-
-function stripBlockquotePrefix(line: string): { readonly depth: number; readonly content: string } {
-  let depth = 0;
-  let pos = 0;
-  while (pos < line.length) {
-    let spaces = 0;
-    while (spaces < 3 && pos + spaces < line.length && line.charCodeAt(pos + spaces) === 0x20) {
-      spaces += 1;
-    }
-    if (pos + spaces < line.length && line.charCodeAt(pos + spaces) === 0x3e) {
-      depth += 1;
-      pos += spaces + 1;
-      if (pos < line.length && line.charCodeAt(pos) === 0x20) {
-        pos += 1;
-      }
-      continue;
-    }
-    break;
-  }
-  return { depth, content: line.slice(pos) };
-}
-
-function advanceFenceState(line: string, state: FenceState): FenceState {
-  const { depth, content } = stripBlockquotePrefix(line);
-  if (state.char !== null) {
-    if (state.bqDepth > 0 && depth < state.bqDepth) {
-      return advanceFenceState(line, EMPTY_FENCE_STATE);
-    }
-    if (depth !== state.bqDepth) {
-      return state;
-    }
-    const trimmedEnd = content.replace(/[ \t]+$/, "");
-    let leadSpaces = 0;
-    while (leadSpaces < 3 && trimmedEnd.charCodeAt(leadSpaces) === 0x20) {
-      leadSpaces += 1;
-    }
-    const rest = trimmedEnd.slice(leadSpaces);
-    if (
-      rest.length >= state.len &&
-      rest[0] === state.char &&
-      [...rest].every((ch) => ch === state.char)
-    ) {
-      return EMPTY_FENCE_STATE;
-    }
-    return state;
-  }
-  const fenceMatch = FENCE_OPEN_RE.exec(content);
-  if (fenceMatch && fenceMatch[1] !== undefined) {
-    const marker = fenceMatch[1];
-    const info = fenceMatch[2] === undefined ? "" : fenceMatch[2];
-    const ch = marker[0];
-    if (ch !== undefined && (ch !== "`" || !info.includes("`"))) {
-      return { char: ch, len: marker.length, bqDepth: depth };
-    }
-  }
-  return state;
-}
-
-/**
- * Splits oversized Markdown (> 128 KiB) lacking top-level heading split points into ~64 KiB
- * ranges after stripping any leading YAML frontmatter, keeping remark AST memory bounded.
- * Bails out on reference link definitions or multi-line HTML blocks, and never splits inside
- * fenced code blocks.
- */
-export function splitOversizedMarkdownForParse(markdown: string): MarkdownChunkRange[] | null {
-  if (markdown.length <= LARGE_STRUCTURED_MARKDOWN_MIN_CHARS) return null;
-  const bodyStart = findFrontmatterBodyStart(markdown);
-  const body = bodyStart > 0 ? markdown.slice(bodyStart) : markdown;
-  if (LINK_REF_DEF_RE.test(body) || MULTILINE_HTML_BLOCK_RE.test(body)) return null;
-  const headingSplits = bodyStart > 0 ? splitLargeMarkdownAtTopLevelHeadings(body) : null;
-  if (headingSplits) {
-    return headingSplits.map((r) => ({ start: bodyStart + r.start, end: bodyStart + r.end }));
-  }
-
-  // Keep oversized single-line documents bounded when they cannot contain fenced blocks.
-  if (body.indexOf("\n") < 0) {
-    if (FENCE_OPEN_RE.test(body)) return null;
-    const singleLineRanges: MarkdownChunkRange[] = [];
-    let cursor = bodyStart;
-    while (cursor < markdown.length) {
-      const end = findSafeLineChunkEnd(markdown, cursor, HEADING_SPLIT_TARGET_CHARS);
-      if (end > cursor) singleLineRanges.push({ start: cursor, end });
-      if (end <= cursor) break;
-      cursor = end;
-    }
-    return singleLineRanges.length >= 2 ? singleLineRanges : null;
-  }
-
-  const ranges: MarkdownChunkRange[] = [];
-  let chunkStart = 0;
-  let fence: FenceState = EMPTY_FENCE_STATE;
-  let lastSafeBreak = -1;
-  let lastSafeBlankBreak = -1;
-  let lineStart = 0;
-
-  while (lineStart < body.length) {
-    const nlIdx = body.indexOf("\n", lineStart);
-    const lineEnd = nlIdx >= 0 ? nlIdx : body.length;
-    const nextPos = nlIdx >= 0 ? nlIdx + 1 : body.length;
-    const rawLine = body.slice(lineStart, lineEnd);
-    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    const wasInFence = fence.char !== null;
-    fence = advanceFenceState(line, fence);
-    const isLineBlank = !wasInFence && fence.char === null && line.trim().length === 0;
-
-    if (fence.char === null && nextPos < body.length) {
-      lastSafeBreak = nextPos;
-      if (isLineBlank) {
-        lastSafeBlankBreak = nextPos;
-      }
-      if (nextPos - chunkStart >= HEADING_SPLIT_TARGET_CHARS) {
-        const splitAt =
-          lastSafeBlankBreak > chunkStart &&
-          lastSafeBlankBreak - chunkStart >= Math.floor(HEADING_SPLIT_TARGET_CHARS * 0.5)
-            ? lastSafeBlankBreak
-            : lastSafeBreak;
-        ranges.push({ start: bodyStart + chunkStart, end: bodyStart + splitAt });
-        chunkStart = splitAt;
-        lastSafeBreak = -1;
-        lastSafeBlankBreak = -1;
-      }
-    }
-
-    if (nlIdx < 0) break;
-    lineStart = nlIdx + 1;
-  }
-
-  if (ranges.length === 0) return null;
-  if (chunkStart < body.length) {
-    ranges.push({ start: bodyStart + chunkStart, end: bodyStart + body.length });
-  }
-  return ranges.length >= 2 ? ranges : null;
-}
-
-function resolveBoundedMarkdownRanges(markdown: string): MarkdownChunkRange[] | null {
-  return (
-    splitLargeMarkdownAtTopLevelHeadings(markdown) ??
-    splitOversizedMarkdownForParse(markdown)
-  );
-}
 
 /**
  * Conservatively detects oversized plain-prose Markdown (> 64 KiB) that contains zero syntax
@@ -547,56 +387,6 @@ function resolveBoundedMarkdownRanges(markdown: string): MarkdownChunkRange[] | 
 export function isPlainProseWithoutMarkdownSyntax(markdown: string): boolean {
   if (markdown.length <= PLAIN_PROSE_MIN_CHARS) return false;
   return !PLAIN_PROSE_FORBIDDEN_RE.test(markdown);
-}
-
-/**
- * Splits structured Markdown > 128 KiB at blank-line-preceded column-0 ATX headings outside
- * fenced code blocks into ~64 KiB chunks. Returns `null` when frontmatter, reference link
- * definitions, multi-line HTML blocks, or lack of split points require a full-document parse.
- */
-export function splitLargeMarkdownAtTopLevelHeadings(
-  markdown: string,
-): MarkdownChunkRange[] | null {
-  if (markdown.length <= LARGE_STRUCTURED_MARKDOWN_MIN_CHARS) return null;
-  if (FRONTMATTER_START_RE.test(markdown)) return null;
-  if (LINK_REF_DEF_RE.test(markdown)) return null;
-  if (MULTILINE_HTML_BLOCK_RE.test(markdown)) return null;
-
-  const ranges: MarkdownChunkRange[] = [];
-  let chunkStart = 0;
-  let fence: FenceState = EMPTY_FENCE_STATE;
-  let prevLineBlank = true;
-  let lineStart = 0;
-
-  while (lineStart < markdown.length) {
-    const nlIdx = markdown.indexOf("\n", lineStart);
-    const lineEnd = nlIdx >= 0 ? nlIdx : markdown.length;
-    const rawLine = markdown.slice(lineStart, lineEnd);
-    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    const wasInFence = fence.char !== null;
-    fence = advanceFenceState(line, fence);
-
-    if (wasInFence || fence.char !== null) {
-      prevLineBlank = false;
-    } else {
-      if (
-        prevLineBlank &&
-        lineStart - chunkStart >= HEADING_SPLIT_TARGET_CHARS &&
-        TOP_LEVEL_ATX_HEADING_RE.test(line)
-      ) {
-        ranges.push({ start: chunkStart, end: lineStart });
-        chunkStart = lineStart;
-      }
-      prevLineBlank = line.trim().length === 0;
-    }
-
-    if (nlIdx < 0) break;
-    lineStart = nlIdx + 1;
-  }
-
-  if (ranges.length === 0) return null;
-  ranges.push({ start: chunkStart, end: markdown.length });
-  return ranges;
 }
 
 function extractPlainProseExcerptSegments(markdown: string, maxLength: number): string[] {
@@ -650,7 +440,7 @@ function parsePlainProseDocument(
 
 function parseChunkedStructuredDocument(
   markdown: string,
-  ranges: readonly MarkdownChunkRange[],
+  plan: BoundedMarkdownPlan,
   maxLength: number,
 ): ParsedMarkdownDocument {
   const slugger = new GithubSlugger();
@@ -669,10 +459,10 @@ function parseChunkedStructuredDocument(
     wikilinks: [],
     seenTags: new Set<string>(),
   };
+  const defCursor = { index: 0 };
 
-  for (const range of ranges) {
-    const chunkText = markdown.slice(range.start, range.end);
-    const tree = parseAst(chunkText);
+  for (const range of plan.ranges) {
+    const { chunkText, tree } = parseChunkSliceForPlan(markdown, range, plan, defCursor);
     for (const child of tree.children) {
       if (child.type !== "heading") continue;
       const text = mdastToString(child).trim();
@@ -741,9 +531,9 @@ export function parseDocumentOnce(
     return parsePlainProseDocument(safeMarkdown, maxLength);
   }
 
-  const chunkRanges = resolveBoundedMarkdownRanges(safeMarkdown);
-  if (chunkRanges) {
-    return parseChunkedStructuredDocument(safeMarkdown, chunkRanges, maxLength);
+  const chunkPlan = resolveBoundedMarkdownPlan(safeMarkdown);
+  if (chunkPlan) {
+    return parseChunkedStructuredDocument(safeMarkdown, chunkPlan, maxLength);
   }
 
   const tree = parseAst(safeMarkdown);

@@ -13,6 +13,7 @@ import {
   splitLargeMarkdownAtTopLevelHeadings,
   splitOversizedMarkdownForParse,
 } from "./parse-once.ts";
+import { resolveBoundedMarkdownPlan } from "./split-ranges.ts";
 
 describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => {
   test("joins heading and following paragraph with middle dot in excerpt while keeping plainText space-joined", () => {
@@ -309,9 +310,10 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(parsed.inlineTags).toEqual(["real-tag"]);
     expect(parsed.plainText).toContain("REAL_TAIL_TOKEN");
 
-    // Reference link definitions and multi-line HTML blocks bail out to full parse.
+    // Reference link definitions still bail out of raw-range splitting (chunking.ts needs stubs),
+    // while closed multi-line HTML comments do NOT disable splitting for the rest of the document.
     expect(splitOversizedMarkdownForParse(`${doc}\n\n[ref]: https://example.com\n`)).toBeNull();
-    expect(splitOversizedMarkdownForParse(`${doc}\n\n<!-- multi\nline comment -->\n`)).toBeNull();
+    expect(splitOversizedMarkdownForParse(`${doc}\n\n<!-- multi\nline comment -->\n`)).not.toBeNull();
 
     // Blockquote-nested fenced code blocks crossing 64 KiB must not be split inside the fence,
     // even when they contain deeper `> > ``` ` lines inside the code block.
@@ -335,7 +337,255 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(parsedBq.inlineTags).toEqual(["bq-real-tag"]);
     expect(parsedBq.plainText).toContain("BQ_REAL_TAIL");
 
-    // Blockquote-nested reference link definitions also bail out to full parse.
+    // Blockquote-nested reference link definitions also bail out of raw-range splitting.
     expect(splitOversizedMarkdownForParse(`${doc}\n\n> [bq-ref]: https://example.com\n`)).toBeNull();
+  });
+
+  test("[P3a-I] closed HTML blocks split cleanly while unclosed HTML blocks are never cut internally", () => {
+    const fillerPara = "Structured line with [[RealLink]] and #realt.\n\n";
+    const before = fillerPara.repeat(Math.ceil((60 * 1024) / fillerPara.length));
+    const after = fillerPara.repeat(Math.ceil((100 * 1024) / fillerPara.length));
+
+    // Leading closed HTML comment, CDATA, PI, and raw <pre>/<script>/<style>/<textarea> blocks.
+    const closedOpeners = [
+      "<!-- leading closed comment -->",
+      "<!--\nclosed multi-line\ncomment\n-->",
+      "<![CDATA[closed cdata]]>",
+      "<?xml version=\"1.0\"?>",
+      "<pre>closed pre</pre>",
+      "<script>const a = 1;</script>",
+      "<style>body { color: black; }</style>",
+      "<textarea>closed</textarea>",
+      "<!--> empty comment",
+      "<!---> empty comment 2",
+      "<!-- a --> <!-- b -->",
+    ];
+    for (const opener of closedOpeners) {
+      const doc = `${opener}\n\n${before}${after}`;
+      const splits = splitOversizedMarkdownForParse(doc);
+      expect(splits).not.toBeNull();
+      expect((splits ?? []).length).toBeGreaterThanOrEqual(2);
+      for (const range of splits ?? []) {
+        expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+      }
+    }
+
+    // Unclosed multi-line HTML blocks spanning > 64 KiB must NEVER be split internally,
+    // while content after the closing delimiter splits normally.
+    const innerCommentLines = Array.from(
+      { length: 2_000 },
+      (_, i) => `hidden ${i} [[phantom-${i}]] #phantom-${i} padding padding padding`,
+    ).join("\n");
+    const cases: ReadonlyArray<{ open: string; close: string }> = [
+      { open: "<!--", close: "-->" },
+      { open: "<![CDATA[", close: "]]>" },
+      { open: "<?xml", close: "?>" },
+      { open: "<pre>", close: "</pre>" },
+      { open: "<script>", close: "</SCRIPT>" },
+      { open: "<style>", close: "</style>" },
+      { open: "<textarea>", close: "</textarea>" },
+    ];
+    for (const { open, close } of cases) {
+      const block = `${open}\n${innerCommentLines}\n${close}\n\n`;
+      const doc = `${before}${block}${after}`;
+      const splits = splitOversizedMarkdownForParse(doc);
+      expect(splits).not.toBeNull();
+      const blockStart = doc.indexOf(open);
+      const blockEnd = doc.indexOf(close, blockStart) + close.length;
+      for (const range of splits ?? []) {
+        expect(range.end <= blockStart || range.end >= blockEnd).toBe(true);
+      }
+      const parsed = parseDocumentOnce(doc);
+      expect(parsed.inlineTags).toEqual(["realt"]);
+      expect(parsed.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
+    }
+
+    // A comment that stays unclosed all the way to EOF never splits inside the comment.
+    const unclosedToEof = `${before}<!-- never closed\n${innerCommentLines}`;
+    const unclosedStart = unclosedToEof.indexOf("<!--");
+    const unclosedSplits = splitOversizedMarkdownForParse(unclosedToEof);
+    if (unclosedSplits) {
+      for (const range of unclosedSplits) {
+        expect(range.end <= unclosedStart || range.end === unclosedToEof.length).toBe(true);
+      }
+    }
+    const parsedUnclosed = parseDocumentOnce(unclosedToEof);
+    expect(parsedUnclosed.inlineTags).toEqual(["realt"]);
+    expect(parsedUnclosed.wikilinks.every((w) => w.targetSlugOrTitle === "RealLink")).toBe(true);
+
+    // Inline code backticks containing `<!--` must NOT suppress subsequent splitting.
+    const codeTickDoc = `Use \`<!--\` to start an HTML comment.\n\n${before}${after}`;
+    expect(splitOversizedMarkdownForParse(codeTickDoc)).not.toBeNull();
+
+    // Closed HTML comment inside heading-split structured markdown still splits at headings.
+    const headingDoc = `<!-- leading comment -->\n\n${Array.from({ length: 24 }, (_, i) => [
+      `## Section ${i}`,
+      "",
+      `Body ${i} with [[Doc ${i}]] and #tag${i}.`,
+      "",
+      "x".repeat(6_000),
+    ].join("\n")).join("\n\n")}`;
+    const headingSplits = splitLargeMarkdownAtTopLevelHeadings(headingDoc);
+    expect(headingSplits).not.toBeNull();
+    expect((headingSplits ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(parseDocumentOnce(headingDoc).sections).toHaveLength(24);
+  });
+
+  test("[P3a-I] 1.5 MiB htmlComment (36k+ wikilinks) splits into bounded chunks", () => {
+    const wikiUnit = "Paragraph prose with [[Target|Alias]] and #t.\n\n";
+    const commentHead = "<!-- leading closed comment -->\n\n";
+    const commentDoc =
+      commentHead + wikiUnit.repeat(Math.ceil((1.5 * 1024 * 1024 - commentHead.length) / wikiUnit.length));
+    expect(commentDoc.length).toBeGreaterThan(1.5 * 1024 * 1024);
+
+    const commentPlan = resolveBoundedMarkdownPlan(commentDoc);
+    expect(commentPlan).not.toBeNull();
+    expect(commentPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(20);
+    for (const range of commentPlan?.ranges ?? []) {
+      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    }
+    const parsedComment = parseDocumentOnce(commentDoc);
+    expect(parsedComment.wikilinks.length).toBeGreaterThan(33_000);
+    expect(parsedComment.inlineTags).toEqual(["t"]);
+    expect(parsedComment.plainText.length).toBeGreaterThan(0);
+    expect(parsedComment.excerpt.length).toBeLessThanOrEqual(200);
+  });
+
+  test("[P3a-I] 1.5 MiB linkRef splits into bounded chunks with cross-chunk semantic parity", () => {
+    // Reference equivalence on a ~150 KiB document with cross-chunk link refs, multiline defs,
+    // blockquote defs, list defs, fake paragraph-continuation defs, HTML comments, and headings.
+    const parityBlocks: string[] = [
+      "<!-- closed leading comment -->",
+      "",
+      "# Part One",
+      "",
+      "Cross-chunk ref [Read Guide][guide_end], shortcut [tail_ref], collapsed [mixed case][], image ![Diagram][img_end], and [[WikiA|AliasA]] #alpha.",
+      "",
+      "Fake def after paragraph line\n[not_a_def]: https://example.com/nope",
+      "",
+      "Later usage of [not_a_def] must remain literal brackets.",
+      "",
+    ];
+    for (let i = 0; i < 650; i += 1) {
+      parityBlocks.push(
+        `## Item ${i}\n\nParagraph ${i} references [Ref ${i}][ref_${i}] and [[Link${i}]] #tag${i % 10}.\n\n` +
+          "x".repeat(120) +
+          "\n",
+      );
+    }
+    parityBlocks.push("<!-- closed before defs -->\n[guide_end]: https://example.com/guide\n");
+    parityBlocks.push("[tail_ref]:\n  https://example.com/tail\n  \"Tail Title\"\n");
+    parityBlocks.push("[MIXED CASE]: https://example.com/mixed\n");
+    parityBlocks.push("> [img_end]: https://example.com/img.png\n");
+    parityBlocks.push("- [list_ref]: https://example.com/list\n");
+    for (let i = 0; i < 650; i += 1) {
+      parityBlocks.push(`[ref_${i}]: https://example.com/item/${i}\n`);
+    }
+    parityBlocks.push("\nFinal check [from list][list_ref].\n");
+    const parityLinkRefDoc = parityBlocks.join("\n");
+    expect(parityLinkRefDoc.length).toBeGreaterThan(128 * 1024);
+
+    const parityPlan = resolveBoundedMarkdownPlan(parityLinkRefDoc);
+    expect(parityPlan).not.toBeNull();
+    expect(parityPlan?.linkRefs).not.toBeNull();
+    expect(parityPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
+    for (const range of parityPlan?.ranges ?? []) {
+      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    }
+
+    const got = parseDocumentOnce(parityLinkRefDoc);
+    const fullTree = parseAst(parityLinkRefDoc);
+    const refSections = buildSectionIndexFromTree(fullTree, parityLinkRefDoc.length).map(
+      ({ depth, text, slug, path, startOffset, endOffset }) => ({
+        depth,
+        text,
+        slug,
+        path,
+        startOffset,
+        endOffset,
+      }),
+    );
+    expect(got.sections).toEqual(refSections);
+    expect(got.plainText).toContain("Read Guide");
+    expect(got.plainText).not.toContain("[Read Guide][guide_end]");
+    expect(got.plainText).toContain("tail_ref");
+    expect(got.plainText).not.toContain("[tail_ref]");
+    expect(got.plainText).toContain("Diagram");
+    expect(got.plainText).not.toContain("![Diagram][img_end]");
+    expect(got.plainText).toContain("[not_a_def]");
+    expect(got.plainText).toContain("from list");
+    expect(got.plainText).not.toContain("[from list][list_ref]");
+    expect(got.plainText).not.toContain("Tail Title");
+    expect(got.wikilinks.length).toBe(651);
+    expect(got.inlineTags).toContain("alpha");
+    expect(got.excerpt.length).toBeLessThanOrEqual(200);
+
+    // 1.5 MiB linkRef document (trailing definitions) splits into <= ~64-96 KiB chunks.
+    const bodyParts: string[] = [];
+    const defParts: string[] = [];
+    let totalLinkRefLen = 0;
+    let linkRefCount = 0;
+    while (totalLinkRefLen <= 1.5 * 1024 * 1024) {
+      const b = `Paragraph ${linkRefCount} with [link ${linkRefCount}][ref_${linkRefCount}] and [[Note ${linkRefCount}]].\n\n`;
+      const d = `[ref_${linkRefCount}]: https://example.com/item/${linkRefCount}\n`;
+      bodyParts.push(b);
+      defParts.push(d);
+      totalLinkRefLen += b.length + d.length;
+      linkRefCount += 1;
+    }
+    const linkRef15MiB = bodyParts.join("") + defParts.join("");
+    expect(linkRef15MiB.length).toBeGreaterThan(1.5 * 1024 * 1024);
+
+    const linkRefPlan = resolveBoundedMarkdownPlan(linkRef15MiB);
+    expect(linkRefPlan).not.toBeNull();
+    expect(linkRefPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(20);
+    for (const range of linkRefPlan?.ranges ?? []) {
+      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    }
+    const parsedLinkRef = parseDocumentOnce(linkRef15MiB);
+    expect(parsedLinkRef.wikilinks.length).toBe(linkRefCount);
+    expect(parsedLinkRef.plainText).not.toContain("[link 0][ref_0]");
+    expect(parsedLinkRef.plainText).toContain("link 0");
+    const lastIdx = linkRefCount - 1;
+    expect(parsedLinkRef.plainText).not.toContain(`[link ${lastIdx}][ref_${lastIdx}]`);
+    expect(parsedLinkRef.plainText).toContain(`link ${lastIdx}`);
+  });
+
+  test("[P3a-I] GFM footnote definitions bail out safely without injecting stub '#', and cross-chunk plainText matches full parseAst", () => {
+    const pad = "Paragraph body with normal text and [[W]] #ok.\n\n";
+    const footnoteDoc =
+      `${pad.repeat(Math.ceil((140 * 1024) / pad.length))}` +
+      "See note[^1].\n\n[^1]: Footnote body text.\n";
+    expect(resolveBoundedMarkdownPlan(footnoteDoc)).toBeNull();
+    const parsedFootnote = parseDocumentOnce(footnoteDoc);
+    expect(parsedFootnote.plainText).toContain("Footnote body text.");
+
+    // Exact cross-chunk link reference equivalence (plainText, excerpt, wikilinks, inlineTags, sections).
+    const parts: string[] = [
+      "# Top",
+      "",
+      "Check [Alpha][a], [Beta][b], [same], [Missing][m], and [Paren][p].",
+      "",
+    ];
+    for (let i = 0; i < 400; i += 1) {
+      parts.push(`Line ${i}: content filler padding with [Alpha][a] and [[Note${i % 5}]] #tg${i % 3}.\n\n${"z".repeat(300)}\n`);
+    }
+    parts.push("[a]: https://example.com/a\n");
+    parts.push("[b]:\n  <https://example.com/b>\n  'quoted title'\n");
+    parts.push("[SAME]: https://example.com/same\n");
+    parts.push("[p]: https://en.wikipedia.org/wiki/Foo_(bar)\n");
+    const doc = parts.join("\n");
+    expect(doc.length).toBeGreaterThan(128 * 1024);
+
+    const got = parseDocumentOnce(doc);
+    expect(got.plainText).toBe(markdownToPlainText(doc));
+    expect(got.excerpt).toBe(extractExcerpt(doc));
+    expect(got.plainText).toContain("Alpha");
+    expect(got.plainText).not.toContain("[Alpha][a]");
+    expect(got.plainText).toContain("Beta");
+    expect(got.plainText).not.toContain("quoted title");
+    expect(got.plainText).toContain("[Missing][m]");
+    expect(got.plainText).toContain("Paren");
+    expect(got.plainText).not.toContain("[Paren][p]");
   });
 });

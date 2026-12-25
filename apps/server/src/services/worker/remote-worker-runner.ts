@@ -56,6 +56,12 @@ export interface RemoteWorkerRunnerOptions {
   readonly leaseMs?: number | undefined;
   readonly claimWaitMs?: number | undefined;
   readonly maxJobs?: number | undefined;
+  /** Overrides heavy-kind (`blob_extract_pdf`) concurrency from `MemoryProfile`. */
+  readonly maxConcurrentHeavyJobs?: number | undefined;
+  /** Optional RSS high-water mark (MiB) triggering graceful `beginDrain()`; defaults to `INKADE_WORKER_MAX_RSS_MB`. */
+  readonly maxRssMb?: number | undefined;
+  /** Test seam for observing process RSS bytes without allocating real memory. */
+  readonly getRssBytes?: (() => number) | undefined;
   readonly logger?: ServerLogger | undefined;
   /**
    * Exponential backoff ladder for claim transport errors and empty passes that returned early
@@ -101,6 +107,25 @@ function jobKindsFor(kinds: readonly WorkerJobType[] | undefined): readonly Work
   return kinds !== undefined && kinds.length > 0 ? kinds : WORKER_TASK_KINDS;
 }
 
+function resolveMaxRssMb(explicit: number | undefined): number | null {
+  if (explicit !== undefined) {
+    if (!Number.isFinite(explicit) || explicit <= 0) return null;
+    return explicit;
+  }
+  const raw = process.env.INKADE_WORKER_MAX_RSS_MB?.trim();
+  if (raw === undefined || raw.length === 0) return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`INKADE_WORKER_MAX_RSS_MB must be a positive number, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function normalizeHeavyConcurrency(value: number | undefined): number | null {
+  if (value === undefined || !Number.isFinite(value) || value < 1) return null;
+  return Math.floor(value);
+}
+
 export class RemoteWorkerRunner {
   private readonly client: RemoteWorkerClientPort;
   private readonly deps: WorkerExecutorDeps;
@@ -108,6 +133,8 @@ export class RemoteWorkerRunner {
   private readonly leaseMs: number;
   private readonly claimWaitMs: number;
   private readonly maxJobs: number;
+  private readonly maxRssBytes: number | null;
+  private readonly getRssBytes: () => number;
   private readonly logger: ServerLogger | undefined;
   private readonly backoffLadder: readonly number[];
   private readonly random: () => number;
@@ -117,6 +144,7 @@ export class RemoteWorkerRunner {
   private readonly sleepers = new Set<() => void>();
 
   private stopped = true;
+  private draining = false;
   private loopPromise: Promise<void> | null = null;
   private backoffStep = 0;
   private claimed = 0;
@@ -131,9 +159,17 @@ export class RemoteWorkerRunner {
     this.kinds = jobKindsFor(options.kinds);
     this.leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
     this.claimWaitMs = options.claimWaitMs ?? DEFAULT_CLAIM_WAIT_MS;
+    const heavyOverride = normalizeHeavyConcurrency(options.maxConcurrentHeavyJobs);
+    const maxRssMb = resolveMaxRssMb(options.maxRssMb);
+    this.maxRssBytes = maxRssMb !== null ? maxRssMb * 1024 * 1024 : null;
+    this.getRssBytes = options.getRssBytes ?? (() => process.memoryUsage.rss());
+    const concurrencyForKind = (kind: WorkerJobType): number => {
+      if (kind === "blob_extract_pdf" && heavyOverride !== null) return heavyOverride;
+      return WORKER_TASK_SPECS[kind].concurrency;
+    };
     this.maxJobs =
       options.maxJobs ??
-      this.kinds.reduce((total, kind) => total + WORKER_TASK_SPECS[kind].concurrency, 0);
+      this.kinds.reduce((total, kind) => total + concurrencyForKind(kind), 0);
     this.logger = options.logger;
     this.backoffLadder =
       options.backoffMs !== undefined && options.backoffMs.length > 0
@@ -149,7 +185,7 @@ export class RemoteWorkerRunner {
         (() => Promise.reject(new Error("fts_tokenize requires a tokenizeFts dependency"))),
     };
     for (const kind of this.kinds) {
-      this.gates.set(kind, createConcurrencyGate(WORKER_TASK_SPECS[kind].concurrency));
+      this.gates.set(kind, createConcurrencyGate(concurrencyForKind(kind)));
     }
   }
 
@@ -164,14 +200,36 @@ export class RemoteWorkerRunner {
     };
   }
 
+  isDraining(): boolean {
+    return this.draining;
+  }
+
   start(): void {
     if (this.loopPromise !== null) return;
     // A restart after `stop()` must not inherit the aborted controller from the previous run.
     this.claimAbort = new AbortController();
+    this.draining = false;
     this.stopped = false;
     this.loopPromise = this.runLoop().finally(() => {
       this.loopPromise = null;
     });
+  }
+
+  /**
+   * Stops claiming new jobs immediately while allowing every in-flight job to complete and report
+   * its outcome before the loop exits. Idempotent; never aborts active tasks.
+   */
+  beginDrain(): void {
+    if (this.draining) return;
+    this.draining = true;
+    this.claimAbort.abort();
+    for (const wake of [...this.sleepers]) wake();
+  }
+
+  /** Waits for a draining runner to finish every in-flight job without aborting them. */
+  async waitForDrain(): Promise<void> {
+    this.beginDrain();
+    await this.loopPromise;
   }
 
   /**
@@ -180,6 +238,7 @@ export class RemoteWorkerRunner {
    */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.draining = true;
     this.claimAbort.abort();
     for (const controller of [...this.inFlight]) controller.abort();
     for (const wake of [...this.sleepers]) wake();
@@ -191,14 +250,30 @@ export class RemoteWorkerRunner {
     }
   }
 
+  private checkRssWaterline(): boolean {
+    if (this.maxRssBytes === null || this.draining || this.stopped) return false;
+    const rssBytes = this.getRssBytes();
+    if (rssBytes < this.maxRssBytes) return false;
+    this.logger?.warn(
+      {
+        rssMb: Math.round(rssBytes / (1024 * 1024)),
+        maxRssMb: Math.round(this.maxRssBytes / (1024 * 1024)),
+      },
+      "Remote worker reached RSS high-water mark; beginning graceful drain",
+    );
+    this.beginDrain();
+    return true;
+  }
+
   private async runLoop(): Promise<void> {
-    while (!this.stopped) {
+    while (!this.stopped && !this.draining) {
+      if (this.checkRssWaterline()) break;
       let claimed = 0;
       const claimStartedAt = performance.now();
       try {
         claimed = await this.pollOnce();
       } catch (err) {
-        if (this.stopped) return;
+        if (this.stopped || this.draining) return;
         this.claimErrors += 1;
         this.logger?.warn(
           { error: redactErrorForLogging(err) },
@@ -207,6 +282,7 @@ export class RemoteWorkerRunner {
         await this.sleepBackoff();
         continue;
       }
+      if (this.stopped || this.draining) break;
       if (claimed > 0) {
         this.backoffStep = 0;
         continue;
@@ -262,6 +338,7 @@ export class RemoteWorkerRunner {
       );
     } finally {
       this.inFlight.delete(controller);
+      this.checkRssWaterline();
     }
   }
 
@@ -372,7 +449,7 @@ export class RemoteWorkerRunner {
     }
     await this.executeAndReport(
       job,
-      async () => await WORKER_EXECUTORS.blob_extract_pdf(payload, this.deps),
+      async () => await WORKER_EXECUTORS.blob_extract_pdf(payload, this.deps, signal),
       signal,
     );
   }
@@ -609,7 +686,7 @@ export class RemoteWorkerRunner {
   }
 
   private sleep(ms: number): Promise<void> {
-    if (this.stopped) return Promise.resolve();
+    if (this.stopped || this.draining) return Promise.resolve();
     return new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const wake = (): void => {

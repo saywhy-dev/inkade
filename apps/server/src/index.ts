@@ -171,7 +171,11 @@ async function runStandardServer(): Promise<void> {
   const port = Number(process.env.PORT ?? 3456);
   const host = process.env.HOST ?? "0.0.0.0";
   const memoryProfile = resolveMemoryProfile({ env: process.env });
-  const instance = createInkadeApp(resolveStandardServerAppOptions(process.env));
+  const instance = createInkadeApp({
+    ...resolveStandardServerAppOptions(process.env),
+    memoryProfile,
+    maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
+  });
 
   await instance.ready;
   logResolvedMemoryProfile(instance, memoryProfile);
@@ -317,6 +321,8 @@ async function runSidecarServer(): Promise<void> {
       backupBeforeMigration: true,
       sidecarSecret,
       authSecret: process.env.INKADE_AUTH_SECRET ?? sidecarSecret,
+      memoryProfile,
+      maxConcurrentHeavyJobs: memoryProfile.maxConcurrentHeavyJobs,
       // A desktop sidecar is a single-user embedded runtime. Lock the compute plane to the
       // in-process loops and disable `/internal/worker/*` unconditionally: an `INKADE_WORKER_MODE`
       // or `INKADE_WORKER_SECRET` inherited from the host shell must never turn this process into
@@ -389,10 +395,15 @@ async function runSidecarServer(): Promise<void> {
   }
 }
 
-if (isMainModule) {
+/** Explicit server launcher exported for external harnesses and the desktop sidecar binary. */
+export async function startServer(): Promise<void> {
   if (process.env.INKADE_SIDECAR_MODE === "true") {
     await runSidecarServer();
   } else {
     await runStandardServer();
   }
+}
+
+if (isMainModule) {
+  await startServer();
 }

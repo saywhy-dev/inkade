@@ -57,8 +57,13 @@ export interface LocalJobLoopOptions {
   readonly notifier: JobActivityNotifier;
   /** Bounded byte loader for `blob_extract_pdf`; production is `BlobObjectStore`. */
   readonly blobStore: Pick<BlobObjectStore, "getBytes">;
-  /** `LargeDocWorkerService.extractPdf` (pdfLane) or a deterministic test seam. */
-  readonly pdfExtract: (bytes: Uint8Array) => Promise<PdfExtractionTaskResult>;
+  /** `LargeDocWorkerService.extractPdf` / `ComputeJobRunner.extractPdf` or a deterministic test seam. */
+  readonly pdfExtract: (
+    bytes: Uint8Array,
+    options?: { readonly signal?: AbortSignal | undefined },
+  ) => Promise<PdfExtractionTaskResult>;
+  /** Overrides static `WORKER_TASK_SPECS[jobType].concurrency` from `MemoryProfile`. */
+  readonly maxConcurrentHeavyJobs?: number | undefined;
   readonly commitSink?: Pick<JobCommitDeps, "sseHub" | "onDocumentChanged"> | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly jobQueue?: JobQueuePort | undefined;
@@ -99,6 +104,7 @@ interface JobRuntime<JobType extends CommittedJobType> {
   run(
     payload: WorkerTaskPayloads[JobType],
     deps: WorkerExecutorDeps,
+    signal: AbortSignal,
   ): Promise<WorkerTaskResults[JobType]>;
   /** Receiving-side validation of the wire result: spec schema plus the outer envelope budget. */
   validate(rawResult: unknown): WorkerTaskResults[JobType];
@@ -138,7 +144,10 @@ export class LocalJobLoop {
   private readonly kernel: InkadeDbKernel;
   private readonly notifier: JobActivityNotifier;
   private readonly blobStore: Pick<BlobObjectStore, "getBytes">;
-  private readonly pdfExtract: (bytes: Uint8Array) => Promise<PdfExtractionTaskResult>;
+  private readonly pdfExtract: (
+    bytes: Uint8Array,
+    options?: { readonly signal?: AbortSignal | undefined },
+  ) => Promise<PdfExtractionTaskResult>;
   private readonly commitSink: Pick<JobCommitDeps, "sseHub" | "onDocumentChanged"> | undefined;
   private readonly logger: ServerLogger | undefined;
   private readonly jobQueue: JobQueuePort;
@@ -185,8 +194,15 @@ export class LocalJobLoop {
         ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
         ...(options.now !== undefined ? { now: options.now } : {}),
       });
+    const configuredHeavy =
+      options.maxConcurrentHeavyJobs !== undefined &&
+      Number.isFinite(options.maxConcurrentHeavyJobs) &&
+      options.maxConcurrentHeavyJobs >= 1
+        ? Math.floor(options.maxConcurrentHeavyJobs)
+        : undefined;
     for (const jobType of API_COMMITTED_JOB_TYPES) {
-      this.gates.set(jobType, createConcurrencyGate(WORKER_TASK_SPECS[jobType].concurrency));
+      const concurrency = configuredHeavy ?? WORKER_TASK_SPECS[jobType].concurrency;
+      this.gates.set(jobType, createConcurrencyGate(concurrency));
     }
     this.executorDeps = {
       extractPdf: this.pdfExtract,
@@ -195,7 +211,8 @@ export class LocalJobLoop {
     this.runtimes = {
       blob_extract_pdf: {
         load: async (job) => await this.loadPdfPayload(job),
-        run: async (payload, deps) => await WORKER_EXECUTORS.blob_extract_pdf(payload, deps),
+        run: async (payload, deps, signal) =>
+          await WORKER_EXECUTORS.blob_extract_pdf(payload, deps, signal),
         validate: (rawResult) => this.validatePdfResult(rawResult),
         toCommitInput: (job, leaseToken, result) => {
           if (job.blobId === null) throw new Error("blob_extract_pdf job has no blob_id");
@@ -361,13 +378,24 @@ export class LocalJobLoop {
     }
   }
 
-  private startLeaseHeartbeat(lease: WorkerJobLease): () => void {
+  private startLeaseHeartbeat(lease: WorkerJobLease, controller: AbortController): () => void {
     const intervalMs = Math.max(1, Math.floor(this.jobQueue.leaseMs * 0.5));
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stop = (): void => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    timer = setInterval(() => {
       void this.jobQueue.heartbeatWorkerJob(lease).then(
         (renewed) => {
           if (!renewed) {
-            this.logger?.warn({ jobId: lease.jobId }, "Local worker job lease could not be renewed");
+            stop();
+            if (!controller.signal.aborted) {
+              controller.abort(new Error(`Local worker job ${lease.jobId} lease could not be renewed`));
+            }
+            this.logger?.warn({ jobId: lease.jobId }, "Local worker job lease could not be renewed; aborting");
           }
         },
         (error: unknown) => {
@@ -376,25 +404,7 @@ export class LocalJobLoop {
       );
     }, intervalMs);
     (timer as { readonly unref?: () => void }).unref?.();
-    return () => clearInterval(timer);
-  }
-
-  private async withTaskDeadline<T>(work: Promise<T>, timeoutMs: number, jobId: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        work,
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => {
-            reject(new Error(`worker job ${jobId} exceeded its ${timeoutMs}ms budget`));
-          }, timeoutMs);
-          // A parked job deadline must never hold the process (or a test run) open.
-          (timer as { readonly unref?: () => void }).unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+    return stop;
   }
 
   /**
@@ -471,13 +481,13 @@ export class LocalJobLoop {
     jobType: JobType,
   ): Promise<void> {
     const runtime = this.runtimes[jobType];
-    const timeoutMs = WORKER_TASK_SPECS[jobType].timeoutMs;
     const lease: WorkerJobLease = {
       jobId: job.id,
       leaseToken,
       targetVersion: job.targetVersion,
     };
-    const stopHeartbeat = this.startLeaseHeartbeat(lease);
+    const jobAbort = new AbortController();
+    const stopHeartbeat = this.startLeaseHeartbeat(lease, jobAbort);
     let started = false;
     try {
       if (!this.canRun()) {
@@ -499,17 +509,31 @@ export class LocalJobLoop {
         await this.releaseClaimedJob(job);
         return;
       }
+      if (jobAbort.signal.aborted) {
+        this.leaseExpired += 1;
+        this.notifier.notifyJobFinished(job.id, "lease_expired");
+        return;
+      }
       started = true;
-      const rawResult = await this.withTaskDeadline(
-        runtime.run(loaded.payload, this.executorDeps),
-        timeoutMs,
-        job.id,
-      );
+      // Queue waiting and execution deadline are decoupled: the executor (ComputeJobRunner)
+      // enforces its own spawn-to-exit execution timeout while lease heartbeats stay alive.
+      const rawResult = await runtime.run(loaded.payload, this.executorDeps, jobAbort.signal);
+      if (jobAbort.signal.aborted) {
+        this.leaseExpired += 1;
+        this.notifier.notifyJobFinished(job.id, "lease_expired");
+        return;
+      }
       this.notifier.notifyJobFinished(
         job.id,
         await this.commitResult(job, leaseToken, jobType, rawResult),
       );
     } catch (err) {
+      if (jobAbort.signal.aborted) {
+        this.leaseExpired += 1;
+        this.logger?.warn({ jobId: job.id, err }, "Local worker aborted job after losing its lease");
+        this.notifier.notifyJobFinished(job.id, "lease_expired");
+        return;
+      }
       // Nothing ever ran (failed byte load, shutdown before execution): give the attempt back. A
       // real parse failure that merely raced shutdown still spends it, or a poison PDF would get a
       // free retry on every restart.

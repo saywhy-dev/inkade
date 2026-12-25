@@ -58,6 +58,10 @@ services:
       INKADE_PRIVATE_AI_ALLOWLIST: ${INKADE_PRIVATE_AI_ALLOWLIST:-}
       INKADE_CALENDAR_REFRESH_INTERVAL_MS: ${INKADE_CALENDAR_REFRESH_INTERVAL_MS:-}
       INKADE_LOG_LEVEL: ${INKADE_LOG_LEVEL:-info}
+      # Memory profile: `auto` (default, detects cgroup v2 -> cgroup v1 -> host RAM), `micro`
+      # (<= 1.5 GiB, recommends `bun --smol` with full-speed JIT, 1 concurrent heavy job),
+      # `standard` (1.5-6 GiB, 1 concurrent heavy job), or `large` (>= 6 GiB, 4 heavy jobs).
+      INKADE_MEMORY_PROFILE: ${INKADE_MEMORY_PROFILE:-auto}
       # Stage 2 compute-plane passthrough. Defaults keep the stock single-container deployment
       # fully embedded with `/internal/worker/*` disabled (no secret → 404).
       INKADE_WORKER_MODE: ${INKADE_WORKER_MODE:-embedded}
@@ -69,6 +73,18 @@ services:
       LITESTREAM_S3_SECRET_ACCESS_KEY: ${LITESTREAM_S3_SECRET_ACCESS_KEY:-}
       INKADE_WEB_DIST_DIR: /app/apps/web/dist
       INKADE_DISABLE_STATIC: ${INKADE_DISABLE_STATIC:-false}
+    # Recommended resource tiers (uncomment one block to enforce cgroup limits):
+    # Primary tier — 2C/2G:
+    #   cpus: 2
+    #   mem_limit: 2g
+    #   memswap_limit: 2g
+    #   pids_limit: 256
+    # Entry/light tier — 1C/1G + 2G swap (set INKADE_MEMORY_PROFILE=micro; Docker's
+    # `memswap_limit` is RAM + swap combined, so 1g RAM + 2g swap requires `memswap_limit: 3g`):
+    #   cpus: 1
+    #   mem_limit: 1g
+    #   memswap_limit: 3g
+    #   pids_limit: 256
     volumes:
       - inkade_data:/data
 

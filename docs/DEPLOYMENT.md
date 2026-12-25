@@ -8,7 +8,7 @@ Inkade is designed to run as a **zero-external-dependency single container** for
 
 ## 1. Runtime Footprint (What Runs in the Container)
 
-A single `bun apps/server/src/index.ts` process serves all subsystems on `PORT` (default `3456`):
+A single `bun apps/server/dist/index.js` container process (built from 5 isolated bundles in `apps/server/dist/` via `bun run build:server`, alongside `external-manifest.json`; source/dev runs `bun apps/server/src/index.ts`) serves all subsystems on `PORT` (default `3456`):
 
 | Subsystem | Endpoint / Path | Backing Implementation |
 | :--- | :--- | :--- |
@@ -93,6 +93,14 @@ INKADE_SANDBOX_ORIGIN=https://{id}.inkade-sandbox.example
 docker compose up -d --build
 curl -fsS http://127.0.0.1:3456/api/v1/health
 ```
+
+> **Sizing & `INKADE_MEMORY_PROFILE`**: The primary supported tier is **`2C/2G`** (`cpus: 2`,
+> `mem_limit: 2g`, `memswap_limit: 2g`). The entry/light tier is **`1C/1G + 2G swap`** — because
+> Docker Compose's `memswap_limit` counts **RAM + swap combined**, configure `mem_limit: 1g` with
+> **`memswap_limit: 3g`** (not `2g`). `INKADE_MEMORY_PROFILE` defaults to `auto` (cgroup v2 →
+> cgroup v1 → host RAM); `micro` (`<= 1.5 GiB`) recommends `bun --smol` while keeping full-speed
+> JIT enabled and caps heavy compute subprocess concurrency at `1`. See the commented tier blocks
+> in `docker-compose.yml`.
 
 > **Owner Initialization Lock (`INKADE_ALLOW_SIGNUP`)**: On first boot (0 users in the database), visit `https://notes.example.com` and create the workspace owner account. Once the first user exists, `/api/auth/sign-up/*` automatically returns `403 SIGNUP_DISABLED` and hides the Sign-Up tab unless `INKADE_ALLOW_SIGNUP=true` is explicitly set.
 
@@ -219,7 +227,7 @@ Every server workspace tracks a monotonic `syncSeq` and an instance/restore epoc
 
 ### Schema Migrations & GA Compatibility Policy
 
-Schema migrations run automatically on server startup from the Drizzle SQL files (`packages/db/drizzle/*.sql`). The baseline (`0000_enterprise_kernel.sql`, `0001_fts5.sql`, `meta/0000_snapshot.json`) and `0002_index_jobs.sql` are **permanently frozen**; future schema changes must be appended strictly as incremental `idx >= 3` migrations. CI enforces this via `bun run check:drizzle-immutability` (verifying frozen SHA-256 hashes, journal append-only ordering, `migrations-inline.ts` parity, and an in-memory SQLite incremental upgrade probe with `PRAGMA foreign_key_check = 0` and preserved baseline rows).
+Schema migrations are defined canonically in the Drizzle SQL files (`packages/db/drizzle/*.sql`). Both the standard server and the desktop Sidecar explicitly run with `useInlineMigrations: true` (executing the embedded copy compiled into `packages/db/src/migrations-inline.ts`), so the Docker runner pruner removes the unreachable `packages/db/drizzle/` directory from the final image. The baseline (`0000_enterprise_kernel.sql`, `0001_fts5.sql`, `meta/0000_snapshot.json`) and `0002_index_jobs.sql` are **permanently frozen**; future schema changes must be appended strictly as incremental `idx >= 3` migrations. CI enforces this via `bun run check:drizzle-immutability` (verifying frozen SHA-256 hashes, journal append-only ordering, `migrations-inline.ts` parity, and an in-memory SQLite incremental upgrade probe with `PRAGMA foreign_key_check = 0` and preserved baseline rows).
 
 Both the standard server (`runStandardServer`) and the desktop Sidecar (`runSidecarServer`) enable `backupBeforeMigration: true`: before applying pending migrations to an existing database, Inkade takes an online `VACUUM INTO` hot backup at `<dirname(INKADE_DB_PATH)>/backups/pre-migrate-v*.db`; if migration fails, it restores that backup automatically and quarantines the corrupted `.db` / `.db-wal` / `.db-shm` files under `<dirname(INKADE_DB_PATH)>/corrupted/<timestamp>/`. Fresh first-run databases skip the empty `pre-migrate-v0` snapshot.
 

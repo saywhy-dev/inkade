@@ -10,6 +10,7 @@ import {
 } from "../../test/harness.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
 import { createJobActivityNotifier } from "./job-notifier.ts";
+import { createSqliteJobQueuePort } from "./job-queue-port.ts";
 import { LocalJobLoop, type LocalJobLoopOptions } from "./local-job-loop.ts";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";
 
@@ -184,5 +185,55 @@ describe("LocalJobLoop claim scope", () => {
     expect(job?.status).toBe("pending");
     expect(job?.attempts).toBe(0);
     expect(job?.leaseOwner).toBeNull();
+  });
+});
+
+describe("LocalJobLoop concurrency override and lease-loss abort", () => {
+  test("accepts maxConcurrentHeavyJobs override and aborts AbortSignal immediately when heartbeat returns false", async () => {
+    const probe = await seedPendingPdfJob();
+    let aborted = false;
+    let heartbeatCalls = 0;
+    const realQueue = createSqliteJobQueuePort({
+      kernel: probe.kernel,
+      leaseOwner: "lease-abort-probe",
+      leaseMs: 40,
+    });
+    let claimedOnce = false;
+    const baseQueue = {
+      ...realQueue,
+      claimWorkerJobs: async (opts: Parameters<typeof realQueue.claimWorkerJobs>[0]) => {
+        if (claimedOnce) return [];
+        claimedOnce = true;
+        return await realQueue.claimWorkerJobs({ ...opts, leaseMs: 10_000 });
+      },
+      heartbeatWorkerJob: () => {
+        heartbeatCalls += 1;
+        return Promise.resolve(false);
+      },
+      failWorkerJob: () => {
+        throw new Error("failWorkerJob must not be called after lease loss abort");
+      },
+    };
+    const { loop } = await runLoopOnce(probe, {
+      jobQueue: baseQueue,
+      maxConcurrentHeavyJobs: 1,
+      pdfExtract: (_bytes, opts) =>
+        new Promise<PdfExtractionTaskResult>((_resolve, reject) => {
+          const signal = opts?.signal;
+          if (!signal) {
+            reject(new Error("missing AbortSignal"));
+            return;
+          }
+          const onAbort = (): void => {
+            aborted = true;
+            reject(signal.reason instanceof Error ? signal.reason : new Error("aborted"));
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener("abort", onAbort, { once: true });
+        }),
+    });
+    expect(heartbeatCalls).toBeGreaterThanOrEqual(1);
+    expect(aborted).toBe(true);
+    expect(loop.getStats()).toMatchObject({ completed: 0, retried: 0, failed: 0, leaseExpired: 1 });
   });
 });

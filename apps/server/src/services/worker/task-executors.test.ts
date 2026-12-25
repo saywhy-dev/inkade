@@ -7,7 +7,7 @@ import {
 } from "../blob/processor-types.ts";
 import { decodePdfPagesPayload } from "../pdf/page-payload.ts";
 import { assertWorkerTaskResultWithinBudget, MAX_PDF_DERIVATIVE_COUNT, PDF_PAGES_PAYLOAD_MAX_BYTES, WORKER_TASK_RESULT_MAX_BYTES } from "./task-specs.ts";
-import { toPdfExtractionTaskResult } from "./task-executors.ts";
+import { extractPdfTaskResult, toPdfExtractionTaskResult } from "./task-executors.ts";
 
 const MIB = 1024 * 1024;
 
@@ -153,5 +153,18 @@ describe("extractPdfDerivatives budgets and single encoding", () => {
     expect(transcript.byteSize).toBe(Buffer.byteLength("audio transcript", "utf8"));
     expect(result.indexText).toBe("audio transcript");
     expect(ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready).toBe("ready");
+  });
+
+  test("extractPdfTaskResult dynamically imports pdf-extract and returns ready task result", async () => {
+    const result = await extractPdfTaskResult(bytesOf(64), {
+      extract: () => Promise.resolve({ text: ["dynamic page"], totalPages: 1 }),
+    });
+    expect(result.status).toBe("ready");
+    expect(result.indexText).toBe("dynamic page");
+    expect(result.derivatives.map((entry) => entry.kind)).toEqual([
+      "pdf_pages",
+      "metadata",
+      "extracted_text",
+    ]);
   });
 });

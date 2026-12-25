@@ -26,6 +26,7 @@
     "test:mutation": "bun run scripts/run-mutation-tests.ts",
     "build": "bun run --filter '*' build",
     "build:plugins": "bun run scripts/build-ade-plugins.ts",
+    "build:server": "bun run scripts/build-server.ts",
     "build:sidecar": "bun run scripts/build-sidecar.ts",
     "build:desktop": "bun run build:sidecar && bun run build:web && cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "build:web": "bun run --filter @inkade/web build",

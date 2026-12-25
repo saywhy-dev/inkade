@@ -20,6 +20,12 @@ import type { WorkerMode } from "./services/worker/worker-mode.ts";
 import { startWorkerModeLoops } from "./worker-surface.ts";
 
 const APP_SHUTDOWN_GRACE_MS = 5_000;
+const COMPUTE_SHUTDOWN_GRACE_MS = 2_500;
+
+export interface ShutdownableComputeRunner {
+  beginShutdown(): Promise<void>;
+  dispose?(): void;
+}
 
 export interface AppLifecycleDeps {
   readonly sqlite: Database;
@@ -38,6 +44,8 @@ export interface AppLifecycleDeps {
   readonly syncBlobPruneIntervalMs: number;
   readonly enableBriefingScheduler: boolean | undefined;
   readonly enableCalendarRefreshScheduler: boolean | undefined;
+  /** Optional isolated compute runner terminated and cleaned before SQLite closes. */
+  readonly computeJobRunner?: ShutdownableComputeRunner | undefined;
 }
 
 export interface AppLifecycleController {
@@ -95,6 +103,7 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     syncBlobPruneIntervalMs,
     enableBriefingScheduler,
     enableCalendarRefreshScheduler,
+    computeJobRunner,
   } = deps;
 
   let closed = false;
@@ -227,6 +236,7 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     services.jobNotifier.dispose();
     services.semanticSearch.dispose();
     services.largeDocWorker.dispose();
+    computeJobRunner?.dispose?.();
     services.wake.stopBackgroundSweep();
     services.wake.dispose();
     if (ownsSqlite) {
@@ -278,7 +288,15 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
           await waitBoundedByDeadline(services.syncBlobStore.pruneExpiredBlobs(), deadline);
         }
       } finally {
-        teardown();
+        try {
+          if (computeJobRunner !== undefined) {
+            // Ensure active compute subprocesses are killed and staging cleaned before closing SQLite.
+            const computeDeadline = Math.max(deadline, Date.now() + COMPUTE_SHUTDOWN_GRACE_MS);
+            await waitBoundedByDeadline(computeJobRunner.beginShutdown(), computeDeadline);
+          }
+        } finally {
+          teardown();
+        }
       }
     })();
     return shutdownPromise;

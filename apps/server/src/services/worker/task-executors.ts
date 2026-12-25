@@ -1,19 +1,14 @@
 import { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode, ATTACHMENT_EXTRACTION_STATUSES } from "@inkade/core";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
-import {
-  extractPdfDerivatives,
-  type ExtractedPdfDerivatives,
-  type PdfTextExtraction,
-} from "../blob/processor-types.ts";
+import type { ExtractedPdfDerivatives, PdfTextExtraction } from "../blob/processor-types.ts";
 
 /**
  * Layer 2 of the three-layer worker registry: pure, stateless executors.
  *
  * Only the API process (`LocalJobLoop`, embedded mode) and the standalone worker (`worker.ts`,
- * S2-3) may import this module. It owns every heavy dependency (`unpdf` through
- * `extractPdfDerivatives`) so `task-specs.ts` stays importable from anywhere and
- * `job-committers.ts` never drags a PDF parser into the API write path.
+ * S2-3) may import this module. PDF extraction dynamically imports `../blob/pdf-extract.ts`
+ * so `worker.js` never statically inlines `unpdf`.
  */
 
 export interface FtsTokenizeTaskPayload {
@@ -27,8 +22,11 @@ export interface BlobExtractPdfTaskPayload {
 
 /** Capabilities an executor may call: all off-thread, all bounded by the caller. */
 export interface WorkerExecutorDeps {
-  /** `LargeDocWorkerService.pdfLane` in the API process, the worker's own lane in `worker.ts`. */
-  readonly extractPdf: (bytes: Uint8Array) => Promise<PdfExtractionTaskResult>;
+  /** `LargeDocWorkerService.pdfLane` / `ComputeJobRunner.extractPdf` in API, worker lane in `worker.ts`. */
+  readonly extractPdf: (
+    bytes: Uint8Array,
+    options?: { readonly signal?: AbortSignal | undefined },
+  ) => Promise<PdfExtractionTaskResult>;
   readonly tokenizeFts: (text: string) => Promise<string>;
 }
 
@@ -45,6 +43,7 @@ export interface WorkerTaskResults {
 export type WorkerExecutor<JobType extends keyof WorkerTaskPayloads> = (
   payload: WorkerTaskPayloads[JobType],
   deps: WorkerExecutorDeps,
+  signal?: AbortSignal,
 ) => Promise<WorkerTaskResults[JobType]>;
 
 /**
@@ -55,7 +54,8 @@ export const WORKER_EXECUTORS = {
   fts_tokenize: async (payload, deps) => ({
     tokenizedText: await deps.tokenizeFts(payload.text),
   }),
-  blob_extract_pdf: async (payload, deps) => await deps.extractPdf(payload.bytes),
+  blob_extract_pdf: async (payload, deps, signal) =>
+    await deps.extractPdf(payload.bytes, signal !== undefined ? { signal } : undefined),
 } satisfies { readonly [K in keyof WorkerTaskPayloads]: WorkerExecutor<K> };
 
 /**
@@ -64,7 +64,7 @@ export const WORKER_EXECUTORS = {
  * free instead of re-encoding the page payload.
  */
 export function toPdfExtractionTaskResult(
-  extracted: ExtractedPdfDerivatives,
+  extracted: Pick<ExtractedPdfDerivatives, "derivatives" | "indexText">,
 ): PdfExtractionTaskResult {
   return {
     status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready,
@@ -81,6 +81,7 @@ export async function extractPdfTaskResult(
     readonly signal?: AbortSignal | undefined;
   } = {},
 ): Promise<PdfExtractionTaskResult> {
+  const { extractPdfDerivatives } = await import("../blob/pdf-extract.ts");
   const extracted = await extractPdfDerivatives(bytes, {
     ...(options.extract ? { extract: options.extract } : {}),
     ...(options.signal ? { signal: options.signal } : {}),

@@ -633,4 +633,107 @@ describe("remote worker runner wiring (in-memory client)", () => {
       await runner.stop();
     }
   });
+
+  test("beginDrain stops claiming new jobs while letting in-flight work complete and report", async () => {
+    const gate: { releaseJob: () => void; allowFinish: () => void } = {
+      releaseJob: () => undefined,
+      allowFinish: () => undefined,
+    };
+    const jobStarted = new Promise<void>((resolve) => {
+      gate.releaseJob = resolve;
+    });
+    const gatePromise = new Promise<void>((resolve) => {
+      gate.allowFinish = resolve;
+    });
+    const claimMaxJobs: number[] = [];
+    const client = new FakeRemoteWorkerClient({
+      claim: (input) => {
+        claimMaxJobs.push(input.maxJobs);
+        if (claimMaxJobs.length === 1) return Promise.resolve([pdfClaim()]);
+        return Promise.resolve([]);
+      },
+      fetchBlob: async () => {
+        gate.releaseJob();
+        await gatePromise;
+        return new Uint8Array([1, 2, 3]);
+      },
+    });
+    const runner = createRemoteWorkerRunner({
+      client,
+      kinds: ["fts_tokenize", "blob_extract_pdf"],
+      maxConcurrentHeavyJobs: 1,
+      claimWaitMs: 0,
+      leaseMs: 10_000,
+      deps: {
+        extractPdf: (_bytes, opts) => {
+          expect(opts?.signal?.aborted).toBe(false);
+          return Promise.resolve({
+            status: "ready",
+            derivatives: [
+              {
+                kind: "pdf_pages",
+                payloadJson: JSON.stringify({ totalPages: 1, pages: [{ page: 1, text: "ok" }] }),
+                byteSize: Buffer.byteLength(
+                  JSON.stringify({ totalPages: 1, pages: [{ page: 1, text: "ok" }] }),
+                  "utf8",
+                ),
+              },
+            ],
+            indexText: "ok",
+          });
+        },
+      },
+    });
+    runner.start();
+    await jobStarted;
+    runner.beginDrain();
+    expect(runner.isDraining()).toBe(true);
+    gate.allowFinish();
+    await runner.waitForDrain();
+    expect(claimMaxJobs).toEqual([3]);
+    expect(client.completeCalls).toHaveLength(1);
+    expect(client.failCalls).toHaveLength(0);
+    expect(runner.getStats().completed).toBe(1);
+  });
+
+  test("maxRssMb high-water mark triggers automatic beginDrain", async () => {
+    let rssBytes = 10 * 1024 * 1024;
+    const client = new FakeRemoteWorkerClient({
+      claim: () => Promise.resolve([pdfClaim()]),
+      fetchBlob: () => Promise.resolve(new Uint8Array([1, 2, 3])),
+    });
+    const runner = createRemoteWorkerRunner({
+      client,
+      maxRssMb: 50,
+      getRssBytes: () => rssBytes,
+      claimWaitMs: 0,
+      leaseMs: 10_000,
+      deps: {
+        extractPdf: () => {
+          rssBytes = 64 * 1024 * 1024;
+          const payloadJson = JSON.stringify({ totalPages: 1, pages: [{ page: 1, text: "rss" }] });
+          return Promise.resolve({
+            status: "ready",
+            derivatives: [
+              {
+                kind: "pdf_pages",
+                payloadJson,
+                byteSize: Buffer.byteLength(payloadJson, "utf8"),
+              },
+            ],
+            indexText: "rss",
+          });
+        },
+      },
+    });
+    runner.start();
+    await waitForCondition(() => (runner.isDraining() ? true : null), {
+      timeoutMs: 2_000,
+      label: "RSS waterline drain",
+    });
+    await runner.waitForDrain();
+    expect(client.claimCalls).toBe(1);
+    expect(client.completeCalls).toHaveLength(1);
+    expect(runner.getStats().completed).toBe(1);
+  });
 });
