@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import { ignoreExpectedError } from "@inkade/core";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { formatMemoryDiagnosticsLogSummary } from "./lib/memory-diagnostics.ts";
 import { resolveMemoryProfile, type ResolvedMemoryProfile } from "./lib/memory-profile.ts";
 import { configureServerTokenCountingFromEnv } from "./lib/token-counting-config.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
@@ -168,6 +169,7 @@ function logResolvedMemoryProfile(
       maxConcurrentBackgroundCompute: memoryProfile.maxConcurrentBackgroundCompute,
       reservedInteractiveComputeSlots: memoryProfile.reservedInteractiveComputeSlots,
       vectorIndexBudgetBytes: memoryProfile.vectorIndexBudgetBytes,
+      ...formatMemoryDiagnosticsLogSummary(instance.getMemoryDiagnostics()),
     },
     "Resolved server memory profile",
   );
@@ -197,6 +199,12 @@ async function runStandardServer(): Promise<void> {
   let tokenCountingMode: string;
   try {
     tokenCountingMode = configureServerTokenCountingFromEnv(process.env, instance.logger);
+    if (
+      process.env.INKADE_TOKEN_COUNTING_MODE?.trim().toLowerCase() === "bpe" &&
+      tokenCountingMode === "estimate"
+    ) {
+      instance.services.computeJobRunner.recordFallback("token_counting_bpe_to_estimate");
+    }
     await instance.ready;
   } catch (err) {
     consumeReadyRejection(instance);
@@ -223,7 +231,10 @@ async function runStandardServer(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     const graceMs = resolveServerShutdownGraceMs();
-    instance.logger.info({ signal }, "Shutting down Inkade server");
+    instance.logger.info(
+      { signal, ...formatMemoryDiagnosticsLogSummary(instance.getMemoryDiagnostics()) },
+      "Shutting down Inkade server",
+    );
     try {
       await gracefulStopListeningServer(server, {
         graceMs,
@@ -308,7 +319,13 @@ async function runSidecarServer(): Promise<void> {
     shuttingDown = true;
     stopStdinWatchdog?.();
     const graceMs = resolveServerShutdownGraceMs();
-    instance?.logger.info({ signal }, "Shutting down Inkade sidecar");
+    instance?.logger.info(
+      {
+        signal,
+        ...(instance ? formatMemoryDiagnosticsLogSummary(instance.getMemoryDiagnostics()) : {}),
+      },
+      "Shutting down Inkade sidecar",
+    );
 
     try {
       if (server) {
@@ -365,6 +382,12 @@ async function runSidecarServer(): Promise<void> {
     });
 
     const tokenCountingMode = configureServerTokenCountingFromEnv(process.env, instance.logger);
+    if (
+      process.env.INKADE_TOKEN_COUNTING_MODE?.trim().toLowerCase() === "bpe" &&
+      tokenCountingMode === "estimate"
+    ) {
+      instance.services.computeJobRunner.recordFallback("token_counting_bpe_to_estimate");
+    }
     await instance.ready;
     logResolvedMemoryProfile(instance, memoryProfile, tokenCountingMode);
     runStartupHotBackup(instance.sqlite, dataDir);

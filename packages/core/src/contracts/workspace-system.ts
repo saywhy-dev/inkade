@@ -52,6 +52,7 @@ import {
   GET_AUDIT_BATCHES_ENDPOINT,
   GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT,
   POST_AUDIT_BATCH_ROLLBACK_ENDPOINT,
+  GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT,
   GET_AI_SETTINGS_ENDPOINT,
   PUT_AI_SETTINGS_ENDPOINT,
   POST_AI_TEST_EMBEDDING_ENDPOINT,
@@ -364,6 +365,112 @@ export interface SyncOversizeEntityResponse {
   readonly data: unknown;
 }
 
+export interface MemoryDiagnosticsProcessSnapshot {
+  readonly rssBytes: number;
+  readonly anonBytes: number | null;
+  readonly heapUsedBytes: number;
+  readonly heapTotalBytes: number;
+  readonly externalBytes: number;
+  readonly arrayBuffersBytes: number;
+  readonly uptimeSec: number;
+}
+
+export interface MemoryDiagnosticsCgroupSnapshot {
+  readonly memoryCurrentBytes: number | null;
+  readonly memoryPeakBytes: number | null;
+  readonly memoryLimitBytes: number | null;
+}
+
+export interface MemoryDiagnosticsMemoryProfileSnapshot {
+  readonly profile: "micro" | "standard" | "large";
+  readonly source: "explicit" | "env" | "cgroup-v2" | "cgroup-v1" | "os-totalmem" | "fallback";
+  readonly detectedBytes: number | null;
+  readonly useSmol: boolean;
+  readonly hasSmolFlag: boolean;
+}
+
+export interface MemoryDiagnosticsRuntimeSnapshot {
+  readonly memoryProfile: MemoryDiagnosticsMemoryProfileSnapshot;
+  readonly tokenCountingMode: "estimate" | "bpe";
+}
+
+export interface MemoryDiagnosticsPriorityCounts {
+  readonly interactive: number;
+  readonly background: number;
+  readonly export: number;
+}
+
+export interface MemoryDiagnosticsQueueWaitStats {
+  readonly count: number;
+  readonly totalMs: number;
+  readonly maxMs: number;
+  readonly lastMs: number;
+}
+
+export interface MemoryDiagnosticsTaskKindStats {
+  readonly started: number;
+  readonly succeeded: number;
+  readonly failed: number;
+}
+
+export interface MemoryDiagnosticsComputeOutcomes {
+  readonly cancelled: number;
+  readonly queueTimeouts: number;
+  readonly execTimeouts: number;
+  readonly oomKills: number;
+  readonly resourceLimits: number;
+  readonly processFailures: number;
+  readonly fallbacks: number;
+}
+
+export interface MemoryDiagnosticsComputeStagingSnapshot {
+  readonly lastCleanupAt: string | null;
+  readonly lastCleanupMs: number | null;
+  readonly lastCleanupRemoved: number;
+}
+
+export interface MemoryDiagnosticsComputeSnapshot {
+  readonly active: number;
+  readonly activeByPriority: MemoryDiagnosticsPriorityCounts;
+  readonly queueDepth: number;
+  readonly queueDepthByPriority: MemoryDiagnosticsPriorityCounts;
+  readonly maxConcurrentComputeTotal: number;
+  readonly reservedInteractiveComputeSlots: number;
+  readonly maxConcurrentBackgroundCompute: number;
+  readonly queueWaitMs: MemoryDiagnosticsQueueWaitStats;
+  readonly busyRejections: number;
+  readonly tasksByKind: {
+    readonly pdf: MemoryDiagnosticsTaskKindStats;
+    readonly parse: MemoryDiagnosticsTaskKindStats;
+    readonly export: MemoryDiagnosticsTaskKindStats;
+  };
+  readonly outcomes: MemoryDiagnosticsComputeOutcomes;
+  readonly lastFallbackReason: string | null;
+  readonly fallbackReasons: Readonly<Record<string, number>>;
+  readonly kills: number;
+  readonly last5PeaksMb: readonly number[];
+  readonly staging: MemoryDiagnosticsComputeStagingSnapshot;
+}
+
+export interface MemoryDiagnosticsCachesSnapshot {
+  readonly centroidCacheEntries?: number | undefined;
+  readonly centroidCacheBytes?: number | undefined;
+  readonly vectorIndexSlots?: number | undefined;
+  readonly vectorIndexChunks?: number | undefined;
+  readonly vectorIndexEstBytes?: number | undefined;
+  readonly vectorIndexMaxBytes?: number | undefined;
+  readonly vectorIndexDegradedCount?: number | undefined;
+}
+
+export interface ServerMemoryDiagnosticsSnapshot {
+  readonly collectedAt: string;
+  readonly process: MemoryDiagnosticsProcessSnapshot;
+  readonly cgroup: MemoryDiagnosticsCgroupSnapshot;
+  readonly runtime: MemoryDiagnosticsRuntimeSnapshot;
+  readonly compute: MemoryDiagnosticsComputeSnapshot;
+  readonly caches?: MemoryDiagnosticsCachesSnapshot | undefined;
+}
+
 /**
  * Complete route manifest for the 20 Domain Slice C route modules.
  * Four explicit categories preserve non-JSON / streaming / multipart / probe boundaries.
@@ -389,6 +496,7 @@ export const WORKSPACE_SYSTEM_ROUTE_CONTRACT_MANIFEST: readonly RouteContractMan
   manifestEntry(GET_AUDIT_BATCHES_ENDPOINT),
   manifestEntry(GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT),
   manifestEntry(POST_AUDIT_BATCH_ROLLBACK_ENDPOINT),
+  manifestEntry(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT),
   // ai.ts
   manifestEntry(GET_AI_SETTINGS_ENDPOINT),
   manifestEntry(PUT_AI_SETTINGS_ENDPOINT),

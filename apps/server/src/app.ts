@@ -5,6 +5,10 @@ import { createInkadeAuth, type InkadeAuth } from "./auth/better-auth.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { buildCorsOriginAllowlist } from "./auth/origin-policy.ts";
 import { createPrincipalMiddleware } from "./auth/principal.ts";
+import {
+  collectMemoryDiagnostics,
+  type ServerMemoryDiagnosticsSnapshot,
+} from "./lib/memory-diagnostics.ts";
 import { resolveMemoryProfile, type ResolvedMemoryProfile } from "./lib/memory-profile.ts";
 import { recordRequestPeerIp } from "./lib/rate-limiter.ts";
 import { createServerLogger, type ServerLogger } from "./logger.ts";
@@ -41,6 +45,8 @@ export interface InkadeAppInstance {
   readonly logger: ServerLogger;
   readonly ready: Promise<void>;
   readonly fetch: InkadeAppFetch;
+  /** Lightweight zero-GC/zero-SQLite-I/O memory and compute diagnostics snapshot. */
+  getMemoryDiagnostics(): ServerMemoryDiagnosticsSnapshot;
   /** Immediate synchronous best-effort teardown (tests / crash cleanup). */
   close(): void;
   /**
@@ -195,6 +201,13 @@ export function createInkadeApp(
   };
   const principalMiddleware = createPrincipalMiddleware(principalDeps);
 
+  const getMemoryDiagnostics = (): ServerMemoryDiagnosticsSnapshot =>
+    collectMemoryDiagnostics({
+      memoryProfile,
+      computeJobRunner: services.computeJobRunner,
+      semanticSearch: services.semanticSearch,
+    });
+
   const app = new Hono<InkadeAppEnv>();
   registerAppCoreMiddleware(app, {
     logger,
@@ -227,6 +240,7 @@ export function createInkadeApp(
     trustProxy: config.trustProxy,
     trustedProxyHops: config.trustedProxyHops,
     webDistDir: options.webDistDir,
+    getMemoryDiagnostics,
     now: options.now,
   });
 
@@ -256,6 +270,7 @@ export function createInkadeApp(
     logger,
     ready: lifecycle.ready,
     fetch: fetchHandler,
+    getMemoryDiagnostics,
     close: () => {
       lifecycle.close();
     },

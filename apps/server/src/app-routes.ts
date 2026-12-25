@@ -18,6 +18,7 @@ import {
 import type { ServerLogger } from "./logger.ts";
 import type { SseHub } from "./realtime/sse-hub.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import type { ServerMemoryDiagnosticsSnapshot } from "./lib/memory-diagnostics.ts";
 import { createCachedModuleLoader } from "./lib/ai-runtime.ts";
 import { shouldCloseConnectionAfterError } from "./lib/http-connection-close.ts";
 import {
@@ -52,6 +53,7 @@ export interface AppRoutesDeps {
   readonly trustProxy: boolean;
   readonly trustedProxyHops: number;
   readonly webDistDir: string | undefined;
+  readonly getMemoryDiagnostics?: (() => ServerMemoryDiagnosticsSnapshot) | undefined;
   readonly now: (() => number) | undefined;
 }
 
@@ -185,6 +187,7 @@ export function registerAppRoutes(app: Hono<InkadeAppEnv>, deps: AppRoutesDeps):
     logger,
     trustProxy,
     configuredBasePath,
+    getMemoryDiagnostics: deps.getMemoryDiagnostics,
   });
 
   // Lazily load and initialize the native Streamable HTTP MCP handler on first `/mcp` request.

@@ -3,6 +3,7 @@ import type { InkadeDbKernel } from "@inkade/db";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 import type { PrincipalResolutionResult } from "../auth/principal.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
+import type { ServerMemoryDiagnosticsSnapshot } from "../lib/memory-diagnostics.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
@@ -65,6 +66,8 @@ export interface ApiV1RouterDeps {
   readonly trustProxy?: boolean | undefined;
   /** Configured direct sub-path mount (INKADE_BASE_PATH) used for generated public URLs. */
   readonly configuredBasePath?: string | undefined;
+  /** Optional zero-GC memory diagnostics provider exposed only to unrestricted admins. */
+  readonly getMemoryDiagnostics?: (() => ServerMemoryDiagnosticsSnapshot) | undefined;
 }
 
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
@@ -111,7 +114,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerThreadRoutes(router, services);
   registerClipRoutes(router, services);
   registerSearchRoutes(router, services, deps.kernel, deps.logger);
-  registerAdminRoutes(router, services);
+  registerAdminRoutes(router, services, deps.getMemoryDiagnostics);
   registerAiRoutes(router, services);
   registerArtifactRoutes(router, services, forwardedTrust);
   registerContextPackRoutes(router, services, forwardedTrust, configuredBasePath);

@@ -239,4 +239,67 @@ describe("ComputePriorityQueue", () => {
     queue.release("background");
     expect(queue.getDiagnostics().activeTotal).toBe(0);
   });
+
+  test("tracks queueWaitMs only for queued grants and counts cancelled, queueTimeouts, and busyRejections without double counting", async () => {
+    const queue = new ComputePriorityQueue({
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
+      maxQueueLength: 2,
+      queueTimeoutMs: 40,
+    });
+
+    // Immediate grant must not increment queueWaitMs.
+    await queue.acquire("immediate", "interactive");
+    expect(queue.getDiagnostics().queueWaitMs).toEqual({
+      count: 0,
+      totalMs: 0,
+      maxMs: 0,
+      lastMs: 0,
+    });
+
+    // Queued waiter that gets granted records wait duration.
+    const waitedPromise = queue.acquire("waited", "background");
+    await Bun.sleep(15);
+    queue.release("interactive");
+    await waitedPromise;
+    const afterWait = queue.getDiagnostics();
+    expect(afterWait.queueWaitMs.count).toBe(1);
+    expect(afterWait.queueWaitMs.lastMs).toBeGreaterThanOrEqual(5);
+    expect(afterWait.queueWaitMs.maxMs).toBe(afterWait.queueWaitMs.lastMs);
+    expect(afterWait.queueWaitMs.totalMs).toBe(afterWait.queueWaitMs.lastMs);
+
+    // Queue full + abort + timeout + pre-abort + shutdown cancellation.
+    const abortController = new AbortController();
+    const queuedAbort = queue.acquire("queued-abort", "background", abortController.signal);
+    const queuedTimeout = queue.acquire("queued-timeout", "export");
+    const busyErr = await errorOf(queue.acquire("overflow", "export"));
+    expect((busyErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Busy);
+
+    abortController.abort();
+    expect((await errorOf(queuedAbort) as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Aborted);
+    expect((await errorOf(queuedTimeout) as ComputeJobError).code).toBe(
+      COMPUTE_ERROR_CODES.QueueTimeout,
+    );
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    expect((await errorOf(queue.acquire("pre", "interactive", preAborted.signal)) as ComputeJobError).code).toBe(
+      COMPUTE_ERROR_CODES.Aborted,
+    );
+
+    const parked = queue.acquire("parked-shutdown", "export");
+    queue.beginShutdown();
+    expect((await errorOf(parked) as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Aborted);
+    expect((await errorOf(queue.acquire("after-shutdown", "interactive")) as ComputeJobError).code).toBe(
+      COMPUTE_ERROR_CODES.Aborted,
+    );
+
+    const finalDiag = queue.getDiagnostics();
+    expect(finalDiag.busyRejections).toBe(1);
+    expect(finalDiag.queueTimeouts).toBe(1);
+    expect(finalDiag.cancelled).toBe(4);
+    expect(finalDiag.queueWaitMs.count).toBe(1);
+    queue.release("background");
+    expect(queue.getDiagnostics().activeTotal).toBe(0);
+  });
 });

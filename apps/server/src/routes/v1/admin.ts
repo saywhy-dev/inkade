@@ -6,6 +6,7 @@ import {
   auditLogIdParamSchema,
   batchRollbackInputSchema,
   createApiTokenInputSchema,
+  InkadeError,
   listAuditBatchesQuerySchema,
   listAuditLogsQuerySchema,
   matchProjectScopeRulesInputSchema,
@@ -16,6 +17,7 @@ import {
 } from "@inkade/core";
 import {
   DELETE_SCOPE_RULE_ENDPOINT,
+  GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT,
   GET_API_TOKENS_ENDPOINT,
   GET_AUDIT_BATCHES_ENDPOINT,
   GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT,
@@ -31,6 +33,7 @@ import {
   POST_SCOPE_RULES_MATCH_ENDPOINT,
 } from "@inkade/core/contracts";
 import { projectScopeRulePatchSchema } from "@inkade/core/validators";
+import type { ServerMemoryDiagnosticsSnapshot } from "../../lib/memory-diagnostics.ts";
 import {
   DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
   DEFAULT_TOKEN_MUTATION_WINDOW_MS,
@@ -39,6 +42,7 @@ import {
   SlidingWindowRateLimiter,
 } from "../../lib/rate-limiter.ts";
 import type { InkadeServices } from "../../services/index.ts";
+import { isUnrestrictedAdmin } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
 import {
   contractJson,
@@ -138,6 +142,7 @@ function createAdminRouteCommands(services: InkadeServices) {
 export function registerAdminRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  getMemoryDiagnostics?: () => ServerMemoryDiagnosticsSnapshot,
 ): void {
   const commands = createAdminRouteCommands(services);
   const { commandPipeline } = services;
@@ -342,4 +347,26 @@ export function registerAdminRoutes(
       return contractJson(c, POST_AUDIT_BATCH_ROLLBACK_ENDPOINT, result);
     },
   );
+
+  router.get(v1Subpath(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT), (c) => {
+    const principal = c.get("principal");
+    if (!isUnrestrictedAdmin(principal)) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Unrestricted admin permission across all spaces is required",
+      );
+    }
+    if (!getMemoryDiagnostics) {
+      return c.json(
+        {
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: "Memory diagnostics are not configured",
+          },
+        },
+        503,
+      );
+    }
+    return contractJson(c, GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT, getMemoryDiagnostics());
+  });
 }

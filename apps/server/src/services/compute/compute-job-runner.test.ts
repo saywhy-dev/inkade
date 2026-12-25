@@ -1586,4 +1586,104 @@ process.exit(0);
     expect(exported.mediaCount).toBe(0);
     expect(exported.hyperlinkCount).toBe(0);
   });
+
+  test("tracks tasksByKind, outcomes, lastFallbackReason, and caps fallbackReasons keys", async () => {
+    const dir = makeTempDir("inkade-compute-diag-metrics-");
+    const protocolPath = join(import.meta.dir, "job-protocol.ts");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { readFileSync } from "node:fs";
+import { writeEnvelopeFdOrFallback } from ${JSON.stringify(protocolPath)};
+const mode = process.env.COMPUTE_DIAG_MODE ?? "ok";
+const req = JSON.parse(readFileSync(process.argv[2], "utf8"));
+if (mode === "sleep") {
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+} else if (mode === "oom") {
+  process.exit(137);
+}
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: req.jobId,
+  kind: "export",
+  op: req.op,
+  summary: { probe: "ok" },
+  peakRssBytes: 1024 * 1024,
+  durationMs: 1,
+});
+process.exit(0);
+`,
+    );
+
+    const okRunner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      childEnvOverrides: { COMPUTE_DIAG_MODE: "ok" },
+    });
+    expect((await okRunner.probeExportHealth()).ok).toBe(true);
+    expect((await okRunner.extractPdf(buildMinimalPdfBytes("diag pdf"))).status).toBe("ready");
+    const md = `# Diag\n\n${"## S\n\nline\n\n".repeat(12_000)}`;
+    expect((await okRunner.parseDocument(md)).plainText.length).toBeGreaterThan(0);
+
+    const afterSuccess = okRunner.getDiagnostics();
+    expect(afterSuccess.tasksByKind).toEqual({
+      pdf: { started: 1, succeeded: 1, failed: 0 },
+      parse: { started: 1, succeeded: 1, failed: 0 },
+      export: { started: 1, succeeded: 1, failed: 0 },
+    });
+
+    // Resource limit increments resourceLimits and records fallback reason without inflating fallbacks.
+    const unclosedPre = `<pre>\n${"x".repeat(600 * 1024)}`;
+    const limitErr = await okRunner.parseDocument(unclosedPre).catch((e: unknown) => e);
+    expect((limitErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+
+    // Explicit fallback events increment outcomes.fallbacks and bound distinct reason keys to 32.
+    okRunner.recordFallback("bpe_unavailable");
+    okRunner.recordFallback("  ");
+    okRunner.recordFallback("__proto__");
+    for (let i = 0; i < 40; i += 1) {
+      okRunner.recordFallback(`reason_${i}`);
+    }
+    const afterFallbacks = okRunner.getDiagnostics();
+    expect(afterFallbacks.outcomes.resourceLimits).toBe(1);
+    expect(afterFallbacks.outcomes.fallbacks).toBe(42);
+    expect(afterFallbacks.fallbackReasons.resource_limit).toBe(1);
+    expect(afterFallbacks.fallbackReasons.bpe_unavailable).toBe(1);
+    expect(afterFallbacks.fallbackReasons.sanitized_reason).toBe(1);
+    expect(Object.hasOwn(afterFallbacks.fallbackReasons, "__proto__")).toBe(false);
+    expect(afterFallbacks.fallbackReasons.other).toBeGreaterThan(0);
+    expect(afterFallbacks.lastFallbackReason).toBe("other");
+    expect(Object.keys(afterFallbacks.fallbackReasons).length).toBeLessThanOrEqual(33);
+
+    // ExecTimeout and OOM outcomes.
+    const timeoutRunner = makeRunner(makeTempDir("inkade-compute-diag-timeout-"), {
+      scriptDir: dir,
+      mode: "script",
+      killGraceMs: 50,
+      childEnvOverrides: { COMPUTE_DIAG_MODE: "sleep" },
+    });
+    const execErr = await timeoutRunner.probeExportHealth({ execTimeoutMs: 80 }).catch((e: unknown) => e);
+    expect((execErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ExecTimeout);
+    expect(timeoutRunner.getDiagnostics().outcomes.execTimeouts).toBe(1);
+    expect(timeoutRunner.getDiagnostics().tasksByKind.export).toEqual({
+      started: 1,
+      succeeded: 0,
+      failed: 1,
+    });
+
+    const oomRunner = makeRunner(makeTempDir("inkade-compute-diag-oom-"), {
+      scriptDir: dir,
+      mode: "script",
+      childEnvOverrides: { COMPUTE_DIAG_MODE: "oom" },
+    });
+    const oomErr = await oomRunner.probeExportHealth().catch((e: unknown) => e);
+    expect((oomErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.Oom);
+    expect(oomRunner.getDiagnostics().outcomes.oomKills).toBe(1);
+    expect(oomRunner.getDiagnostics().tasksByKind.export).toEqual({
+      started: 1,
+      succeeded: 0,
+      failed: 1,
+    });
+  });
 });

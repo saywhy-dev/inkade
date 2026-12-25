@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as workspaceSystemContracts from "./workspace-system.ts";
 import {
+  GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT,
   GET_HEALTH_ENDPOINT,
   GET_PDF_ASSET_FILE_ENDPOINT,
   GET_SEARCH_ENDPOINT,
@@ -39,7 +40,7 @@ function isRuntimeDescriptor(value: unknown): value is RuntimeDescriptor {
 describe("Domain Slice C workspace-system contracts", () => {
   test("manifest enumerates all Slice C routes with valid categories and no duplicates", () => {
     const manifest = WORKSPACE_SYSTEM_ROUTE_CONTRACT_MANIFEST;
-    expect(manifest).toHaveLength(151);
+    expect(manifest).toHaveLength(152);
 
     const seen = new Set<string>();
     for (const entry of manifest) {
@@ -59,7 +60,7 @@ describe("Domain Slice C workspace-system contracts", () => {
     for (const entry of manifest) {
       byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + 1);
     }
-    expect(byCategory.get("json_contract")).toBe(130);
+    expect(byCategory.get("json_contract")).toBe(131);
     expect(byCategory.get("stream_with_json_input")).toBe(8);
     expect(byCategory.get("multipart_or_binary")).toBe(9);
     expect(byCategory.get("internal_or_auth_or_probe")).toBe(4);
@@ -108,6 +109,10 @@ describe("Domain Slice C workspace-system contracts", () => {
     expect(GET_SESSION_BOOT_ENDPOINT.method).toBe("GET");
     expect(GET_SESSION_BOOT_ENDPOINT.path).toBe("/api/v1/session/boot");
     expect(GET_SESSION_BOOT_ENDPOINT.statuses).toEqual([200]);
+
+    expect(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT.method).toBe("GET");
+    expect(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT.path).toBe("/api/v1/admin/memory-diagnostics");
+    expect(GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT.statuses).toEqual([200]);
 
     expect(GET_HEALTH_ENDPOINT.statuses).toEqual([200, 503]);
     expect(GET_PDF_ASSET_FILE_ENDPOINT.path).toBe("/api/v1/pdf-assets/:assetId/file");

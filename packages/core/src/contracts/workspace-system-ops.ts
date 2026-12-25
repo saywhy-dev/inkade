@@ -229,6 +229,7 @@ import type {
   RemoveWorkspaceMemberResponse,
   RevokeAccountSessionResponse,
   RevokeWorkspaceInvitationResponse,
+  ServerMemoryDiagnosticsSnapshot,
   SetupOwnerResponse,
   SpacesListQuery,
   SyncOversizeEntityResponse,
@@ -344,6 +345,8 @@ export const GET_AUDIT_BATCHES_ENDPOINT = defineEndpointDescriptor<"GET", "/api/
 export const GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/audit/batches/:batchId/rollback-preview", { readonly batchId: AuditBatchId }, Empty, undefined, BatchRollbackPreviewResult, Ok>({ method: "GET", path: "/api/v1/audit/batches/:batchId/rollback-preview", statuses: [200] as const });
 
 export const POST_AUDIT_BATCH_ROLLBACK_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/audit/batches/:batchId/rollback", { readonly batchId: AuditBatchId }, Empty, BatchRollbackInput, BatchRollbackResult, Ok>({ method: "POST", path: "/api/v1/audit/batches/:batchId/rollback", statuses: [200] as const });
+
+export const GET_ADMIN_MEMORY_DIAGNOSTICS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/admin/memory-diagnostics", Empty, Empty, undefined, ServerMemoryDiagnosticsSnapshot, Ok>({ method: "GET", path: "/api/v1/admin/memory-diagnostics", statuses: [200] as const });
 
 // ai.ts
 export const GET_AI_SETTINGS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/ai/settings", Empty, Empty, undefined, { readonly settings: AiSettingsRecord }, Ok>({ method: "GET", path: "/api/v1/ai/settings", statuses: [200] as const });

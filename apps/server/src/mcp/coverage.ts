@@ -360,6 +360,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/audit-batches": { status: "rest_only", reason: "Human-controlled batch rollback inspection" },
   "GET /api/v1/audit/batches/:batchId/rollback-preview": { status: "rest_only", reason: "Read-only reversibility matrix preflight before human batch rollback" },
   "POST /api/v1/audit/batches/:batchId/rollback": { status: "rest_only", reason: "Human-controlled rollback of batch revisions" },
+  "GET /api/v1/admin/memory-diagnostics": { status: "rest_only", reason: "Unrestricted admin runtime memory and compute diagnostics; never exposed to scoped agent tokens" },
 
   // Artifacts, context packs, briefings, PDF & feeds
   "GET /api/v1/documents/:id/artifacts": { status: "exposed", mcpTool: "get_document", note: "Document artifacts readable with document context" },

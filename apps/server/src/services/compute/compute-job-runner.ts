@@ -10,7 +10,7 @@ import type { ServerLogger } from "../../logger.ts";
 import { MAX_PDF_BYTES } from "../blob/blob-limits.ts";
 import type { PdfExtractionWireResult } from "../blob/pdf-extract.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
-import { ComputePriorityQueue, type ComputeJobPriority } from "./compute-priority-queue.ts";
+import { ComputePriorityQueue, type ComputeJobPriority, type ComputeQueueWaitStats } from "./compute-priority-queue.ts";
 import {
   assertPathInsideStaging, buildCleanChildEnv, BUN_JSC_STRIPPED_VARS, classifyFtsComputeRoute,
   classifyTextComputeRoute, cleanupComputeStagingEntries, COMPUTE_ANY_TEXT_MIN_BYTES,
@@ -106,6 +106,10 @@ const DEFAULT_PDF_EXEC_TIMEOUT_MS = 15_000;
 const DEFAULT_EXPORT_EXEC_TIMEOUT_MS = 30_000;
 const DEFAULT_KILL_GRACE_MS = 2_000;
 const LAST_PEAKS_WINDOW = 5;
+const MAX_FALLBACK_REASON_KEYS = 32;
+const MAX_FALLBACK_REASON_LENGTH = 120;
+const FALLBACK_OVERFLOW_KEY = "other";
+const FORBIDDEN_FALLBACK_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 export interface ComputeJobRunnerOptions {
   readonly dataDir: string; readonly logger?: ServerLogger | undefined;
@@ -123,12 +127,38 @@ export interface ComputeStagingDiagnostics {
   readonly dir: string; readonly lastCleanupAt: string | null; readonly lastCleanupMs: number | null;
   readonly lastCleanupRemoved: number;
 }
+export interface ComputeTaskKindStats {
+  readonly started: number;
+  readonly succeeded: number;
+  readonly failed: number;
+}
+export interface ComputeJobOutcomes {
+  readonly cancelled: number;
+  readonly queueTimeouts: number;
+  readonly execTimeouts: number;
+  readonly oomKills: number;
+  readonly resourceLimits: number;
+  readonly processFailures: number;
+  readonly fallbacks: number;
+}
 export interface ComputeRunnerDiagnostics {
   readonly active: number; readonly activeByPriority: Readonly<Record<ComputeJobPriority, number>>;
   readonly queueDepth: number; readonly queueDepthByPriority: Readonly<Record<ComputeJobPriority, number>>;
   readonly maxConcurrentComputeTotal: number; readonly reservedInteractiveComputeSlots: number;
-  readonly maxConcurrentBackgroundCompute: number; readonly kills: number;
+  readonly maxConcurrentBackgroundCompute: number;
+  readonly queueWaitMs: ComputeQueueWaitStats;
+  readonly busyRejections: number;
+  readonly tasksByKind: Readonly<Record<ComputeJobKind, ComputeTaskKindStats>>;
+  readonly outcomes: ComputeJobOutcomes;
+  readonly lastFallbackReason: string | null;
+  readonly fallbackReasons: Readonly<Record<string, number>>;
+  readonly kills: number;
   readonly last5PeaksMb: readonly number[]; readonly staging: ComputeStagingDiagnostics;
+}
+interface MutableTaskKindStats { started: number; succeeded: number; failed: number; }
+interface MutableComputeOutcomes {
+  cancelled: number; queueTimeouts: number; execTimeouts: number; oomKills: number;
+  resourceLimits: number; processFailures: number; fallbacks: number;
 }
 export interface ChunkAndEmbedStreamResult {
   readonly drafts: readonly ChunkJsonlDraftRecord[]; readonly localVectors: readonly Float32Array[] | null;
@@ -183,6 +213,17 @@ export class ComputeJobRunner {
   private readonly childEnvOverrides: Readonly<Record<string, string | undefined>> | undefined;
   private readonly active = new Map<string, ActiveProcess>();
   private readonly lastPeaksMb: number[] = [];
+  private readonly tasksByKind: Record<ComputeJobKind, MutableTaskKindStats> = {
+    pdf: { started: 0, succeeded: 0, failed: 0 },
+    parse: { started: 0, succeeded: 0, failed: 0 },
+    export: { started: 0, succeeded: 0, failed: 0 },
+  };
+  private readonly outcomes: MutableComputeOutcomes = {
+    cancelled: 0, queueTimeouts: 0, execTimeouts: 0, oomKills: 0,
+    resourceLimits: 0, processFailures: 0, fallbacks: 0,
+  };
+  private readonly fallbackReasonCounts = new Map<string, number>();
+  private lastFallbackReason: string | null = null;
   private kills = 0;
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
@@ -214,13 +255,65 @@ export class ComputeJobRunner {
   }
   getDiagnostics(): ComputeRunnerDiagnostics {
     const queue = this.priorityQueue.getDiagnostics();
+    const fallbackReasons: Record<string, number> = {};
+    for (const [key, count] of this.fallbackReasonCounts) fallbackReasons[key] = count;
     return {
       active: queue.activeTotal, activeByPriority: queue.activeByPriority, queueDepth: queue.queueDepth,
       queueDepthByPriority: queue.queueDepthByPriority, maxConcurrentComputeTotal: queue.maxConcurrentComputeTotal,
       reservedInteractiveComputeSlots: queue.reservedInteractiveComputeSlots, maxConcurrentBackgroundCompute: queue.maxConcurrentBackgroundCompute,
+      queueWaitMs: queue.queueWaitMs,
+      busyRejections: queue.busyRejections,
+      tasksByKind: {
+        pdf: { ...this.tasksByKind.pdf },
+        parse: { ...this.tasksByKind.parse },
+        export: { ...this.tasksByKind.export },
+      },
+      outcomes: { ...this.outcomes },
+      lastFallbackReason: this.lastFallbackReason,
+      fallbackReasons,
       kills: this.kills, last5PeaksMb: [...this.lastPeaksMb],
       staging: { dir: this.stagingDir, lastCleanupAt: this.lastCleanupAt, lastCleanupMs: this.lastCleanupMs, lastCleanupRemoved: this.lastCleanupRemoved },
     };
+  }
+  /** Records a bounded explicit fallback event (e.g. BPE->estimate or in-process degradation). */
+  recordFallback(reason: string): void {
+    if (this.recordFallbackReason(reason) !== null) this.outcomes.fallbacks += 1;
+  }
+  private recordFallbackReason(reason: string): string | null {
+    const trimmed = reason.trim();
+    if (trimmed.length === 0) return null;
+    const truncated = trimmed.slice(0, MAX_FALLBACK_REASON_LENGTH);
+    const safeKey = FORBIDDEN_FALLBACK_KEYS.has(truncated) ? "sanitized_reason" : truncated;
+    const key =
+      !this.fallbackReasonCounts.has(safeKey) && this.fallbackReasonCounts.size >= MAX_FALLBACK_REASON_KEYS
+        ? FALLBACK_OVERFLOW_KEY
+        : safeKey;
+    this.fallbackReasonCounts.set(key, (this.fallbackReasonCounts.get(key) ?? 0) + 1);
+    this.lastFallbackReason = key;
+    return key;
+  }
+  private recordErrorOutcome(err: unknown): void {
+    if (err instanceof ComputeJobError) {
+      switch (err.code) {
+        case COMPUTE_ERROR_CODES.Aborted: this.outcomes.cancelled += 1; return;
+        case COMPUTE_ERROR_CODES.QueueTimeout: this.outcomes.queueTimeouts += 1; return;
+        case COMPUTE_ERROR_CODES.ExecTimeout: this.outcomes.execTimeouts += 1; return;
+        case COMPUTE_ERROR_CODES.Oom: this.outcomes.oomKills += 1; return;
+        case COMPUTE_ERROR_CODES.ResourceLimit:
+          this.outcomes.resourceLimits += 1;
+          this.recordFallbackReason("resource_limit");
+          return;
+        case COMPUTE_ERROR_CODES.Busy: return; // Already tracked in queue.busyRejections.
+        case COMPUTE_ERROR_CODES.ProcessFailed:
+        case COMPUTE_ERROR_CODES.InvalidEnvelope:
+        case COMPUTE_ERROR_CODES.StagingError:
+        case COMPUTE_ERROR_CODES.Unavailable:
+        case COMPUTE_ERROR_CODES.InvalidRequest:
+          this.outcomes.processFailures += 1;
+          return;
+      }
+    }
+    this.outcomes.processFailures += 1;
   }
   assertSafeStagingPath(targetPath: string): string { return assertPathInsideStaging(this.stagingDir, targetPath); }
   cleanupStaleStaging(): number {
@@ -289,60 +382,71 @@ export class ComputeJobRunner {
     readonly outputPath: string | null; readonly consumeOutput: (result: ExecutedJobOutput) => void;
   }): Promise<ComputeJobEnvelope> {
     if (!SAFE_JOB_ID_RE.test(options.jobId)) throw new ComputeJobError(COMPUTE_ERROR_CODES.InvalidRequest, `Unsafe compute jobId: "${options.jobId}"`);
-    const jobDir = this.assertSafeStagingPath(join(this.stagingDir, options.jobId));
-    await this.priorityQueue.acquire(options.jobId, options.priority, options.signal);
+    const kindStats = this.tasksByKind[options.kind];
+    kindStats.started += 1;
     try {
-      if (this.shuttingDown) throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, "ComputeJobRunner is shutting down", { retryable: true });
-      if (options.signal?.aborted === true) throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, `Compute job ${options.jobId} aborted before spawn`, { retryable: true });
-      mkdirSync(jobDir, { recursive: true, mode: 0o700 });
-      chmodSync(jobDir, 0o700);
-      options.setup(jobDir);
-      const envelopePath = join(jobDir, `${options.jobId}.envelope.json`);
-      const stdoutPath = join(jobDir, "stdout.log"); const stderrPath = join(jobDir, "stderr.log");
-      const proc = this.spawnInJobDir(options.kind, jobDir, options.request, envelopePath, stdoutPath, stderrPath);
-      const activeEntry: ActiveProcess = { jobId: options.jobId, proc, killGraceMs: this.killGraceMs, killedByRunner: false, killPromise: null };
-      this.active.set(options.jobId, activeEntry);
-      let abortedByCaller = false;
-      let timedOutExec = false;
-      const execTimer = setTimeout(() => { timedOutExec = true; void this.terminateActiveProcess(activeEntry); }, options.execTimeoutMs);
-      (execTimer as { readonly unref?: () => void }).unref?.();
-      const onAbort = (): void => { abortedByCaller = true; void this.terminateActiveProcess(activeEntry); };
-      options.signal?.addEventListener("abort", onAbort, { once: true });
-      let exitCode: number;
-      try { exitCode = await proc.exited; }
-      finally {
-        clearTimeout(execTimer);
-        options.signal?.removeEventListener("abort", onAbort);
-        await activeEntry.killPromise;
-        this.active.delete(options.jobId);
-      }
-      const signalCode = formatSignalCode(proc.signalCode);
-      const stdout = readOptionalFileUtf8Bounded(stdoutPath, 8 * 1024);
-      const stderr = readOptionalFileUtf8Bounded(stderrPath, 8 * 1024);
-      if (abortedByCaller || (activeEntry.killedByRunner && !timedOutExec)) {
-        const reason = abortedByCaller ? "was aborted" : "was terminated during shutdown";
-        throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, `Compute job ${options.jobId} ${reason}`, { retryable: true, signalCode, exitCode });
-      }
-      if (timedOutExec) throw new ComputeJobError(COMPUTE_ERROR_CODES.ExecTimeout, `Compute job ${options.jobId} exceeded execution timeout of ${options.execTimeoutMs}ms`, { retryable: true, signalCode, exitCode });
-      const envelope = readEnvelopeFromFile(envelopePath);
-      const peakRssBytes = envelope?.peakRssBytes ?? 0;
-      if (peakRssBytes > 0) this.recordPeakRss(peakRssBytes);
-      if (isOomTermination({ exitCode, signalCode, peakRssBytes, oomRssThresholdMb: this.oomRssThresholdMb, killedByRunner: activeEntry.killedByRunner })) {
-        throw new ComputeJobError(COMPUTE_ERROR_CODES.Oom, `Compute job ${options.jobId} terminated by OOM (exit=${exitCode}, signal=${signalCode ?? "none"})`, { retryable: false, peakRssBytes, signalCode, exitCode });
-      }
-      if (envelope === null) throw new ComputeJobError(COMPUTE_ERROR_CODES.InvalidEnvelope, `Compute job ${options.jobId} exited (${exitCode}) without a valid envelope: ${stderr.trim() || "no stderr"}`, { retryable: true, signalCode, exitCode });
-      if (!envelope.ok) {
-        if (envelope.errorCode === COMPUTE_ERROR_CODES.ResourceLimit) {
-          throw new ComputeJobError(COMPUTE_ERROR_CODES.ResourceLimit, envelope.errorMessage, { retryable: true, peakRssBytes: envelope.peakRssBytes, signalCode, exitCode });
+      const jobDir = this.assertSafeStagingPath(join(this.stagingDir, options.jobId));
+      await this.priorityQueue.acquire(options.jobId, options.priority, options.signal);
+      let envelope: ComputeJobEnvelope;
+      try {
+        if (this.shuttingDown) throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, "ComputeJobRunner is shutting down", { retryable: true });
+        if (options.signal?.aborted === true) throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, `Compute job ${options.jobId} aborted before spawn`, { retryable: true });
+        mkdirSync(jobDir, { recursive: true, mode: 0o700 });
+        chmodSync(jobDir, 0o700);
+        options.setup(jobDir);
+        const envelopePath = join(jobDir, `${options.jobId}.envelope.json`);
+        const stdoutPath = join(jobDir, "stdout.log"); const stderrPath = join(jobDir, "stderr.log");
+        const proc = this.spawnInJobDir(options.kind, jobDir, options.request, envelopePath, stdoutPath, stderrPath);
+        const activeEntry: ActiveProcess = { jobId: options.jobId, proc, killGraceMs: this.killGraceMs, killedByRunner: false, killPromise: null };
+        this.active.set(options.jobId, activeEntry);
+        let abortedByCaller = false;
+        let timedOutExec = false;
+        const execTimer = setTimeout(() => { timedOutExec = true; void this.terminateActiveProcess(activeEntry); }, options.execTimeoutMs);
+        (execTimer as { readonly unref?: () => void }).unref?.();
+        const onAbort = (): void => { abortedByCaller = true; void this.terminateActiveProcess(activeEntry); };
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+        let exitCode: number;
+        try { exitCode = await proc.exited; }
+        finally {
+          clearTimeout(execTimer);
+          options.signal?.removeEventListener("abort", onAbort);
+          await activeEntry.killPromise;
+          this.active.delete(options.jobId);
         }
-        if (options.kind === "pdf" && BLOB_EXTRACTION_ERROR_CODES.is(envelope.errorCode)) throw new BlobProcessorError(envelope.errorCode);
-        throw new ComputeJobError(COMPUTE_ERROR_CODES.ProcessFailed, envelope.errorMessage, { retryable: envelope.retryable, peakRssBytes: envelope.peakRssBytes, signalCode, exitCode });
+        const signalCode = formatSignalCode(proc.signalCode);
+        const stdout = readOptionalFileUtf8Bounded(stdoutPath, 8 * 1024);
+        const stderr = readOptionalFileUtf8Bounded(stderrPath, 8 * 1024);
+        if (abortedByCaller || (activeEntry.killedByRunner && !timedOutExec)) {
+          const reason = abortedByCaller ? "was aborted" : "was terminated during shutdown";
+          throw new ComputeJobError(COMPUTE_ERROR_CODES.Aborted, `Compute job ${options.jobId} ${reason}`, { retryable: true, signalCode, exitCode });
+        }
+        if (timedOutExec) throw new ComputeJobError(COMPUTE_ERROR_CODES.ExecTimeout, `Compute job ${options.jobId} exceeded execution timeout of ${options.execTimeoutMs}ms`, { retryable: true, signalCode, exitCode });
+        const readEnvelope = readEnvelopeFromFile(envelopePath);
+        const peakRssBytes = readEnvelope?.peakRssBytes ?? 0;
+        if (peakRssBytes > 0) this.recordPeakRss(peakRssBytes);
+        if (isOomTermination({ exitCode, signalCode, peakRssBytes, oomRssThresholdMb: this.oomRssThresholdMb, killedByRunner: activeEntry.killedByRunner })) {
+          throw new ComputeJobError(COMPUTE_ERROR_CODES.Oom, `Compute job ${options.jobId} terminated by OOM (exit=${exitCode}, signal=${signalCode ?? "none"})`, { retryable: false, peakRssBytes, signalCode, exitCode });
+        }
+        if (readEnvelope === null) throw new ComputeJobError(COMPUTE_ERROR_CODES.InvalidEnvelope, `Compute job ${options.jobId} exited (${exitCode}) without a valid envelope: ${stderr.trim() || "no stderr"}`, { retryable: true, signalCode, exitCode });
+        if (!readEnvelope.ok) {
+          if (readEnvelope.errorCode === COMPUTE_ERROR_CODES.ResourceLimit) {
+            throw new ComputeJobError(COMPUTE_ERROR_CODES.ResourceLimit, readEnvelope.errorMessage, { retryable: true, peakRssBytes: readEnvelope.peakRssBytes, signalCode, exitCode });
+          }
+          if (options.kind === "pdf" && BLOB_EXTRACTION_ERROR_CODES.is(readEnvelope.errorCode)) throw new BlobProcessorError(readEnvelope.errorCode);
+          throw new ComputeJobError(COMPUTE_ERROR_CODES.ProcessFailed, readEnvelope.errorMessage, { retryable: readEnvelope.retryable, peakRssBytes: readEnvelope.peakRssBytes, signalCode, exitCode });
+        }
+        options.consumeOutput({ envelope: readEnvelope, jobDir, outputPath: options.outputPath, stdout, stderr, exitCode, signalCode });
+        envelope = readEnvelope;
+      } finally {
+        try { removeStagingJobDirSafe(this.stagingDir, jobDir); }
+        finally { this.priorityQueue.release(options.priority); }
       }
-      options.consumeOutput({ envelope, jobDir, outputPath: options.outputPath, stdout, stderr, exitCode, signalCode });
+      kindStats.succeeded += 1;
       return envelope;
-    } finally {
-      try { removeStagingJobDirSafe(this.stagingDir, jobDir); }
-      finally { this.priorityQueue.release(options.priority); }
+    } catch (err) {
+      kindStats.failed += 1;
+      this.recordErrorOutcome(err);
+      throw err;
     }
   }
   async extractPdf(
