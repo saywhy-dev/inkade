@@ -475,7 +475,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
     await page.keyboard.type(` 本地未落盘草稿-${suffix}`);
 
-    const conflictAlert = page.locator('[role="alert"]', { hasText: /检测到 v\d+ 版本冲突/ });
+    const conflictAlert = page.getByTestId("document-conflict-banner").locator('[role="alert"]');
     await expect(conflictAlert).toBeVisible({ timeout: 10_000 });
 
     const serverDocRes = await apiJson<{ document: { contentMarkdown: string } }>(

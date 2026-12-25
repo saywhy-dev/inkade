@@ -140,6 +140,7 @@ async function copyFileToSiblingAndLink(
   filePath: string,
   blobPath: string,
   byteSize: number,
+  linkFn: typeof link,
 ): Promise<boolean> {
   const tmpSibling = `${blobPath}.tmp-${randomUUID()}`;
   try {
@@ -170,7 +171,7 @@ async function copyFileToSiblingAndLink(
       await src.close().then(undefined, () => undefined);
     }
     try {
-      await link(tmpSibling, blobPath);
+      await linkFn(tmpSibling, blobPath);
       return true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
@@ -186,6 +187,7 @@ async function putLocalFileIfAbsent(
   filePath: string,
   byteSize: number,
   assertSafeLocalPath: (path: string) => Promise<void>,
+  linkFn: typeof link,
 ): Promise<boolean> {
   assertValidByteLimit(byteSize);
   const sourceStat = await lstat(filePath);
@@ -199,7 +201,7 @@ async function putLocalFileIfAbsent(
   await mkdir(dirname(blobPath), { recursive: true });
   await assertSafeLocalPath(blobPath);
   try {
-    await link(filePath, blobPath);
+    await linkFn(filePath, blobPath);
     return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
@@ -208,7 +210,7 @@ async function putLocalFileIfAbsent(
       throw err;
     }
   }
-  return copyFileToSiblingAndLink(filePath, blobPath, byteSize);
+  return copyFileToSiblingAndLink(filePath, blobPath, byteSize, linkFn);
 }
 
 /**
@@ -216,7 +218,11 @@ async function putLocalFileIfAbsent(
  * Reads are lazy and bounded; `putIfAbsent` uses atomic `wx` creation so identical hashes dedupe.
  * Every path is checked against symlink escapes and non-regular-file targets before IO.
  */
-export function createLocalBlobObjectStore(attachmentsRoot: string): BlobObjectStore {
+export function createLocalBlobObjectStore(
+  attachmentsRoot: string,
+  deps?: { readonly linkFn?: typeof link },
+): BlobObjectStore {
+  const linkFn = deps?.linkFn ?? link;
   const rootAbsolute = resolve(attachmentsRoot);
   const invalidPath = (): InkadeError =>
     new InkadeError("VALIDATION_ERROR", "Invalid attachment storage path");
@@ -282,7 +288,13 @@ export function createLocalBlobObjectStore(attachmentsRoot: string): BlobObjectS
     },
 
     putFileIfAbsent(storageKey, filePath, byteSize, _contentType) {
-      return putLocalFileIfAbsent(pathFor(storageKey), filePath, byteSize, assertSafeLocalPath);
+      return putLocalFileIfAbsent(
+        pathFor(storageKey),
+        filePath,
+        byteSize,
+        assertSafeLocalPath,
+        linkFn,
+      );
     },
 
     async getBytes(storageKey, maxBytes) {

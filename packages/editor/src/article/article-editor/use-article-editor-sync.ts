@@ -166,7 +166,7 @@ export function useArticleEditorSync({
     if (!editor) return lastEmittedMarkdownRef.current;
     const md = sanitizeSerializedMarkdown(editor.getMarkdown());
     if (shouldSkipUnchangedEmit(md)) {
-      return lastEmittedMarkdownRef.current;
+      return md;
     }
     if (md !== lastEmittedMarkdownRef.current) {
       lastEmittedMarkdownRef.current = md;

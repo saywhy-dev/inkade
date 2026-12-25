@@ -159,9 +159,31 @@ export function useInkadeDailyOutline(
       executeReplicaFirstQuery<DailyOutlineResponse>({
         syncCtx,
         entityType: "document",
-        fetchRemote: () => {
+        fetchRemote: async () => {
           const api = requireInkadeClient(client);
-          const cachedWhoami = readCachedWhoAmI(queryClient);
+          if (
+            typeof api.documents.readDaily !== "function" ||
+            typeof api.documents.ensureDaily !== "function"
+          ) {
+            return api.documents.getDaily(date);
+          }
+          let cachedWhoami = readCachedWhoAmI(queryClient);
+          if (
+            !cachedWhoami &&
+            queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() }) &&
+            typeof api.auth?.whoami === "function"
+          ) {
+            try {
+              await queryClient.ensureQueryData({
+                queryKey: inkadeQueryKeys.whoami(),
+                queryFn: () => api.auth.whoami(),
+              });
+            } catch (error) {
+              console.warn("[outline-tasks] whoami preflight skipped before daily fetch", error);
+              return api.documents.readDaily(date);
+            }
+            cachedWhoami = readCachedWhoAmI(queryClient);
+          }
           return shouldUsePureGetForDaily(cachedWhoami)
             ? api.documents.readDaily(date)
             : api.documents.ensureDaily(date);

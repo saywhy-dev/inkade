@@ -1204,4 +1204,615 @@ describe("S3ObjectStore putFileIfAbsent streaming and adaptive timeout", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("enforces exact timeout, content-range, content-length, redirect, and stream slicing boundaries", async () => {
+    // computeS3UploadTimeoutMs exact boundaries
+    expect(computeS3UploadTimeoutMs(0, 1024)).toBe(0);
+    expect(computeS3UploadTimeoutMs(-1, 1024)).toBe(0);
+    expect(computeS3UploadTimeoutMs(Number.NaN, 1024)).toBe(0);
+    expect(computeS3UploadTimeoutMs(1_000, 0)).toBe(1_000);
+    expect(computeS3UploadTimeoutMs(1_000, -100)).toBe(1_000);
+    expect(computeS3UploadTimeoutMs(1_000, 256 * 1024)).toBe(2_000);
+    expect(computeS3UploadTimeoutMs(700_000, 1024)).toBe(700_000);
+
+    // 416 unsatisfied range parsing boundaries
+    const make416Store = (contentRange: string | null) =>
+      createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(null, {
+              status: 416,
+              headers: contentRange !== null ? { "content-range": contentRange } : {},
+            }),
+          ),
+      });
+    const r416Zero = await expectRejects(
+      make416Store("bytes */0").openReadStream(keyFor("r416-0"), { start: 0, end: 0 }),
+    );
+    expect(r416Zero).toBeInstanceOf(BlobRangeError);
+    expect((r416Zero as BlobRangeError).totalBytes).toBe(0);
+    const r416Neg = await expectRejects(
+      make416Store("bytes */-1").openReadStream(keyFor("r416-neg"), { start: 0, end: 0 }),
+    );
+    expect((r416Neg as BlobRangeError).totalBytes).toBe(0);
+    const r416Missing = await expectRejects(
+      make416Store(null).openReadStream(keyFor("r416-null"), { start: 0, end: 0 }),
+    );
+    expect((r416Missing as BlobRangeError).totalBytes).toBe(0);
+
+    // 206 Content-Range exact boundaries (total === end rejected, mismatched start/end/length rejected)
+    for (const [hdr, len] of [
+      ["bytes 0-1/1", "2"],
+      ["bytes 0-1/2", "2"],
+      ["bytes 1-2/5", "2"],
+      ["bytes 1-1/5", "2"],
+      ["bytes 0-2/5", "2"],
+      ["bytes 0-1/5", "3"],
+      ["invalid", "2"],
+      ["bytes 0-1/9007199254740993", "2"],
+    ] as const) {
+      const store = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(new Uint8Array([1, 2]), {
+              status: 206,
+              headers: { "content-range": hdr, "content-length": len },
+            }),
+          ),
+      });
+      if (hdr === "bytes 0-1/2") {
+        const ok = await store.openReadStream(keyFor("r206-ok"), { start: 0, end: 1 });
+        expect(Array.from(await readAll(ok!.stream))).toEqual([1, 2]);
+      } else {
+        const badErr = await expectRejects(store.openReadStream(keyFor("r206-bad"), { start: 0, end: 1 }));
+        expect(badErr).toBeInstanceOf(InkadeError);
+        const expectedPattern = hdr === "bytes 0-1/5" ? /Content-Length/ : /Content-Range/;
+        expect((badErr as InkadeError).message).toMatch(expectedPattern);
+      }
+    }
+
+    // Content-Length missing/invalid/unsafe rejected on GET/HEAD
+    for (const badLen of [null, "abc", "-1", "9007199254740993"]) {
+      const store = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => {
+          const headers = new Headers();
+          if (badLen !== null) headers.set("content-length", badLen);
+          return Promise.resolve(new Response(new Uint8Array([1]), { status: 200, headers }));
+        },
+      });
+      await expectRejects(store.head(keyFor("bad-len")));
+      await expectRejects(store.getBytes(keyFor("bad-len"), 10));
+    }
+
+    // Redirect boundary: 300 and 399 refused, 299 treated as success on PUT, 400 fails
+    for (const status of [300, 399]) {
+      const store = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.resolve(new Response(null, { status })),
+      });
+      const err = await expectRejects(store.putIfAbsent(keyFor(`redir-${status}`), new Uint8Array([1])));
+      expect((err as InkadeError).code).toBe("FORBIDDEN");
+    }
+    const put299 = createS3BlobObjectStore(BASE_OPTIONS, {
+      fetchFn: () => Promise.resolve(new Response(null, { status: 299 })),
+    });
+    expect(await put299.putIfAbsent(keyFor("put-299"), new Uint8Array([1]))).toBe(true);
+
+    // 200 fallback range slicing across empty chunks, pre-start chunks, boundary chunks, and early EOF
+    const enc = new TextEncoder();
+    const slicedStore = createS3BlobObjectStore(
+      { ...BASE_OPTIONS, prefix: "nested/prefix", timeoutMs: 0 },
+      {
+        fetchFn: (req) => {
+          expect(req.url).toContain("/nested/prefix/");
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(0));
+              controller.enqueue(enc.encode("ab"));
+              controller.enqueue(enc.encode("cdef"));
+              controller.enqueue(enc.encode("ghij"));
+              controller.close();
+            },
+          });
+          return Promise.resolve(
+            new Response(stream, { status: 200, headers: { "content-length": "10" } }),
+          );
+        },
+      },
+    );
+    const sliced = await slicedStore.openReadStream(keyFor("slice-200"), { start: 2, end: 5 });
+    expect(new TextDecoder().decode(await readAll(sliced!.stream))).toBe("cdef");
+    const slicedExactEnd = await slicedStore.openReadStream(keyFor("slice-exact"), {
+      start: 9,
+      end: 9,
+    });
+    expect(new TextDecoder().decode(await readAll(slicedExactEnd!.stream))).toBe("j");
+    await expectRejects(slicedStore.openReadStream(keyFor("slice-oob"), { start: 10, end: 10 }));
+    await expectRejects(slicedStore.openReadStream(keyFor("slice-neg"), { start: -1, end: 0 }));
+    await expectRejects(slicedStore.openReadStream(keyFor("slice-rev"), { start: 2, end: 1 }));
+    await expectRejects(slicedStore.openReadStream(keyFor("slice-float"), { start: 0.5, end: 1 }));
+
+    // Early EOF during 200 fallback slice fails closed
+    const truncatedStore = createS3BlobObjectStore(BASE_OPTIONS, {
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(enc.encode("abc"), { status: 200, headers: { "content-length": "10" } }),
+        ),
+    });
+    const trunc = await truncatedStore.openReadStream(keyFor("trunc-200"), { start: 1, end: 8 });
+    await expectRejects(readAll(trunc!.stream));
+
+    // Zero-byte file streaming upload and non-secret error passthrough
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-zero-file-"));
+    const zeroPath = join(dir, "empty.bin");
+    writeFileSync(zeroPath, new Uint8Array(0));
+    try {
+      const zeroStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.resolve(new Response(null, { status: 200 })),
+      });
+      expect(await zeroStore.putFileIfAbsent!(keyFor("zero-file"), zeroPath, 0)).toBe(true);
+      const plainErrStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.reject(new InkadeError("CONFLICT", "plain non-secret error")),
+      });
+      const err = await expectRejects(plainErrStore.head(keyFor("plain-err")));
+      expect((err as InkadeError).code).toBe("CONFLICT");
+      expect((err as InkadeError).message).toBe("plain non-secret error");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("covers streaming file upload, abort/cancel cleanup, head-fallback, forcePathStyle, and exact-length/bounded-body guards", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-r2-"));
+    try {
+      // 1. putFileIfAbsent: 140 KiB multi-chunk streaming upload + mid-read truncation + cancel + non-file + size mismatch
+      const bigPayload = new Uint8Array(140 * 1024).fill(0x2a);
+      const bigPath = join(dir, "big.bin");
+      writeFileSync(bigPath, bigPayload);
+      const bigStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, endpoint: "https://s3.example.test", forcePathStyle: false, prefix: "p1/p2" },
+        {
+          fetchFn: async (req) => {
+            expect(new URL(req.url).hostname).toBe("test-bucket.s3.example.test");
+            const reader = req.body!.getReader();
+            const chunks: Uint8Array[] = [];
+            let total = 0;
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              total += value.byteLength;
+            }
+            expect(total).toBe(bigPayload.byteLength);
+            expect(chunks.length).toBeGreaterThanOrEqual(3);
+            return new Response(null, { status: 200 });
+          },
+        },
+      );
+      expect(await bigStore.putFileIfAbsent!(keyFor("big-140k"), bigPath, bigPayload.byteLength, "application/octet-stream")).toBe(true);
+
+      // Non-regular file and initial size mismatch
+      await expectRejects(bigStore.putFileIfAbsent!(keyFor("dir-src"), dir, 0));
+      await expectRejects(bigStore.putFileIfAbsent!(keyFor("bad-size"), bigPath, bigPayload.byteLength - 1));
+
+      // Cancel mid-stream closes handle cleanly without error
+      const cancelStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: async (req) => {
+          const reader = req.body!.getReader();
+          const first = await reader.read();
+          expect(first.done).toBe(false);
+          await reader.cancel("caller cancelled");
+          return new Response(null, { status: 200 });
+        },
+      });
+      expect(await cancelStore.putFileIfAbsent!(keyFor("cancel-mid"), bigPath, bigPayload.byteLength)).toBe(true);
+
+      // Abort mid-stream via timeoutMs while reader stalls
+      const abortStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 40 },
+        {
+          fetchFn: async (req) => {
+            const reader = req.body!.getReader();
+            await reader.read();
+            await new Promise((resolve) => setTimeout(resolve, 90));
+            expect(req.signal.aborted).toBe(true);
+            await reader.cancel();
+            return new Response(null, { status: 200 });
+          },
+        },
+      );
+      expect(await abortStore.putFileIfAbsent!(keyFor("abort-mid"), bigPath, bigPayload.byteLength)).toBe(true);
+
+      // 2. computeS3UploadTimeoutMs extra boundaries
+      expect(computeS3UploadTimeoutMs(Number.POSITIVE_INFINITY, 10)).toBe(0);
+      expect(computeS3UploadTimeoutMs(1_000, Number.NaN)).toBe(1_000);
+      expect(computeS3UploadTimeoutMs(1_000, Number.POSITIVE_INFINITY)).toBe(1_000);
+      expect(computeS3UploadTimeoutMs(1_000, 1)).toBe(2_000);
+      expect(computeS3UploadTimeoutMs(1_000, 999 * 1024 * 1024)).toBe(600_000);
+
+      // 3. Status boundaries: 199 fails PUT, 409 returns false, 500 fails DELETE, head-fallback HEAD 200/404/500
+      const makePutStatus = (status: number) =>
+        createS3BlobObjectStore(BASE_OPTIONS, {
+          fetchFn: () => Promise.resolve(new Response(null, { status })),
+        });
+      await expectRejects(makePutStatus(199).putIfAbsent(keyFor("put-199"), new Uint8Array([1])));
+      expect(await makePutStatus(409).putIfAbsent(keyFor("put-409"), new Uint8Array([1]))).toBe(false);
+      await expectRejects(makePutStatus(500).deleteObject(keyFor("del-500")));
+      await makePutStatus(204).deleteObject(keyFor("del-204"));
+      await makePutStatus(404).deleteObject(keyFor("del-404"));
+
+      let headFbStatus = 200;
+      const headFbStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, conditionalPut: "head-fallback" },
+        {
+          fetchFn: (req) => {
+            if (req.method === "HEAD") {
+              return Promise.resolve(new Response(null, { status: headFbStatus }));
+            }
+            return Promise.resolve(new Response(null, { status: 200 }));
+          },
+        },
+      );
+      expect(await headFbStore.putIfAbsent(keyFor("fb-exists"), new Uint8Array([1]))).toBe(false);
+      headFbStatus = 404;
+      expect(await headFbStore.putIfAbsent(keyFor("fb-create"), new Uint8Array([1]))).toBe(true);
+      headFbStatus = 500;
+      await expectRejects(headFbStore.putIfAbsent(keyFor("fb-err"), new Uint8Array([1])));
+
+      // 4. HEAD with/without content-type and etag; Content-Length "0" accepted
+      const headMetaStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(null, {
+              status: 200,
+              headers: { "content-length": "0", "content-type": "text/plain", etag: '"e1"' },
+            }),
+          ),
+      });
+      expect(await headMetaStore.head(keyFor("head-meta"))).toEqual({
+        size: 0,
+        contentType: "text/plain",
+        etag: '"e1"',
+      });
+      const headBareStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(null, { status: 200, headers: { "content-length": "5" } })),
+      });
+      expect(await headBareStore.head(keyFor("head-bare"))).toEqual({ size: 5 });
+
+      // 5. getBytes boundaries: 404, declared > maxBytes, empty chunk, stream > maxBytes, stream < declaredLength
+      const enc = new TextEncoder();
+      const get404 = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.resolve(new Response(null, { status: 404 })),
+      });
+      expect(await get404.getBytes(keyFor("g404"), 10)).toBeNull();
+
+      const getDeclaredOver = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(enc.encode("abcd"), { status: 200, headers: { "content-length": "4" } })),
+      });
+      await expectRejects(getDeclaredOver.getBytes(keyFor("g-over"), 3));
+
+      const getStreamOver = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new Uint8Array(0));
+                  controller.enqueue(enc.encode("abcdef"));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { "content-length": "3" } },
+            ),
+          ),
+      });
+      await expectRejects(getStreamOver.getBytes(keyFor("g-stream-over"), 3));
+
+      const getStreamShort = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(enc.encode("ab"), { status: 200, headers: { "content-length": "5" } })),
+      });
+      await expectRejects(getStreamShort.getBytes(keyFor("g-stream-short"), 10));
+
+      const getExactEmptyChunk = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new Uint8Array(0));
+                  controller.enqueue(enc.encode("ok"));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { "content-length": "2" } },
+            ),
+          ),
+      });
+      expect(new TextDecoder().decode((await getExactEmptyChunk.getBytes(keyFor("g-empty-chunk"), 2))!)).toBe("ok");
+
+      // 6. getBytes idle timeout rejects promptly when body stalls
+      const getIdleTimeout = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 30 },
+        {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  start() {
+                    // Never enqueue or close
+                  },
+                }),
+                { status: 200, headers: { "content-length": "5" } },
+              ),
+            ),
+        },
+      );
+      await expectRejects(getIdleTimeout.getBytes(keyFor("g-idle"), 10));
+
+      // 7. openReadStream exact-length: early EOF, overflow, empty chunk, idle timeout, missing body, 200->416 OOB
+      const streamEarlyEof = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(enc.encode("ab"), { status: 200, headers: { "content-length": "5" } })),
+      });
+      const earlyRes = await streamEarlyEof.openReadStream(keyFor("s-eof"));
+      await expectRejects(readAll(earlyRes!.stream));
+
+      const streamOverflow = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new Uint8Array(0));
+                  controller.enqueue(enc.encode("123456"));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { "content-length": "3" } },
+            ),
+          ),
+      });
+      const overflowRes = await streamOverflow.openReadStream(keyFor("s-overflow"));
+      await expectRejects(readAll(overflowRes!.stream));
+
+      const streamIdle = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 30 },
+        {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  start() {
+                    // Never enqueue or close
+                  },
+                }),
+                { status: 200, headers: { "content-length": "5" } },
+              ),
+            ),
+        },
+      );
+      const idleRes = await streamIdle.openReadStream(keyFor("s-idle"));
+      await expectRejects(readAll(idleRes!.stream));
+
+      const streamMissingBody = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(null, { status: 200, headers: { "content-length": "5" } })),
+      });
+      await expectRejects(streamMissingBody.openReadStream(keyFor("s-nobody")));
+
+      const range200Oob = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(enc.encode("abc"), { status: 200, headers: { "content-length": "3" } })),
+      });
+      const oobStart = await expectRejects(range200Oob.openReadStream(keyFor("s-oob1"), { start: 3, end: 3 }));
+      expect(oobStart).toBeInstanceOf(BlobRangeError);
+      const oobEnd = await expectRejects(range200Oob.openReadStream(keyFor("s-oob2"), { start: 1, end: 3 }));
+      expect(oobEnd).toBeInstanceOf(BlobRangeError);
+
+      // 8. toSafeS3Error redacts secrets inside InkadeError while preserving details
+      const secretErrStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.reject(
+            new InkadeError("CONFLICT", `failed with ${BASE_OPTIONS.secretAccessKey}`, { reason: "test" }),
+          ),
+      });
+      const redactedErr = await expectRejects(secretErrStore.head(keyFor("redact")));
+      expect((redactedErr as InkadeError).message).not.toContain(BASE_OPTIONS.secretAccessKey);
+      expect((redactedErr as InkadeError).details).toEqual({ reason: "test" });
+
+      // 9. Exact-boundary 416 regex rejection & non-zero totalBytes
+      const r416Bad = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(null, { status: 416, headers: { "content-range": "bytes */9007199254740993" } })),
+      });
+      const r416BadErr = await expectRejects(r416Bad.openReadStream(keyFor("r416-unsafe"), { start: 0, end: 0 }));
+      expect((r416BadErr as BlobRangeError).totalBytes).toBe(0);
+
+      // 10. 200 fallback stream slice cancel closes upstream cleanly
+      const sliceCancelStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(enc.encode("abcdefghij"));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { "content-length": "10" } },
+            ),
+          ),
+      });
+      const cancellable = await sliceCancelStore.openReadStream(keyFor("slice-cancel"), { start: 0, end: 5 });
+      await cancellable!.stream.cancel("done");
+
+      // 11. PUT 400 must fail as INTERNAL_ERROR (not FORBIDDEN redirect)
+      const put400 = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () => Promise.resolve(new Response(null, { status: 400 })),
+      });
+      const err400 = await expectRejects(put400.putIfAbsent(keyFor("put-400"), new Uint8Array([1]), ""));
+      expect((err400 as InkadeError).code).toBe("INTERNAL_ERROR");
+
+      // 12. parseContentRange single-byte 206 (start === end) & unsafe integer guards
+      const r206Single = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(new Uint8Array([7]), {
+              status: 206,
+              headers: { "content-range": "bytes 0-0/2", "content-length": "1" },
+            }),
+          ),
+      });
+      const single206 = await r206Single.openReadStream(keyFor("r206-single"), { start: 0, end: 0 });
+      expect(Array.from(await readAll(single206!.stream))).toEqual([7]);
+
+      for (const badRange of [
+        "bytes 9007199254740993-9007199254740994/9007199254740995",
+        "bytes 0-9007199254740993/9007199254740994",
+        "bytes 1-0/5",
+        "bytes 0-5/5",
+      ]) {
+        const badStore = createS3BlobObjectStore(BASE_OPTIONS, {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(new Uint8Array([1, 2]), {
+                status: 206,
+                headers: { "content-range": badRange, "content-length": "2" },
+              }),
+            ),
+        });
+        await expectRejects(badStore.openReadStream(keyFor("r206-unsafe"), { start: 0, end: 1 }));
+      }
+
+      // 13. 200 fallback slice where first chunk ends EXACTLY at start (offset === start must skip)
+      const exactBoundarySlice = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(enc.encode("abc"));
+                  controller.enqueue(enc.encode("def"));
+                  controller.enqueue(enc.encode("ghi"));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { "content-length": "9" } },
+            ),
+          ),
+      });
+      const exactSliceRes = await exactBoundarySlice.openReadStream(keyFor("slice-eq"), {
+        start: 3,
+        end: 5,
+      });
+      expect(new TextDecoder().decode(await readAll(exactSliceRes!.stream))).toBe("def");
+
+      // 14. getBytes with declaredLength === 0 and null body returns empty Uint8Array
+      const getZeroNullBody = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: () =>
+          Promise.resolve(new Response(null, { status: 200, headers: { "content-length": "0" } })),
+      });
+      expect((await getZeroNullBody.getBytes(keyFor("g-zero-null"), 0))?.byteLength).toBe(0);
+
+      // 15. createExactLengthStream cancel with undefined reason & timeoutMs=0 read path
+      const noTimeoutStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 0 },
+        {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(enc.encode("hello"));
+                    controller.close();
+                  },
+                }),
+                { status: 200, headers: { "content-length": "5" } },
+              ),
+            ),
+        },
+      );
+      expect(new TextDecoder().decode((await noTimeoutStore.getBytes(keyFor("no-to"), 5))!)).toBe("hello");
+      const noToStream = await noTimeoutStore.openReadStream(keyFor("no-to-s"));
+      await noToStream!.stream.cancel();
+
+      // 16. Non-Error rejection in readable stream is sanitized cleanly
+      const nonErrStream = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 500 },
+        {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  pull() {
+                    return Promise.reject(new Error(`boom ${BASE_OPTIONS.secretAccessKey}`));
+                  },
+                }),
+                { status: 200, headers: { "content-length": "5" } },
+              ),
+            ),
+        },
+      );
+      const errStreamRes = await nonErrStream.openReadStream(keyFor("s-err-redact"));
+      const sErr = await expectRejects(readAll(errStreamRes!.stream));
+      expect((sErr as InkadeError).message).not.toContain(BASE_OPTIONS.secretAccessKey);
+      await expectRejects(nonErrStream.getBytes(keyFor("g-err-redact"), 10));
+
+      // 17. PUT with empty contentType omits Content-Type header; non-empty sets it
+      let seenContentType: string | null = "unset";
+      const ctStore = createS3BlobObjectStore(BASE_OPTIONS, {
+        fetchFn: (req) => {
+          seenContentType = req.headers.get("content-type");
+          return Promise.resolve(new Response(null, { status: 200 }));
+        },
+      });
+      await ctStore.putIfAbsent(keyFor("ct-empty"), new Uint8Array([1]), "");
+      expect(seenContentType).toBeNull();
+      await ctStore.putIfAbsent(keyFor("ct-set"), new Uint8Array([1]), "image/png");
+      expect(seenContentType === "image/png").toBe(true);
+
+      // 18. Empty prefix emits no double slash; non-positive or Infinity timeout never fires on delayed requests
+      for (const disabledTimeout of [0, -1, Number.POSITIVE_INFINITY]) {
+        const disabledStore = createS3BlobObjectStore(
+          { ...BASE_OPTIONS, prefix: "", timeoutMs: disabledTimeout },
+          {
+            fetchFn: async (req) => {
+              expect(new URL(req.url).pathname.startsWith("/test-bucket/ws_s3/")).toBe(true);
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              expect(req.signal.aborted).toBe(false);
+              return new Response(enc.encode("ok"), {
+                status: 200,
+                headers: { "content-length": "2" },
+              });
+            },
+          },
+        );
+        expect(new TextDecoder().decode((await disabledStore.getBytes(keyFor("no-to-delay"), 2))!)).toBe("ok");
+      }
+
+      // 19. Explicit Content-Range error message assertions on invalid/unsafe ranges
+      for (const badRange of [
+        "bytes 9007199254740993-1/5",
+        "bytes 0-9007199254740993/5",
+        "bytes 1-0/5",
+      ]) {
+        const badStore = createS3BlobObjectStore(BASE_OPTIONS, {
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(new Uint8Array([1, 2]), {
+                status: 206,
+                headers: { "content-range": badRange, "content-length": "2" },
+              }),
+            ),
+        });
+        const err = await expectRejects(badStore.openReadStream(keyFor("r206-msg"), { start: 0, end: 1 }));
+        expect(err).toBeInstanceOf(InkadeError);
+        expect((err as InkadeError).message).toContain("Content-Range");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

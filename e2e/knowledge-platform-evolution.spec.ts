@@ -683,26 +683,25 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(page).toHaveURL(/\/settings\/ai$/);
     await expect(page.getByRole("button", { name: "测试向量连通性" })).toBeVisible();
 
-    // The AI gateway switch persists instantly through PUT /api/v1/ai/settings (keep it enabled)
-    // and progressively reveals the provider / credentials / save button form.
+    // The AI gateway switch stages changes locally (saveMode="form") until "保存网关配置" submits PUT /api/v1/ai/settings.
+    const baseUrlInput = page.getByLabel("Base URL", { exact: true });
+    await expect(baseUrlInput).toBeEditable();
+    await baseUrlInput.fill("https://e2e-fixture.inkade.test/v1");
     const aiGatewaySwitch = page.getByRole("switch", { name: "启用 AI 改写代理" });
     await expect(aiGatewaySwitch).toBeVisible();
-    const toggleAiGateway = async (): Promise<number> => {
-      const [resp] = await Promise.all([
-        page.waitForResponse(
-          (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
-        ),
-        aiGatewaySwitch.click(),
-      ]);
-      return resp.status();
-    };
-    const wasAiEnabled = await aiGatewaySwitch.isChecked();
-    expect(await toggleAiGateway()).toBe(200);
-    if (wasAiEnabled) {
-      expect(await toggleAiGateway()).toBe(200);
+    if (!(await aiGatewaySwitch.isChecked())) {
+      await aiGatewaySwitch.click();
     }
     await expect(aiGatewaySwitch).toBeChecked();
-    await expect(page.getByRole("button", { name: "保存网关配置" })).toBeVisible();
+    const saveGatewayBtn = page.getByRole("button", { name: "保存网关配置" });
+    await expect(saveGatewayBtn).toBeVisible();
+    const [putAiResp] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
+      ),
+      saveGatewayBtn.click(),
+    ]);
+    expect(putAiResp.status()).toBe(200);
 
     // The built-in Ask shell is retired: grounded context now ships as a one-click ContextPack
     // export for an external AI (Claude / ChatGPT / Cursor) with an honest budget readout.

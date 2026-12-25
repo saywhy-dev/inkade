@@ -364,7 +364,7 @@
   },
   "scripts/verify-mobile-release.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 2
+      "count": 1
     }
   }
 }

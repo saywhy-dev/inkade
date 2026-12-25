@@ -16,8 +16,9 @@ import {
   DefaultBlobProcessorRegistry,
   type BlobProcessorRegistry,
 } from "./processor-registry.ts";
-import { isClosedExtractionCode } from "./processor-errors.ts";
+import { BlobProcessorError, isClosedExtractionCode } from "./processor-errors.ts";
 import { extractPdfDerivatives } from "./pdf-extract.ts";
+import { extractPdfDerivativesWith, toPdfExtractionWireResult } from "./pdf-extract-pure.ts";
 import {
   createAudioProcessor,
   createImageProcessor,
@@ -1480,5 +1481,95 @@ async function expectRejectedMessage(run: () => unknown, expected: string): Prom
     expect(ready.extractionStatus).toBe("ready");
     expect(ready.extractedText).toBe("SINGLE_SETTINGS_OCR");
     settingsSpy.mockRestore();
+  });
+
+  test("extractPdfDerivativesWith enforces exact byte, page, surrogate, and budget boundaries", async () => {
+    const sample = new Uint8Array([1, 2, 3]);
+    const expectCode = async (work: Promise<unknown>, code: string): Promise<void> => {
+      const err = await work.then(
+        () => {
+          throw new Error(`Expected rejection with code ${code}`);
+        },
+        (caught: unknown) => caught,
+      );
+      expect(err).toMatchObject({ code });
+    };
+    await expectCode(
+      extractPdfDerivativesWith(new Uint8Array(0), () => Promise.resolve({ text: [], totalPages: 0 })),
+      "EXTRACTION_LIMIT_EXCEEDED",
+    );
+
+    // Custom mimeType and whitespace-only text omit indexText
+    const blank = await extractPdfDerivativesWith(
+      sample,
+      () => Promise.resolve({ text: ["   "], totalPages: 1 }),
+      { mimeType: "application/x-pdf" },
+    );
+    expect(blank.indexText).toBeUndefined();
+    expect(JSON.parse(blank.derivatives.find((d) => d.kind === "metadata")!.payloadJson)).toEqual({
+      pageCount: 1,
+      byteSize: 3,
+      mimeType: "application/x-pdf",
+    });
+    const blankWire = toPdfExtractionWireResult(blank);
+    expect("indexText" in blankWire).toBe(false);
+
+    // Non-blank text preserves indexText on wire result
+    const hello = await extractPdfDerivativesWith(sample, () =>
+      Promise.resolve({ text: ["alpha", "beta"], totalPages: 2 }),
+    );
+    expect(hello.indexText).toBe("alpha\n\nbeta");
+    expect(toPdfExtractionWireResult(hello).indexText).toBe("alpha\n\nbeta");
+
+    // Surrogate pair crossing 500,000 UTF-16 code units truncates cleanly before high surrogate
+    const withSurrogateAtBoundary = `${"a".repeat(499_999)}😀tail`;
+    const truncated = await extractPdfDerivativesWith(sample, () =>
+      Promise.resolve({ text: [withSurrogateAtBoundary], totalPages: 1 }),
+    );
+    expect(truncated.indexText?.length).toBe(499_999);
+    expect(truncated.indexText?.endsWith("\ud83d")).toBe(false);
+
+    // Exactly 500 pages allowed; 501 pages or 501 text items rejected
+    const exact500 = await extractPdfDerivativesWith(sample, () =>
+      Promise.resolve({ text: Array.from({ length: 500 }, (_, i) => `p${i}`), totalPages: 500 }),
+    );
+    expect(exact500.totalPages).toBe(500);
+    await expectCode(
+      extractPdfDerivativesWith(sample, () =>
+        Promise.resolve({ text: Array.from({ length: 501 }, () => "x"), totalPages: 1 }),
+      ),
+      "EXTRACTION_LIMIT_EXCEEDED",
+    );
+
+    // Exactly 4 MiB page payload truncation with JSON-escaped quotes and multi-page tail blanking
+    const largeChunk = "q".repeat(2_500_000);
+    const largeMulti = await extractPdfDerivativesWith(sample, () =>
+      Promise.resolve({ text: [largeChunk, largeChunk, "tail-cleared"], totalPages: 3 }),
+    );
+    const pagesPayload = largeMulti.derivatives.find((d) => d.kind === "pdf_pages")!;
+    expect(pagesPayload.byteSize).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(largeMulti.pages[2]?.text).toBe("");
+
+    // Generic error wraps as EXTRACTION_FAILED; BlobProcessorError passes through
+    await expectCode(
+      extractPdfDerivativesWith(sample, () => Promise.reject(new Error("boom"))),
+      "EXTRACTION_FAILED",
+    );
+    await expectCode(
+      extractPdfDerivativesWith(sample, () =>
+        Promise.reject(new BlobProcessorError("EXTRACTION_TIMEOUT")),
+      ),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    // Aborted signal before extraction
+    const ac = new AbortController();
+    ac.abort();
+    await expectCode(
+      extractPdfDerivativesWith(sample, () => Promise.resolve({ text: ["ok"], totalPages: 1 }), {
+        signal: ac.signal,
+      }),
+      "EXTRACTION_TIMEOUT",
+    );
   });
 });

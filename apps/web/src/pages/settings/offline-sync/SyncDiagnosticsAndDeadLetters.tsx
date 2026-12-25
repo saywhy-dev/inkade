@@ -1,5 +1,10 @@
-import { SYNC_PUSH_ERROR_CODES } from "@inkade/core";
-import { formatSyncMutationLabel } from "@inkade/core/pure";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
+import { SYNC_PUSH_ERROR_CODES, type SyncMutationOp } from "@inkade/core";
+import {
+  CORE_ENTITY_TYPES,
+  formatSyncMutationLabel,
+  SYNC_OP_NAMES,
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   readDiscardPreviewStaleFromError,
@@ -19,7 +24,7 @@ import {
 } from "@inkade/ui";
 import { AlertTriangleIcon, DownloadIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import {
@@ -38,6 +43,32 @@ interface ExportedDeadLetterState {
   readonly json: string;
 }
 
+function isTrashConflictDeadLetter(item: DeadLetterRecord): boolean {
+  return (
+    item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.Conflict &&
+    /in trash|must be restored/i.test(item.errorMessage)
+  );
+}
+
+function extractTrashConflictDocumentId(op: SyncMutationOp): string | null {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
+    return op.documentId;
+  }
+  if (
+    (op.op === SYNC_OP_NAMES.byKey.ObjectPatch ||
+      op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ||
+      op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) &&
+    op.entityType === CORE_ENTITY_TYPES.byKey.Document
+  ) {
+    return op.entityId;
+  }
+  return null;
+}
+
+function buildSyncReplicaVersionKey(state: SyncEngineState): string {
+  return `${state.lastSeq}:${state.pendingCount}:${state.inFlightCount}:${state.deadLetterCount}:${state.conflictCount}`;
+}
+
 export function SyncDeadLettersCard({
   deadLetters,
   conflictCount = 0,
@@ -48,10 +79,68 @@ export function SyncDeadLettersCard({
   readonly syncProps: OfflineSyncControlProps | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
+  const replicaStore = syncCtx?.replicaStore ?? null;
+  const syncEngine = syncCtx?.engine ?? null;
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exported, setExported] = useState<ExportedDeadLetterState | null>(null);
   const [dialog, setDialog] = useState<DiscardDialogState | null>(null);
+  const [replicaVersionKey, setReplicaVersionKey] = useState<string>(() =>
+    syncEngine ? buildSyncReplicaVersionKey(syncEngine.getState()) : "none",
+  );
+  const [restoredDocIds, setRestoredDocIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const trashConflictDocIdsKey = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of deadLetters) {
+      if (!isTrashConflictDeadLetter(item)) continue;
+      const docId = extractTrashConflictDocumentId(item.op);
+      if (docId) ids.add(docId);
+    }
+    return [...ids].sort().join(",");
+  }, [deadLetters]);
+
+  useEffect(() => {
+    if (!syncEngine || !trashConflictDocIdsKey) return;
+    setReplicaVersionKey(buildSyncReplicaVersionKey(syncEngine.getState()));
+    return syncEngine.subscribe((nextState) => {
+      const nextKey = buildSyncReplicaVersionKey(nextState);
+      setReplicaVersionKey((prev) => (prev === nextKey ? prev : nextKey));
+    });
+  }, [syncEngine, trashConflictDocIdsKey]);
+
+  useEffect(() => {
+    if (!replicaStore || !trashConflictDocIdsKey) {
+      setRestoredDocIds((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+    let cancelled = false;
+    const docIds = trashConflictDocIdsKey.split(",");
+    void (async () => {
+      const nextRestored = new Set<string>();
+      for (const docId of docIds) {
+        try {
+          const entity = await replicaStore.getEntity<{ readonly trashedAt?: string | null }>(
+            CORE_ENTITY_TYPES.byKey.Document,
+            docId,
+          );
+          if (entity !== null && entity.data.trashedAt === null) {
+            nextRestored.add(docId);
+          }
+        } catch (error) {
+          console.warn("[sync-dead-letters] replica trash check skipped", error);
+        }
+      }
+      if (!cancelled) {
+        setRestoredDocIds(nextRestored);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [replicaStore, replicaVersionKey, trashConflictDocIdsKey]);
+
   if (deadLetters.length === 0 && conflictCount === 0) return null;
 
   const requestExport = async (mutationId: string): Promise<void> => {
@@ -181,9 +270,12 @@ export function SyncDeadLettersCard({
           (dialog?.mutationId === item.mutationId && dialog.submitting);
         const isOversized = item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.PayloadTooLarge;
         const isNonRetryable = item.retryable === false;
-        const isTrashConflict =
-          item.errorCode === SYNC_PUSH_ERROR_CODES.byKey.Conflict &&
-          /in trash|must be restored/i.test(item.errorMessage);
+        const isTrashConflict = isTrashConflictDeadLetter(item);
+        const trashConflictDocId = isTrashConflict
+          ? extractTrashConflictDocumentId(item.op)
+          : null;
+        const isRestoredTrashConflict =
+          isTrashConflict && trashConflictDocId !== null && restoredDocIds.has(trashConflictDocId);
         const resolved = resolveUserFacingError(
           {
             code: item.errorCode,
@@ -192,7 +284,9 @@ export function SyncDeadLettersCard({
           { isWriteOperation: true },
         );
         const blindRetryBlocked =
-          isOversized || resolved.isUnknownWriteOutcome || (isNonRetryable && !isTrashConflict);
+          isOversized ||
+          resolved.isUnknownWriteOutcome ||
+          (isNonRetryable && !isRestoredTrashConflict);
         let deadLetterHint: React.ReactNode = null;
         if (isOversized) {
           deadLetterHint = (

@@ -407,10 +407,12 @@ describe("Session isolation & CSP enforcement", () => {
 
   test("QuickCapturePage clears in-memory token and spaces on storage sign-out event", async () => {
     const fixedIso = "2026-12-04T09:00:00.000Z";
+    let whoamiCalls = 0;
     const fetchMock = ((input: string | URL | Request) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/api/v1/whoami")) {
+        whoamiCalls += 1;
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -488,6 +490,7 @@ describe("Session isolation & CSP enforcement", () => {
       expect(spaceTrigger?.textContent).toContain("Inbox");
       expect(container.querySelector('input[type="password"]')).toBeNull();
 
+      const whoamiCallsBeforeSignOut = whoamiCalls;
       await act(async () => {
         await Promise.resolve();
         env.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
@@ -500,13 +503,45 @@ describe("Session isolation & CSP enforcement", () => {
           }),
         );
       });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
 
       const tokenInput = container.querySelector<HTMLInputElement>('input[type="password"]');
       expect(tokenInput).not.toBeNull();
       expect(tokenInput?.value).toBe("");
+      // signedOutByStorage must suppress automatic same-origin whoami re-probe after explicit sign-out
+      expect(whoamiCalls).toBe(whoamiCallsBeforeSignOut);
       expect(
         container.querySelector('[data-testid="quick-capture-space-select"]')?.textContent ?? "",
       ).not.toContain("Inbox");
+
+      // Manually saving new credentials resets signedOutByStorage and restores the session
+      await act(async () => {
+        const descriptor = Object.getOwnPropertyDescriptor(
+          env.harness.window.HTMLInputElement.prototype,
+          "value",
+        );
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        const setValue = descriptor?.set;
+        if (setValue && tokenInput) {
+          Reflect.apply(setValue, tokenInput, ["tok_reconnected"]);
+        }
+        tokenInput?.dispatchEvent(new env.harness.window.Event("input", { bubbles: true }));
+        tokenInput?.dispatchEvent(new env.harness.window.Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      const saveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+        (btn) => btn.type === "button" && /save|connect|保存/i.test(btn.textContent ?? ""),
+      );
+      if (saveBtn) {
+        await act(async () => {
+          saveBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+        expect(whoamiCalls).toBeGreaterThan(whoamiCallsBeforeSignOut);
+        expect(container.querySelector('[data-testid="quick-capture-space-select"]')?.textContent).toContain("Inbox");
+      }
     } finally {
       if (root) {
         await act(async () => {

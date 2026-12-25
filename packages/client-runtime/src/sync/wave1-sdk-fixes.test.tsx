@@ -892,4 +892,130 @@ describe("Wave 1 SDK correctness regressions", () => {
     await runScenario("reject");
     await runScenario("discard");
   });
+
+  test("useInkadeDailyOutline awaits pending cached whoami for read-only GET and fails closed to GET when whoami rejects", async () => {
+    const day = "2026-12-12";
+    const doc = makeTestDocument({
+      id: asDocumentId("doc_daily_ro_guard"),
+      kind: "outline",
+      dailyDate: day,
+      title: day,
+    });
+
+    // Case 1: pending whoami query in queryCache resolves to read-only -> only GET issued
+    {
+      const requests: string[] = [];
+      let releaseWhoami!: (value: Response) => void;
+      const fetchMock: FetchLike = (input, init) => {
+        const rawUrl =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const url = new URL(rawUrl);
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+        requests.push(`${method.toUpperCase()} ${url.pathname}`);
+        if (url.pathname === "/api/v1/whoami") {
+          return new Promise<Response>((resolve) => {
+            releaseWhoami = resolve;
+          });
+        }
+        return Promise.resolve(jsonResponse({ document: doc, nodes: [], created: false }));
+      };
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:4502",
+        fetch: fetchMock,
+      });
+      const qc = makeQueryClient();
+      void qc.prefetchQuery({
+        queryKey: inkadeQueryKeys.whoami(),
+        queryFn: () => client.auth.whoami(),
+      });
+      function Probe(): null {
+        useInkadeDailyOutline(day);
+        return null;
+      }
+      const root = await mountComponent(
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <Probe />
+          </InkadeSdkProvider>
+        </QueryClientProvider>,
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+        releaseWhoami(
+          jsonResponse({
+            workspaceId: "ws_test",
+            principalKind: "token",
+            tokenId: "tok_ro",
+            tokenName: "ReadOnly",
+            userId: null,
+            scope: {
+              permission: "read",
+              spaceIds: "*",
+              tagAllowlist: null,
+              allowedEntityTypes: null,
+              denyHardDelete: true,
+            },
+            visibleSpaces: [],
+            effectiveSummary: {
+              permission: "read",
+              spaceIds: "*",
+              tagAllowlist: null,
+              allowedEntityTypes: null,
+              denyHardDelete: true,
+            },
+          }),
+        );
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(requests.filter((r) => r.startsWith("POST "))).toEqual([]);
+      expect(requests.some((r) => r === `GET /api/v1/documents/daily/${day}`)).toBe(true);
+      act(() => {
+        root.unmount();
+      });
+    }
+
+    // Case 2: pending whoami query rejects -> fail-closed to pure GET readDaily (never POST)
+    {
+      const requests: string[] = [];
+      const fetchMock2: FetchLike = (input, init) => {
+        const rawUrl =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const url = new URL(rawUrl);
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+        requests.push(`${method.toUpperCase()} ${url.pathname}`);
+        if (url.pathname === "/api/v1/whoami") {
+          return Promise.resolve(jsonResponse({ error: "unauthorized" }, 401));
+        }
+        return Promise.resolve(jsonResponse({ document: doc, nodes: [], created: false }));
+      };
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:4503",
+        fetch: fetchMock2,
+      });
+      const qc = makeQueryClient();
+      void qc.prefetchQuery({
+        queryKey: inkadeQueryKeys.whoami(),
+        queryFn: () => client.auth.whoami(),
+      });
+      function Probe(): null {
+        useInkadeDailyOutline(day);
+        return null;
+      }
+      const root = await mountComponent(
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <Probe />
+          </InkadeSdkProvider>
+        </QueryClientProvider>,
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(requests.filter((r) => r.startsWith("POST "))).toEqual([]);
+      expect(requests.some((r) => r === `GET /api/v1/documents/daily/${day}`)).toBe(true);
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
 });

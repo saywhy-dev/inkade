@@ -36,6 +36,17 @@ const YOUTUBE_PAGE_HTML = `<!doctype html>
   </body>
 </html>`;
 
+function extractFetchUrl(input: Parameters<typeof globalThis.fetch>[0]): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function isTargetYouTubeFetch(input: Parameters<typeof globalThis.fetch>[0]): boolean {
+  const url = extractFetchUrl(input);
+  return url.includes("youtube.com") || url.includes("youtu.be") || url.includes("timedtext");
+}
+
 describe("@inkade/clipper content/extractor-entry", () => {
   let prevWindow: PropertyDescriptor | undefined;
   let prevDocument: PropertyDescriptor | undefined;
@@ -83,8 +94,10 @@ describe("@inkade/clipper content/extractor-entry", () => {
     mountDom(YOUTUBE_PAGE_HTML, "https://www.youtube.com/watch?v=proxy1");
 
     let pageFetchCalls = 0;
-    globalThis.fetch = (() => {
-      pageFetchCalls += 1;
+    globalThis.fetch = ((input: Parameters<typeof globalThis.fetch>[0]) => {
+      if (isTargetYouTubeFetch(input)) {
+        pageFetchCalls += 1;
+      }
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -137,8 +150,10 @@ describe("@inkade/clipper content/extractor-entry", () => {
     mountDom(YOUTUBE_PAGE_HTML, "https://www.youtube.com/watch?v=proxy1");
 
     let pageFetchCalls = 0;
-    globalThis.fetch = (() => {
-      pageFetchCalls += 1;
+    globalThis.fetch = ((input: Parameters<typeof globalThis.fetch>[0]) => {
+      if (isTargetYouTubeFetch(input)) {
+        pageFetchCalls += 1;
+      }
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -190,8 +205,10 @@ describe("@inkade/clipper content/extractor-entry", () => {
     mountDom(YOUTUBE_PAGE_HTML, "https://www.youtube.com/watch?v=proxy1");
 
     let pageFetchCalls = 0;
-    globalThis.fetch = (() => {
-      pageFetchCalls += 1;
+    globalThis.fetch = ((input: Parameters<typeof globalThis.fetch>[0]) => {
+      if (isTargetYouTubeFetch(input)) {
+        pageFetchCalls += 1;
+      }
       return Promise.resolve(
         new Response(
           JSON.stringify({

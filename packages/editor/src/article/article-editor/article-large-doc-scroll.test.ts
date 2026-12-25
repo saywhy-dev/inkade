@@ -28,6 +28,7 @@ describe("ArticleEditor large document scroll containment (F-P2-06)", () => {
     );
     const rootAst = postcss.parse(await Bun.file(proseCssUrl).text());
     let foundEditorRule = false;
+    let foundHeavyBlockRule = false;
     let foundReaderSelector = false;
     rootAst.walkRules((rule) => {
       if (
@@ -38,15 +39,20 @@ describe("ArticleEditor large document scroll containment (F-P2-06)", () => {
         rule.walkDecls((decl) => {
           decls.set(decl.prop, decl.value);
         });
-        expect(decls.get("content-visibility")).toBe("auto");
-        expect(decls.get("contain-intrinsic-block-size")).toBe("auto 2rem");
-        foundEditorRule = true;
+        if (decls.get("content-visibility") === "auto") {
+          expect(decls.get("contain-intrinsic-block-size")).toBe("auto 3rem");
+          foundEditorRule = true;
+        } else if (rule.selector.includes(".react-renderer, .tableWrapper, pre, table")) {
+          expect(decls.get("contain-intrinsic-block-size")).toBe("auto 12rem");
+          foundHeavyBlockRule = true;
+        }
       }
       if (rule.selector.includes('.inkade-prose[data-large-doc="true"] >')) {
         foundReaderSelector = true;
       }
     });
     expect(foundEditorRule).toBe(true);
+    expect(foundHeavyBlockRule).toBe(true);
     expect(foundReaderSelector).toBe(true);
   });
 

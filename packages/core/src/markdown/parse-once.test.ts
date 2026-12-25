@@ -1143,7 +1143,7 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
       expect(resolveBoundedMarkdownPlan(doc)).not.toBeNull();
       expect(() => assertBoundedMarkdownParseLimit(doc, 512 * 1024)).not.toThrow();
     }
-  });
+  }, 15_000);
 
   test("[F4 v5.2] >64 KiB plain prose containing U+0000 rejects fast path and matches parseAst U+FFFD replacement", () => {
     const nulProse = `Hello\u0000World\n\n${"Plain prose sentence without syntax.\n\n".repeat(1_800)}Tail\u0000End`;

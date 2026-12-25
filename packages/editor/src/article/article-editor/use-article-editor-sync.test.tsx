@@ -422,8 +422,8 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
     await new Promise((r) => setTimeout(r, 310));
     expect(emitted).toEqual([]);
 
-    // 2. Imperative flushMarkdown without any real user edit
-    expect(mounted.getApi().flushMarkdown()).toBe(rawIncoming);
+    // 2. Imperative flushMarkdown returns sanitized canonical markdown without emitting a ghost save
+    expect(mounted.getApi().flushMarkdown().trim()).toBe("- Bullet item");
     expect(emitted).toEqual([]);
 
     // 3. pagehide teardown while pendingEmitRef is true

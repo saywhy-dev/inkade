@@ -84,8 +84,7 @@ function encodedTextBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
 }
 
-function truncateToEncodedBudget(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return "";
+export function truncateToEncodedBudget(text: string, maxBytes: number): string {
   if (encodedTextBytes(text) <= maxBytes) return text;
   const points = Array.from(text);
   let low = 0;
@@ -101,7 +100,7 @@ function truncateToEncodedBudget(text: string, maxBytes: number): string {
   return points.slice(0, low).join("");
 }
 
-function truncateAtCodePointBoundary(text: string, maxUnits: number): string {
+export function truncateAtCodePointBoundary(text: string, maxUnits: number): string {
   if (text.length <= maxUnits) return text;
   let end = Math.max(0, maxUnits);
   const last = text.charCodeAt(end - 1);
@@ -109,7 +108,7 @@ function truncateAtCodePointBoundary(text: string, maxUnits: number): string {
   return text.slice(0, end);
 }
 
-function fitPdfPagesPayload(
+export function fitPdfPagesPayload(
   totalPages: number,
   pages: readonly PdfExtractedPageItem[],
   budgetBytes: number,
@@ -124,16 +123,13 @@ function fitPdfPagesPayload(
   let used = 0;
   for (let index = 0; index < texts.length; index += 1) {
     const current = texts[index] ?? "";
-    const encoded = encodedTextBytes(current);
-    if (used + encoded <= remaining) {
-      used += encoded;
-      continue;
-    }
     const truncated = truncateToEncodedBudget(current, remaining - used);
     texts[index] = truncated;
     used += encodedTextBytes(truncated);
-    for (let tail = index + 1; tail < texts.length; tail += 1) texts[tail] = "";
-    break;
+    if (truncated !== current) {
+      for (let tail = index + 1; tail < texts.length; tail += 1) texts[tail] = "";
+      break;
+    }
   }
   const fitted = pages.map((page, index) => ({ page: page.page, text: texts[index] ?? "" }));
   const payloadJson = JSON.stringify({ totalPages, pages: fitted });
@@ -204,7 +200,7 @@ export async function extractPdfDerivativesWith(
       JSON.stringify({
         status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready,
         derivatives,
-        ...(indexText !== undefined ? { indexText } : {}),
+        indexText,
       }),
       "utf8",
     );

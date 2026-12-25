@@ -7,10 +7,13 @@ import {
   captureDeviceBaselineSettings,
   createMobileDeviceActions,
   createSystemAdbRunner,
+  hasNodeId,
+  matchesNodeLabel,
   MOBILE_APP_ID,
   restoreDeviceBaselineSettings,
   type AdbRunner,
   type DeviceBaselineSettings,
+  type UiNode,
 } from "./lib/mobile-android-adb.ts";
 import {
   startIsolatedServerSession,
@@ -420,6 +423,158 @@ function verifyDeviceAndArtifact(
   return { apkSha256, artifactMatches: installedSha === apkSha256 };
 }
 
+const MAIN_NAV_ANCHOR_IDS = [
+  "tab-btn-daily",
+  "tab-btn-inbox",
+  "tab-btn-library",
+  "tabs-capture-fab",
+] as const;
+
+function hasAnyNodeId(nodes: readonly UiNode[], ids: readonly string[]): boolean {
+  return ids.some((id) => nodes.some((n) => hasNodeId(n, id)));
+}
+
+function dismissInitialAutofillIfPresent(
+  actions: ScenarioRunContext["actions"],
+  nodes: readonly UiNode[],
+): void {
+  const decline = nodes.find(
+    (n) =>
+      hasNodeId(n, "autofill_save_no") ||
+      matchesNodeLabel(n, /^(Never|No thanks|Not now|暂不|永不|取消)$/i),
+  );
+  if (decline) {
+    actions.tapNode(decline);
+    return;
+  }
+  if (nodes.some((n) => hasNodeId(n, "autofill_save") || hasNodeId(n, "save_credential"))) {
+    actions.pressKey("KEYCODE_BACK");
+  }
+}
+
+/**
+ * Handles MOBILE_LOCAL_VAULT_ENABLED=true initial landings on `local_only` tabs by opening
+ * `inkade://connect` and completing first-bind login against the isolated test server.
+ */
+async function ensureInitialConnectedSession(ctx: ScenarioRunContext): Promise<void> {
+  const { actions, server, stepTimeoutMs } = ctx;
+  const ready = await actions.waitForNode(
+    (n) => hasNodeId(n, "connect-auth-mode-segmented") || hasAnyNodeId([n], MAIN_NAV_ANCHOR_IDS),
+    { timeoutMs: stepTimeoutMs, label: "initial connect or local_only nav screen" },
+  );
+  if (!ready || hasNodeId(ready, "connect-auth-mode-segmented")) {
+    return;
+  }
+
+  actions.openDeepLink("inkade://connect");
+  const connectScreen = await actions.waitForNode(
+    (n) => hasNodeId(n, "connect-auth-mode-segmented"),
+    { timeoutMs: stepTimeoutMs, label: "connect screen after inkade://connect" },
+  );
+  if (!connectScreen) {
+    throw new Error("Failed to open inkade://connect from local_only initial screen");
+  }
+
+  const isLocalAutoBtn = (n: UiNode): boolean =>
+    hasNodeId(n, "connect-auth-mode-local-auto") ||
+    hasNodeId(n, "connect-auth-mode-segmented-local-auto") ||
+    (n.clickable && matchesNodeLabel(n, /^(Local(\s+Auto)?|本地免密)$/i));
+  const localAutoBtn = await actions.waitForNode(isLocalAutoBtn, {
+    timeoutMs: stepTimeoutMs,
+    label: "local-auto mode button",
+  });
+  if (!localAutoBtn) {
+    throw new Error("Missing local-auto mode button on connect screen");
+  }
+  actions.tapNode(localAutoBtn);
+  const localAutoSelected = await actions.waitForCondition(() => {
+    const modeNode = actions.dumpUiNodes().find(isLocalAutoBtn);
+    if (!modeNode) return false;
+    if (modeNode.selected) return true;
+    actions.tapNode(modeNode);
+    return false;
+  }, stepTimeoutMs);
+  if (!localAutoSelected) {
+    throw new Error("Timed out confirming local-auto mode selection on connect screen");
+  }
+
+  const nodesAfterMode = actions.dumpUiNodes();
+  const urlInput =
+    nodesAfterMode.find((n) => hasNodeId(n, "connect-server-url-input")) ??
+    nodesAfterMode.find((n) => n.className === "android.widget.EditText");
+  if (!urlInput) {
+    throw new Error("Missing server URL input on connect screen");
+  }
+  actions.tapNode(urlInput);
+  actions.typeText(server.baseUrl, true);
+  actions.pressKey("KEYCODE_BACK");
+
+  const isConnectSubmit = (n: UiNode): boolean =>
+    hasNodeId(n, "connect-submit-btn") ||
+    (n.clickable && matchesNodeLabel(n, /Verify & Connect|验证并连接/i));
+  let connectBtn = actions.dumpUiNodes().find(isConnectSubmit) ?? null;
+  if (!connectBtn) {
+    actions.swipe({ x: 540, y: 1700 }, { x: 540, y: 800 }, 260);
+    connectBtn = await actions.waitForNode(isConnectSubmit, {
+      timeoutMs: stepTimeoutMs,
+      label: "connect submit button",
+    });
+  }
+  if (!connectBtn) {
+    throw new Error("Missing connect submit button on connect screen");
+  }
+  actions.tapNode(connectBtn);
+
+  let tappedLoginOnly = false;
+  let missingScrollAttempts = 0;
+  const connected = await actions.waitForCondition(() => {
+    const current = actions.dumpUiNodes();
+    dismissInitialAutofillIfPresent(actions, current);
+    const stillOnConnect = current.some((n) => hasNodeId(n, "connect-auth-mode-segmented"));
+    if (hasAnyNodeId(current, MAIN_NAV_ANCHOR_IDS) && !stillOnConnect) {
+      return true;
+    }
+    if (!tappedLoginOnly) {
+      const firstBindBtn = current.find(
+        (n) =>
+          hasNodeId(n, "connect-non-empty-login-only-btn") ||
+          hasNodeId(n, "connect-empty-login-only-btn") ||
+          hasNodeId(n, "connect-purge-seeds-confirm-btn"),
+      );
+      if (firstBindBtn) {
+        if (firstBindBtn.bounds.bottom <= firstBindBtn.bounds.top || firstBindBtn.bounds.top < 120) {
+          actions.swipe({ x: 540, y: 700 }, { x: 540, y: 1700 }, 260);
+        } else if (firstBindBtn.bounds.bottom > 2100) {
+          actions.swipe({ x: 540, y: 1750 }, { x: 540, y: 800 }, 260);
+        } else {
+          tappedLoginOnly = true;
+          actions.tapNode(firstBindBtn);
+        }
+        return false;
+      }
+      const hasFirstBindPanel = current.some(
+        (n) =>
+          hasNodeId(n, "connect-non-empty-target-panel") ||
+          hasNodeId(n, "connect-empty-target-panel"),
+      );
+      if ((stillOnConnect || hasFirstBindPanel) && missingScrollAttempts < 8) {
+        const scrollDownTowardTop =
+          missingScrollAttempts < 3 || (missingScrollAttempts >= 5 && missingScrollAttempts < 7);
+        missingScrollAttempts += 1;
+        if (scrollDownTowardTop) {
+          actions.swipe({ x: 540, y: 700 }, { x: 540, y: 1700 }, 260);
+        } else {
+          actions.swipe({ x: 540, y: 1750 }, { x: 540, y: 800 }, 260);
+        }
+      }
+    }
+    return false;
+  }, stepTimeoutMs);
+  if (!connected) {
+    throw new Error("Timed out completing first-bind connect from local_only initial screen");
+  }
+}
+
 async function runAllAndroidScenarios(
   ctx: ScenarioRunContext,
 ): Promise<Record<string, MobileScenarioEvidence>> {
@@ -427,6 +582,7 @@ async function runAllAndroidScenarios(
   ctx.assertWithinBudget?.();
   ctx.actions.clearAppData();
   ctx.actions.launchApp();
+  await ensureInitialConnectedSession(ctx);
   scenarios["mobile-android-1"] = await runMobileAndroid1Scenario(ctx);
   ctx.assertWithinBudget?.();
   scenarios["mobile-android-3"] = await runMobileAndroid3Scenario(ctx);

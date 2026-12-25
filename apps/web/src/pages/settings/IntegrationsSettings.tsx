@@ -104,7 +104,7 @@ export function IntegrationsSettings({
   };
 
   const connectedSection = (
-    <div>
+    <div key="connected">
       <ConnectedAgentsAndGuardrailsSection
         bridgeSessions={s.bridgeSessions}
         canAdminTokens={s.canAdminTokens}
@@ -119,6 +119,7 @@ export function IntegrationsSettings({
     <div
       className="rounded-[var(--radius-panel)]"
       data-setting-id="integrations-mcp"
+      key="preset"
       ref={(el) => registry?.registerSettingAnchor("integrations-mcp", el)}
     >
       <TokenPresetSection
@@ -174,17 +175,7 @@ export function IntegrationsSettings({
       </div>
 
       <div className="flex flex-col gap-6">
-        {hasActiveConnections ? (
-          <>
-            {connectedSection}
-            {presetSection}
-          </>
-        ) : (
-          <>
-            {presetSection}
-            {connectedSection}
-          </>
-        )}
+        {hasActiveConnections ? [connectedSection, presetSection] : [presetSection, connectedSection]}
       </div>
 
       <div

@@ -246,11 +246,21 @@ interface MockDeviceConfig {
   readonly findBarHasCloseButton?: boolean;
   readonly imeConsumesFirstBackInFind?: boolean;
   readonly dropTopDumpOnceOnFont?: boolean;
+  readonly startInLocalOnly?: boolean;
+  readonly firstBindNonEmpty?: boolean;
+  readonly firstBindEmpty?: boolean;
+  readonly firstBindHiddenUntilScroll?: boolean;
+  readonly ignoreFirstLocalAutoTap?: boolean;
 }
 
 interface MockDeviceState {
-  screen: "connect" | "inbox" | "library" | "daily" | "tasks" | "tasks_unscheduled" | "capture" | "doc" | "settings" | "typography" | "find";
+  screen: "connect" | "connect_first_bind" | "inbox" | "library" | "daily" | "tasks" | "tasks_unscheduled" | "capture" | "doc" | "settings" | "typography" | "find";
   unscheduledAllLoaded: boolean;
+  firstBindScrolledIntoView: boolean;
+  firstBindRevealed: boolean;
+  localAutoSelected: boolean;
+  localAutoTapCount: number;
+  loginOnlyTapCount: number;
   originTab: "inbox" | "library" | "daily";
   focusedInput: "url" | "capture" | null;
   imeOpen: boolean;
@@ -297,10 +307,28 @@ function renderMockScreenXml(state: MockDeviceState, config: MockDeviceConfig): 
     case "connect":
       return wrapXml([
         xmlNode("connect-auth-mode-segmented", "[40,500][1040,620]"),
-        xmlNode("connect-auth-mode-local-auto", "[540,510][1020,610]", { clickable: true }),
+        xmlNode("connect-auth-mode-local-auto", "[540,510][1020,610]", { clickable: true, selected: state.localAutoSelected }),
         xmlNode("connect-server-url-input", "[40,300][1040,420]", { className: "android.widget.EditText", clickable: true }),
         xmlNode("connect-submit-btn", "[40,800][1040,930]", { text: "Verify & Connect", clickable: true }),
       ]);
+    case "connect_first_bind": {
+      const btnId = config.firstBindEmpty
+        ? "connect-empty-login-only-btn"
+        : "connect-non-empty-login-only-btn";
+      const firstBindNodes = state.firstBindRevealed
+        ? [
+            xmlNode(
+              btnId,
+              state.firstBindScrolledIntoView ? "[40,400][1040,520]" : "[40,40][1040,140]",
+              { text: "Sign in only", clickable: true },
+            ),
+          ]
+        : [];
+      return wrapXml([
+        ...firstBindNodes,
+        xmlNode("connect-auth-mode-segmented", "[40,600][1040,720]"),
+      ]);
+    }
     case "inbox":
       return wrapXml([xmlNode("inbox-header", "[40,140][900,260]"), xmlNode("inbox-settings-btn", "[910,140][1030,260]", { clickable: true }), ...dock]);
     case "library":
@@ -355,9 +383,14 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
   readonly cleanup: () => void;
 } {
   const state: MockDeviceState = {
-    screen: "connect",
-    originTab: "inbox",
+    screen: config.startInLocalOnly ? "daily" : "connect",
+    originTab: config.startInLocalOnly ? "daily" : "inbox",
     unscheduledAllLoaded: false,
+    firstBindScrolledIntoView: false,
+    firstBindRevealed: !config.firstBindHiddenUntilScroll,
+    localAutoSelected: false,
+    localAutoTapCount: 0,
+    loginOnlyTapCount: 0,
     focusedInput: null,
     imeOpen: false,
     draftText: "",
@@ -394,8 +427,28 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
       (n) => n.clickable && x >= n.bounds.left && x <= n.bounds.right && y >= n.bounds.top && y <= n.bounds.bottom,
     );
     if (!hit) return;
-    if (hit.resourceId.endsWith("/connect-server-url-input")) state.focusedInput = "url";
+    if (hit.resourceId.endsWith("/connect-auth-mode-local-auto")) {
+      state.localAutoTapCount += 1;
+      if (!config.ignoreFirstLocalAutoTap || state.localAutoTapCount >= 2) {
+        state.localAutoSelected = true;
+      }
+    } else if (hit.resourceId.endsWith("/connect-server-url-input")) state.focusedInput = "url";
     else if (hit.resourceId.endsWith("/connect-submit-btn")) {
+      if (config.firstBindNonEmpty || config.firstBindEmpty) {
+        state.screen = "connect_first_bind";
+        state.firstBindScrolledIntoView = false;
+        state.firstBindRevealed = !config.firstBindHiddenUntilScroll;
+      } else {
+        state.screen = "inbox";
+        state.originTab = "inbox";
+        state.inForeground = true;
+        openSse();
+      }
+    } else if (
+      hit.resourceId.endsWith("/connect-non-empty-login-only-btn") ||
+      hit.resourceId.endsWith("/connect-empty-login-only-btn")
+    ) {
+      state.loginOnlyTapCount += 1;
       state.screen = "inbox";
       state.originTab = "inbox";
       state.inForeground = true;
@@ -474,7 +527,14 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
         state.rotation = Number.parseInt(args[5] ?? "0", 10);
         return "";
       }
-      if (cmd === "shell pm clear app.inkade.mobile") { state.screen = "connect"; state.draftText = ""; closeSse(); return "Success"; }
+      if (cmd === "shell pm clear app.inkade.mobile") {
+        state.screen = config.startInLocalOnly ? "daily" : "connect";
+        state.originTab = config.startInLocalOnly ? "daily" : "inbox";
+        state.firstBindScrolledIntoView = false;
+        state.draftText = "";
+        closeSse();
+        return "Success";
+      }
       if (cmd === "shell am force-stop app.inkade.mobile") { state.inForeground = false; state.draftText = ""; closeSse(); return ""; }
       if (cmd === "shell am start -W -n app.inkade.mobile/.MainActivity") {
         state.activitySeq += 1;
@@ -490,6 +550,7 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
         const urlMatch = /'([^']+)'/.exec(cmd);
         if (urlMatch?.[1]) {
           const parsed = new URL(urlMatch[1]);
+          if (parsed.hostname === "connect") state.screen = "connect";
           if (parsed.hostname === "doc") state.screen = "doc";
           if (parsed.hostname === "inbox") { state.screen = "inbox"; state.originTab = "inbox"; }
           if (parsed.hostname === "tasks") { state.screen = "tasks"; state.unscheduledAllLoaded = false; }
@@ -513,6 +574,15 @@ function createStatefulMockAdbRunner(config: MockDeviceConfig): {
           state.captureTitle = "";
         } else if (state.screen === "typography" || state.screen === "find") {
           state.screen = "doc";
+        }
+        return "";
+      }
+      if (cmd.startsWith("shell input swipe ")) {
+        const y1 = Number.parseInt(args[4] ?? "0", 10);
+        const y2 = Number.parseInt(args[6] ?? "0", 10);
+        if (state.screen === "connect_first_bind" && y1 < y2) {
+          state.firstBindRevealed = true;
+          state.firstBindScrolledIntoView = true;
         }
         return "";
       }
@@ -980,5 +1050,161 @@ describe("mobile-android-proxy and isolated driver end-to-end", () => {
     }).catch((err: unknown) => err);
     expect(timeoutErr).toBeInstanceOf(Error);
     expect((timeoutErr as Error).message).toMatch(/watchdog budget/i);
+  });
+
+  test("runIsolatedAndroidDriver opens inkade://connect from local_only initial landing and completes first-bind login", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-driver-local-only-"));
+    activeTempDirs.push(tmpDir);
+    const apkPath = join(tmpDir, "app-release.apk");
+    const outPath = join(tmpDir, "evidence.json");
+    const apkContent = Buffer.from("fake-release-apk-local-only");
+    writeFileSync(apkPath, apkContent);
+    const apkSha256 = createHash("sha256").update(apkContent).digest("hex");
+
+    const upstream = await startFakeInkadeUpstream();
+    activeUpstreams.push(upstream);
+    const session = await startIsolatedServerSession({
+      repoRoot: REPO_ROOT,
+      runId: "rlocalonly",
+      upstreamUrl: upstream.url,
+    });
+    activeSessions.push(session);
+    const mock = createStatefulMockAdbRunner({
+      apkSha256,
+      upstream,
+      serverSession: session,
+      startInLocalOnly: true,
+      firstBindNonEmpty: true,
+    });
+    activeCleanups.push(mock.cleanup);
+
+    const evidence = await runIsolatedAndroidDriver({
+      serial: "emulator-5588",
+      avdName: "InkadeA1",
+      apkPath,
+      outputPath: outPath,
+      runId: "rlocalonly",
+      adbRunner: mock.runner,
+      serverSession: session,
+      candidateOverride: CANDIDATE,
+      stepTimeoutMs: 1_200,
+      pollIntervalMs: 15,
+      sleepFn: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 10))),
+    });
+
+    expect(
+      mock.state.commands.some((c) => c.includes("inkade://connect")),
+    ).toBe(true);
+    expect(
+      mock.state.commands.some((c) => c === "shell input swipe 540 700 540 1700 260"),
+    ).toBe(true);
+    for (const scenario of MOBILE_RELEASE_SCENARIO_PROBES.keys()) {
+      expect(assessMobileReleaseEvidence(evidence, CANDIDATE, scenario, true)).toMatchObject({
+        status: "PASS",
+      });
+    }
+  });
+
+  test("runIsolatedAndroidDriver retries local-auto selection, scrolls to reveal hidden first-bind button, and taps login-only once", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-driver-hidden-fb-"));
+    activeTempDirs.push(tmpDir);
+    const apkPath = join(tmpDir, "app-release.apk");
+    const outPath = join(tmpDir, "evidence.json");
+    const apkContent = Buffer.from("fake-release-apk-hidden-fb");
+    writeFileSync(apkPath, apkContent);
+    const apkSha256 = createHash("sha256").update(apkContent).digest("hex");
+
+    const upstream = await startFakeInkadeUpstream();
+    activeUpstreams.push(upstream);
+    const session = await startIsolatedServerSession({
+      repoRoot: REPO_ROOT,
+      runId: "rhiddenfb",
+      upstreamUrl: upstream.url,
+    });
+    activeSessions.push(session);
+    const mock = createStatefulMockAdbRunner({
+      apkSha256,
+      upstream,
+      serverSession: session,
+      startInLocalOnly: true,
+      firstBindNonEmpty: true,
+      firstBindHiddenUntilScroll: true,
+      ignoreFirstLocalAutoTap: true,
+    });
+    activeCleanups.push(mock.cleanup);
+
+    const evidence = await runIsolatedAndroidDriver({
+      serial: "emulator-5588",
+      avdName: "InkadeA1",
+      apkPath,
+      outputPath: outPath,
+      runId: "rhiddenfb",
+      adbRunner: mock.runner,
+      serverSession: session,
+      candidateOverride: CANDIDATE,
+      stepTimeoutMs: 1_200,
+      pollIntervalMs: 15,
+      sleepFn: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 10))),
+    });
+
+    expect(mock.state.localAutoTapCount).toBe(2);
+    expect(mock.state.localAutoSelected).toBe(true);
+    expect(mock.state.loginOnlyTapCount).toBe(1);
+    expect(
+      mock.state.commands.some((c) => c === "shell input swipe 540 700 540 1700 260"),
+    ).toBe(true);
+    for (const scenario of MOBILE_RELEASE_SCENARIO_PROBES.keys()) {
+      expect(assessMobileReleaseEvidence(evidence, CANDIDATE, scenario, true)).toMatchObject({
+        status: "PASS",
+      });
+    }
+  });
+
+  test("runIsolatedAndroidDriver supports empty-target connect-empty-login-only-btn first-bind flow", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-driver-empty-fb-"));
+    activeTempDirs.push(tmpDir);
+    const apkPath = join(tmpDir, "app-release.apk");
+    const outPath = join(tmpDir, "evidence.json");
+    const apkContent = Buffer.from("fake-release-apk-empty-fb");
+    writeFileSync(apkPath, apkContent);
+    const apkSha256 = createHash("sha256").update(apkContent).digest("hex");
+
+    const upstream = await startFakeInkadeUpstream();
+    activeUpstreams.push(upstream);
+    const session = await startIsolatedServerSession({
+      repoRoot: REPO_ROOT,
+      runId: "remptyfb",
+      upstreamUrl: upstream.url,
+    });
+    activeSessions.push(session);
+    const mock = createStatefulMockAdbRunner({
+      apkSha256,
+      upstream,
+      serverSession: session,
+      startInLocalOnly: true,
+      firstBindEmpty: true,
+    });
+    activeCleanups.push(mock.cleanup);
+
+    const evidence = await runIsolatedAndroidDriver({
+      serial: "emulator-5588",
+      avdName: "InkadeA1",
+      apkPath,
+      outputPath: outPath,
+      runId: "remptyfb",
+      adbRunner: mock.runner,
+      serverSession: session,
+      candidateOverride: CANDIDATE,
+      stepTimeoutMs: 1_200,
+      pollIntervalMs: 15,
+      sleepFn: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 10))),
+    });
+
+    expect(mock.state.loginOnlyTapCount).toBe(1);
+    for (const scenario of MOBILE_RELEASE_SCENARIO_PROBES.keys()) {
+      expect(assessMobileReleaseEvidence(evidence, CANDIDATE, scenario, true)).toMatchObject({
+        status: "PASS",
+      });
+    }
   });
 });

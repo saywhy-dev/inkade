@@ -82,6 +82,7 @@ function applyQuickCaptureStorageEvent(
   event: StorageEvent,
   setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
   setSameOriginSessionActive: React.Dispatch<React.SetStateAction<boolean>>,
+  setSignedOutByStorage: React.Dispatch<React.SetStateAction<boolean>>,
   setSessionData: React.Dispatch<
     React.SetStateAction<{
       readonly spaces: readonly Space[];
@@ -93,6 +94,7 @@ function applyQuickCaptureStorageEvent(
     writeCachedCaptureSpaces([]);
     clearCachedCaptureWhoami();
     setSameOriginSessionActive(false);
+    setSignedOutByStorage(true);
     setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
     setSessionData({ spaces: [], whoami: null });
     return;
@@ -121,10 +123,14 @@ function applyQuickCaptureStorageEvent(
       writeCachedCaptureSpaces([]);
       clearCachedCaptureWhoami();
       setSameOriginSessionActive(false);
+      setSignedOutByStorage(true);
       setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
       setSessionData({ spaces: [], whoami: null });
     } else if (desktopToken) {
+      setSignedOutByStorage(false);
       setConnState((prev) => ({ ...prev, token: desktopToken }));
+    } else if (authToken) {
+      setSignedOutByStorage(false);
     }
   }
   if (event.key === QUICK_CAPTURE_STORAGE_KEYS.spaceId) {
@@ -196,6 +202,7 @@ function useQuickCaptureWindowSync(params: {
   readonly setProtocolMismatchBlocked: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>;
   readonly setSameOriginSessionActive: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setSignedOutByStorage: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setSessionData: React.Dispatch<
     React.SetStateAction<{
       readonly spaces: readonly Space[];
@@ -203,7 +210,7 @@ function useQuickCaptureWindowSync(params: {
     }>
   >;
 }): void {
-  const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSessionData } = params;
+  const { serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSignedOutByStorage, setSessionData } = params;
   useEffect(() => {
     const normalizedServerUrl = normalizeCaptureServerUrl(
       serverUrl,
@@ -212,7 +219,13 @@ function useQuickCaptureWindowSync(params: {
     const mismatchFlagKey = getProtocolMismatchFlagKey(normalizedServerUrl);
     setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
     const onStorage = (event: StorageEvent) => {
-      applyQuickCaptureStorageEvent(event, setConnState, setSameOriginSessionActive, setSessionData);
+      applyQuickCaptureStorageEvent(
+        event,
+        setConnState,
+        setSameOriginSessionActive,
+        setSignedOutByStorage,
+        setSessionData,
+      );
       if (event.key === mismatchFlagKey || event.key === null) {
         setProtocolMismatchBlocked(readProtocolMismatchFlag(normalizedServerUrl));
       }
@@ -232,7 +245,7 @@ function useQuickCaptureWindowSync(params: {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSessionData]);
+  }, [serverUrl, showSettings, probeLocalSidecar, setProtocolMismatchBlocked, setConnState, setSameOriginSessionActive, setSignedOutByStorage, setSessionData]);
 }
 
 function useQuickCaptureWhoamiSync(params: {
@@ -356,6 +369,7 @@ export function useQuickCapturePageSession() {
 
   const [sidecarSession, setSidecarSession] = useState<SidecarSession>(NO_SIDECAR_SESSION);
   const [sameOriginSessionActive, setSameOriginSessionActive] = useState(false);
+  const [signedOutByStorage, setSignedOutByStorage] = useState(false);
   // A panel the user opened or closed explicitly must never be toggled behind their back by the
   // window focus / storage-event Sidecar probe.
   const settingsTouchedByUserRef = useRef(false);
@@ -389,8 +403,9 @@ export function useQuickCapturePageSession() {
       detectTauriRuntime() === null &&
       !connState.token.trim() &&
       !sidecarSession.active &&
+      !signedOutByStorage &&
       isSameOriginServer,
-    [connState.token, isSameOriginServer, sidecarSession.active],
+    [connState.token, isSameOriginServer, sidecarSession.active, signedOutByStorage],
   );
 
   const hasConnectionCreds = Boolean(
@@ -447,11 +462,13 @@ export function useQuickCapturePageSession() {
     setProtocolMismatchBlocked,
     setConnState,
     setSameOriginSessionActive,
+    setSignedOutByStorage,
     setSessionData,
   });
 
   const persistConnection = useCallback((): void => {
     settingsTouchedByUserRef.current = true;
+    setSignedOutByStorage(false);
     saveQuickCaptureConnection({
       serverUrl: normalizeBaseUrl(connState.serverUrl),
       token: connState.token.trim(),

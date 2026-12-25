@@ -1,8 +1,13 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, type TestEmbeddingResult } from "@inkade/core";
+import { buildReplicaEntityRecord, SyncEngineProvider } from "@inkade/client-runtime";
+import { asDocumentId, asSpaceId, type TestEmbeddingResult } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
-import type { DeadLetterRecord, SyncEngineState } from "@inkade/sync-engine";
+import {
+  MemoryReplicaStore,
+  type DeadLetterRecord,
+  type SyncEngineState,
+} from "@inkade/sync-engine";
 import {
   createInkadeNotifier,
   Form,
@@ -524,22 +529,50 @@ describe("#21 & R10 web bilingual diagnostics localization", () => {
         retryable: false,
       },
     ];
+    const restoredReplica = new MemoryReplicaStore("ns_diag_21_trash");
+    await restoredReplica.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord(
+          "document",
+          asDocumentId("doc_trash_1"),
+          { id: asDocumentId("doc_trash_1"), trashedAt: null },
+          {
+            spaceId: asSpaceId("spc_research"),
+            scopeRootType: "document",
+            scopeRootId: asDocumentId("doc_trash_1"),
+            version: 1,
+            updatedAt: WEB_TEST_ISO,
+          },
+        ),
+        syncSeq: 1,
+      },
+    ]);
     const retriedIds: string[] = [];
     mounted = await renderWithApp(
-      <SyncDeadLettersCard
-        deadLetters={trashConflictDeadLetters}
-        syncProps={{
-          state: makeSyncState({ deadLetterCount: 1 }),
-          deadLetters: trashConflictDeadLetters,
-          diagnostics: [],
-          onRetryDeadLetter: (id) => {
-            retriedIds.push(id);
-          },
-        }}
-      />,
+      <SyncEngineProvider engine={null} outboxStore={null} replicaStore={restoredReplica}>
+        <SyncDeadLettersCard
+          deadLetters={trashConflictDeadLetters}
+          syncProps={{
+            state: makeSyncState({ deadLetterCount: 1 }),
+            deadLetters: trashConflictDeadLetters,
+            diagnostics: [],
+            onRetryDeadLetter: (id) => {
+              retriedIds.push(id);
+            },
+          }}
+        />
+      </SyncEngineProvider>,
       { container: harness.container },
     );
-    await flushUi(3);
+    await waitForCondition(
+      () => {
+        const btn = harness!.container.querySelector<HTMLButtonElement>(
+          '[data-testid="dead-letter-retry-btn-mut_trash_conflict_1"]',
+        );
+        return btn && !btn.disabled ? btn : null;
+      },
+      { label: "trash conflict retry unlocks once replica shows trashedAt === null" },
+    );
     const trashRetryBtn = harness.container.querySelector<HTMLButtonElement>(
       '[data-testid="dead-letter-retry-btn-mut_trash_conflict_1"]',
     );
@@ -551,6 +584,71 @@ describe("#21 & R10 web bilingual diagnostics localization", () => {
       await Promise.resolve();
     });
     expect(retriedIds).toEqual(["mut_trash_conflict_1"]);
+    await mounted.unmount();
+
+    // Negative check 1: replicaStore present but entity is missing (null) -> retry stays disabled
+    const emptyReplica = new MemoryReplicaStore("ns_diag_21_trash_missing");
+    mounted = await renderWithApp(
+      <SyncEngineProvider engine={null} outboxStore={null} replicaStore={emptyReplica}>
+        <SyncDeadLettersCard
+          deadLetters={trashConflictDeadLetters}
+          syncProps={{
+            state: makeSyncState({ deadLetterCount: 1 }),
+            deadLetters: trashConflictDeadLetters,
+            diagnostics: [],
+            onRetryDeadLetter: () => undefined,
+          }}
+        />
+      </SyncEngineProvider>,
+      { container: harness.container },
+    );
+    await flushUi(3);
+    const missingBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="dead-letter-retry-btn-mut_trash_conflict_1"]',
+    );
+    expect(missingBtn?.disabled).toBe(true);
+    expect(missingBtn?.getAttribute("data-allow-blind-retry")).toBe("false");
+    await mounted.unmount();
+
+    // Negative check 2: replicaStore present but entity still has trashedAt !== null -> retry stays disabled
+    const stillTrashedReplica = new MemoryReplicaStore("ns_diag_21_trash_active");
+    await stillTrashedReplica.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord(
+          "document",
+          asDocumentId("doc_trash_1"),
+          { id: asDocumentId("doc_trash_1"), trashedAt: WEB_TEST_ISO },
+          {
+            spaceId: asSpaceId("spc_research"),
+            scopeRootType: "document",
+            scopeRootId: asDocumentId("doc_trash_1"),
+            version: 1,
+            updatedAt: WEB_TEST_ISO,
+          },
+        ),
+        syncSeq: 1,
+      },
+    ]);
+    mounted = await renderWithApp(
+      <SyncEngineProvider engine={null} outboxStore={null} replicaStore={stillTrashedReplica}>
+        <SyncDeadLettersCard
+          deadLetters={trashConflictDeadLetters}
+          syncProps={{
+            state: makeSyncState({ deadLetterCount: 1 }),
+            deadLetters: trashConflictDeadLetters,
+            diagnostics: [],
+            onRetryDeadLetter: () => undefined,
+          }}
+        />
+      </SyncEngineProvider>,
+      { container: harness.container },
+    );
+    await flushUi(3);
+    const stillTrashedBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="dead-letter-retry-btn-mut_trash_conflict_1"]',
+    );
+    expect(stillTrashedBtn?.disabled).toBe(true);
+    expect(stillTrashedBtn?.getAttribute("data-allow-blind-retry")).toBe("false");
     await mounted.unmount();
 
     mounted = await renderWithApp(

@@ -113,7 +113,7 @@ function createProgressFileStream(
         }
         offset += bytesRead;
         onProgress();
-        controller.enqueue(bytesRead === buf.byteLength ? buf : buf.subarray(0, bytesRead));
+        controller.enqueue(buf.subarray(0, bytesRead));
         if (offset >= byteSize) {
           closed = true;
           await closeActiveHandle();
@@ -129,7 +129,7 @@ function createProgressFileStream(
           controller.error(err);
         },
       );
-      if (inFlight === op) inFlight = null;
+      inFlight = null;
     },
     cancel: () => closeHandle(),
   });
@@ -153,6 +153,10 @@ interface ParsedContentRange {
 }
 
 const responseAbortControllers = new WeakMap<Response, AbortController>();
+
+function isActiveTimeoutMs(timeoutMs: number | undefined): timeoutMs is number {
+  return timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0;
+}
 
 function createTimeoutError(timeoutMs: number): Error {
   const err = new Error(`S3 request timed out after ${timeoutMs}ms`);
@@ -277,7 +281,7 @@ async function readChunkWithIdleTimeout(
   timeoutMs: number,
   abortUpstream?: (reason?: unknown) => void,
 ): Promise<StreamReadResult> {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return await reader.read();
+  if (!isActiveTimeoutMs(timeoutMs)) return await reader.read();
   return await new Promise<StreamReadResult>((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
@@ -330,7 +334,7 @@ async function readBoundedBody(
         abortResponseUpstream(response, reason),
       );
       if (done) break;
-      if (value === undefined || value.byteLength === 0) continue;
+      if (value.byteLength === 0) continue;
       total += value.byteLength;
       if (total > maxBytes) {
         abortResponseUpstream(response, new Error(`Blob size exceeds max limit of ${maxBytes} bytes`));
@@ -379,14 +383,7 @@ function createExactLengthStream(
   const reader = source.getReader();
   let received = 0;
   let finished = false;
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const clearIdleTimer = (): void => {
-    if (idleTimer !== null) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
-    }
-  };
   const cancelReader = async (reason?: unknown): Promise<void> => {
     try {
       await reader.cancel(reason);
@@ -394,48 +391,15 @@ function createExactLengthStream(
       ignoreExpectedError(err, "stream_closed");
     }
   };
-  const readWithIdleTimeout = async (): Promise<StreamReadResult> => {
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return await reader.read();
-    return await new Promise<StreamReadResult>((resolve, reject) => {
-      let settled = false;
-      idleTimer = setTimeout(() => {
-        idleTimer = null;
-        if (settled) return;
-        settled = true;
-        const timeoutError = createTimeoutError(timeoutMs);
-        abortUpstream?.(timeoutError);
-        void reader.cancel(timeoutError).catch((err: unknown) => {
-          ignoreExpectedError(err, "stream_closed");
-        });
-        reject(timeoutError);
-      }, timeoutMs);
-      idleTimer.unref?.();
-      reader.read().then(
-        (result) => {
-          if (settled) return;
-          settled = true;
-          clearIdleTimer();
-          resolve(result);
-        },
-        (err: unknown) => {
-          if (settled) return;
-          settled = true;
-          clearIdleTimer();
-          reject(err instanceof Error ? err : new Error(String(err)));
-        },
-      );
-    });
-  };
 
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (finished) return;
       try {
         for (;;) {
-          const { done, value } = await readWithIdleTimeout();
+          const { done, value } = await readChunkWithIdleTimeout(reader, timeoutMs, abortUpstream);
           if (done) {
             finished = true;
-            clearIdleTimer();
             if (received !== expectedBytes) {
               controller.error(
                 sanitizeError(
@@ -450,11 +414,10 @@ function createExactLengthStream(
             }
             return;
           }
-          if (value === undefined || value.byteLength === 0) continue;
+          if (value.byteLength === 0) continue;
           const remaining = expectedBytes - received;
           if (value.byteLength > remaining) {
             finished = true;
-            clearIdleTimer();
             const overflow = sanitizeError(
               new InkadeError(
                 "INTERNAL_ERROR",
@@ -471,7 +434,6 @@ function createExactLengthStream(
         }
       } catch (err) {
         finished = true;
-        clearIdleTimer();
         await cancelReader(err);
         try {
           controller.error(sanitizeError(err));
@@ -482,7 +444,6 @@ function createExactLengthStream(
     },
     async cancel(reason) {
       finished = true;
-      clearIdleTimer();
       abortUpstream?.(reason ?? new Error("S3 response stream cancelled"));
       await cancelReader(reason);
     },
@@ -507,19 +468,15 @@ function sliceReadableStream(
           const { done, value } = await reader.read();
           if (done) {
             finished = true;
-            if (remaining > 0) {
-              controller.error(
-                new InkadeError(
-                  "INTERNAL_ERROR",
-                  "S3 response stream ended before requested range completed",
-                ),
-              );
-            } else {
-              controller.close();
-            }
+            controller.error(
+              new InkadeError(
+                "INTERNAL_ERROR",
+                "S3 response stream ended before requested range completed",
+              ),
+            );
             return;
           }
-          if (value === undefined || value.byteLength === 0) continue;
+          if (value.byteLength === 0) continue;
           const chunkStart = offset;
           offset += value.byteLength;
           if (offset <= start) continue;
@@ -540,10 +497,6 @@ function sliceReadableStream(
             }
             return;
           }
-        }
-        if (!finished) {
-          finished = true;
-          controller.close();
         }
       } catch (err) {
         finished = true;
@@ -616,28 +569,24 @@ export function createS3BlobObjectStore(
     const idleTimeoutMs = spec.idleTimeoutMs ?? spec.timeoutMs ?? options.timeoutMs;
     const totalTimeoutMs = spec.maxTotalTimeoutMs;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleAbort = (ms: number): ReturnType<typeof setTimeout> => {
+      const timer = setTimeout(() => {
+        if (!controller.signal.aborted) {
+          controller.abort(createTimeoutError(ms));
+        }
+      }, ms);
+      timer.unref?.();
+      return timer;
+    };
     const armIdleTimer = (): void => {
       if (idleTimer !== null) clearTimeout(idleTimer);
-      if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+      if (!isActiveTimeoutMs(idleTimeoutMs)) {
         idleTimer = null;
         return;
       }
-      idleTimer = setTimeout(() => {
-        if (!controller.signal.aborted) {
-          controller.abort(createTimeoutError(idleTimeoutMs));
-        }
-      }, idleTimeoutMs);
-      idleTimer.unref?.();
+      idleTimer = scheduleAbort(idleTimeoutMs);
     };
-    const totalTimer =
-      totalTimeoutMs !== undefined && Number.isFinite(totalTimeoutMs) && totalTimeoutMs > 0
-        ? setTimeout(() => {
-            if (!controller.signal.aborted) {
-              controller.abort(createTimeoutError(totalTimeoutMs));
-            }
-          }, totalTimeoutMs)
-        : null;
-    totalTimer?.unref?.();
+    const totalTimer = isActiveTimeoutMs(totalTimeoutMs) ? scheduleAbort(totalTimeoutMs) : null;
     armIdleTimer();
     const init: RequestInit & { duplex?: "half" } = {
       method: spec.method,
@@ -800,12 +749,7 @@ export function createS3BlobObjectStore(
     const contentType = response.headers.get("content-type") ?? undefined;
     if (response.status === 206) {
       const parsed = parseContentRange(response.headers.get("content-range"));
-      if (
-        parsed === null ||
-        parsed.start !== range.start ||
-        parsed.end !== range.end ||
-        parsed.total <= parsed.end
-      ) {
+      if (parsed === null || parsed.start !== range.start || parsed.end !== range.end) {
         await cancelResponseBody(response);
         throw new InkadeError("INTERNAL_ERROR", "S3 returned an inconsistent Content-Range");
       }
@@ -831,7 +775,7 @@ export function createS3BlobObjectStore(
     }
     if (response.status === 200) {
       const totalBytes = await requireContentLengthOrCancel(response, "GET");
-      if (range.start >= totalBytes || range.end >= totalBytes) {
+      if (range.end >= totalBytes) {
         await cancelResponseBody(response);
         throw new BlobRangeError(totalBytes);
       }

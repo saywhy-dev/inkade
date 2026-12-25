@@ -166,6 +166,7 @@ function makeQueryClient(): QueryClient {
 function makeBootstrappedMeta(): ReplicaSyncMeta {
   return {
     key: "primary",
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     syncEpoch: "epoch_1",
     lastSeq: 5,
     scopeHash: "scope_1",
@@ -173,7 +174,7 @@ function makeBootstrappedMeta(): ReplicaSyncMeta {
     bootstrapPhase: "full",
     bootstrapStartSeq: 0,
     bootstrapCursor: null,
-    lastChecksumAt: null,
+    lastChecksumAt: Date.now(),
     lastPullAt: 1_700_000_000_000,
     lastPushAt: null,
     serverInstanceId: "srv_test_1",

@@ -769,7 +769,7 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       });
       await waitForCondition(
         () =>
-          view.container.querySelector('[data-setting-id="integrations-mcp"]')?.className.includes("order-2")
+          view.container.querySelector('[data-setting-id="integrations-mcp"]')?.previousElementSibling !== null
             ? true
             : null,
         { label: "hasActiveConnections flipped to true after first token mint" },
