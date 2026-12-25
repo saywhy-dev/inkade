@@ -43,6 +43,11 @@ import {
 } from "./import/commit/doc-writer.ts";
 import { assertImportCommitScope } from "./import/commit/scope-preflight.ts";
 import {
+  createImportRollbackLedger,
+  rollbackImportBatch,
+  type ImportRollbackLedger,
+} from "./import/commit/rollback.ts";
+import {
   commitStandaloneObjects,
   type StandaloneObjectCommitDeps,
 } from "./import/commit/standalone-objects.ts";
@@ -70,7 +75,7 @@ import type {
   InternalImportCommitInput,
   InternalImportPreviewInput,
 } from "./import/types.ts";
-import { listAuthorizedSummaries, resolvePrincipalActorKey } from "./scope-guard.ts";
+import { listAuthorizedSummaries } from "./scope-guard.ts";
 
 export type { ImportServiceDeps } from "./import/types.ts";
 
@@ -219,6 +224,7 @@ export class ImportService {
     await assertImportCommitScope(commitCtx, validated);
 
     const writtenStorageKeys: string[] = [];
+    const rollbackLedger = createImportRollbackLedger();
     const commitProgress: ImportCommitProgress = { committedDocumentCount: 0 };
     const flushDeps: PostCommitFlushDeps = {
       syncAudit: this.deps.kernel.syncAudit,
@@ -233,20 +239,19 @@ export class ImportService {
       flushDeps,
       commitProgress,
       validated,
+      rollbackLedger,
     ).catch(async (err: unknown) => {
-      // Chunks that already committed still owe their subscribers a poke; only the never-committed
-      // effects are dropped. Flushing first also settles the commit ledger below.
-      await postCommit.flush(flushDeps);
-      if (commitProgress.committedDocumentCount === 0) {
-        // Nothing was committed: tombstone only this caller's draft rows and quarantine their
-        // physical file when no live `blobs` row still owns the content-addressed key.
-        await this.deps.attachmentService.deleteBlobsByStorageKeys(writtenStorageKeys, {
-          actorKey: resolvePrincipalActorKey(principal),
-        });
-      }
-      // Once any document committed, its Markdown may reference any of these blobs, so they are
-      // never bulk-deleted here. Uploads no committed document references are reclaimed by the
-      // attachment orphan GC.
+      await rollbackImportBatch({
+        kernel: this.deps.kernel,
+        attachmentService: this.deps.attachmentService,
+        principal,
+        batchId,
+        ledger: rollbackLedger,
+        writtenStorageKeys,
+        committedDocumentCount: commitProgress.committedDocumentCount,
+        postCommit,
+        flushDeps,
+      });
       throw err;
     });
 
@@ -318,6 +323,7 @@ export class ImportService {
     flushDeps: PostCommitFlushDeps,
     progress: ImportCommitProgress,
     validated: ValidatedStandaloneArchive | null,
+    rollbackLedger: ImportRollbackLedger,
   ): Promise<{
     readonly spaceTree: ImportSpaceTree;
     readonly attachmentIds: readonly AttachmentId[];
@@ -347,11 +353,13 @@ export class ImportService {
           spaceIdBySourceId: commitCtx.importedSpaceIdBySourceId,
           batchId: commitCtx.batchId,
           writtenStorageKeys,
+          rollback: rollbackLedger,
         })
       : null;
     const tasksAndRelations = await commitImportedTasksAndRelations(
       commitCtx,
       standalone ? new Map(Object.entries(standalone.objectIdMap)) : null,
+      rollbackLedger,
     );
     await restoreImportedTaskAttachmentBindings(commitCtx);
     await applyImportedSpaceMetadata(

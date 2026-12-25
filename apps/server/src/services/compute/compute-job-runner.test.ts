@@ -635,6 +635,29 @@ process.exit(code);
     expect(Array.from(docx.bytes.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
   });
 
+  test("job-export noop subprocess never loads @inkade/core root barrel or docx export module eagerly", async () => {
+    const { resolve } = await import("node:path");
+    const coreRootEntry = resolve(import.meta.dir, "../../../../../packages/core/src/index.ts");
+    const docxExportEntry = resolve(import.meta.dir, "../../lib/docx/export.ts");
+    const jobExportEntry = resolve(import.meta.dir, "./job-export.ts");
+    const result = await Bun.build({
+      entrypoints: [jobExportEntry],
+      target: "bun",
+      splitting: true,
+      metafile: true,
+    });
+    expect(result.success).toBe(true);
+    const inputPaths = Object.keys(result.metafile?.inputs ?? {}).map((p) => resolve(p));
+    expect(inputPaths).not.toContain(coreRootEntry);
+    // docx export is dynamically imported so noop probe does not execute it in entry chunk.
+    const entryOutput = result.outputs.find((out) => out.kind === "entry-point");
+    expect(entryOutput).toBeDefined();
+    const entryText = await entryOutput!.text();
+    expect(entryText).not.toContain("function markdownToDocxBytes(");
+    expect(entryText).toMatch(/await import\("\.\/chunk-[^"]+\.js"\)/);
+    expect(inputPaths).toContain(docxExportEntry);
+  });
+
   test("strips BUN_JSC_* inside real spawned child process env", async () => {
     const savedDfg = process.env.BUN_JSC_useDFGJIT;
     const savedFtl = process.env.BUN_JSC_useFTLJIT;

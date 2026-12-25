@@ -30,7 +30,10 @@ import {
   readMultipartFileOrBase64,
   safeParseMultipartFields,
 } from "../http-io.ts";
-import { toZeroCopyResponseBody } from "../../services/export/temp-file-stream.ts";
+import {
+  readFixedLengthTempFileBody,
+  toZeroCopyResponseBody,
+} from "../../services/export/temp-file-stream.ts";
 
 function buildDocxImportPayloadFromMultipart(params: {
   readonly filename: string;
@@ -146,9 +149,11 @@ export function registerDocumentTransferRoutes(
     if (signal.aborted) {
       return new Response(null, { status: 499 });
     }
+    const isHead = c.req.method.toUpperCase() === "HEAD";
     const result = await services.export.exportWorkspaceZipToFile(
       c.get("principal"),
       c.get("execCtx"),
+      { recordAudit: !isHead },
     );
     if (signal.aborted) {
       await result.cleanup();
@@ -168,11 +173,12 @@ export function registerDocumentTransferRoutes(
         "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
       },
     });
-    if (c.req.method.toUpperCase() === "HEAD") {
+    if (isHead) {
       // Hono dispatches HEAD to GET handlers and drops the body without calling stream.cancel();
       // clean up the temp ZIP immediately instead of opening an unconsumed stream.
+      // Use `c.newResponse` so `#preparedHeaders` (e.g. `X-Request-Id`) are preserved.
       try {
-        return new Response(null, { status: 200, headers });
+        return c.newResponse(null, 200, headers);
       } finally {
         await result.cleanup();
       }
@@ -182,8 +188,13 @@ export function registerDocumentTransferRoutes(
       return new Response(null, { status: 499 });
     }
     try {
-      const stream = result.openStream(signal);
-      return new Response(stream, { status: 200, headers });
+      const body = await readFixedLengthTempFileBody(
+        result.filePath,
+        result.byteLength,
+        () => result.cleanup(),
+        signal,
+      );
+      return c.newResponse(body, 200, headers);
     } catch (err) {
       await result.cleanup();
       throw err;

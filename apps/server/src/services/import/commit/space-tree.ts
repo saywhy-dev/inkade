@@ -1,4 +1,5 @@
 import {
+  createSpaceInputSchema,
   InkadeError,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   asSpaceId,
@@ -116,16 +117,33 @@ async function materializeManifestSpaces(
     ) {
       requestedId = undefined;
     }
+    const parsedSpace = createSpaceInputSchema.safeParse({
+      parentId,
+      name: entry.name,
+      slug,
+      ...(entry.icon ? { icon: entry.icon } : {}),
+      ...(entry.color ? { color: entry.color } : {}),
+      ...(entry.defaultKind ? { defaultKind: entry.defaultKind } : {}),
+      ...(entry.sortOrder !== undefined ? { sortOrder: entry.sortOrder } : {}),
+    });
+    if (!parsedSpace.success) {
+      throw new InkadeError("VALIDATION_ERROR", `Invalid imported space "${entry.slugPath}"`, {
+        issues: parsedSpace.error.issues.map((issue) => ({
+          path: issue.path.map(String).join("."),
+          message: issue.message,
+        })),
+      });
+    }
     const created = await ctx.deps.kernel.workspaceAuth.createSpace(
       ctx.principal.workspaceId,
       {
-        parentId,
-        name: entry.name,
-        slug,
-        ...(entry.icon ? { icon: entry.icon } : {}),
-        ...(entry.color ? { color: entry.color } : {}),
-        ...(entry.defaultKind ? { defaultKind: entry.defaultKind } : {}),
-        ...(entry.sortOrder !== undefined ? { sortOrder: entry.sortOrder } : {}),
+        parentId: parsedSpace.data.parentId,
+        name: parsedSpace.data.name,
+        slug: parsedSpace.data.slug ?? slug,
+        ...(parsedSpace.data.icon ? { icon: parsedSpace.data.icon } : {}),
+        ...(parsedSpace.data.color ? { color: parsedSpace.data.color } : {}),
+        ...(parsedSpace.data.defaultKind ? { defaultKind: parsedSpace.data.defaultKind } : {}),
+        ...(parsedSpace.data.sortOrder !== undefined ? { sortOrder: parsedSpace.data.sortOrder } : {}),
       },
       requestedId ? { id: requestedId } : undefined,
     );
@@ -406,28 +424,37 @@ function folderSpaceKey(candidate: ParsedImportDocCandidate): string {
     .join("/")}`;
 }
 
-/** Maps a workspace-export root slug back onto the matching root Space in the target workspace. */
-export function resolveImportRootSpace(
-  ctx: ImportCommitContext,
+/** Maps a workspace-export root slug back onto the matching root Space in the given space list. */
+export function resolveProjectedRootSpace(
+  spaces: readonly Space[],
+  fallbackRoot: Space,
   rootSlug: string | undefined,
 ): Space {
   const normalized = rootSlug?.trim().toLowerCase();
-  if (!normalized) return ctx.rootSpace;
+  if (!normalized) return fallbackRoot;
   return (
-    ctx.allSpaces.find(
+    spaces.find(
       (space) =>
         space.parentId === null &&
         space.archivedAt === null &&
         space.slug.trim().toLowerCase() === normalized,
     ) ??
-    ctx.allSpaces.find(
+    spaces.find(
       (space) =>
         space.parentId === null &&
         space.archivedAt === null &&
         space.name.trim().toLowerCase() === normalized,
     ) ??
-    ctx.rootSpace
+    fallbackRoot
   );
+}
+
+/** Maps a workspace-export root slug back onto the matching root Space in the target workspace. */
+export function resolveImportRootSpace(
+  ctx: ImportCommitContext,
+  rootSlug: string | undefined,
+): Space {
+  return resolveProjectedRootSpace(ctx.allSpaces, ctx.rootSpace, rootSlug);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES, InkadeError } from "@inkade/core";
+import { IMPORT_ARCHIVE_RATIO_EXEMPT_BYTES, InkadeError } from "@inkade/core/pure";
 import { Unzip, UnzipInflate, type FlateError, type UnzipFile } from "fflate";
 
 /** Budget for a single archive extraction. All limits are mandatory except the optional caps. */

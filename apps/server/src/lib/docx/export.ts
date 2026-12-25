@@ -1,6 +1,6 @@
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import type { MarkdownToDocxOptions, DocxPackageOutput } from "@inkade/core";
-import { stripMarkdownSpeakerNotes } from "@inkade/core";
+import { stripMarkdownSpeakerNotes } from "@inkade/core/editor-lite";
 import { toString as mdastToString } from "mdast-util-to-string";
 import type { BlockContent, Root } from "mdast";
 import { safeUnzipEntries } from "../safe-unzip.ts";
@@ -17,11 +17,14 @@ export async function markdownToDocxBytes(options: MarkdownToDocxOptions): Promi
   readonly mediaCount: number;
   readonly hyperlinkCount: number;
 }> {
-  const cleanedMarkdown = stripMarkdownSpeakerNotes(options.markdown ?? "");
-  const tree: Root = DOCX_MARKDOWN_PARSER.parse(cleanedMarkdown);
+  let cleanedMarkdown: string | null = stripMarkdownSpeakerNotes(options.markdown ?? "");
+  let tree: Root | null = DOCX_MARKDOWN_PARSER.parse(cleanedMarkdown);
+  cleanedMarkdown = null;
   const state = createDocxBuildState(options.media ?? []);
 
-  const blocks = tree.children.filter((n) => n.type !== "yaml") as readonly BlockContent[];
+  let blocks: readonly BlockContent[] = tree.children.filter(
+    (n) => n.type !== "yaml",
+  ) as readonly BlockContent[];
   const trimmedTitle = options.title?.trim() ?? "";
   const children: DocxDocChild[] = [];
 
@@ -42,6 +45,9 @@ export async function markdownToDocxBytes(options: MarkdownToDocxOptions): Promi
   }
 
   children.push(...renderBlocks(blocks, state));
+  // Release intermediate mdast tree before Packer serializes the OOXML archive.
+  blocks = [];
+  tree = null;
   if (children.length === 0) {
     children.push(new Paragraph(""));
   }

@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { asDocumentId, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary, CORE_ENTITY_TYPES } from "@inkade/core";
-import { documents } from "../../../../schema/sqlite.ts";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { asDocumentId, CORE_ENTITY_TYPES, DOCUMENT_KINDS, ignoreExpectedError, INBOX_FEED_KINDS, normalizeClipUrl, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { documents, entityComments } from "../../../../schema/sqlite.ts";
 import type {
   FindDocumentBySourceUrlOptions,
   InboxCandidateDocumentCounts,
@@ -42,6 +42,73 @@ function buildNormalizedSourceUrlPattern(targetNormalized: string): string | nul
   }
 }
 
+const FRAGMENT_EXTRACTORS: ReadonlySet<string> = new Set([
+  "extension-region-picker",
+  "region-picker",
+  "extension-selection",
+  "extension-image",
+]);
+
+function isFragmentClipRow(row: typeof documents.$inferSelect): boolean {
+  if (row.kind !== DOCUMENT_KINDS.byKey.Clip || !row.sourceMetaJson) return false;
+  try {
+    const parsed: unknown = JSON.parse(row.sourceMetaJson);
+    if (typeof parsed !== "object" || parsed === null) return false;
+    const extractor = (parsed as { extractor?: unknown }).extractor;
+    return typeof extractor === "string" && FRAGMENT_EXTRACTORS.has(extractor);
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return false;
+  }
+}
+
+function selectPreferredSourceUrlRowSync(
+  ctx: SqliteRepoContext,
+  candidates: readonly (typeof documents.$inferSelect)[],
+): typeof documents.$inferSelect | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0] ?? null;
+
+  const fullClips = candidates.filter((row) => !isFragmentClipRow(row));
+  const pool = fullClips.length > 0 ? fullClips : candidates;
+  if (pool.length === 1) return pool[0] ?? null;
+
+  const commentCounts = new Map<string, number>();
+  const poolIds = pool.map((row) => row.id);
+  const countRows = ctx.db
+    .select({
+      targetId: entityComments.targetId,
+      count: sql<number>`COUNT(*)`,
+    })
+    .from(entityComments)
+    .where(
+      and(
+        eq(entityComments.workspaceId, pool[0]!.workspaceId),
+        eq(entityComments.targetType, CORE_ENTITY_TYPES.byKey.Document),
+        inArray(entityComments.targetId, poolIds),
+        isNull(entityComments.deletedAt),
+      ),
+    )
+    .groupBy(entityComments.targetId)
+    .all();
+  for (const r of countRows) {
+    commentCounts.set(r.targetId, Number(r.count));
+  }
+
+  return (
+    [...pool].sort((a, b) => {
+      const aComments = commentCounts.get(a.id) ?? 0;
+      const bComments = commentCounts.get(b.id) ?? 0;
+      const aHasComments = aComments > 0 ? 1 : 0;
+      const bHasComments = bComments > 0 ? 1 : 0;
+      if (aHasComments !== bHasComments) return bHasComments - aHasComments;
+      if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+      if (a.id === b.id) return 0;
+      return a.id < b.id ? -1 : 1;
+    })[0] ?? null
+  );
+}
+
 function findNormalizedSourceUrlRowSync(
   ctx: SqliteRepoContext,
   trimmed: string,
@@ -51,20 +118,18 @@ function findNormalizedSourceUrlRowSync(
   const conditions = [...baseConditions];
   if (!options?.matchNormalized) {
     const lowerTrimmed = trimmed.toLowerCase();
-    return (
-      ctx.db
-        .select()
-        .from(documents)
-        .where(
-          and(
-            ...conditions,
-            sql`lower(trim(${documents.sourceUrl})) = ${lowerTrimmed}`,
-          ),
-        )
-        .orderBy(desc(documents.updatedAt), asc(documents.id))
-        .limit(1)
-        .get() ?? null
-    );
+    const candidates = ctx.db
+      .select()
+      .from(documents)
+      .where(
+        and(
+          ...conditions,
+          sql`lower(trim(${documents.sourceUrl})) = ${lowerTrimmed}`,
+        ),
+      )
+      .orderBy(desc(documents.updatedAt), asc(documents.id))
+      .all();
+    return selectPreferredSourceUrlRowSync(ctx, candidates);
   }
 
   const targetNormalized = normalizeClipUrl(trimmed);
@@ -79,14 +144,13 @@ function findNormalizedSourceUrlRowSync(
     .where(and(...conditions, matchCond))
     .orderBy(desc(documents.updatedAt), asc(documents.id))
     .all();
-  return (
-    candidates.find(
-      (candidate) =>
-        candidate.sourceUrl !== null &&
-        candidate.sourceUrl.trim().length > 0 &&
-        normalizeClipUrl(candidate.sourceUrl) === targetNormalized,
-    ) ?? null
+  const matched = candidates.filter(
+    (candidate) =>
+      candidate.sourceUrl !== null &&
+      candidate.sourceUrl.trim().length > 0 &&
+      normalizeClipUrl(candidate.sourceUrl) === targetNormalized,
   );
+  return selectPreferredSourceUrlRowSync(ctx, matched);
 }
 
 /** Resolves the source-URL lookup row (scope-gated, normalized-match aware). */

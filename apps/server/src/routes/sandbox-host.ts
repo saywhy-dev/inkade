@@ -37,9 +37,11 @@ function stripResponseCookies(headers: Headers): void {
 }
 
 function applySameSiteSecurityHeaders(c: Parameters<MiddlewareHandler<InkadeAppEnv>>[0]): void {
-  c.header("Cross-Origin-Resource-Policy", "same-origin");
-  c.header("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  c.header("Origin-Agent-Cluster", "?1");
+  // Mutate finalized `c.res.headers` in place so Hono does not re-clone fixed-length bodies
+  // through a `ReadableStream` (which strips `Content-Length`).
+  c.res.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  c.res.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  c.res.headers.set("Origin-Agent-Cluster", "?1");
 }
 
 export interface SandboxIsolationMiddlewareOptions {

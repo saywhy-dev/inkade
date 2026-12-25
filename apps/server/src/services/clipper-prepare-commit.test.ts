@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { asDocumentId, InkadeError, type CreateDocumentInput } from "@inkade/core";
+import { asDocumentId, asSpaceId, InkadeError, type CreateDocumentInput } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -396,5 +396,111 @@ describe("clipper ingest prepare/commit split", () => {
     expect(await kernel.blob.listAttachments(owner.workspaceId)).toHaveLength(0);
     expect(countBlobFiles(attachmentsRoot)).toBe(0);
     expect(await services.document.listDocuments(owner)).toHaveLength(documentsBefore);
+  });
+
+  test("lookupByUrl prefers full-page clip with highlights over newer extension-region-picker fragment", async () => {
+    const harness = await createClipHarness("inkade-clip-region-shadow-");
+    const { services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const url = "http://example.test/region-shadow-service";
+    const full = await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "clip",
+      title: "Full Article",
+      contentMarkdown: "Full body text.",
+      sourceUrl: url,
+      sourceMeta: { extractor: "extension-defuddle-full" },
+    });
+    await harness.instance.kernel.object.createComment(owner.workspaceId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      targetType: "document",
+      targetId: full.id,
+      anchorKind: "text_quote",
+      anchor: { quote: "Full body text.", prefixContext: "", suffixContext: "" },
+      color: "amber",
+      bodyMarkdown: "hl",
+      authorType: "human",
+      authorName: "Owner",
+    });
+    await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "clip",
+      title: "Region Card",
+      contentMarkdown: "Fragment only.",
+      sourceUrl: url,
+      sourceMeta: { extractor: "extension-region-picker" },
+    });
+
+    const lookup = await services.clipper.lookupByUrl(owner, url);
+    expect(lookup.found).toBe(true);
+    expect(lookup.document?.id).toBe(full.id);
+    expect(lookup.comments).toHaveLength(1);
+  });
+
+  test("inbox feed excludes resolved comment replies even with includeRead=true while preserving snoozed docs", async () => {
+    const harness = await createClipHarness("inkade-inbox-resolved-reply-");
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const doc = await services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Comment Host Doc",
+      contentMarkdown: "Verify resolved reply exclusion.",
+    });
+    const snoozedDoc = await services.document.createDocument(owner, {
+      spaceId,
+      kind: "clip",
+      title: "Snoozed Clip Doc",
+      contentMarkdown: "Should remain visible when includeRead=true.",
+    });
+    await kernel.proseTree.updateDocument(owner.workspaceId, snoozedDoc.id, {
+      triage: {
+        snoozedUntil: new Date(Date.now() + 86_400_000).toISOString(),
+        archived: false,
+        markedUnread: false,
+      },
+    });
+    const root = await kernel.object.createComment(owner.workspaceId, {
+      spaceId,
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Root note",
+      authorType: "human",
+      authorName: "Owner",
+    });
+    const reply = await kernel.object.createComment(owner.workspaceId, {
+      spaceId,
+      targetType: "document",
+      targetId: doc.id,
+      parentId: root.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Resolved agent reply",
+      authorType: "agent",
+      authorName: "Agent",
+    });
+    await kernel.object.updateCommentStatus(owner.workspaceId, reply.id, {
+      status: "resolved",
+      resolvedAt: new Date().toISOString(),
+      resolvedByType: "human",
+    });
+    await kernel.object.updateCommentStatus(owner.workspaceId, root.id, {
+      status: "resolved",
+      resolvedAt: new Date().toISOString(),
+      resolvedByType: "human",
+    });
+
+    const feedRes = await harness.instance.app.request(
+      "http://inkade.test/api/v1/inbox/feed?includeRead=true",
+    );
+    expect(feedRes.status).toBe(200);
+    const body = (await feedRes.json()) as {
+      readonly items: ReadonlyArray<{ readonly kind: string; readonly documentId?: string }>;
+      readonly counts: { readonly comment_reply: number };
+    };
+    expect(body.counts.comment_reply).toBe(0);
+    expect(body.items.some((item) => item.kind === "comment_reply")).toBe(false);
+    expect(body.items.some((item) => item.kind === "triage" && item.documentId === snoozedDoc.id)).toBe(true);
   });
 });

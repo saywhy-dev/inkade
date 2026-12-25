@@ -1,5 +1,4 @@
 import type { Context, Hono } from "hono";
-import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
@@ -48,33 +47,62 @@ export interface AppMiddlewareDeps {
   readonly onShutdownRequest: (() => void) | undefined;
 }
 
-function createCorsMiddleware(corsAllowlist: readonly string[]) {
-  return cors({
-    origin: (origin) => (isAllowedCorsOrigin(origin, corsAllowlist) ? origin : ""),
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: [
-      "Content-Type",
-      "Authorization",
-      "Idempotency-Key",
-      "X-Inkade-Idempotency-Key",
-      "Last-Event-ID",
-      "Mcp-Session-Id",
-      "Mcp-Protocol-Version",
-      "X-Forwarded-Prefix",
-      "X-Inkade-Host",
-      "X-Inkade-Mcp-Ui",
-      "X-Inkade-Session-Id",
-      "X-Inkade-Sidecar-Secret",
-      "X-Inkade-Total-Chunks",
-      "X-Inkade-Workspace",
-    ],
-    exposeHeaders: [
-      "Mcp-Session-Id",
-      "X-Inkade-Content-Sha256",
-      ...INKADE_EXPORT_RECEIPT_HEADERS.values,
-    ],
-    credentials: true,
-  });
+const CORS_ALLOW_METHODS = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
+const CORS_ALLOW_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "Idempotency-Key",
+  "X-Inkade-Idempotency-Key",
+  "Last-Event-ID",
+  "Mcp-Session-Id",
+  "Mcp-Protocol-Version",
+  "X-Forwarded-Prefix",
+  "X-Inkade-Host",
+  "X-Inkade-Mcp-Ui",
+  "X-Inkade-Session-Id",
+  "X-Inkade-Sidecar-Secret",
+  "X-Inkade-Total-Chunks",
+  "X-Inkade-Workspace",
+].join(",");
+const CORS_EXPOSE_HEADERS = [
+  "Mcp-Session-Id",
+  "X-Inkade-Content-Sha256",
+  ...INKADE_EXPORT_RECEIPT_HEADERS.values,
+].join(",");
+
+function appendVaryToken(headers: Headers, token: string): void {
+  const existing = headers.get("Vary");
+  if (!existing) {
+    headers.set("Vary", token);
+    return;
+  }
+  const needle = token.toLowerCase();
+  const parts = existing
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (!parts.includes(needle)) {
+    headers.append("Vary", token);
+  }
+}
+
+function buildCorsPreflightResponse(origin: string): Response {
+  const headers = new Headers();
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Credentials", "true");
+  headers.set("Access-Control-Expose-Headers", CORS_EXPOSE_HEADERS);
+  headers.set("Access-Control-Allow-Methods", CORS_ALLOW_METHODS);
+  headers.set("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS);
+  headers.append("Vary", "Origin");
+  headers.append("Vary", "Access-Control-Request-Headers");
+  return new Response(null, { status: 204, statusText: "No Content", headers });
+}
+
+function applyCorsResponseHeaders(headers: Headers, origin: string): void {
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.set("Access-Control-Allow-Credentials", "true");
+  headers.set("Access-Control-Expose-Headers", CORS_EXPOSE_HEADERS);
+  appendVaryToken(headers, "Origin");
 }
 
 function registerCorsAndCsrfMiddleware(
@@ -82,7 +110,6 @@ function registerCorsAndCsrfMiddleware(
   corsAllowlist: readonly string[],
   sidecarSecret: string | undefined,
 ): void {
-  const honoCors = createCorsMiddleware(corsAllowlist);
   app.use("*", async (c: Context<InkadeAppEnv, "*">, next) => {
     if (c.req.path === "/sandbox" || c.req.path.startsWith("/sandbox/")) {
       await next();
@@ -107,19 +134,29 @@ function registerCorsAndCsrfMiddleware(
       return;
     }
     if (!isAllowedCorsOrigin(origin, corsAllowlist)) {
-      c.header("Vary", "Origin", { append: true });
       if (c.req.method === "OPTIONS") {
+        c.header("Vary", "Origin", { append: true });
         return c.body(null, 403);
       }
       // Cookie-authenticated unsafe methods from a non-allowlisted origin are never executed,
       // even when the browser labels them same-site: a sibling subdomain shares session cookies.
       if (cookieAuthenticatedMutation && !isSameWebSocketOrigin(origin, c.req.raw)) {
+        c.header("Vary", "Origin", { append: true });
         return crossOriginMutationForbidden(c);
       }
       await next();
+      // Mutate `c.res.headers` directly after `next()` so Hono does not re-clone fixed-length bodies.
+      appendVaryToken(c.res.headers, "Origin");
       return;
     }
-    return honoCors(c, next);
+    if (c.req.method === "OPTIONS") {
+      return buildCorsPreflightResponse(origin);
+    }
+    await next();
+    // Mutate `c.res.headers` directly after `next()` instead of calling `c.header(...)` (or
+    // Hono's built-in `cors()` middleware), which clones `c.res.body` and strips `Content-Length`.
+    applyCorsResponseHeaders(c.res.headers, origin);
+    return;
   });
 }
 
@@ -298,17 +335,19 @@ export function registerAppCoreMiddleware(
   app.use("*", async (c, next) => {
     await next();
     if (c.req.path !== "/sandbox" && !c.req.path.startsWith("/sandbox/")) {
+      // Mutate finalized `c.res.headers` in place so Hono does not re-clone fixed-length bodies
+      // through a `ReadableStream` (which strips `Content-Length`).
       if (!c.res.headers.has("x-content-type-options")) {
-        c.header("X-Content-Type-Options", "nosniff");
+        c.res.headers.set("X-Content-Type-Options", "nosniff");
       }
       if (!c.res.headers.has("referrer-policy")) {
-        c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+        c.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
       }
       if (!c.res.headers.has("content-security-policy")) {
-        c.header("Content-Security-Policy", `frame-ancestors ${effectiveFrameAncestors}`);
+        c.res.headers.set("Content-Security-Policy", `frame-ancestors ${effectiveFrameAncestors}`);
       }
       if (defaultXFrameOptions !== null && !c.res.headers.has("x-frame-options")) {
-        c.header("X-Frame-Options", defaultXFrameOptions);
+        c.res.headers.set("X-Frame-Options", defaultXFrameOptions);
       }
     }
   });

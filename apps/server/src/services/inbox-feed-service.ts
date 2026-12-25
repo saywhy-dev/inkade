@@ -432,7 +432,9 @@ export class InboxFeedService {
     };
     const commentFilterBase = {
       ...commentPushdown.filter,
-      includeRead: query.includeRead,
+      // Resolved comments are always excluded from the inbox feed even when `includeRead: true`
+      // is requested to preserve snoozed documents.
+      includeRead: false,
       viewerUserId,
     };
 

@@ -1045,6 +1045,65 @@ describe("Narrow SQLite Repositories", () => {
         { tagAllowlist: ["public"], matchNormalized: true },
       );
       expect(deniedByTag).toBeNull();
+
+      // Fragment clips (e.g. extension-region-picker) must not shadow full-page clips.
+      const sharedUrl = "https://example.com/region-shadow-test";
+      const fullClip = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "clip",
+        title: "Full Page Clip",
+        contentMarkdown: "Full page content.",
+        sourceUrl: sharedUrl,
+        sourceMeta: { extractor: "extension-defuddle-full" },
+        tags: [],
+        pinned: false,
+      });
+      await kernel.object.createComment(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        targetType: "document",
+        targetId: fullClip.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "Full page", prefixContext: "", suffixContext: "" },
+        bodyMarkdown: "Highlight note",
+        authorType: "human",
+        authorName: "Owner",
+      });
+      const regionClip = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "clip",
+        title: "Region Fragment",
+        contentMarkdown: "Fragment only.",
+        sourceUrl: sharedUrl,
+        sourceMeta: { extractor: "extension-region-picker" },
+        tags: [],
+        pinned: false,
+      });
+      const preferred = await kernel.proseTree.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        sharedUrl,
+        { kind: "clip", matchNormalized: true },
+      );
+      expect(preferred?.id).toBe(fullClip.id);
+      expect(preferred?.id).not.toBe(regionClip.id);
+
+      // When only fragment clips exist, fall back to the fragment clip.
+      const fragmentOnlyUrl = "https://example.com/region-only-test";
+      const onlyFragment = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "clip",
+        title: "Only Region",
+        contentMarkdown: "Solo fragment.",
+        sourceUrl: fragmentOnlyUrl,
+        sourceMeta: { extractor: "extension-region-picker" },
+        tags: [],
+        pinned: false,
+      });
+      const fallback = await kernel.proseTree.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        fragmentOnlyUrl,
+        { kind: "clip", matchNormalized: true },
+      );
+      expect(fallback?.id).toBe(onlyFragment.id);
       },
       { dailyDate: "2026-11-24" },
     );

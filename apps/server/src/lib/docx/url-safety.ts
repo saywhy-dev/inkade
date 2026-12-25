@@ -1,4 +1,4 @@
-import { isSafeExportHref, isSafeExternalUrl } from "@inkade/core";
+import { isSafeExportHref, isSafeExternalUrl } from "@inkade/core/pure";
 
 /**
  * DOCX hyperlink allowlist. The shared allowlist rejects `javascript:`, `vbscript:`, `data:`,

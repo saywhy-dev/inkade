@@ -300,7 +300,9 @@ describe("sidecar module boundary positive/negative controls", () => {
       try {
         const positiveBinary = join(root, "inkade-sidecar-positive");
         await runBun(["bun", "run", "scripts/build-sidecar.ts", "--out", positiveBinary], "build-sidecar");
-        await assertComputeJobSelfInvocation(positiveBinary, root);
+        const selfInv = await assertComputeJobSelfInvocation(positiveBinary, root);
+        expect(selfInv.peakRssBytes).toBeLessThanOrEqual(240 * 1024 * 1024);
+        expect(selfInv.docxPeakRssBytes).toBeLessThanOrEqual(320 * 1024 * 1024);
         await runSidecarNegativeBoundaryControls(root, undefined, compileViaCli);
       } finally {
         rmSync(root, { recursive: true, force: true });

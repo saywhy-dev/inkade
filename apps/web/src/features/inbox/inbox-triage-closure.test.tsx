@@ -43,6 +43,7 @@ import { InboxConflictView } from "./InboxConflictView.tsx";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
 import { InboxDigestDetailView } from "./InboxDigestDetailView.tsx";
 import { InboxDetailSkeleton, InboxQueueSkeleton } from "./InboxSkeletons.tsx";
+import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
 import { InboxView, type InboxViewUrlState } from "./InboxView.tsx";
 import { openInboxDocument } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -1202,5 +1203,66 @@ describe("Inbox Phase 2A triage closure regressions", () => {
       await queryClient.cancelQueries();
       await viewHandle.unmount();
     }
+  });
+
+  it("excludes resolved comment_reply items from unified inbox entries while keeping snoozed docs", () => {
+    const inboxSpaceId = asSpaceId("spc_inbox");
+    const snoozedDoc = makeTestDoc({
+      id: asDocumentId("doc_snoozed_keep"),
+      spaceId: inboxSpaceId,
+      kind: "clip",
+      title: "Snoozed Doc",
+      triage: {
+        archived: false,
+        snoozedUntil: new Date(Date.now() + 86_400_000).toISOString(),
+        markedUnread: false,
+        noteMarkdown: null,
+      },
+    });
+    const result = buildUnifiedInboxEntries({
+      docs: [snoozedDoc],
+      bindings: [],
+      commentReplies: [
+        {
+          kind: "comment_reply",
+          id: "reply:resolved",
+          commentId: asEntityCommentId("cmt_resolved"),
+          parentId: asEntityCommentId("cmt_root"),
+          targetType: "document",
+          targetId: snoozedDoc.id,
+          spaceId: inboxSpaceId,
+          anchorKind: "entity",
+          targetTitle: "Host",
+          quote: "",
+          bodyMarkdown: "Already resolved",
+          authorName: "Agent",
+          authorType: "agent",
+          commentStatus: "resolved",
+          updatedAt: "2026-12-10T10:00:00.000Z",
+          isRead: true,
+        },
+        {
+          kind: "comment_reply",
+          id: "reply:open",
+          commentId: asEntityCommentId("cmt_open"),
+          parentId: asEntityCommentId("cmt_root"),
+          targetType: "document",
+          targetId: snoozedDoc.id,
+          spaceId: inboxSpaceId,
+          anchorKind: "entity",
+          targetTitle: "Host",
+          quote: "",
+          bodyMarkdown: "Still open",
+          authorName: "Agent",
+          authorType: "agent",
+          commentStatus: "open",
+          updatedAt: "2026-12-10T10:01:00.000Z",
+          isRead: false,
+        },
+      ],
+      inboxSpaceId,
+    });
+    expect(result.active.map((entry) => entry.id)).toEqual(["reply:open"]);
+    expect(result.snoozed.some((entry) => entry.id === `doc:${snoozedDoc.id}` || entry.title === "Snoozed Doc")).toBe(true);
   });
 });

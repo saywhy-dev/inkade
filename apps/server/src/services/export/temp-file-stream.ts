@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync } from "node:fs";
-import { open, rm, type FileHandle } from "node:fs/promises";
+import { open, readFile, rm, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ignoreExpectedError } from "@inkade/core";
@@ -34,11 +34,69 @@ export function createPrivateExportTempPath(
  * Returns a zero-copy `BodyInit` view over `bytes` when backed by a standard `ArrayBuffer`,
  * copying only if backed by a `SharedArrayBuffer`.
  */
-export function toZeroCopyResponseBody(bytes: Uint8Array): BodyInit {
+export function toZeroCopyResponseBody(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   if (bytes.buffer instanceof ArrayBuffer) {
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
   return new Uint8Array(bytes);
+}
+
+/**
+ * Bun 1.3.14 `Bun.serve` has two opposite HTTP/1.1 `Connection: close` TCP FIN bugs on async
+ * responses (empirically measured across 1 B .. 20 MiB):
+ *   - In-memory bodies (`Uint8Array`, `ArrayBuffer`, `Blob`, `File`, `string`) stall FIN below
+ *     ~16 KiB, but emit exact `Content-Length` + immediate FIN at `>= 16 KiB` (tested to 20 MiB).
+ *   - `Bun.file(path)` emits exact `Content-Length` + immediate FIN below 1 MiB, but stalls FIN
+ *     at `>= 1 MiB`.
+ *
+ * Splitting at 64 KiB stays cleanly inside the reliable zone for every payload size:
+ *   - `>= 64 KiB`: read into `Uint8Array<ArrayBuffer>` and `unlink` immediately in `finally`
+ *     (0ms cleanup, zero timer race, bounded by `IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES`).
+ *   - `< 64 KiB`: return `Bun.file(filePath)` and unlink via an unref'd timer (250ms POSIX /
+ *     10s Windows) or immediately on `AbortSignal` abort.
+ */
+const FIXED_LENGTH_READFILE_THRESHOLD_BYTES = 64 * 1024;
+
+export async function readFixedLengthTempFileBody(
+  filePath: string,
+  byteLength: number,
+  cleanup: () => Promise<void>,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer> | Blob> {
+  if (byteLength <= 0 || signal?.aborted) {
+    await cleanup();
+    return new Uint8Array(0);
+  }
+  if (byteLength >= FIXED_LENGTH_READFILE_THRESHOLD_BYTES) {
+    try {
+      const bytes = await readFile(filePath);
+      return toZeroCopyResponseBody(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    } finally {
+      await cleanup();
+    }
+  }
+  const file = Bun.file(filePath);
+  let cleaned = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const runCleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    signal?.removeEventListener("abort", runCleanup);
+    void cleanup().catch((err) => {
+      ignoreExpectedError(err, "cleanup_best_effort");
+    });
+  };
+  signal?.addEventListener("abort", runCleanup, { once: true });
+  const delayMs = process.platform === "win32" ? 10_000 : 250;
+  timer = setTimeout(runCleanup, delayMs);
+  if (typeof timer === "object" && timer !== null && "unref" in timer) {
+    timer.unref();
+  }
+  return file;
 }
 
 type SafeOpenOutcome =

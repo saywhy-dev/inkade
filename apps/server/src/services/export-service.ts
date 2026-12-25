@@ -1,5 +1,7 @@
 import { rm } from "node:fs/promises";
 import {
+  CORE_ENTITY_TYPES,
+  evaluateScopeAccess,
   formatUtcIsoDate,
   INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
@@ -8,6 +10,7 @@ import {
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
   SYNC_MAX_PROTOCOL_VERSION,
   type DocumentId,
+  type Space,
   type WorkspaceAttachmentManifest,
   type WorkspaceBackupManifest,
 } from "@inkade/core";
@@ -53,7 +56,7 @@ import {
   recordExportAuditSafe,
   rewriteExportedAttachmentUrls,
 } from "./export/workspace-planner.ts";
-import { hasUnrestrictedEntityReadScope } from "./scope-guard.ts";
+import { buildEntityScopePushdown, hasUnrestrictedEntityReadScope } from "./scope-guard.ts";
 
 interface ExportServiceOptions {
   readonly computeJobRunner?: ComputeJobRunner | undefined;
@@ -80,6 +83,147 @@ interface WorkspaceZipFileExportResult extends WorkspaceZipExportMetadata {
   readonly byteLength: number;
   openStream(signal?: AbortSignal): ReadableStream<Uint8Array>;
   cleanup(): Promise<void>;
+}
+
+interface WorkspaceZipExportOptions {
+  /** Whether to append a `workspace.export.zip` audit log row (disabled for idempotent HEAD probes). */
+  readonly recordAudit?: boolean | undefined;
+}
+
+const ZIP_DOS_EPOCH_ISO = "1980-01-01T00:00:00.000Z";
+const ZIP_DOS_EPOCH_MS = Date.parse(ZIP_DOS_EPOCH_ISO);
+
+async function collectAuthorizedWorkTimestamps(
+  snapshotKernel: InkadeDbKernel,
+  principal: Principal,
+  allSpaces: readonly Space[],
+): Promise<readonly { readonly updatedAt?: string; readonly createdAt?: string }[]> {
+  const out: { readonly updatedAt?: string; readonly createdAt?: string }[] = [];
+  const projectPushdown = buildEntityScopePushdown(
+    principal,
+    allSpaces,
+    CORE_ENTITY_TYPES.byKey.Project,
+  );
+  if (!projectPushdown.isEmpty) {
+    const projects = await snapshotKernel.work.listProjects(principal.workspaceId, {
+      includeArchived: true,
+      scope: projectPushdown.filter,
+    });
+    for (const project of projects) {
+      const tags =
+        principal.scope.tagAllowlist !== undefined
+          ? await snapshotKernel.object.listTagsForEntity(
+              principal.workspaceId,
+              CORE_ENTITY_TYPES.byKey.Project,
+              project.id,
+            )
+          : undefined;
+      if (
+        evaluateScopeAccess(
+          principal.scope,
+          "read",
+          {
+            entityType: CORE_ENTITY_TYPES.byKey.Project,
+            spaceId: project.spaceId,
+            ...(tags !== undefined ? { tags } : {}),
+          },
+          allSpaces,
+        ).allowed
+      ) {
+        out.push({ createdAt: project.createdAt, updatedAt: project.updatedAt });
+      }
+    }
+  }
+  const taskPushdown = buildEntityScopePushdown(
+    principal,
+    allSpaces,
+    CORE_ENTITY_TYPES.byKey.Task,
+  );
+  if (!taskPushdown.isEmpty) {
+    let cursor: string | undefined;
+    for (let page = 0; page < 500; page += 1) {
+      const res = await snapshotKernel.work.listTasks(principal.workspaceId, {
+        includeCompleted: true,
+        includeTrashed: true,
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+        scope: taskPushdown.filter,
+      });
+      for (const task of res.tasks) {
+        if (
+          evaluateScopeAccess(
+            principal.scope,
+            "read",
+            {
+              entityType: CORE_ENTITY_TYPES.byKey.Task,
+              spaceId: task.spaceId,
+              tags: task.tags,
+              ...(task.trustTier !== undefined ? { trustTier: task.trustTier } : {}),
+            },
+            allSpaces,
+          ).allowed
+        ) {
+          out.push({ createdAt: task.createdAt, updatedAt: task.updatedAt });
+        }
+      }
+      if (!res.nextCursor || res.tasks.length === 0) break;
+      cursor = res.nextCursor;
+    }
+  }
+  return out;
+}
+
+function pickLatestSnapshotIso(
+  sources: {
+    readonly allSpaces: readonly { readonly updatedAt?: string; readonly createdAt?: string }[];
+    readonly authorizedSummaries: readonly { readonly updatedAt?: string; readonly createdAt?: string }[];
+    readonly docSchemas: readonly { readonly updatedAt?: string; readonly createdAt?: string }[];
+    readonly plannedDocs: readonly {
+      readonly outlineNodeTimestamps: Readonly<Record<string, { readonly createdAt: string; readonly updatedAt: string }>>;
+    }[];
+    readonly standaloneObjects: readonly {
+      readonly object: { readonly updatedAt?: string; readonly createdAt?: string };
+    }[];
+    readonly workTimestamps: readonly { readonly updatedAt?: string; readonly createdAt?: string }[];
+  },
+): string {
+  let maxMs = ZIP_DOS_EPOCH_MS;
+  let maxIso = ZIP_DOS_EPOCH_ISO;
+  const consider = (raw: string | undefined): void => {
+    if (!raw) return;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > maxMs) {
+      maxMs = ms;
+      maxIso = new Date(ms).toISOString();
+    }
+  };
+  for (const space of sources.allSpaces) {
+    consider(space.updatedAt);
+    consider(space.createdAt);
+  }
+  for (const doc of sources.authorizedSummaries) {
+    consider(doc.updatedAt);
+    consider(doc.createdAt);
+  }
+  for (const schema of sources.docSchemas) {
+    consider(schema.updatedAt);
+    consider(schema.createdAt);
+  }
+  for (const planned of sources.plannedDocs) {
+    for (const ts of Object.values(planned.outlineNodeTimestamps)) {
+      consider(ts.updatedAt);
+      consider(ts.createdAt);
+    }
+  }
+  for (const entry of sources.standaloneObjects) {
+    consider(entry.object.updatedAt);
+    consider(entry.object.createdAt);
+  }
+  for (const ts of sources.workTimestamps) {
+    consider(ts.updatedAt);
+    consider(ts.createdAt);
+  }
+  return maxIso;
 }
 
 async function planWorkspaceZipExportPhase1(
@@ -141,7 +285,21 @@ async function planWorkspaceZipExportPhase1(
       allSpaces,
       tasksAndRelations.truncated,
     );
+    const workTimestamps = await collectAuthorizedWorkTimestamps(
+      snapshotKernel,
+      principal,
+      allSpaces,
+    );
+    const snapshotIso = pickLatestSnapshotIso({
+      allSpaces,
+      authorizedSummaries,
+      docSchemas,
+      plannedDocs,
+      standaloneObjects: standalonePlan.objects,
+      workTimestamps,
+    });
     return {
+      snapshotIso,
       plannedDocs,
       exportedDocumentAssets,
       exportedCount,
@@ -234,7 +392,7 @@ async function writeWorkspaceManifestEntries(input: {
     syncProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
     dbSchemaJournalIdx:
       INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 1,
-    exportedAt: new Date().toISOString(),
+    exportedAt: plan.snapshotIso,
     completeness: overallCompleteness,
   };
   await writer.addTextEntry(
@@ -299,6 +457,7 @@ export class ExportService {
   async exportWorkspaceZipToFile(
     principal: Principal,
     ctx?: ExecutionContext,
+    options?: WorkspaceZipExportOptions,
   ): Promise<WorkspaceZipFileExportResult> {
     const plan = await planWorkspaceZipExportPhase1(
       this.kernel,
@@ -314,7 +473,10 @@ export class ExportService {
           await rm(tempDir, { recursive: true, force: true });
         };
     const zipFilePath = createPrivateExportTempPath(tempDir, "inkade-export", ".zip");
-    const writer = await StreamingZipWriter.create({ filePath: zipFilePath });
+    const writer = await StreamingZipWriter.create({
+      filePath: zipFilePath,
+      entryMtime: new Date(plan.snapshotIso),
+    });
     const stageSession = new AttachmentStageSession(tempDir);
 
     let finished = false;
@@ -382,22 +544,24 @@ export class ExportService {
       const { filePath, byteLength } = await writer.finish();
       finished = true;
 
-      await recordExportAuditSafe(
-        this.auditService,
-        principal,
-        {
-          action: "workspace.export.zip",
-          resource: `workspace:${principal.workspaceId}:export.zip`,
-          spaceId: null,
-          documentId: null,
-          irreversibleReason: "Exported ZIP archive leaves server control",
-          summary: `Exported ${plan.exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${overallCompleteness})`,
-        },
-        ctx,
-      );
+      if (options?.recordAudit !== false) {
+        await recordExportAuditSafe(
+          this.auditService,
+          principal,
+          {
+            action: "workspace.export.zip",
+            resource: `workspace:${principal.workspaceId}:export.zip`,
+            spaceId: null,
+            documentId: null,
+            irreversibleReason: "Exported ZIP archive leaves server control",
+            summary: `Exported ${plan.exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${overallCompleteness})`,
+          },
+          ctx,
+        );
+      }
 
       return {
-        filename: `inkade-export-${formatUtcIsoDate(new Date())}.zip`,
+        filename: `inkade-export-${formatUtcIsoDate(new Date(plan.snapshotIso))}.zip`,
         filePath,
         byteLength,
         openStream: (signal?: AbortSignal) =>

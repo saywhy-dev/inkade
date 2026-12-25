@@ -2350,47 +2350,22 @@ describe("Oracle 3: parity-driven serverZipBackup and mobileZipBackup invariants
     };
     const target = await createTestApp({ prefix: "inkade-fp115-", inMemory: true });
     const owner = makeOwnerPrincipal();
-    const imported = await target.instance.services.importHub.commitImport(owner, {
-      format: "obsidian",
-      filename: "overlong-tasks.zip",
-      payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
-      conflictPolicy: "rename",
+    await expectInkadeError(
+      target.instance.services.importHub.commitImport(owner, {
+        format: "obsidian",
+        filename: "overlong-tasks.zip",
+        payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+        conflictPolicy: "rename",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+    const projectsAfter = await target.instance.services.project.listProjects(owner);
+    expect(projectsAfter.some((p) => p.slug === "overlong-project")).toBe(false);
+    const tasksAfter = await target.instance.services.task.listTasks(owner, {
+      includeCompleted: true,
+      limit: 50,
     });
-    expect(imported.completeness).toBe("partial");
-    const messages = (imported.manifestDiagnostics ?? [])
-      .filter((d) => d.manifestPath === "_inkade/tasks.json" && d.code === "invalid_entry")
-      .map((d) => d.message);
-    for (const needle of [
-      "overlong task tag",
-      "Truncated task tags",
-      "task title",
-      "task descriptionMarkdown",
-      "project name",
-      "project summary",
-      "project color",
-      "project icon",
-      "project leadId",
-      "project descriptionDocId",
-    ]) {
-      expect(messages.some((m) => m.includes(needle)), needle).toBe(true);
-    }
-    const restoredProject = (
-      await target.instance.services.project.listProjects(owner)
-    ).find((p) => p.slug === "overlong-project");
-    expect(restoredProject?.name).toHaveLength(160);
-    expect(restoredProject?.summary).toHaveLength(4000);
-    expect(restoredProject?.color).toHaveLength(32);
-    expect(restoredProject?.icon).toBeNull();
-    expect(restoredProject?.leadId).toBeNull();
-    expect(restoredProject?.descriptionDocId).toBeNull();
-    const restoredTask = (
-      await target.instance.services.task.listTasks(owner, { includeCompleted: true, limit: 50 })
-    )[0];
-    expect(restoredTask?.title).toHaveLength(1000);
-    expect(restoredTask?.descriptionMarkdown).toHaveLength(200_000);
-    expect(restoredTask?.timezone).toHaveLength(80);
-    expect(restoredTask?.assigneeId).toBeNull();
-    expect(restoredTask?.tags).toHaveLength(100);
+    expect(tasksAfter).toHaveLength(0);
   });
 
   test("F-P3-12: outline node timestamps round-trip through nodeTimestamps with legacy-format compatibility", async () => {

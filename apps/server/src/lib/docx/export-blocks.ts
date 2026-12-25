@@ -20,7 +20,7 @@ import type {
   Table as MdTable,
 } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
-import { parseInkadePendingPayload, parseInkadeViewBlock } from "@inkade/core";
+import { parseInkadePendingPayload, parseInkadeViewBlock } from "@inkade/core/editor-lite";
 import { parse as parseYaml } from "yaml";
 import { createStyledTextRun, renderInlineNodes } from "./export-inline.ts";
 import { DOCX_MARKDOWN_PARSER } from "./constants.ts";

@@ -1,4 +1,3 @@
-import { markdownToDocxBytes } from "../../lib/docx/export.ts";
 import {
   COMPUTE_ERROR_CODES, COMPUTE_PROTOCOL_VERSION, guardDocxExportInput, guardExportJobRequest, parseJsonUnknown,
   readFileNoFollowUtf8, readPeakRssBytes, writeComputeErrorEnvelope, writeEnvelopeFdOrFallback, writeFileMode0600,
@@ -25,6 +24,7 @@ async function executeExportRequest(req: ExportJobRequest): Promise<{
   const input = guardDocxExportInput(parseJsonUnknown(readFileNoFollowUtf8(req.inputPath)));
   if (input === null) throw new Error("Invalid docx export input payload");
   const media = decodeMediaItems(input.media);
+  const { markdownToDocxBytes } = await import("../../lib/docx/export.ts");
   const docxResult = await markdownToDocxBytes({
     markdown: input.markdown,
     ...(input.title !== undefined ? { title: input.title } : {}),

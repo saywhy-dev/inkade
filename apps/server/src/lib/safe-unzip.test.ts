@@ -411,6 +411,105 @@ describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
     expect(dupEntries.map((e) => new TextDecoder().decode(e.bytes))).toEqual(["first", "second"]);
   });
 
+  test("skips ratio/impossible checks when declaredCompressed or declaredOriginal is 0 above thresholds and honors exact 256 KiB streaming exemption", () => {
+    const forgeSizes = (
+      archive: Uint8Array,
+      declaredCompressed: number,
+      declaredOriginal: number,
+    ): Uint8Array => {
+      const out = archive.slice();
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      view.setUint32(18, declaredCompressed, true);
+      view.setUint32(22, declaredOriginal, true);
+      for (let i = 0; i + 4 <= out.byteLength; i += 1) {
+        if (view.getUint32(i, true) === 0x02014b50) {
+          view.setUint32(i + 20, declaredCompressed, true);
+          view.setUint32(i + 24, declaredOriginal, true);
+          break;
+        }
+      }
+      return out;
+    };
+
+    // 1. declaredCompressed === 0 with declaredOriginal > RATIO_EXEMPT_BYTES (300 KiB > 256 KiB)
+    //    must skip the declared compression-ratio check (kills L153:24 <= -> < and L153:29 || -> &&).
+    //    Use pseudo-random DEFLATE data so `fflate` inflates via end-of-block marker without
+    //    relying on declaredCompressed and stays well below the streaming ratio guard.
+    const payload300k = new Uint8Array(300_000);
+    let seed = 0x12345678;
+    for (let i = 0; i < payload300k.length; i += 1) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      payload300k[i] = seed & 0xff;
+    }
+    const deflated300k = zipSync({ "big.bin": payload300k }, { level: 6 });
+    const zeroComp300k = forgeSizes(deflated300k, 0, payload300k.byteLength);
+    const out300k = safeUnzipEntries(zeroComp300k, {
+      maxEntries: 5,
+      maxTotalBytes: 1024 * 1024,
+      maxCompressionRatio: 1,
+    });
+    expect(out300k).toHaveLength(1);
+    expect(out300k[0]?.path).toBe("big.bin");
+
+    // 2. declaredOriginal === 0 with declaredCompressed >= 2048 must skip impossible-ratio guard
+    //    (kills L154:22 <= -> < and L152:42 || -> &&).
+    const payload3k = payload300k.subarray(0, 3000);
+    const deflated3k = zipSync({ "stream-3k.bin": payload3k }, { level: 6 });
+    const zeroOrig3k = forgeSizes(deflated3k, 3000, 0);
+    const zeroOrigErr = captureSyncError(() =>
+      safeUnzipEntries(zeroOrig3k, {
+        maxEntries: 5,
+        maxTotalBytes: 1024 * 1024,
+        maxCompressionRatio: 1,
+      }),
+    );
+    expect(zeroOrigErr.message).not.toMatch(/impossible compression ratio/i);
+
+    // 3. Exact 256 KiB streaming all-zero entry (declaredOriginal === 0) must stay exempt from
+    //    the aggregate compression ratio ceiling (kills L228:24 > -> >=).
+    const stream256k = forgeSizes(
+      zipSync({ "exempt-stream.bin": new Uint8Array(256 * 1024) }, { level: 6 }),
+      0,
+      0,
+    );
+    const exemptStreamOut = safeUnzipEntries(stream256k, {
+      maxEntries: 5,
+      maxTotalBytes: 2 * 1024 * 1024,
+      maxCompressionRatio: 10,
+    });
+    expect(exemptStreamOut).toHaveLength(1);
+    expect(exemptStreamOut[0]?.path).toBe("exempt-stream.bin");
+
+    // 4. Three duplicate-named entries stay in exact extraction order under equal-key sort (kills L318:70 > -> >=).
+    const enc = new TextEncoder();
+    const dup3 = zipSync(
+      {
+        "x1.md": enc.encode("one"),
+        "x2.md": enc.encode("two"),
+        "x3.md": enc.encode("three"),
+      },
+      { level: 0 },
+    ).slice();
+    const targetName = enc.encode("xx.md");
+    for (const old of ["x1.md", "x2.md", "x3.md"]) {
+      const needle = enc.encode(old);
+      for (let i = 0; i + 5 <= dup3.byteLength; i += 1) {
+        let hit = true;
+        for (let j = 0; j < 5; j += 1) {
+          if (dup3[i + j] !== needle[j]) {
+            hit = false;
+            break;
+          }
+        }
+        if (hit) dup3.set(targetName, i);
+      }
+    }
+    const dup3Out = safeUnzipEntries(dup3, LIMITS);
+    expect(dup3Out.map((e) => new TextDecoder().decode(e.bytes))).toEqual(["one", "two", "three"]);
+  });
+
   test("reports corrupt deflate streams as VALIDATION_ERROR", () => {
     const corrupt = zipSync({ "a.md": new TextEncoder().encode("# a".repeat(500)) });
     for (let i = 40; i < 120 && i < corrupt.byteLength; i++) corrupt[i] = 0xff;

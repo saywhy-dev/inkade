@@ -3,8 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
+  createId,
+  ID_PREFIXES,
   INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
   type ImportManifestDiagnostic,
+  type OpenEntityType,
   type TokenScope,
   type WorkspaceStandaloneObjectManifest,
 } from "@inkade/core";
@@ -14,7 +17,15 @@ import {
 } from "./standalone-object-zip.ts";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { makeOwnerPrincipal, registerAutoCleanup, startTestServer, TINY_PNG_BYTES } from "../../test/harness.ts";
+import {
+  createTestApp,
+  expectInkadeError,
+  makeOwnerPrincipal,
+  makeScopedPrincipal,
+  registerAutoCleanup,
+  startTestServer,
+  TINY_PNG_BYTES,
+} from "../../test/harness.ts";
 import type { InkadeAppInstance } from "../../app.ts";
 
 registerAutoCleanup();
@@ -824,6 +835,213 @@ describe("V3.2 Wave 4B standalone object ZIP round-trip", () => {
           c.entries,
         ),
       ).toThrow(diagnostics[0]!.message);
+    }
+  });
+
+  test("rejects standalone custom object violating property schema in preflight with zero writes", async () => {
+    const app = await createTestApp({ prefix: "inkade-obj-schema-preflight-", inMemory: true });
+    try {
+      const owner = makeOwnerPrincipal();
+      const { kernel, services } = app.instance;
+      const strictType: OpenEntityType = "custom:strict_preflight";
+      await kernel.object.createObjectType(owner.workspaceId, {
+        typeId: strictType,
+        name: "Strict",
+        pluralName: "Stricts",
+        allowAgentWrite: true,
+      });
+      await kernel.object.upsertPropertySchema(owner.workspaceId, {
+        id: createId(ID_PREFIXES.entityPropertySchema),
+        entityType: strictType,
+        scopeType: "workspace",
+        fields: [
+          {
+            key: "score",
+            label: "Score",
+            type: "number",
+            options: [],
+            showInTable: true,
+            showInCard: false,
+            requiredByAgent: false,
+          },
+        ],
+      });
+      const files = {
+        [INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH]: encoder.encode(
+          JSON.stringify({
+            version: 1,
+            completeness: "complete",
+            objectTypes: [
+              {
+                typeId: strictType,
+                name: "Strict",
+                pluralName: "Stricts",
+                icon: null,
+                description: "",
+                capabilities: [],
+                defaultLayout: "table",
+                allowAgentWrite: true,
+                fields: [],
+              },
+            ],
+            objects: [
+              {
+                objectId: "obj_invalid_score",
+                typeId: strictType,
+                spacePath: "research",
+                spaceId: DEFAULT_SPACE_IDS.research,
+                title: "Bad Score",
+                summary: "",
+                icon: null,
+                trustTier: "owner_authored",
+                visibility: "user",
+                data: { score: "not-a-number" },
+                tags: [],
+                coverBlobId: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                files: [],
+              },
+            ],
+            objectLinks: [],
+            missingFiles: [],
+          }),
+        ),
+      };
+      await expectInkadeError(
+        services.importHub.commitImport(owner, {
+          format: "obsidian",
+          filename: "bad-obj.zip",
+          payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+          conflictPolicy: "rename",
+        }),
+        { code: "VALIDATION_ERROR" },
+      );
+      const objs = await kernel.object.listObjects(owner.workspaceId, { typeId: strictType });
+      expect(objs.objects).toHaveLength(0);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test("10. preflight rejects allowAgentWrite=false and out-of-scope standalone objects with 403 before creating orphan spaces", async () => {
+    const app = await createTestApp({ prefix: "v32-obj-auth-preflight-", inMemory: true });
+    try {
+      const { instance } = app;
+      const { kernel, services } = instance;
+      const owner = makeOwnerPrincipal();
+      const lockedType = "custom:no_agent_write" as const;
+      await kernel.object.createObjectType(owner.workspaceId, {
+        typeId: lockedType,
+        name: "No Agent",
+        pluralName: "No Agents",
+        allowAgentWrite: false,
+      });
+      const baseAgent = makeScopedPrincipal({
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      });
+      const agentPrincipal =
+        baseAgent.kind === "token"
+          ? { ...baseAgent, actorType: "agent" as const }
+          : baseAgent;
+
+      const buildZip = (typeId: string, spaceId: string, spacePath: string) => ({
+        "_inkade/spaces.json": encoder.encode(
+          JSON.stringify([
+            {
+              id: "spc_orphan_guard",
+              slugPath: "research/orphan-guard",
+              name: "Orphan Guard",
+              slug: "orphan-guard",
+            },
+          ]),
+        ),
+        [INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH]: encoder.encode(
+          JSON.stringify({
+            version: 1,
+            completeness: "complete",
+            objectTypes: [
+              {
+                typeId,
+                name: "Guard Type",
+                pluralName: "Guard Types",
+                icon: null,
+                description: "",
+                capabilities: [],
+                defaultLayout: "table",
+                allowAgentWrite: typeId !== lockedType,
+                fields: [],
+              },
+            ],
+            objects: [
+              {
+                objectId: "obj_auth_denied",
+                typeId,
+                spacePath,
+                spaceId,
+                title: "Denied Object",
+                summary: "",
+                icon: null,
+                trustTier: "agent_authored",
+                visibility: "user",
+                data: {},
+                tags: [],
+                coverBlobId: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                files: [],
+              },
+            ],
+            objectLinks: [],
+            missingFiles: [],
+          }),
+        ),
+      });
+
+      await expectInkadeError(
+        services.importHub.commitImport(agentPrincipal, {
+          format: "obsidian",
+          filename: "no-agent.zip",
+          payloadBase64: Buffer.from(
+            zipSync(buildZip(lockedType, DEFAULT_SPACE_IDS.research, "research")),
+          ).toString("base64"),
+          targetSpaceId: DEFAULT_SPACE_IDS.research,
+          conflictPolicy: "rename",
+        }),
+        { code: "FORBIDDEN" },
+      );
+
+      const allowedType = "custom:scope_checked" as const;
+      await kernel.object.createObjectType(owner.workspaceId, {
+        typeId: allowedType,
+        name: "Scope Checked",
+        pluralName: "Scope Checked",
+        allowAgentWrite: true,
+      });
+      await expectInkadeError(
+        services.importHub.commitImport(agentPrincipal, {
+          format: "obsidian",
+          filename: "out-of-scope.zip",
+          payloadBase64: Buffer.from(
+            zipSync(buildZip(allowedType, DEFAULT_SPACE_IDS.inbox, "inbox")),
+          ).toString("base64"),
+          targetSpaceId: DEFAULT_SPACE_IDS.research,
+          conflictPolicy: "rename",
+        }),
+        { code: "FORBIDDEN" },
+      );
+
+      const spaces = await kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+        includeArchived: true,
+      });
+      expect(spaces.some((s) => s.slug === "orphan-guard")).toBe(false);
+      expect((await kernel.object.listObjects(owner.workspaceId, { typeId: lockedType })).objects).toHaveLength(0);
+      expect((await kernel.object.listObjects(owner.workspaceId, { typeId: allowedType })).objects).toHaveLength(0);
+    } finally {
+      await app.cleanup();
     }
   });
 });

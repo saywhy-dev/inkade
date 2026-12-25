@@ -734,18 +734,20 @@ async function assertCleanSidecarShutdown(
   }
 }
 
-const COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES = 320 * 1024 * 1024;
+const COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES = 240 * 1024 * 1024;
+const COMPUTE_JOB_DOCX_MAX_PEAK_RSS_BYTES = 320 * 1024 * 1024;
 
 export interface ComputeJobSelfInvocationResult {
   readonly peakRssBytes: number;
+  readonly docxPeakRssBytes: number;
   readonly envelope: Readonly<Record<string, unknown>>;
 }
 
 /**
- * Executes a compiled binary's `--compute-job export <noop>` self-invocation with cwd `/` from an
- * isolated data dir and asserts: exit=0, `ok:true`, `summary.serverEntryLoaded === false`,
- * `peakRssBytes <= 320 MiB`, and no `sidecar.lock`. The sentinel check is what proves the compute
- * child never evaluated `apps/server/src/index.ts`, not just that it emitted a small envelope.
+ * Executes a compiled binary's `--compute-job export <noop>` and real 1,800-section
+ * `--compute-job export <docx>` self-invocations with cwd `/` from an isolated data dir and
+ * asserts: exit=0, `ok:true`, `summary.serverEntryLoaded === false`, noop `peakRssBytes <= 240 MiB`,
+ * docx `peakRssBytes <= 320 MiB`, and no `sidecar.lock`.
  */
 export async function assertComputeJobSelfInvocation(
   binaryPath: string,
@@ -815,8 +817,64 @@ export async function assertComputeJobSelfInvocation(
   if (peakRssBytes > COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES) {
     throw new Error(`Compiled sidecar --compute-job peakRssBytes=${peakRssBytes} (${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB) exceeds ${COMPUTE_JOB_SMOKE_MAX_PEAK_RSS_BYTES / (1024 * 1024)} MiB; server modules may have been loaded`);
   }
-  console.log(`[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, serverEntryLoaded=false, peakRss=${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB, sidecar.lock=absent)`);
-  return { peakRssBytes, envelope: envelopeRecord };
+
+  // Real 1,800-section DOCX smoke check ensures the lazy DOCX bundle stays within the 320 MiB cap.
+  const docxInPath = join(invocationDir, "compute-docx-input.json");
+  const docxOutPath = join(invocationDir, "compute-docx-output.docx");
+  const docxReqPath = join(invocationDir, "compute-docx-request.json");
+  const docxEnvelopePath = join(invocationDir, "compute-docx-envelope.json");
+  const largeMd =
+    "# Large Docx\n\n" +
+    Array.from({ length: 1800 }, (_, i) => `## Sec ${i}\n\nPara ${i} **bold** \`code\`.\n`).join("\n");
+  writeFileSync(docxInPath, JSON.stringify({ title: "Large Docx", markdown: largeMd }));
+  writeFileSync(
+    docxReqPath,
+    JSON.stringify({
+      v: 1,
+      kind: "export",
+      op: "docx",
+      jobId: "smoke-docx",
+      inputPath: docxInPath,
+      outputPath: docxOutPath,
+    }),
+  );
+  const docxEnv: Record<string, string> = { ...env, INKADE_COMPUTE_ENVELOPE_PATH: docxEnvelopePath };
+  const docxProc = Bun.spawn([binaryPath, "--compute-job", "export", docxReqPath], {
+    cwd: process.platform === "win32" ? tempRoot : "/",
+    env: docxEnv,
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const docxExit = await docxProc.exited;
+  const docxStderr = await new Response(docxProc.stderr).text();
+  if (docxExit !== 0) {
+    throw new Error(`Compiled sidecar --compute-job export docx failed (${docxExit}):\n${docxStderr}`);
+  }
+  const docxEnvelopeText = existsSync(docxEnvelopePath) ? readFileSync(docxEnvelopePath, "utf8") : "";
+  let docxEnvelope: unknown;
+  try {
+    docxEnvelope = JSON.parse(docxEnvelopeText);
+  } catch {
+    throw new Error(`Compiled sidecar --compute-job export docx emitted invalid envelope JSON: ${docxEnvelopeText}`);
+  }
+  const docxRecord = docxEnvelope as Record<string, unknown>;
+  const docxPeakRssBytes = docxRecord.peakRssBytes;
+  if (
+    docxRecord.ok !== true ||
+    docxRecord.jobId !== "smoke-docx" ||
+    typeof docxPeakRssBytes !== "number" ||
+    !Number.isFinite(docxPeakRssBytes) ||
+    docxPeakRssBytes <= 0
+  ) {
+    throw new Error(`Compiled sidecar --compute-job export docx emitted invalid envelope: ${docxEnvelopeText}`);
+  }
+  if (docxPeakRssBytes > COMPUTE_JOB_DOCX_MAX_PEAK_RSS_BYTES) {
+    throw new Error(
+      `Compiled sidecar --compute-job export docx peakRssBytes=${docxPeakRssBytes} (${(docxPeakRssBytes / (1024 * 1024)).toFixed(2)} MiB) exceeds ${COMPUTE_JOB_DOCX_MAX_PEAK_RSS_BYTES / (1024 * 1024)} MiB`,
+    );
+  }
+  console.log(`[build-sidecar --smoke] --compute-job self invocation verified (exit=0, ok=true, serverEntryLoaded=false, noopPeakRss=${(peakRssBytes / (1024 * 1024)).toFixed(2)} MiB, docxPeakRss=${(docxPeakRssBytes / (1024 * 1024)).toFixed(2)} MiB, sidecar.lock=absent)`);
+  return { peakRssBytes, docxPeakRssBytes, envelope: envelopeRecord };
 }
 
 export type SidecarEntryCompiler = (

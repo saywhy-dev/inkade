@@ -87,12 +87,14 @@ function buildInboxCommentReplyWhere(
   workspaceId: WorkspaceId,
   options: ListInboxCommentRepliesOptions,
 ): { readonly whereClauses: string[]; readonly params: Array<string | number> } | null {
-  const whereClauses: string[] = ["ec.workspace_id = ?", "ec.deleted_at IS NULL", "er.trashed_at IS NULL"];
+  const whereClauses: string[] = [
+    "ec.workspace_id = ?",
+    "ec.deleted_at IS NULL",
+    "er.trashed_at IS NULL",
+    "ec.status != 'resolved'",
+  ];
   if (!options.includeSystem) {
     whereClauses.push("(d.id IS NULL OR d.visibility = 'user')", "(od.id IS NULL OR od.visibility = 'user')", "er.visibility = 'user'");
-  }
-  if (options.includeRead === false) {
-    whereClauses.push("ec.status != 'resolved'");
   }
   const params: Array<string | number> = [workspaceId];
   if (options.viewerUserId) {

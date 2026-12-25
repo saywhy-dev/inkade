@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
   extractCaptureSourceMeta,
   getDocumentInboxSnoozedUntil,
@@ -216,6 +217,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   const succeededBriefingBatchByDoc = collectBriefingRuns(briefingRuns, collectorCtx);
   collectInboxDocumentEntries(visibleDocs, inboxSpaceId, succeededBriefingBatchByDoc, collectorCtx);
   for (const reply of commentReplies) {
+    if (reply.commentStatus === COMMENT_STATUSES.byKey.Resolved) continue;
     pushEntry({
       id: reply.id,
       kind: "comment_reply",

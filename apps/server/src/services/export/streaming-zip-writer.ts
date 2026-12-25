@@ -105,6 +105,8 @@ export interface StreamingZipWriterOptions {
   readonly maxEntries?: number | undefined;
   readonly maxTotalBytes?: number | undefined;
   readonly maxCompressedBytes?: number | undefined;
+  /** Deterministic entry mtime (e.g. workspace snapshot timestamp) for reproducible archives. */
+  readonly entryMtime?: Date | undefined;
 }
 
 async function writeAllToHandle(handle: FileHandle, bytes: Uint8Array): Promise<void> {
@@ -127,6 +129,7 @@ export class StreamingZipWriter {
   private readonly maxEntries: number;
   private readonly maxTotalBytes: number;
   private readonly maxCompressedBytes: number;
+  private readonly entryMtime: Date | undefined;
   private readonly encoder = new TextEncoder();
   private readonly pendingChunks: Uint8Array[] = [];
   private readonly zip: Zip;
@@ -147,6 +150,7 @@ export class StreamingZipWriter {
     this.maxEntries = options.maxEntries ?? IMPORT_ARCHIVE_MAX_ENTRIES;
     this.maxTotalBytes = options.maxTotalBytes ?? IMPORT_ARCHIVE_MAX_TOTAL_BYTES;
     this.maxCompressedBytes = options.maxCompressedBytes ?? IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES;
+    this.entryMtime = options.entryMtime;
     this.zip = new Zip((err, chunk) => {
       if (err) {
         this.callbackError = err instanceof Error ? err : new Error(String(err));
@@ -215,7 +219,13 @@ export class StreamingZipWriter {
     this.entryCount += 1;
     const entry = shouldStoreUncompressed(entryPath, metadata)
       ? new ZipPassThrough(entryPath)
-      : new ZipDeflate(entryPath, { level: DEFAULT_DEFLATE_LEVEL });
+      : new ZipDeflate(entryPath, {
+          level: DEFAULT_DEFLATE_LEVEL,
+          ...(this.entryMtime !== undefined ? { mtime: this.entryMtime } : {}),
+        });
+    if (this.entryMtime !== undefined) {
+      entry.mtime = this.entryMtime;
+    }
     this.zip.add(entry);
     return entry;
   }

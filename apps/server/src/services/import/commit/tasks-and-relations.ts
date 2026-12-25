@@ -53,6 +53,7 @@ import type {
   ParsedImportTaskCandidate,
 } from "../types.ts";
 import type { ImportCommitContext } from "./context.ts";
+import type { ImportRollbackLedger } from "./rollback.ts";
 import { resolveProjectedImportSpace } from "./space-tree.ts";
 
 function resolveTargetSpaceWithFallback(
@@ -720,6 +721,7 @@ function createRelationCommand(ctx: ImportCommitContext) {
 export async function commitImportedTasksAndRelations(
   ctx: ImportCommitContext,
   objectIdMap: ReadonlyMap<string, string> | null,
+  rollback?: ImportRollbackLedger,
 ): Promise<{
   readonly restoredProjects: number;
   readonly restoredTasks: number;
@@ -754,6 +756,9 @@ export async function commitImportedTasksAndRelations(
         { candidate, spaceId: resolvedSpace.spaceId, entryPath },
         ctx.execCtx,
       );
+      if (outcome.action === "created") {
+        rollback?.createdProjectIds.push(outcome.project.id);
+      }
       ctx.importedProjectIdBySourceId.set(candidate.sourceId, outcome.project.id);
       if (outcome.action !== "skipped") restoredProjects += 1;
     }
@@ -816,6 +821,7 @@ export async function commitImportedTasksAndRelations(
         { candidate, spaceId, projectId, parentTaskId },
         ctx.execCtx,
       );
+      rollback?.createdTaskIds.push(created.id);
       ctx.importedTaskIdBySourceId.set(candidate.sourceId, created.id);
       restoredTasks += 1;
     }
@@ -859,12 +865,13 @@ export async function commitImportedTasksAndRelations(
           continue;
         }
       }
-      await ctx.commandPipeline.run(
+      const createdLink = await ctx.commandPipeline.run(
         relationCmd,
         ctx.principal,
         { candidate, src, dst },
         ctx.execCtx,
       );
+      rollback?.createdLinkIds.push(createdLink.id);
       restoredLinks += 1;
     }
   }

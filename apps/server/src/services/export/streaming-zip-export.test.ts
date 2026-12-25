@@ -575,6 +575,14 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       contentMarkdown: `# HEAD Probe\n\n![img](${upload.downloadUrl})\n`,
     });
 
+    const countExportAudits = async (): Promise<number> => {
+      const logs = await server.instance.kernel.syncAudit.listAuditLogs(owner.workspaceId, {
+        limit: 100,
+      });
+      return logs.filter((entry) => entry.action === "workspace.export.zip").length;
+    };
+
+    const auditsBeforeHead = await countExportAudits();
     const headRes = await fetch(`${server.baseUrl}/api/v1/export/zip`, { method: "HEAD" });
     expect(headRes.status).toBe(200);
     const headLen = Number(headRes.headers.get("content-length"));
@@ -586,13 +594,16 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     expect(headRes.headers.get("access-control-expose-headers")).toContain("X-Inkade-Export-Completeness");
     expect((await headRes.arrayBuffer()).byteLength).toBe(0);
     expect(listFilesInDir(tmpDir)).toEqual([]);
+    // Idempotent HEAD probe must not mutate audit_logs.
+    expect(await countExportAudits()).toBe(auditsBeforeHead);
 
     const getRes = await fetch(`${server.baseUrl}/api/v1/export/zip`);
     expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("content-length")).toBe(String(headLen));
     const getBytes = new Uint8Array(await getRes.arrayBuffer());
-    // Independent HEAD and GET exports carry distinct `exportedAt` timestamps whose deflated
-    // `_inkade/backup-manifest.json` entry can differ by a few bytes.
-    expect(Math.abs(getBytes.byteLength - headLen)).toBeLessThanOrEqual(16);
+    // Stationary snapshots produce byte-for-byte identical lengths across HEAD and GET.
+    expect(getBytes.byteLength).toBe(headLen);
+    expect(await countExportAudits()).toBe(auditsBeforeHead + 1);
     const unpackedGet = unzipSync(getBytes);
     const extractedEntry = Object.entries(unpackedGet).find(([key]) =>
       key.startsWith("_attachments/") && key.endsWith("-head-probe.png"),
@@ -623,6 +634,137 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     await waitForCondition(() => listFilesInDir(tmpDir).length === 0, {
       label: "TCP socket.destroy() deletes temp ZIP",
     });
+  });
+
+  test("6b. GET /api/v1/export/zip preserves Content-Length, X-Request-Id, dynamic CSP, CORS, sameSite headers, and HTTP/1.1 Connection: close TCP FIN for >= 2 MiB ZIPs", async () => {
+    const prevSameSite = process.env["INKADE_SANDBOX_SAME_SITE"];
+    const prevFrameAncestors = process.env["INKADE_FRAME_ANCESTORS"];
+    process.env["INKADE_SANDBOX_SAME_SITE"] = "true";
+    process.env["INKADE_FRAME_ANCESTORS"] = "https://embed.example.com";
+    try {
+      const server = await startTestServer({ prefix: "inkade-zip-headers-fin-" });
+      const owner = makeOwnerPrincipal();
+      const tmpDir = join(server.dataDir, "tmp");
+      const largePayload = makeIncompressibleBytes(2 * 1024 * 1024 + 128 * 1024, 0x77cc1122);
+      const upload = await uploadBinaryAttachment(
+        server.baseUrl,
+        "large-fin-probe.bin",
+        "application/octet-stream",
+        largePayload,
+      );
+      await server.instance.services.document.createDocument(owner, {
+        spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+        kind: "article",
+        title: "Large FIN Probe Doc",
+        contentMarkdown: `# Large FIN\n\n![bin](${upload.downloadUrl})\n`,
+      });
+
+      const parsedUrl = new URL(server.baseUrl);
+      const rawHttp = (method: "HEAD" | "GET", extraHeaders: string) =>
+        new Promise<{
+          readonly statusLine: string;
+          readonly headers: Readonly<Record<string, string>>;
+          readonly bodyLength: number;
+          readonly ended: boolean;
+          readonly timedOut: boolean;
+        }>((resolve, reject) => {
+          const chunks: Buffer[] = [];
+          let ended = false;
+          let timedOut = false;
+          let settled = false;
+          const socket = net.connect(
+            { host: parsedUrl.hostname, port: Number(parsedUrl.port) },
+            () => {
+              socket.write(
+                `${method} /api/v1/export/zip HTTP/1.1\r\nHost: ${parsedUrl.host}\r\nOrigin: http://localhost:3000\r\n${extraHeaders}Connection: close\r\n\r\n`,
+              );
+            },
+          );
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            timedOut = true;
+            socket.destroy();
+            finish();
+          }, 5000);
+          const finish = () => {
+            clearTimeout(timer);
+            const raw = Buffer.concat(chunks);
+            const sep = raw.indexOf("\r\n\r\n");
+            const headText = sep >= 0 ? raw.subarray(0, sep).toString("utf8") : raw.toString("utf8");
+            const bodyLength = sep >= 0 ? raw.length - sep - 4 : 0;
+            const lines = headText.split("\r\n");
+            const headers: Record<string, string> = {};
+            for (const line of lines.slice(1)) {
+              const colon = line.indexOf(":");
+              if (colon > 0) {
+                headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+              }
+            }
+            resolve({ statusLine: lines[0] ?? "", headers, bodyLength, ended, timedOut });
+          };
+          socket.on("data", (chunk) =>
+            chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk),
+          );
+          socket.on("end", () => {
+            if (settled) return;
+            settled = true;
+            ended = true;
+            finish();
+          });
+          socket.on("error", (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
+
+      const head = await rawHttp("HEAD", "");
+      expect(head.statusLine).toContain("200");
+      expect(head.ended).toBe(true);
+      expect(head.timedOut).toBe(false);
+      const headLen = Number(head.headers["content-length"]);
+      expect(headLen).toBeGreaterThan(2 * 1024 * 1024);
+      expect(head.headers["x-request-id"]).toBeTruthy();
+      expect(head.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+      expect(head.headers["vary"]?.toLowerCase()).toContain("origin");
+      expect(head.headers["content-security-policy"]).toBe(
+        "frame-ancestors https://embed.example.com",
+      );
+      expect(head.headers["cross-origin-resource-policy"]).toBe("same-origin");
+      expect(head.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+      expect(head.headers["origin-agent-cluster"]).toBe("?1");
+
+      const get = await rawHttp("GET", "");
+      expect(get.statusLine).toContain("200");
+      expect(get.timedOut).toBe(false);
+      expect(get.ended).toBe(true);
+      expect(get.headers["transfer-encoding"]).toBeUndefined();
+      expect(get.headers["content-length"]).toBe(String(headLen));
+      expect(get.bodyLength).toBe(headLen);
+      expect(get.headers["x-request-id"]).toBeTruthy();
+      expect(get.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+      expect(get.headers["vary"]?.toLowerCase()).toContain("origin");
+      expect(get.headers["content-security-policy"]).toBe(
+        "frame-ancestors https://embed.example.com",
+      );
+      expect(get.headers["cross-origin-resource-policy"]).toBe("same-origin");
+      expect(get.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+      expect(get.headers["origin-agent-cluster"]).toBe("?1");
+      expect(listFilesInDir(tmpDir)).toEqual([]);
+    } finally {
+      if (prevSameSite === undefined) {
+        delete process.env["INKADE_SANDBOX_SAME_SITE"];
+      } else {
+        process.env["INKADE_SANDBOX_SAME_SITE"] = prevSameSite;
+      }
+      if (prevFrameAncestors === undefined) {
+        delete process.env["INKADE_FRAME_ANCESTORS"];
+      } else {
+        process.env["INKADE_FRAME_ANCESTORS"] = prevFrameAncestors;
+      }
+    }
   });
 
   test("7. WAL snapshot closes all fds (+0 delta across 10 runs, busy=0 checkpoint), handles throw cleanup, and parses file: URIs", async () => {

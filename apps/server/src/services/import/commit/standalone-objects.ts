@@ -3,11 +3,14 @@ import {
   ACTOR_TYPES,
   asObjectId,
   createId,
+  createObjectInputSchema,
   entityLinkRelationKindSchema,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
   isCustomEntityType,
+  resolveEffectivePropertySchema,
+  validatePropertiesAgainstSchema,
   type AttachmentId,
   type ExportedObjectEntry,
   type ObjectRecord,
@@ -32,6 +35,7 @@ import {
   buildEntityScopePushdown,
 } from "../../scope-guard.ts";
 import type { AttachmentService } from "../../attachment-service.ts";
+import type { ImportRollbackLedger } from "./rollback.ts";
 import { createObjectCommands } from "../../object/commands.ts";
 import type { ObjectTypeService } from "../../object/object-type-service.ts";
 import type { ObjectService } from "../../object/object-service.ts";
@@ -55,6 +59,7 @@ export interface StandaloneObjectCommitInput {
   readonly spaceIdBySourceId: ReadonlyMap<string, SpaceId>;
   readonly batchId: string;
   readonly writtenStorageKeys: string[];
+  readonly rollback?: ImportRollbackLedger | undefined;
 }
 
 interface CreateImportedObjectInput {
@@ -159,6 +164,71 @@ function importedObjectCommand(deps: StandaloneObjectCommitDeps, allSpaces: read
         throw new InkadeError("FORBIDDEN", `Import of "${value.id}" is outside the caller's scope`);
       }
       assertTrustTierAllowedForWrite(principal.scope, value.typeId, effectiveTrustTier);
+      const parsedObject = createObjectInputSchema.safeParse({
+        typeId: value.typeId,
+        spaceId: value.spaceId,
+        title: value.title,
+        summary: value.summary,
+        icon: value.icon,
+        coverBlobId: value.coverBlobId,
+        trustTier: effectiveTrustTier,
+        visibility: value.visibility,
+        data: value.data,
+      });
+      if (!parsedObject.success) {
+        throw new InkadeError("VALIDATION_ERROR", `Invalid imported object "${value.id}"`, {
+          issues: parsedObject.error.issues.map((issue) => ({
+            path: issue.path.map(String).join("."),
+            message: issue.message,
+          })),
+        });
+      }
+      const schemas = await deps.kernel.object.listPropertySchemas(
+        principal.workspaceId,
+        value.typeId,
+      );
+      const spaceById = new Map(allSpaces.map((space) => [space.id, space]));
+      const spaceChain: Array<typeof schemas[number]["fields"]> = [];
+      const visited = new Set<string>();
+      let cursor = spaceById.get(value.spaceId);
+      while (cursor && !visited.has(cursor.id)) {
+        visited.add(cursor.id);
+        spaceChain.unshift(
+          schemas.find(
+            (s) =>
+              s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space &&
+              s.scopeId === cursor!.id,
+          )?.fields ?? [],
+        );
+        cursor = cursor.parentId ? spaceById.get(cursor.parentId) : undefined;
+      }
+      const effectiveFields = resolveEffectivePropertySchema({
+        workspace: schemas.find(
+          (s) => s.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace,
+        )?.fields,
+        spaceChain,
+      });
+      if (effectiveFields.length > 0) {
+        if (principal.actorType === ACTOR_TYPES.byKey.Agent) {
+          for (const field of effectiveFields) {
+            if (field.requiredByAgent && value.data[field.key] === undefined) {
+              throw new InkadeError(
+                "VALIDATION_ERROR",
+                `Field "${field.key}" is required for agents on object "${value.id}"`,
+              );
+            }
+          }
+        }
+        const validation = validatePropertiesAgainstSchema(value.data, effectiveFields);
+        if (!validation.valid) {
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            validation.errors.map((err) => err.message).join("; ") ||
+              `Invalid imported object data for "${value.id}"`,
+            { errors: validation.errors },
+          );
+        }
+      }
       return deps.kernel.object.createObject(principal.workspaceId, {
         id: value.id,
         typeId: value.typeId,
@@ -262,9 +332,21 @@ async function registerObjectTypes(
         execCtx,
       );
       created.push(type.typeId);
+      input.rollback?.createdObjectTypeIds.push(type.typeId);
     }
     if (type.fields.length > 0) {
       assertObjectTypeSchemaAuthorized(principal, allSpaces);
+      const priorSchema = await deps.kernel.object.getPropertySchema(principal.workspaceId, {
+        entityType: type.typeId,
+        scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace,
+        scopeId: null,
+      });
+      input.rollback?.updatedSchemas.push({
+        entityType: type.typeId,
+        scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace,
+        scopeId: null,
+        priorFields: priorSchema ? [...priorSchema.fields] : [],
+      });
       await deps.kernel.object.upsertPropertySchema(principal.workspaceId, {
         id: createId(ID_PREFIXES.entityPropertySchema),
         entityType: type.typeId,
@@ -363,6 +445,7 @@ async function createObjects(
       },
       execCtx,
     );
+    input.rollback?.createdObjectIds.push(objectId);
     if (object.createdAt && object.updatedAt) {
       await deps.kernel.object.restoreImportedObjectTimestamps(
         principal.workspaceId,
@@ -447,7 +530,7 @@ async function restoreLinks(
       });
       continue;
     }
-    await deps.kernel.object.createLink(principal.workspaceId, {
+    const createdLink = await deps.kernel.object.createLink(principal.workspaceId, {
       srcType: src.typeId,
       srcId: src.id,
       srcSpaceId: src.spaceId,
@@ -457,6 +540,7 @@ async function restoreLinks(
       relationKind: relation.data,
       ...(link.label ? { anchor: { anchorText: link.label } } : {}),
     });
+    input.rollback?.createdLinkIds.push(createdLink.id);
     restored += 1;
   }
   return restored;

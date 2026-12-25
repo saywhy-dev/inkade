@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { zipSync } from "fflate";
 import {
   asSpaceId,
   createId,
   ID_PREFIXES,
+  INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH,
   type DocumentSummary,
   type SpaceId,
   type TokenScope,
@@ -132,12 +133,12 @@ function chunkOneFiles(prefix: string): Record<string, Uint8Array> {
   return files;
 }
 
-describe("Import partial-commit blob safety", () => {
-  test("a chunk-2 failure keeps committed chunk-1 documents and their attachment blobs downloadable", async () => {
+describe("Import preflight schema rejection", () => {
+  test("a chunk-2 property schema violation is rejected in preflight before chunk 1 or blobs are written", async () => {
     const server = await startTestServer({ prefix: "inkade-import-partial-blob-" });
     const owner = makeOwnerPrincipal();
     const vaultId = asSpaceId(await createSpace(server.baseUrl, "Vault"));
-    // A schema violation in chunk 2 fails `prepare` after chunk 1 already committed.
+    // A schema violation in chunk 2 must fail preflight before chunk 1 commits anything.
     await server.instance.kernel.object.upsertPropertySchema(owner.workspaceId, {
       id: createId(ID_PREFIXES.entityPropertySchema),
       spaceId: vaultId,
@@ -168,6 +169,9 @@ describe("Import partial-commit blob safety", () => {
     );
     files["diagram.png"] = TINY_PNG_BYTES;
 
+    const docsBefore = await listLiveDocuments(server.baseUrl);
+    const attachmentsBefore = await server.instance.kernel.blob.listAttachments(owner.workspaceId);
+
     const pokes: string[] = [];
     const unsubscribe = server.instance.sseHub.onPublish((event) => {
       if (event.type === "sync.poke") {
@@ -189,31 +193,16 @@ describe("Import partial-commit blob safety", () => {
       unsubscribe();
     }
 
-    // Chunk 1 committed; chunk 2 rolled back without touching it.
-    const docs = await listLiveDocuments(server.baseUrl);
-    const attachmentDoc = docs.find((doc) => doc.title === "Attachment Doc");
-    expect(attachmentDoc).toBeDefined();
-    expect(docs.filter((doc) => doc.title.startsWith("Benign "))).toHaveLength(49);
-    expect(docs.some((doc) => doc.title === "Broken Props")).toBe(false);
-    // Chunk 1's poke reached subscribers even though the import failed afterwards.
-    expect(pokes).toContain("import.committed");
+    // Zero chunk-1 documents, zero broken doc, zero uploaded blobs, zero commit pokes.
+    const docsAfter = await listLiveDocuments(server.baseUrl);
+    expect(docsAfter).toHaveLength(docsBefore.length);
+    expect(docsAfter.some((doc) => doc.title === "Attachment Doc")).toBe(false);
+    expect(docsAfter.some((doc) => doc.title.startsWith("Benign "))).toBe(false);
+    expect(docsAfter.some((doc) => doc.title === "Broken Props")).toBe(false);
+    expect(pokes).not.toContain("import.committed");
 
-    // The uploaded blob still exists and passes its SHA-256 check on download.
-    const attachments = await server.instance.kernel.blob.listAttachments(owner.workspaceId);
-    const diagram = attachments.find((attachment) => attachment.filename === "diagram.png");
-    expect(diagram).toBeDefined();
-    const downloaded = await server.instance.services.attachment.downloadAttachment(
-      owner,
-      diagram!.id,
-    );
-    expect(downloaded.bytes).toEqual(TINY_PNG_BYTES);
-
-    // The committed document really references that attachment, not a lookalike upload.
-    const full = await server.instance.kernel.proseTree.getDocumentById(
-      owner.workspaceId,
-      attachmentDoc!.id,
-    );
-    expect(full?.contentMarkdown).toContain(`/api/v1/attachments/${diagram!.id}/download`);
+    const attachmentsAfter = await server.instance.kernel.blob.listAttachments(owner.workspaceId);
+    expect(attachmentsAfter).toHaveLength(attachmentsBefore.length);
   });
 });
 
@@ -891,5 +880,238 @@ describe("Cross-workspace import identity collisions", () => {
     expect(
       skipConflicts.find((diag) => diag.message.includes("visible-project-slug"))?.message,
     ).toContain("skipped");
+  });
+});
+
+describe("Import runtime rollback compensation", () => {
+  test("Stage 8 crash rolls back created space, schema, doc, standalone object, object type, project, and task", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-stage8-rollback-" });
+    const owner = makeOwnerPrincipal();
+    const { kernel, services } = server.instance;
+    const customType = "custom:rollback_item" as const;
+
+    const existingSpacesBefore = (
+      await kernel.workspaceAuth.listSpaces(owner.workspaceId, { includeArchived: true })
+    ).map((s) => s.id);
+    const docsBefore = await listLiveDocuments(server.baseUrl);
+    const projectsBefore = await kernel.work.listProjects(owner.workspaceId, {
+      includeArchived: true,
+    });
+    const tasksBefore = (
+      await kernel.work.listTasks(owner.workspaceId, {
+        includeCompleted: true,
+        includeTrashed: true,
+        limit: 100,
+      })
+    ).tasks;
+
+    const files = {
+      "_inkade/spaces.json": encoder.encode(
+        JSON.stringify([
+          {
+            id: "spc_rb_test",
+            slugPath: "rollback-vault",
+            name: "Rollback Vault",
+            slug: "rollback-vault",
+            archivedAt: "2026-01-02T00:00:00.000Z",
+          },
+        ]),
+      ),
+      "_inkade/document-schemas.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          schemas: [
+            {
+              scopeType: "space",
+              spaceSlugPath: "rollback-vault",
+              fields: [propertyField("rb_field")],
+            },
+          ],
+        }),
+      ),
+      "rollback-vault/rb-doc.md": markdownFile("title: Rollback Doc\nkind: article", "doc body"),
+      [INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH]: encoder.encode(
+        JSON.stringify({
+          version: 1,
+          completeness: "complete",
+          objectTypes: [
+            {
+              typeId: customType,
+              name: "Rollback Item",
+              pluralName: "Rollback Items",
+              icon: null,
+              description: "",
+              capabilities: [],
+              defaultLayout: "table",
+              allowAgentWrite: true,
+              fields: [propertyField("item_code")],
+            },
+          ],
+          objects: [
+            {
+              objectId: "obj_rb_item_1",
+              typeId: customType,
+              spacePath: "rollback-vault",
+              spaceId: "spc_rb_test",
+              title: "Rollback Object",
+              summary: "",
+              icon: null,
+              trustTier: "owner_authored",
+              visibility: "user",
+              data: { item_code: "RB-1" },
+              tags: [],
+              coverBlobId: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+              files: [],
+            },
+          ],
+          objectLinks: [],
+          missingFiles: [],
+        }),
+      ),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_rb_1",
+              spaceId: "spc_rb_test",
+              name: "Rollback Project",
+              slug: "rollback-project",
+              keyPrefix: "RBP",
+              status: "active",
+            },
+          ],
+          tasks: [
+            {
+              id: "tsk_rb_1",
+              spaceId: "spc_rb_test",
+              projectId: "prj_rb_1",
+              title: "Rollback Task",
+              statusId: "todo",
+            },
+          ],
+        }),
+      ),
+    };
+
+    const spy = spyOn(kernel.workspaceAuth, "archiveSpace").mockRejectedValueOnce(
+      new Error("injected stage-8 failure"),
+    );
+    try {
+      let caught: unknown;
+      try {
+        await services.importHub.commitImport(owner, {
+          format: "obsidian",
+          filename: "rollback.zip",
+          payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+          conflictPolicy: "rename",
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain("injected stage-8 failure");
+    } finally {
+      spy.mockRestore();
+    }
+
+    const spacesAfter = await kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+      includeArchived: true,
+    });
+    expect(spacesAfter.map((s) => s.id).sort()).toEqual(existingSpacesBefore.sort());
+    expect(await listLiveDocuments(server.baseUrl)).toHaveLength(docsBefore.length);
+    expect(
+      (await kernel.work.listProjects(owner.workspaceId, { includeArchived: true })).map((p) => p.id),
+    ).toEqual(projectsBefore.map((p) => p.id));
+    expect(
+      (
+        await kernel.work.listTasks(owner.workspaceId, {
+          includeCompleted: true,
+          includeTrashed: true,
+          limit: 100,
+        })
+      ).tasks.map((t) => t.id),
+    ).toEqual(tasksBefore.map((t) => t.id));
+    expect(
+      (await kernel.object.listObjects(owner.workspaceId, { typeId: customType })).objects,
+    ).toHaveLength(0);
+    const createdType = await kernel.object.getObjectType(owner.workspaceId, customType);
+    expect(createdType === null || createdType.deletedAt !== null).toBe(true);
+    const typeSchema = await kernel.object.getPropertySchema(owner.workspaceId, {
+      entityType: customType,
+      scopeType: "workspace",
+      scopeId: null,
+    });
+    expect(typeSchema?.fields ?? []).toHaveLength(0);
+  });
+
+  test("mixed overwrite + create + shared attachment crashing in Stage 8 preserves overwritten doc and keeps attachment download 200", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-overwrite-blob-keep-" });
+    const owner = makeOwnerPrincipal();
+    const { kernel, services } = server.instance;
+    const targetSpaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const existing = await services.document.createDocument(owner, {
+      spaceId: targetSpaceId,
+      kind: "article",
+      title: "Surviving Overwrite Target",
+      contentMarkdown: "original body\n",
+    });
+
+    const files = {
+      "_inkade/spaces.json": encoder.encode(
+        JSON.stringify([
+          {
+            id: "spc_ow_crash",
+            slugPath: "ow-crash-space",
+            name: "OW Crash Space",
+            slug: "ow-crash-space",
+            archivedAt: "2026-01-02T00:00:00.000Z",
+          },
+        ]),
+      ),
+      "existing.md": markdownFile(
+        "title: Surviving Overwrite Target\nkind: article",
+        "updated body with ![shared](shared.png)",
+      ),
+      "created.md": markdownFile(
+        "title: Aborted Created Doc\nkind: article",
+        "created body with ![shared](shared.png)",
+      ),
+      "shared.png": TINY_PNG_BYTES,
+    };
+
+    const spy = spyOn(kernel.workspaceAuth, "archiveSpace").mockRejectedValueOnce(
+      new Error("injected stage-8 overwrite crash"),
+    );
+    try {
+      let caught: unknown;
+      try {
+        await services.importHub.commitImport(owner, {
+          format: "obsidian",
+          filename: "mixed-overwrite.zip",
+          payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+          targetSpaceId,
+          conflictPolicy: "overwrite",
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain("injected stage-8 overwrite crash");
+    } finally {
+      spy.mockRestore();
+    }
+
+    const docsAfter = await listLiveDocuments(server.baseUrl);
+    expect(docsAfter.some((d) => d.title === "Aborted Created Doc")).toBe(false);
+    const reloaded = await kernel.proseTree.getDocumentById(owner.workspaceId, existing.id);
+    expect(reloaded).not.toBeNull();
+    const match = reloaded!.contentMarkdown.match(/\/api\/v1\/attachments\/[^)\s]+/);
+    expect(match).not.toBeNull();
+    const downloadRes = await fetch(`${server.baseUrl}${match![0]}`);
+    expect(downloadRes.status).toBe(200);
+    expect(new Uint8Array(await downloadRes.arrayBuffer())).toEqual(TINY_PNG_BYTES);
   });
 });
