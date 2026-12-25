@@ -30,6 +30,7 @@ import {
   readMultipartFileOrBase64,
   safeParseMultipartFields,
 } from "../http-io.ts";
+import { toZeroCopyResponseBody } from "../../services/export/temp-file-stream.ts";
 
 function buildDocxImportPayloadFromMultipart(params: {
   readonly filename: string;
@@ -73,9 +74,7 @@ export function registerDocumentTransferRoutes(
           docId,
           c.get("execCtx"),
         );
-        const body = new Uint8Array(bytes.byteLength);
-        body.set(bytes);
-        return new Response(body, {
+        return new Response(toZeroCopyResponseBody(bytes), {
           status: 200,
           headers: buildDownloadHeaders({
             filename,
@@ -143,28 +142,32 @@ export function registerDocumentTransferRoutes(
   });
 
   router.get(v1Subpath(EXPORT_WORKSPACE_ZIP_ENDPOINT), async (c) => {
-    const result = await services.export.exportWorkspaceZip(
+    const result = await services.export.exportWorkspaceZipToFile(
       c.get("principal"),
       c.get("execCtx"),
     );
-    const body = new Uint8Array(result.bytes.byteLength);
-    body.set(result.bytes);
-    return new Response(body, {
-      status: 200,
-      headers: buildDownloadHeaders({
-        filename: result.filename,
-        mimeType: "application/zip",
-        byteLength: result.bytes.byteLength,
-        disposition: OBJECT_BLOB_ROLES.byKey.Attachment,
-        fallbackFilename: "workspace-export.zip",
-        extraHeaders: {
-          "X-Inkade-Export-Completeness": result.completeness,
-          "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
-          "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
-          "X-Inkade-Export-Documents-Count": String(result.documentCount),
-          "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
-        },
-      }),
-    });
+    try {
+      const stream = result.openStream();
+      return new Response(stream, {
+        status: 200,
+        headers: buildDownloadHeaders({
+          filename: result.filename,
+          mimeType: "application/zip",
+          byteLength: result.byteLength,
+          disposition: OBJECT_BLOB_ROLES.byKey.Attachment,
+          fallbackFilename: "workspace-export.zip",
+          extraHeaders: {
+            "X-Inkade-Export-Completeness": result.completeness,
+            "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
+            "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
+            "X-Inkade-Export-Documents-Count": String(result.documentCount),
+            "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
+          },
+        }),
+      });
+    } catch (err) {
+      await result.cleanup();
+      throw err;
+    }
   });
 }

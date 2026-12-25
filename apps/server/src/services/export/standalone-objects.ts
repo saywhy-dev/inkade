@@ -3,25 +3,33 @@ import {
   asObjectId,
   evaluateScopeAccess,
   INKADE_ERROR_CODES,
+  INKADE_STANDALONE_BLOB_PATH_PREFIX,
+  INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION,
   InkadeError,
   isCustomEntityType,
+  OBJECT_BLOB_ROLES,
   OBJECT_BLOB_SOURCES,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   type AttachmentId,
   type ExportedObjectEntry,
   type ExportedObjectFile,
   type ExportedObjectType,
+  type ObjectRecord,
   type Space,
   type SpaceId,
   type StandaloneObjectMissingFile,
   type WorkspaceStandaloneObjectManifest,
-  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
-import { buildEntityScopePushdown, matchesAnyEntityType } from "../scope-guard.ts";
 import type { AttachmentService } from "../attachment-service.ts";
-import { INKADE_STANDALONE_BLOB_PATH_PREFIX, INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION } from "@inkade/core";
+import { buildEntityScopePushdown, matchesAnyEntityType } from "../scope-guard.ts";
+import {
+  AttachmentStageSession,
+  classifyAttachmentStreamFailure,
+  type StreamingZipWriter,
+} from "./streaming-zip-writer.ts";
+import { resolveExportTempDir } from "./temp-file-stream.ts";
 
 export interface StandaloneObjectExportDeps {
   readonly kernel: InkadeDbKernel;
@@ -40,79 +48,66 @@ export interface StandaloneObjectExportResult {
   readonly spaceIds: readonly SpaceId[];
 }
 
-interface BlobReadResult {
-  readonly file?: ExportedObjectFile;
-  readonly bytes?: Uint8Array;
-  readonly missing?: StandaloneObjectMissingFile;
+interface PlannedBlobRef {
+  readonly blobId: AttachmentId;
+  readonly fileTemplate: Omit<ExportedObjectFile, "archivePath" | "byteSize" | "sha256">;
+  readonly isCover: boolean;
 }
 
-function classifyBlobFailure(err: unknown): StandaloneObjectMissingFile["reason"] {
-  if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) return "missing_file";
-  const message = err instanceof Error ? err.message : String(err);
-  if (/SHA-256/i.test(message)) return "hash_mismatch";
-  if (/missing on disk/i.test(message)) return "missing_file";
-  return "read_error";
+interface PlannedStandaloneObject {
+  readonly object: ObjectRecord;
+  readonly spacePath: string;
+  readonly tags: readonly string[];
+  readonly blobRefs: readonly PlannedBlobRef[];
 }
 
-async function readAuthorizedBlob(
-  deps: StandaloneObjectExportDeps,
-  objectId: string,
-  blobId: AttachmentId,
-  file: Omit<ExportedObjectFile, "archivePath" | "byteSize" | "sha256">,
-): Promise<BlobReadResult> {
-  const { kernel, principal, attachmentService } = deps;
-  if (!attachmentService) {
-    return { missing: { objectId: asObjectId(objectId), blobId, reason: "read_error" } };
-  }
-  try {
-    await attachmentService.getAttachment(principal, blobId);
-  } catch (err) {
-    const denied =
-      err instanceof InkadeError &&
-      (err.code === INKADE_ERROR_CODES.byKey.Forbidden ||
-        err.code === INKADE_ERROR_CODES.byKey.NotFound);
-    if (denied) {
-      const existing = await kernel.blob.getAttachmentById(principal.workspaceId, blobId);
-      // A live row this principal cannot read is silently excluded, never named in the ZIP.
-      if (existing) return {};
-    }
-    return { missing: { objectId: asObjectId(objectId), blobId, reason: classifyBlobFailure(err) } };
-  }
-  try {
-    const { attachment, bytes } = await attachmentService.downloadAttachment(principal, blobId);
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    if (sha256 !== attachment.sha256 || bytes.byteLength !== attachment.byteSize) {
-      return { missing: { objectId: asObjectId(objectId), blobId, reason: "hash_mismatch" } };
-    }
-    return {
-      file: {
-        ...file,
-        filename: attachment.filename,
-        mimeType: attachment.mimeType,
-        archivePath: `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${sha256}`,
-        byteSize: bytes.byteLength,
-        sha256,
-      },
-      bytes,
-    };
-  } catch (err) {
-    const reason = classifyBlobFailure(err);
-    return { missing: { objectId: asObjectId(objectId), blobId, reason } };
-  }
+export interface PlannedStandaloneObjectExport {
+  readonly objectTypes: readonly ExportedObjectType[];
+  readonly objects: readonly PlannedStandaloneObject[];
+  readonly objectLinks: readonly WorkspaceStandaloneObjectManifest["objectLinks"][number][];
+  readonly spaceIds: readonly SpaceId[];
+  readonly candidateBlobIds: readonly AttachmentId[];
 }
 
-async function listScopedCustomObjects(
+type StreamBlobOutcome =
+  | { readonly status: "ok"; readonly file: ExportedObjectFile }
+  | { readonly status: "denied" }
+  | { readonly status: "missing"; readonly reason: StandaloneObjectMissingFile["reason"] };
+
+interface BlobStreamSink {
+  readonly remainingTotalBytes: () => number;
+  readonly writeStaged: (
+    archivePath: string,
+    staged: Extract<Awaited<ReturnType<AttachmentStageSession["stageFromBlobHandle"]>>, { readonly ok: true }>,
+  ) => Promise<void>;
+  readonly writeBytes: (
+    archivePath: string,
+    bytes: Uint8Array,
+    metadata: { readonly filename: string; readonly mimeType: string },
+  ) => Promise<void>;
+}
+
+function isBudgetError(err: unknown): boolean {
+  return (
+    err instanceof InkadeError &&
+    err.code === INKADE_ERROR_CODES.byKey.ValidationError &&
+    typeof err.details === "object" &&
+    err.details !== null &&
+    ("maxTotalBytes" in err.details || "maxEntries" in err.details || "maxCompressedBytes" in err.details)
+  );
+}
+
+async function listPlannedCustomObjects(
   deps: StandaloneObjectExportDeps,
   typeId: ExportedObjectType["typeId"],
-  missingFiles: StandaloneObjectMissingFile[],
-  blobBytes: Record<string, Uint8Array>,
-): Promise<ExportedObjectEntry[]> {
+): Promise<PlannedStandaloneObject[]> {
   const { kernel, principal, allSpaces, spacePaths } = deps;
   const pushdown = buildEntityScopePushdown(principal, allSpaces, typeId);
   if (pushdown.isEmpty) return [];
-  const entries: ExportedObjectEntry[] = [];
+  const entries: PlannedStandaloneObject[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
+
   while (true) {
     const page = await kernel.object.listObjects(principal.workspaceId, {
       typeId,
@@ -140,73 +135,55 @@ async function listScopedCustomObjects(
         allSpaces,
       );
       if (!decision.allowed) continue;
+
       const bindings = await kernel.blob.listObjectBlobs(
         principal.workspaceId,
         object.typeId,
         object.id,
       );
-      const files: ExportedObjectFile[] = [];
-      const packagedBlobIds = new Set<AttachmentId>();
+      const blobRefs: PlannedBlobRef[] = [];
+      const seenBlobIds = new Set<AttachmentId>();
       for (const binding of bindings) {
-        if (binding.source === OBJECT_BLOB_SOURCES.byKey.InlineRef && binding.sourceRefId.length > 0) continue;
-        const read = await readAuthorizedBlob(deps, object.id, binding.blobId, {
+        if (binding.source === OBJECT_BLOB_SOURCES.byKey.InlineRef && binding.sourceRefId.length > 0) {
+          continue;
+        }
+        seenBlobIds.add(binding.blobId);
+        blobRefs.push({
           blobId: binding.blobId,
-          role: binding.role,
-          source: binding.source,
-          sourceRefId: binding.sourceRefId,
-          filename: "file",
-          mimeType: "application/octet-stream",
+          fileTemplate: {
+            blobId: binding.blobId,
+            role: binding.role,
+            source: binding.source,
+            sourceRefId: binding.sourceRefId,
+            filename: "file",
+            mimeType: "application/octet-stream",
+          },
+          isCover: false,
         });
-        if (read.file) {
-          files.push(read.file);
-          packagedBlobIds.add(read.file.blobId);
-        }
-        if (read.missing) missingFiles.push(read.missing);
-        if (read.file && read.bytes) blobBytes[read.file.archivePath] = read.bytes;
       }
-      if (object.coverBlobId !== null && !packagedBlobIds.has(object.coverBlobId)) {
-        const coverRead = await readAuthorizedBlob(deps, object.id, object.coverBlobId, {
+      if (object.coverBlobId !== null && !seenBlobIds.has(object.coverBlobId)) {
+        blobRefs.push({
           blobId: object.coverBlobId,
-          role: OBJECT_BLOB_ROLES.byKey.Cover,
-          source: OBJECT_BLOB_SOURCES.byKey.Explicit,
-          sourceRefId: "",
-          filename: "file",
-          mimeType: "application/octet-stream",
+          fileTemplate: {
+            blobId: object.coverBlobId,
+            role: OBJECT_BLOB_ROLES.byKey.Cover,
+            source: OBJECT_BLOB_SOURCES.byKey.Explicit,
+            sourceRefId: "",
+            filename: "file",
+            mimeType: "application/octet-stream",
+          },
+          isCover: true,
         });
-        if (coverRead.file) {
-          files.push(coverRead.file);
-          packagedBlobIds.add(coverRead.file.blobId);
-        }
-        if (coverRead.missing) missingFiles.push(coverRead.missing);
-        if (coverRead.file && coverRead.bytes) {
-          blobBytes[coverRead.file.archivePath] = coverRead.bytes;
-        }
       }
-      const coverBlobId =
-        object.coverBlobId !== null && packagedBlobIds.has(object.coverBlobId)
-          ? object.coverBlobId
-          : null;
       entries.push({
-        objectId: object.id,
-        typeId: object.typeId,
+        object,
         spacePath: object.spaceId ? (spacePaths.get(object.spaceId) ?? object.spaceId) : "",
-        spaceId: object.spaceId,
-        title: object.title,
-        summary: object.summary,
-        icon: object.icon,
-        trustTier: object.trustTier,
-        visibility: object.visibility,
-        data: object.data,
         tags: [...tags],
-        coverBlobId,
-        createdAt: object.createdAt,
-        updatedAt: object.updatedAt,
-        files,
+        blobRefs,
       });
     }
     const next = page.nextCursor;
-    if (!next) break;
-    if (seenCursors.has(next)) break;
+    if (!next || seenCursors.has(next)) break;
     seenCursors.add(next);
     cursor = next;
   }
@@ -238,33 +215,35 @@ async function exportTypeFields(
   return fields;
 }
 
-/**
- * Emits the documentPath-independent `_inkade/objects.json` section plus its content-addressed
- * bytes. Out-of-scope types/objects/blobs are silently omitted; unreadable authorized bytes are
- * reported as `missingFiles` so the manifest never claims a completeness it cannot prove.
- */
-export async function buildStandaloneObjectExport(
+/** Phase 1 pure DB planner for standalone objects (zero attachment/blob bytes read). */
+export async function planStandaloneObjectExport(
   deps: StandaloneObjectExportDeps,
-): Promise<StandaloneObjectExportResult> {
+): Promise<PlannedStandaloneObjectExport> {
   const { kernel, principal } = deps;
   const registeredTypes = await kernel.object.listObjectTypes(principal.workspaceId);
   const objectTypes: ExportedObjectType[] = [];
-  const objects: ExportedObjectEntry[] = [];
-  const missingFiles: StandaloneObjectMissingFile[] = [];
-  const blobBytes: Record<string, Uint8Array> = {};
+  const objects: PlannedStandaloneObject[] = [];
   const exportedIds = new Set<string>();
   const exportedTypeIds = new Set<string>();
   const authorizedSpaceIds = new Set<string>(deps.exportedSpaceIds);
+  const spaceIds = new Set<SpaceId>();
+  const candidateBlobIds = new Set<AttachmentId>();
 
   for (const type of registeredTypes) {
     if (type.deletedAt !== null || !isCustomEntityType(type.typeId)) continue;
     if (!matchesAnyEntityType(type.typeId, principal.scope.allowedEntityTypes)) continue;
-    const entries = await listScopedCustomObjects(deps, type.typeId, missingFiles, blobBytes);
+    const entries = await listPlannedCustomObjects(deps, type.typeId);
     if (entries.length === 0) continue;
     exportedTypeIds.add(type.typeId);
     for (const entry of entries) {
-      exportedIds.add(entry.objectId);
-      if (entry.spaceId !== null) authorizedSpaceIds.add(entry.spaceId);
+      exportedIds.add(entry.object.id);
+      if (entry.object.spaceId !== null) {
+        authorizedSpaceIds.add(entry.object.spaceId);
+        spaceIds.add(entry.object.spaceId);
+      }
+      for (const ref of entry.blobRefs) {
+        candidateBlobIds.add(ref.blobId);
+      }
     }
     objects.push(...entries);
     objectTypes.push({
@@ -280,8 +259,7 @@ export async function buildStandaloneObjectExport(
     });
   }
 
-  // Only edges whose BOTH endpoints are exported (therefore authorized) cross the boundary.
-  const objectLinks: WorkspaceStandaloneObjectManifest["objectLinks"] = [];
+  const objectLinks: WorkspaceStandaloneObjectManifest["objectLinks"][number][] = [];
   for (const srcType of exportedTypeIds) {
     const seenPageKeys = new Set<string>();
     let before: { readonly updatedAt: string; readonly id: string } | undefined;
@@ -321,18 +299,281 @@ export async function buildStandaloneObjectExport(
     }
   }
 
-  const manifest: WorkspaceStandaloneObjectManifest = {
-    version: INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION,
-    completeness: missingFiles.length === 0 ? "complete" : "partial",
+  return {
     objectTypes,
     objects,
     objectLinks,
+    spaceIds: [...spaceIds],
+    candidateBlobIds: [...candidateBlobIds],
+  };
+}
+
+async function resolveAndStreamBlob(input: {
+  readonly kernel: InkadeDbKernel;
+  readonly principal: Principal;
+  readonly attachmentService: AttachmentService | undefined;
+  readonly liveAttachmentIds: ReadonlySet<string>;
+  readonly stageSession: AttachmentStageSession;
+  readonly sink: BlobStreamSink;
+  readonly writtenArchivePaths: Set<string>;
+  readonly ref: PlannedBlobRef;
+}): Promise<StreamBlobOutcome> {
+  const {
+    kernel,
+    principal,
+    attachmentService,
+    liveAttachmentIds,
+    stageSession,
+    sink,
+    writtenArchivePaths,
+    ref,
+  } = input;
+  if (!attachmentService) {
+    return { status: "missing", reason: "read_error" };
+  }
+  try {
+    await attachmentService.getAttachment(principal, ref.blobId);
+  } catch (err) {
+    const denied =
+      err instanceof InkadeError &&
+      (err.code === INKADE_ERROR_CODES.byKey.Forbidden ||
+        err.code === INKADE_ERROR_CODES.byKey.NotFound);
+    if (denied) {
+      const existsInSnapshot =
+        liveAttachmentIds.has(ref.blobId) ||
+        (await kernel.blob.getAttachmentById(principal.workspaceId, ref.blobId)) !== null;
+      if (existsInSnapshot) return { status: "denied" };
+    }
+    return { status: "missing", reason: classifyAttachmentStreamFailure(err) };
+  }
+
+  try {
+    if (typeof attachmentService.resolveDownloadBlob === "function") {
+      const resolved = await attachmentService.resolveDownloadBlob(principal, ref.blobId);
+      const staged = await stageSession.stageFromBlobHandle(resolved, sink.remainingTotalBytes());
+      if (!staged.ok) {
+        return { status: "missing", reason: staged.reason };
+      }
+      const archivePath = `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${staged.sha256}`;
+      if (!writtenArchivePaths.has(archivePath)) {
+        writtenArchivePaths.add(archivePath);
+        await sink.writeStaged(archivePath, staged);
+      }
+      return {
+        status: "ok",
+        file: {
+          ...ref.fileTemplate,
+          filename: staged.attachment.filename,
+          mimeType: staged.attachment.mimeType,
+          archivePath,
+          byteSize: staged.byteSize,
+          sha256: staged.sha256,
+        },
+      };
+    }
+
+    const { attachment, bytes } = await attachmentService.downloadAttachment(principal, ref.blobId);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (bytes.byteLength !== attachment.byteSize) {
+      return { status: "missing", reason: "byte_size_mismatch" };
+    }
+    if (sha256 !== attachment.sha256) {
+      return { status: "missing", reason: "hash_mismatch" };
+    }
+    const archivePath = `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${sha256}`;
+    if (!writtenArchivePaths.has(archivePath)) {
+      writtenArchivePaths.add(archivePath);
+      await sink.writeBytes(archivePath, bytes, {
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+      });
+    }
+    return {
+      status: "ok",
+      file: {
+        ...ref.fileTemplate,
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+        archivePath,
+        byteSize: bytes.byteLength,
+        sha256,
+      },
+    };
+  } catch (err) {
+    if (isBudgetError(err)) throw err;
+    return { status: "missing", reason: classifyAttachmentStreamFailure(err) };
+  }
+}
+
+async function materializeStandaloneObjectsWithSink(input: {
+  readonly plan: PlannedStandaloneObjectExport;
+  readonly kernel: InkadeDbKernel;
+  readonly principal: Principal;
+  readonly attachmentService: AttachmentService | undefined;
+  readonly liveAttachmentIds: ReadonlySet<string>;
+  readonly stageSession: AttachmentStageSession;
+  readonly sink: BlobStreamSink;
+}): Promise<{
+  readonly manifest: WorkspaceStandaloneObjectManifest;
+  readonly objectCount: number;
+  readonly spaceIds: readonly SpaceId[];
+}> {
+  const { plan, kernel, principal, attachmentService, liveAttachmentIds, stageSession, sink } = input;
+  const missingFiles: StandaloneObjectMissingFile[] = [];
+  const exportedEntries: ExportedObjectEntry[] = [];
+  const writtenArchivePaths = new Set<string>();
+  const verifiedCache = new Map<string, StreamBlobOutcome>();
+
+  for (const planned of plan.objects) {
+    const files: ExportedObjectFile[] = [];
+    const packagedBlobIds = new Set<AttachmentId>();
+    for (const ref of planned.blobRefs) {
+      if (ref.isCover && packagedBlobIds.has(ref.blobId)) continue;
+      let outcome = verifiedCache.get(ref.blobId);
+      if (!outcome) {
+        outcome = await resolveAndStreamBlob({
+          kernel,
+          principal,
+          attachmentService,
+          liveAttachmentIds,
+          stageSession,
+          sink,
+          writtenArchivePaths,
+          ref,
+        });
+        verifiedCache.set(ref.blobId, outcome);
+      }
+      if (outcome.status === "ok") {
+        files.push({
+          ...ref.fileTemplate,
+          filename: outcome.file.filename,
+          mimeType: outcome.file.mimeType,
+          archivePath: outcome.file.archivePath,
+          byteSize: outcome.file.byteSize,
+          sha256: outcome.file.sha256,
+        });
+        packagedBlobIds.add(ref.blobId);
+      } else if (outcome.status === "missing") {
+        missingFiles.push({
+          objectId: planned.object.id,
+          blobId: ref.blobId,
+          reason: outcome.reason,
+        });
+      }
+    }
+    const coverBlobId =
+      planned.object.coverBlobId !== null && packagedBlobIds.has(planned.object.coverBlobId)
+        ? planned.object.coverBlobId
+        : null;
+    exportedEntries.push({
+      objectId: planned.object.id,
+      typeId: planned.object.typeId,
+      spacePath: planned.spacePath,
+      spaceId: planned.object.spaceId,
+      title: planned.object.title,
+      summary: planned.object.summary,
+      icon: planned.object.icon,
+      trustTier: planned.object.trustTier,
+      visibility: planned.object.visibility,
+      data: planned.object.data,
+      tags: [...planned.tags],
+      coverBlobId,
+      createdAt: planned.object.createdAt,
+      updatedAt: planned.object.updatedAt,
+      files,
+    });
+  }
+
+  const manifest: WorkspaceStandaloneObjectManifest = {
+    version: INKADE_WORKSPACE_OBJECTS_MANIFEST_VERSION,
+    completeness: missingFiles.length === 0 ? "complete" : "partial",
+    objectTypes: [...plan.objectTypes],
+    objects: exportedEntries,
+    objectLinks: [...plan.objectLinks],
     missingFiles,
   };
-  const spaceIds = [...new Set(
-    objects
-      .map((object) => object.spaceId)
-      .filter((spaceId): spaceId is SpaceId => spaceId !== null),
-  )];
-  return { manifest, files: blobBytes, objectCount: objects.length, spaceIds };
+  return { manifest, objectCount: exportedEntries.length, spaceIds: plan.spaceIds };
+}
+
+/** Phase 2 streaming standalone-object exporter: streams blobs straight to `StreamingZipWriter` without heap aggregation. */
+export async function streamStandaloneObjectExport(input: {
+  readonly plan: PlannedStandaloneObjectExport;
+  readonly kernel: InkadeDbKernel;
+  readonly principal: Principal;
+  readonly attachmentService: AttachmentService | undefined;
+  readonly liveAttachmentIds: ReadonlySet<string>;
+  readonly writer: StreamingZipWriter;
+  readonly stageSession: AttachmentStageSession;
+}): Promise<{
+  readonly manifest: WorkspaceStandaloneObjectManifest;
+  readonly objectCount: number;
+  readonly spaceIds: readonly SpaceId[];
+}> {
+  return await materializeStandaloneObjectsWithSink({
+    plan: input.plan,
+    kernel: input.kernel,
+    principal: input.principal,
+    attachmentService: input.attachmentService,
+    liveAttachmentIds: input.liveAttachmentIds,
+    stageSession: input.stageSession,
+    sink: {
+      remainingTotalBytes: () => input.writer.getRemainingTotalBytes(),
+      writeStaged: async (archivePath, staged) => {
+        await input.writer.addFileHandleEntry(archivePath, staged.stageHandle, staged.byteSize, {
+          filename: staged.attachment.filename,
+          mimeType: staged.attachment.mimeType,
+        });
+      },
+      writeBytes: async (archivePath, bytes, metadata) => {
+        await input.writer.addBytesEntry(archivePath, bytes, metadata);
+      },
+    },
+  });
+}
+
+/**
+ * Compatibility entry point used directly by standalone-object unit tests; production workspace
+ * ZIP export uses `planStandaloneObjectExport` + `streamStandaloneObjectExport` to avoid buffering.
+ */
+export async function buildStandaloneObjectExport(
+  deps: StandaloneObjectExportDeps,
+): Promise<StandaloneObjectExportResult> {
+  const plan = await planStandaloneObjectExport(deps);
+  const files: Record<string, Uint8Array> = {};
+  const stageSession = new AttachmentStageSession(resolveExportTempDir());
+  try {
+    const streamed = await materializeStandaloneObjectsWithSink({
+      plan,
+      kernel: deps.kernel,
+      principal: deps.principal,
+      attachmentService: deps.attachmentService,
+      liveAttachmentIds: new Set<string>(),
+      stageSession,
+      sink: {
+        remainingTotalBytes: () => Number.MAX_SAFE_INTEGER,
+        writeStaged: async (archivePath, staged) => {
+          const buf = new Uint8Array(staged.byteSize);
+          let pos = 0;
+          while (pos < staged.byteSize) {
+            const { bytesRead } = await staged.stageHandle.read(
+              buf,
+              pos,
+              staged.byteSize - pos,
+              pos,
+            );
+            if (bytesRead <= 0) break;
+            pos += bytesRead;
+          }
+          files[archivePath] = pos === staged.byteSize ? buf : buf.subarray(0, pos);
+        },
+        writeBytes: (archivePath, bytes) => {
+          files[archivePath] = bytes;
+          return Promise.resolve();
+        },
+      },
+    });
+    return { ...streamed, files };
+  } finally {
+    await stageSession.close();
+  }
 }

@@ -1,9 +1,42 @@
+import { createInkadeServices as createBaseInkadeServices } from "./create-services.ts";
+import { ExportService } from "./export-service.ts";
+import type { CreateInkadeServicesDeps, InkadeServices } from "./service-contracts.ts";
+
+export type { InkadeServices, CreateInkadeServicesDeps } from "./service-contracts.ts";
+
+function resolveExportDbPath(
+  kernel: CreateInkadeServicesDeps["kernel"],
+  configuredDbPath: string | undefined,
+): string | undefined {
+  const sqliteFilename = kernel.sqlite?.filename;
+  if (
+    sqliteFilename === ":memory:" ||
+    sqliteFilename === "" ||
+    sqliteFilename?.startsWith("file::memory:")
+  ) {
+    return sqliteFilename || ":memory:";
+  }
+  if (typeof sqliteFilename === "string" && sqliteFilename.length > 0) {
+    return sqliteFilename;
+  }
+  return configuredDbPath;
+}
+
 /**
- * Facade for the server service container. `createInkadeServices` builds every service over one
- * shared `InkadeDbKernel`; this module preserves the public import path and exports verbatim.
+ * Facade for the server service container. Wraps `createBaseInkadeServices` to wire `ExportService`
+ * with `computeJobRunner`, `dataDir`, and the authoritative SQLite `dbPath` for WAL snapshots.
  */
-export { createInkadeServices } from "./create-services.ts";
-export type { InkadeServices, CreateInkadeServicesDeps } from "./create-services.ts";
+export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServices {
+  const base = createBaseInkadeServices(deps);
+  return {
+    ...base,
+    export: new ExportService(deps.kernel, base.document, base.audit, base.attachment, {
+      computeJobRunner: base.computeJobRunner,
+      dataDir: deps.dataDir,
+      dbPath: resolveExportDbPath(deps.kernel, deps.dbPath),
+    }),
+  };
+}
 
 export { AiRewriteService } from "./ai-rewrite-service.ts";
 export { ArtifactService, resolveSandboxRuntimeConfig } from "./artifact-service.ts";
