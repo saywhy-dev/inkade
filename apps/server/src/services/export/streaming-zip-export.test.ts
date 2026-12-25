@@ -95,6 +95,24 @@ function listFilesInDir(dir: string): string[] {
   }
 }
 
+/**
+ * Captures `lsof -p <pid>` output via a temp file instead of a pipe so shared jsdom test shards
+ * on macOS Bun 1.3.14 never drop child stdout to 0 bytes.
+ */
+async function listProcessOpenFdsMatching(needle: string): Promise<string[]> {
+  const outPath = join(tmpdir(), `inkade-lsof-${process.pid}-${crypto.randomUUID()}.txt`);
+  try {
+    Bun.spawnSync(["lsof", "-p", String(process.pid)], {
+      stdout: Bun.file(outPath),
+      stderr: "ignore",
+    });
+    const output = await Bun.file(outPath).text();
+    return output.split("\n").filter((line) => line.includes(needle));
+  } finally {
+    rmSync(outPath, { force: true });
+  }
+}
+
 async function uploadBinaryAttachment(
   baseUrl: string,
   filename: string,
@@ -620,13 +638,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       contentMarkdown: "WAL body",
     });
 
-    const listProcessDbFds = (targetBase: string) => {
-      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
-      return proc.stdout
-        .toString("utf8")
-        .split("\n")
-        .filter((line) => line.includes(targetBase));
-    };
+    const listProcessDbFds = (targetBase: string) => listProcessOpenFdsMatching(targetBase);
 
     const runSnapshotPlan = async () =>
       await withReadonlyWalSnapshot(kernel, app.dbPath, async (snapshotKernel) => {
@@ -636,13 +648,13 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
 
     // Warm 1st connection slot (SQLite POSIX fcntl lock cache), then assert +0 fd delta over 10 runs without GC.
     expect(await runSnapshotPlan()).toBe(true);
-    const fdsAfterWarm = listProcessDbFds(dbBase);
+    const fdsAfterWarm = await listProcessDbFds(dbBase);
     const walFdsBefore = fdsAfterWarm.filter((line) => line.includes(`${dbBase}-wal`)).length;
 
     for (let i = 0; i < 10; i += 1) {
       expect(await runSnapshotPlan()).toBe(true);
     }
-    const fdsAfter10 = listProcessDbFds(dbBase);
+    const fdsAfter10 = await listProcessDbFds(dbBase);
     const walFdsAfter = fdsAfter10.filter((line) => line.includes(`${dbBase}-wal`)).length;
     expect(walFdsAfter).toBe(walFdsBefore);
     expect(fdsAfter10.length).toBe(fdsAfterWarm.length);
@@ -727,7 +739,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       enumerable: true,
     });
     const brokenKernel = { ...kernel, db: brokenFakeDb };
-    const fdsBeforeThrows = listProcessDbFds(dbBase).length;
+    const fdsBeforeThrows = (await listProcessDbFds(dbBase)).length;
     for (let i = 0; i < 5; i += 1) {
       let caught: unknown = null;
       try {
@@ -737,7 +749,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       }
       expect(caught).toBeInstanceOf(Error);
     }
-    expect(listProcessDbFds(dbBase).length).toBe(fdsBeforeThrows);
+    expect((await listProcessDbFds(dbBase)).length).toBe(fdsBeforeThrows);
 
     // file: URI DB opens an isolated readonly snapshot while ?mode=memory falls back cleanly.
     const uriTempDir = mkdtempSync(join(tmpdir(), "inkade-uri-wal-"));
@@ -1031,13 +1043,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     const server = await startTestServer({ prefix: "inkade-pre-header-abort-" });
     const owner = makeOwnerPrincipal();
     const tmpDir = join(server.dataDir, "tmp");
-    const listTmpFds = () => {
-      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
-      return proc.stdout
-        .toString("utf8")
-        .split("\n")
-        .filter((line) => line.includes(tmpDir));
-    };
+    const listTmpFds = () => listProcessOpenFdsMatching(tmpDir);
 
     const payload = makeIncompressibleBytes(512 * 1024, 0x13572468);
     const upload = await uploadBinaryAttachment(
@@ -1101,7 +1107,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       });
       releasePhase2();
       await waitForCondition(
-        () => listFilesInDir(tmpDir).length === 0 && listTmpFds().length === 0,
+        async () => listFilesInDir(tmpDir).length === 0 && (await listTmpFds()).length === 0,
         { label: "pre-header AbortController.abort cleans temp ZIP and fds" },
       );
 
@@ -1134,7 +1140,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       });
       releasePhase2();
       await waitForCondition(
-        () => listFilesInDir(tmpDir).length === 0 && listTmpFds().length === 0,
+        async () => listFilesInDir(tmpDir).length === 0 && (await listTmpFds()).length === 0,
         { label: "pre-header socket.destroy cleans temp ZIP and fds" },
       );
     } finally {
@@ -1183,18 +1189,29 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     const midReader = midStream.getReader();
     const firstRead = await midReader.read();
     expect(firstRead.done).toBe(false);
-    expect(listTmpFds().some((line) => line.includes(basename(midAbortPath)))).toBe(true);
+    expect((await listTmpFds()).some((line) => line.includes(basename(midAbortPath)))).toBe(true);
     // Abort signal without calling reader.cancel(), simulating Bun dropping the stream.
     midController.abort();
     await waitForCondition(
-      () =>
+      async () =>
         midCleaned &&
         listFilesInDir(tmpDir).length === 0 &&
-        listTmpFds().every((line) => !line.includes(basename(midAbortPath))),
+        (await listTmpFds()).every((line) => !line.includes(basename(midAbortPath))),
       { label: "mid-stream AbortSignal closes fd and unlinks temp file without cancel()" },
     );
-    const afterAbortRead = await midReader.read();
-    expect(afterAbortRead.done).toBe(true);
+    // At most 1 chunk could have been pre-pulled into the ReadableStream's HWM=1 queue before abort.
+    let drainedAfterAbort = 0;
+    let endedAfterAbort = false;
+    for (let i = 0; i < 3; i += 1) {
+      const step = await midReader.read();
+      if (step.done) {
+        endedAfterAbort = true;
+        break;
+      }
+      drainedAfterAbort += step.value.byteLength;
+    }
+    expect(endedAfterAbort).toBe(true);
+    expect(drainedAfterAbort).toBeLessThanOrEqual(16 * 1024);
   });
 
   test("11. WAL snapshot isolates per-statement finalize() errors so remaining statements finalize with zero fd leak", async () => {
@@ -1210,19 +1227,13 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       contentMarkdown: "isolation body",
     });
 
-    const listDbFds = () => {
-      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
-      return proc.stdout
-        .toString("utf8")
-        .split("\n")
-        .filter((line) => line.includes(dbBase));
-    };
+    const listDbFds = () => listProcessOpenFdsMatching(dbBase);
 
     // Warm first readonly connection slot before measuring fd delta.
     await withReadonlyWalSnapshot(kernel, app.dbPath, async (snapKernel) => {
       await snapKernel.proseTree.listDocuments(owner.workspaceId, { limit: 5 });
     });
-    const baselineFds = listDbFds();
+    const baselineFds = await listDbFds();
     const baselineWalFds = baselineFds.filter((line) => line.includes(`${dbBase}-wal`)).length;
 
     let totalTrackedInRun = 0;
@@ -1286,7 +1297,7 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       }
     }
 
-    const afterFds = listDbFds();
+    const afterFds = await listDbFds();
     const afterWalFds = afterFds.filter((line) => line.includes(`${dbBase}-wal`)).length;
     expect(afterWalFds).toBe(baselineWalFds);
     expect(afterFds.length).toBe(baselineFds.length);
