@@ -671,6 +671,11 @@ fn register_quick_capture_shortcut(
     apply_quick_capture_shortcut(&app, state.inner(), &accelerator)
 }
 
+#[cfg(target_os = "macos")]
+fn macos_tray_template_icon() -> tauri::image::Image<'static> {
+    tauri::include_image!("icons/tray-icon-template.png")
+}
+
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let zh = is_zh_locale();
     let show_item = MenuItem::with_id(app, TRAY_MENU_SHOW, tray_show_label(zh), true, None::<&str>)?;
@@ -733,6 +738,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         });
 
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_templated(macos_tray_template_icon());
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -1182,6 +1192,28 @@ mod quit_and_tray_tests {
         );
         assert_eq!(resolve_notification_deep_link(None).unwrap(), None);
         assert!(resolve_notification_deep_link(Some("https://evil.example")).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_tray_template_icon_is_binary_monochrome_128px() {
+        let icon = super::macos_tray_template_icon();
+        assert_eq!(icon.width(), 128);
+        assert_eq!(icon.height(), 128);
+        let rgba = icon.rgba();
+        assert_eq!(rgba.len(), 128 * 128 * 4);
+        let mut opaque_pixels = 0usize;
+        for px in rgba.chunks_exact(4) {
+            assert_eq!(&px[..3], &[0, 0, 0], "macOS template icon must use pure black RGB");
+            assert!(
+                px[3] == 0 || px[3] == 255,
+                "macOS binary pixel template icon must not have blurry semi-transparent edges"
+            );
+            if px[3] == 255 {
+                opaque_pixels += 1;
+            }
+        }
+        assert!(opaque_pixels > 2_000 && opaque_pixels < 12_000);
     }
 }
 

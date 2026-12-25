@@ -71,7 +71,7 @@ Full-bleed square 2D illustrated app icon artwork filling the entire canvas edge
 后续更换或微调图标时，需同步更新以下 21 个静态资产 + 2 处代码引用：
 
 - **Web (`apps/web/public/`)**: `icon.svg`, `icon-512.png`, `icon-192.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `favicon.ico`
-- **Desktop (`apps/desktop/src-tauri/icons/`)**: `icon.icns`, `icon.ico`, `icon.png`, `32x32.png`, `128x128.png`, `128x128@2x.png`
+- **Desktop (`apps/desktop/src-tauri/icons/`)**: `icon.icns`, `icon.ico`, `icon.png`, `32x32.png`, `128x128.png`, `128x128@2x.png`, `tray-icon-template.png`（macOS 菜单栏纯黑透明二值模板图，`128×128`，由 `python3 docs/assets/brand-icons/generate-tray-icon.py` 从 `apps/web/public/icon.svg` 自动直出，同步生成 [`tray-icon-template.svg`](./tray-icon-template.svg)；在 `apps/desktop/src-tauri/src/lib.rs` 中仅 macOS 启用 `.icon_templated(...)`，Windows/Linux 继续使用彩色主图标）
 - **Mobile (`apps/mobile/assets/` & `app.config.ts`)**: `icon.png`, `adaptive-icon.png`, `adaptive-background.png`, `splash-icon.png`, `android.adaptiveIcon.backgroundColor`
 - **Clipper (`apps/clipper/assets/icons/`)**: `icon-16.png`, `icon-32.png`, `icon-48.png`, `icon-128.png`
 - **Shared UI (`packages/ui/src/icons/BrandIcons.tsx`)**: `InkadeLogo`
