@@ -10,12 +10,11 @@ const PROTECTED_LINE_RE = /^(?:[ \t]|>|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/;
 const SETEXT_UNDERLINE_RE = /^(?:=+|-+)[ \t]*$/;
 const GFM_TABLE_DELIMITER_RE = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const THEMATIC_BREAK_RE = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
-const SINGLE_LINE_LINK_REF_RE =
-  /^[ ]{0,3}\[([^\]]+)\]:[ \t]+(\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/;
+const LINK_REF_PREFIX_RE = /^[ ]{0,3}\[([^\]]+)\]:[ \t]+(.*)$/;
 const TITLE_ONLY_LINE_RE = /^(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\))$/;
 const HTML_DECL_OPEN_RE = /^<![A-Za-z]/;
 const HTML_TAG_OPEN_RE = /^<([A-Za-z][A-Za-z0-9-]*)(?=[\s/>]|$)/;
-const HTML_CLOSE_TAG_RE = /^<\/[A-Za-z][A-Za-z0-9-]*\s*>/;
+const HTML_CLOSE_TAG_RE = /^<\/[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)/;
 
 export interface MarkdownChunkRange { readonly start: number; readonly end: number; }
 interface LinkRefDefinitionLocation { readonly id: string; readonly start: number; }
@@ -24,36 +23,25 @@ export interface BoundedMarkdownPlan { readonly ranges: readonly MarkdownChunkRa
 
 type TableScanState = "none" | "header" | "body";
 interface BlockScanState { readonly fenceChar: string | null; readonly fenceLen: number; readonly inComment: boolean; }
-interface ChunkBreakState { chunkStart: number; lastSafeBreak: number; lastSafeBlankBreak: number; lastFallbackBreak: number; readonly bodyStart: number; readonly targetChars: number; readonly ranges: MarkdownChunkRange[]; }
-interface BreakDecision { readonly nextTableState: TableScanState; readonly isSafe: boolean; readonly isTableFallback: boolean; }
+interface ChunkBreakState { chunkStart: number; lastSafeBreak: number; lastSafeBlankBreak: number; readonly bodyStart: number; readonly targetChars: number; readonly ranges: MarkdownChunkRange[]; }
+interface BreakDecision { readonly nextTableState: TableScanState; readonly isSafe: boolean; }
 interface LineBlockStep { readonly state: BlockScanState; readonly protectedLine: boolean; readonly blockSyntaxLine: boolean; readonly blockClosedLine: boolean; readonly bail: boolean; }
 interface BodyScanResult { readonly ranges: MarkdownChunkRange[]; readonly linkRefs: LinkRefIndex | null; }
 
 const EMPTY_BLOCK_STATE: BlockScanState = { fenceChar: null, fenceLen: 0, inComment: false };
 
-function createChunkBreakState(bodyStart: number, targetChars: number): ChunkBreakState {
-  return { chunkStart: 0, lastSafeBreak: -1, lastSafeBlankBreak: -1, lastFallbackBreak: -1, bodyStart, targetChars, ranges: [] };
-}
+function createChunkBreakState(bodyStart: number, targetChars: number): ChunkBreakState { return { chunkStart: 0, lastSafeBreak: -1, lastSafeBlankBreak: -1, bodyStart, targetChars, ranges: [] }; }
 
 function readLine(source: string, lineStart: number): { nlIdx: number; nextPos: number; line: string } {
   const nlIdx = source.indexOf("\n", lineStart);
   const rawLine = source.slice(lineStart, nlIdx >= 0 ? nlIdx : source.length);
-  return {
-    nlIdx,
-    nextPos: nlIdx >= 0 ? nlIdx + 1 : source.length,
-    line: rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine,
-  };
+  return { nlIdx, nextPos: nlIdx >= 0 ? nlIdx + 1 : source.length, line: rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine };
 }
 
 function isBlankLine(line: string): boolean { return line.trim().length === 0; }
 function isSetextUnderline(line: string): boolean { return SETEXT_UNDERLINE_RE.test(line.trim()); }
-function isGfmTableDelimiter(line: string): boolean {
-  const trimmed = line.trim();
-  return trimmed.includes("|") && GFM_TABLE_DELIMITER_RE.test(trimmed);
-}
-function normalizeLinkRefIdentifier(rawLabel: string): string {
-  return rawLabel.trim().replace(/[\t\r\n ]+/g, " ").toLowerCase().toUpperCase();
-}
+function isGfmTableDelimiter(line: string): boolean { const t = line.trim(); return t.includes("|") && GFM_TABLE_DELIMITER_RE.test(t); }
+function normalizeLinkRefIdentifier(rawLabel: string): string { return rawLabel.trim().replace(/[\t\r\n ]+/g, " ").toLowerCase().toUpperCase(); }
 
 function findFrontmatterBodyStart(markdown: string): number {
   if (!FRONTMATTER_START_RE.test(markdown)) return 0;
@@ -93,16 +81,37 @@ function scanCommentState(line: string, inComment: boolean): boolean {
     if (open) {
       const closeIdx = line.indexOf("-->", pos);
       if (closeIdx < 0) return true;
-      open = false;
-      pos = closeIdx + 3;
+      open = false; pos = closeIdx + 3;
     } else {
       const startIdx = line.indexOf("<!--", pos);
       if (startIdx < 0) return false;
-      open = true;
-      pos = startIdx + 2;
+      open = true; pos = startIdx + 2;
     }
   }
   return open;
+}
+
+function hasUnclosedInlineComment(line: string): boolean {
+  if (!line.includes("<!--")) return false;
+  let pos = 0;
+  let codeTicks = 0;
+  while (pos < line.length) {
+    const ch = line[pos];
+    if (codeTicks === 0 && ch === "\\") { pos += 2; continue; }
+    if (ch === "`") {
+      let run = 0;
+      while (line[pos + run] === "`") run += 1;
+      if (codeTicks === 0) codeTicks = run;
+      else if (codeTicks === run) codeTicks = 0;
+      pos += run; continue;
+    }
+    if (codeTicks === 0 && ch === "<" && line.startsWith("<!--", pos)) {
+      const close = line.indexOf("-->", pos + 4);
+      if (close < 0) return true;
+      pos = close + 3;
+    } else pos += 1;
+  }
+  return false;
 }
 
 function inspectRawHtmlLine(line: string): "none" | "safe" | "bail" {
@@ -112,13 +121,11 @@ function inspectRawHtmlLine(line: string): "none" | "safe" | "bail" {
   if (body.startsWith("<?")) return body.includes("?>") ? "safe" : "bail";
   if (body.startsWith("<![CDATA[")) return body.includes("]]>") ? "safe" : "bail";
   if (HTML_DECL_OPEN_RE.test(body)) return body.includes(">") ? "safe" : "bail";
-  if (HTML_CLOSE_TAG_RE.test(body)) return "safe";
+  if (HTML_CLOSE_TAG_RE.test(body)) return "bail";
   const tag = HTML_TAG_OPEN_RE.exec(body)?.[1]?.toLowerCase();
   if (tag === undefined) return "none";
-  if (tag === "pre" || tag === "script" || tag === "style" || tag === "textarea") {
-    return body.toLowerCase().includes(`</${tag}`) ? "safe" : "bail";
-  }
-  return body.includes("</") || body.includes("/>") ? "safe" : "bail";
+  if (tag !== "pre" && tag !== "script" && tag !== "style" && tag !== "textarea") return "bail";
+  return body.toLowerCase().includes(`</${tag}`) ? "safe" : "bail";
 }
 
 function advanceLineBlockState(state: BlockScanState, line: string): LineBlockStep {
@@ -131,58 +138,42 @@ function advanceLineBlockState(state: BlockScanState, line: string): LineBlockSt
     return { state: inComment ? state : EMPTY_BLOCK_STATE, protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false };
   }
   const fence = matchFenceOpen(line);
-  if (fence !== null) {
-    return { state: { fenceChar: fence.char, fenceLen: fence.len, inComment: false }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
-  }
+  if (fence !== null) return { state: { fenceChar: fence.char, fenceLen: fence.len, inComment: false }, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: false };
   if (COMMENT_START_RE.test(line)) {
     const inComment = scanCommentState(line, false);
-    return {
-      state: inComment ? { fenceChar: null, fenceLen: 0, inComment: true } : EMPTY_BLOCK_STATE,
-      protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false,
-    };
+    return { state: inComment ? { fenceChar: null, fenceLen: 0, inComment: true } : EMPTY_BLOCK_STATE, protectedLine: true, blockSyntaxLine: true, blockClosedLine: !inComment, bail: false };
   }
   const raw = inspectRawHtmlLine(line);
-  if (raw === "bail") return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: true };
+  if (raw === "bail" || (raw === "none" && hasUnclosedInlineComment(line))) return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: false, bail: true };
   if (raw === "safe") return { state, protectedLine: true, blockSyntaxLine: true, blockClosedLine: true, bail: false };
-  const protectedLine = PROTECTED_LINE_RE.test(line);
-  return { state, protectedLine, blockSyntaxLine: false, blockClosedLine: false, bail: false };
+  return { state, protectedLine: PROTECTED_LINE_RE.test(line), blockSyntaxLine: false, blockClosedLine: false, bail: false };
 }
+
+const SAFE_BREAK: BreakDecision = { nextTableState: "none", isSafe: true };
+const UNSAFE_BREAK: BreakDecision = { nextTableState: "none", isSafe: false };
 
 function evaluateBreakBoundary(
   body: string, nextPos: number, currentLine: string, tableState: TableScanState, directSafe: boolean,
 ): BreakDecision {
-  const nextLine = nextPos < body.length ? readLine(body, nextPos).line : null;
-  if (nextLine === null || isBlankLine(nextLine)) return { nextTableState: "none", isSafe: true, isTableFallback: false };
-  if (PROTECTED_LINE_RE.test(nextLine)) return { nextTableState: "none", isSafe: false, isTableFallback: false };
-  if (directSafe || TOP_LEVEL_ATX_HEADING_RE.test(nextLine) || matchFenceOpen(nextLine) !== null || COMMENT_START_RE.test(nextLine)) {
-    return { nextTableState: "none", isSafe: true, isTableFallback: false };
+  const next = nextPos < body.length ? readLine(body, nextPos) : null;
+  const nextLine = next?.line ?? null;
+  if (nextLine === null || isBlankLine(nextLine)) return SAFE_BREAK;
+  if (PROTECTED_LINE_RE.test(nextLine)) return UNSAFE_BREAK;
+  if (directSafe || TOP_LEVEL_ATX_HEADING_RE.test(nextLine) || matchFenceOpen(nextLine) !== null || COMMENT_START_RE.test(nextLine)) return SAFE_BREAK;
+  if (tableState !== "none") return { nextTableState: "body", isSafe: false };
+  if (!THEMATIC_BREAK_RE.test(currentLine.trim()) && isSetextUnderline(nextLine)) return UNSAFE_BREAK;
+  if (next !== null && next.nlIdx >= 0) {
+    const afterNext = readLine(body, next.nextPos).line;
+    if (!isBlankLine(afterNext) && isSetextUnderline(afterNext)) return UNSAFE_BREAK;
   }
-  if (tableState === "header") {
-    return nextLine.includes("|")
-      ? { nextTableState: "body", isSafe: false, isTableFallback: false }
-      : { nextTableState: "none", isSafe: true, isTableFallback: false };
-  }
-  if (tableState === "body") {
-    return nextLine.includes("|")
-      ? { nextTableState: "body", isSafe: false, isTableFallback: true }
-      : { nextTableState: "none", isSafe: true, isTableFallback: false };
-  }
-  if (!THEMATIC_BREAK_RE.test(currentLine.trim()) && isSetextUnderline(nextLine)) {
-    return { nextTableState: "none", isSafe: false, isTableFallback: false };
-  }
-  if (currentLine.includes("|") && isGfmTableDelimiter(nextLine)) {
-    return { nextTableState: "header", isSafe: false, isTableFallback: false };
-  }
-  return { nextTableState: "none", isSafe: true, isTableFallback: false };
+  if (currentLine.includes("|") && isGfmTableDelimiter(nextLine)) return { nextTableState: "header", isSafe: false };
+  return UNSAFE_BREAK;
 }
 
 function pickSplitAt(state: ChunkBreakState): number {
-  const hasCleanBlank =
-    state.lastSafeBlankBreak > state.chunkStart &&
-    state.lastSafeBlankBreak - state.chunkStart >= Math.floor(state.targetChars * 0.5);
-  if (hasCleanBlank) return state.lastSafeBlankBreak;
-  if (state.lastSafeBreak > state.chunkStart) return state.lastSafeBreak;
-  return state.lastFallbackBreak;
+  const blank = state.lastSafeBlankBreak;
+  if (blank > state.chunkStart && blank - state.chunkStart >= Math.floor(state.targetChars * 0.5)) return blank;
+  return state.lastSafeBreak > state.chunkStart ? state.lastSafeBreak : -1;
 }
 
 function flushBreakAtTarget(state: ChunkBreakState, nextPos: number): void {
@@ -190,29 +181,20 @@ function flushBreakAtTarget(state: ChunkBreakState, nextPos: number): void {
   const splitAt = pickSplitAt(state);
   if (splitAt <= state.chunkStart) return;
   state.ranges.push({ start: state.bodyStart + state.chunkStart, end: state.bodyStart + splitAt });
-  state.chunkStart = splitAt;
-  state.lastSafeBreak = -1;
-  state.lastSafeBlankBreak = -1;
-  state.lastFallbackBreak = -1;
+  state.chunkStart = splitAt; state.lastSafeBreak = -1; state.lastSafeBlankBreak = -1;
 }
 
-function recordSafeLineBreak(
-  state: ChunkBreakState, nextPos: number, isCleanBlank: boolean, isSafe: boolean, isTableRowFallback: boolean,
-): void {
+function recordSafeLineBreak(state: ChunkBreakState, nextPos: number, isCleanBlank: boolean, isSafe: boolean): void {
   if (isSafe) {
     state.lastSafeBreak = nextPos;
     if (isCleanBlank) state.lastSafeBlankBreak = nextPos;
-  } else if (isTableRowFallback) {
-    state.lastFallbackBreak = nextPos;
   }
   flushBreakAtTarget(state, nextPos);
 }
 
 function finalizeRanges(state: ChunkBreakState, bodyLength: number): MarkdownChunkRange[] | null {
   if (state.ranges.length === 0) return null;
-  if (state.chunkStart < bodyLength) {
-    state.ranges.push({ start: state.bodyStart + state.chunkStart, end: state.bodyStart + bodyLength });
-  }
+  if (state.chunkStart < bodyLength) state.ranges.push({ start: state.bodyStart + state.chunkStart, end: state.bodyStart + bodyLength });
   return state.ranges.length >= 2 ? state.ranges : null;
 }
 
@@ -239,6 +221,10 @@ export function hasCandidateLinkRefDef(body: string): boolean {
     let hasNonSpace = false;
     while (cursor < body.length && labelChars <= MAX_LINK_LABEL_CHARS) {
       const code = body.charCodeAt(cursor);
+      if (code === 0x5c && cursor + 1 < body.length) {
+        const nextCode = body.charCodeAt(cursor + 1);
+        if (nextCode !== 0x0a && nextCode !== 0x0d) { labelChars += 2; cursor += 2; hasNonSpace = true; continue; }
+      }
       if (code === 0x5b) break;
       if (code === 0x5d) {
         if (body.charCodeAt(cursor + 1) === 0x3a && hasNonSpace) return true;
@@ -258,6 +244,60 @@ export function hasCandidateLinkRefDef(body: string): boolean {
 
 type DefLineOutcome = "none" | "def" | "bail";
 
+function isLinkRefSpace(ch: string | undefined): boolean { return ch === " " || ch === "\t"; }
+
+function isValidLinkRefDestinationAndTitle(rest: string): boolean {
+  let pos = 0;
+  if (rest[pos] === "<") {
+    pos += 1;
+    let closed = false;
+    while (pos < rest.length) {
+      const ch = rest[pos];
+      if (ch === "\\") { pos += 2; continue; }
+      if (ch === "<") return false;
+      if (ch === ">") { closed = true; pos += 1; break; }
+      pos += 1;
+    }
+    if (!closed) return false;
+  } else {
+    let depth = 0;
+    let consumed = 0;
+    while (pos < rest.length) {
+      const code = rest.charCodeAt(pos);
+      if (isLinkRefSpace(rest[pos])) break;
+      if (code < 0x20 || code === 0x7f) return false;
+      const ch = rest[pos];
+      if (ch === "\\") {
+        if (pos + 1 >= rest.length) return false;
+        pos += 2; consumed += 2; continue;
+      }
+      if (ch === "(") depth += 1;
+      else if (ch === ")") { if (depth === 0) return false; depth -= 1; }
+      pos += 1; consumed += 1;
+    }
+    if (consumed === 0 || depth !== 0) return false;
+  }
+  if (pos < rest.length && !isLinkRefSpace(rest[pos])) return false;
+  while (isLinkRefSpace(rest[pos])) pos += 1;
+  if (pos >= rest.length) return true;
+  const open = rest[pos];
+  const close = open === "(" ? ")" : open;
+  if (open !== '"' && open !== "'" && open !== "(") return false;
+  pos += 1;
+  while (pos < rest.length) {
+    const ch = rest[pos];
+    if (ch === "\\") { pos += 2; continue; }
+    if (open === "(" && ch === "(") return false;
+    if (ch === close) {
+      pos += 1;
+      while (isLinkRefSpace(rest[pos])) pos += 1;
+      return pos === rest.length;
+    }
+    pos += 1;
+  }
+  return false;
+}
+
 function inspectDefLine(
   body: string, line: string, lineStart: number, nextPos: number, bodyStart: number,
   prevLineAllowsDef: boolean, prevLineWasDef: boolean,
@@ -266,14 +306,15 @@ function inspectDefLine(
   if (!line.includes("]:")) {
     return prevLineWasDef && TITLE_ONLY_LINE_RE.test(line.trim()) ? "bail" : "none";
   }
-  const rawLabel = SINGLE_LINE_LINK_REF_RE.exec(line)?.[1];
-  if (rawLabel === undefined || rawLabel.length > MAX_LINK_LABEL_CHARS || rawLabel.startsWith("^") || !prevLineAllowsDef) {
-    return "bail";
-  }
-  if (nextPos < body.length) {
-    const nextLine = readLine(body, nextPos).line.trim();
-    if (nextLine.length > 0 && TITLE_ONLY_LINE_RE.test(nextLine)) return "bail";
-  }
+  const match = LINK_REF_PREFIX_RE.exec(line);
+  const rawLabel = match?.[1];
+  const rest = match?.[2];
+  if (
+    rawLabel === undefined || rest === undefined || rawLabel.length > MAX_LINK_LABEL_CHARS ||
+    rawLabel.startsWith("^") || rawLabel.includes("[") || rawLabel.includes("\\") || !prevLineAllowsDef
+  ) return "bail";
+  if (!isValidLinkRefDestinationAndTitle(rest)) return "bail";
+  if (nextPos < body.length && TITLE_ONLY_LINE_RE.test(readLine(body, nextPos).line.trim())) return "bail";
   const id = normalizeLinkRefIdentifier(rawLabel);
   if (!rawLabelById.has(id)) rawLabelById.set(id, rawLabel);
   defs.push({ id, start: bodyStart + lineStart });
@@ -296,36 +337,30 @@ function scanBodyForChunks(body: string, bodyStart: number, collectLinkRefs: boo
     blockState = step.state;
     let isDefLine = false;
     if (collectLinkRefs && !step.blockSyntaxLine) {
-      const outcome = inspectDefLine(
-        body, line, lineStart, nextPos, bodyStart,
-        prevLineAllowsDef, prevLineWasDef, rawLabelById, defs,
-      );
+      const outcome = inspectDefLine(body, line, lineStart, nextPos, bodyStart, prevLineAllowsDef, prevLineWasDef, rawLabelById, defs);
       if (outcome === "bail") return null;
       isDefLine = outcome === "def";
     }
     const blockOpen = blockState.fenceChar !== null || blockState.inComment;
-    if (blockOpen) {
-      tableState = "none";
-    } else if (nextPos < body.length) {
+    if (blockOpen) tableState = "none";
+    else if (nextPos < body.length) {
       const isBlank = !step.blockSyntaxLine && isBlankLine(line);
-      const isContinuation = !step.blockSyntaxLine && !isDefLine && step.protectedLine;
-      if (isContinuation && !step.blockClosedLine) {
+      const isContinuation = !step.blockSyntaxLine && !isDefLine && step.protectedLine && !isBlank;
+      if (isContinuation && !step.blockClosedLine) tableState = "none";
+      else if (isDefLine) {
         tableState = "none";
-      } else if (isDefLine) {
-        tableState = "none";
-        recordSafeLineBreak(breakState, nextPos, false, true, false);
+        recordSafeLineBreak(breakState, nextPos, false, true);
       } else {
         const directSafe = isBlank || TOP_LEVEL_ATX_HEADING_RE.test(line) || step.blockClosedLine;
         const decision = evaluateBreakBoundary(body, nextPos, line, tableState, directSafe);
         tableState = decision.nextTableState;
-        recordSafeLineBreak(breakState, nextPos, isBlank, decision.isSafe, decision.isTableFallback);
+        recordSafeLineBreak(breakState, nextPos, isBlank, decision.isSafe);
       }
     } else if (breakState.ranges.length === 0) {
       flushBreakAtTarget(breakState, nextPos);
     }
     prevLineWasDef = isDefLine;
-    prevLineAllowsDef =
-      isDefLine || isBlankLine(line) || step.blockClosedLine || TOP_LEVEL_ATX_HEADING_RE.test(line);
+    prevLineAllowsDef = isDefLine || isBlankLine(line) || step.blockClosedLine || TOP_LEVEL_ATX_HEADING_RE.test(line);
     if (nlIdx < 0) break;
     lineStart = nextPos;
   }
@@ -346,9 +381,7 @@ export function splitOversizedMarkdownForParse(markdown: string): MarkdownChunkR
   if (hasCandidateLinkRefDef(body)) return null;
   if (bodyStart > 0) {
     const headingSplits = splitLargeMarkdownAtTopLevelHeadings(body);
-    if (headingSplits) {
-      return headingSplits.map((r) => ({ start: bodyStart + r.start, end: bodyStart + r.end }));
-    }
+    if (headingSplits) return headingSplits.map((r) => ({ start: bodyStart + r.start, end: bodyStart + r.end }));
   }
   if (body.indexOf("\n") < 0) return null;
   return scanBodyForChunks(body, bodyStart, false)?.ranges ?? null;

@@ -15,6 +15,27 @@ import {
 } from "./parse-once.ts";
 import { hasCandidateLinkRefDef, resolveBoundedMarkdownPlan } from "./split-ranges.ts";
 
+function fullParseAstReference(markdown: string): ReturnType<typeof parseDocumentOnce> {
+  const suffix = "\n\n[__force_full_parse__]:\n  https://example.com\n";
+  const forced = parseDocumentOnce(`${markdown}${suffix}`);
+  return {
+    ...forced,
+    sections: forced.sections.map((section) => ({
+      ...section,
+      endOffset: section.endOffset === markdown.length + suffix.length ? markdown.length : section.endOffset,
+    })),
+  };
+}
+
+function expectFullParseParity(markdown: string): ReturnType<typeof parseDocumentOnce> {
+  const got = parseDocumentOnce(markdown);
+  expect(got).toEqual(fullParseAstReference(markdown));
+  return got;
+}
+
+const FIX_PREFIX = "Prefix paragraph filler text here.\n\n".repeat(1_900);
+const FIX_SUFFIX = "Suffix paragraph filler text here.\n\n".repeat(1_900);
+
 describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => {
   test("joins heading and following paragraph with middle dot in excerpt while keeping plainText space-joined", () => {
     const md = [
@@ -668,8 +689,8 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     parseDocumentOnce(sample2);
     const d3 = performance.now() - t2;
 
-    expect(p1).not.toBeNull();
-    expect(p2).not.toBeNull();
+    expect(p1).toBeNull();
+    expect(p2).toBeNull();
     expect(d1).toBeLessThan(100);
     expect(d2).toBeLessThan(100);
     expect(d3).toBeLessThan(1_000);
@@ -767,14 +788,9 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     expect(setextDoc.length).toBeGreaterThan(128 * 1024);
 
     const setextPlan = resolveBoundedMarkdownPlan(setextDoc);
-    expect(setextPlan).not.toBeNull();
-    expect(setextPlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
-    const setextLineEnd = setextDoc.indexOf("====\n");
-    for (const range of setextPlan?.ranges ?? []) {
-      expect(range.end).not.toBe(setextLineEnd);
-    }
-    const parsedSetext = parseDocumentOnce(setextDoc);
-    expect(parsedSetext.sections.some((s) => s.text === "SetextTitle" && s.depth === 1)).toBe(true);
+    expect(setextPlan).toBeNull();
+    const parsedSetext = expectFullParseParity(setextDoc);
+    expect(parsedSetext.sections.some((s) => s.depth === 1 && s.text.endsWith("SetextTitle"))).toBe(true);
 
     // GFM table crossing 64 KiB stays intact in one chunk when a prior break exists.
     const tablePrefix = `${"Plain filler line before the table.\n\n".repeat(1_715)}`;
@@ -800,12 +816,109 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const hugeTableDoc = `${hugeHeader}${hugeDelim}${hugeRows}`;
     expect(hugeTableDoc.length).toBeGreaterThan(128 * 1024);
     const hugePlan = resolveBoundedMarkdownPlan(hugeTableDoc);
-    expect(hugePlan).not.toBeNull();
-    expect(hugePlan?.ranges.length ?? 0).toBeGreaterThanOrEqual(2);
-    const headerEnd = hugeHeader.length + hugeDelim.length;
-    expect(hugePlan?.ranges[0]?.end ?? 0).toBeGreaterThan(headerEnd);
-    for (const range of hugePlan?.ranges ?? []) {
-      expect(range.end - range.start).toBeLessThanOrEqual(96 * 1024);
+    expect(hugePlan).toBeNull();
+    const parsedHugeTable = expectFullParseParity(hugeTableDoc);
+    expect(parsedHugeTable.plainText).not.toContain("|");
+  });
+
+  test("[Fix 1-1] P1 differential parity: paragraph boundaries, raw HTML type 6, oversized GFM tables", () => {
+    // P1-1: cross-line inline syntax must never be split at ordinary paragraph line boundaries.
+    const crossLineCases = [
+      "begin **bold spans\nacross the chunk boundary** end",
+      "begin `code spans\nacross the chunk boundary` end",
+      "begin [link spans\nacross the chunk boundary](https://example.com) end",
+      "begin ![alt spans\nacross the chunk boundary](https://example.com/x.png) end",
+      "begin hard break line  \nnext line end",
+      "begin [[Wiki\nTarget]] end",
+    ];
+    for (const syntax of crossLineCases) {
+      const doc = `${FIX_PREFIX}${syntax}\n\n${FIX_SUFFIX}`;
+      const plan = resolveBoundedMarkdownPlan(doc);
+      expect(plan).not.toBeNull();
+      const syntaxStart = doc.indexOf(syntax);
+      const syntaxEnd = syntaxStart + syntax.length;
+      for (const range of plan?.ranges ?? []) {
+        expect(range.end <= syntaxStart || range.end >= syntaxEnd).toBe(true);
+      }
+      expectFullParseParity(doc);
     }
+
+    // P1-2: non-type-1 raw HTML blocks must bail to full parse (never same-line safe).
+    const htmlCases = [
+      "<div>closed</div>",
+      "</div>",
+      "<table><tr><td>x</td></tr></table>",
+      "<ul><li>x</li></ul>",
+      "<h1>Title</h1>",
+      "<div/>",
+    ];
+    for (const html of htmlCases) {
+      const doc = `${FIX_PREFIX}${html}\n# Heading after html no blank\nraw paragraph [[Wiki]] #tag\n\n${FIX_SUFFIX}`;
+      expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
+      const parsed = expectFullParseParity(doc);
+      expect(parsed.inlineTags).not.toContain("tag");
+      expect(parsed.wikilinks).toEqual([]);
+    }
+    const divDefDoc = `${FIX_PREFIX}<div>closed</div>\n[later]: https://example.com\n\nUse [click][later].\n\n${FIX_SUFFIX}`;
+    expect(resolveBoundedMarkdownPlan(divDefDoc)).toBeNull();
+    expect(expectFullParseParity(divDefDoc).plainText).toContain("[click][later]");
+
+    // P1-3: oversized GFM table without safe blank boundaries falls back whole-document.
+    const hugeTable = `| Key | Value |\n| --- | --- |\n${Array.from({ length: 3_000 }, (_, i) => `| k_${String(i).padStart(4, "0")} | ${"v".repeat(40)} |\n`).join("")}`;
+    expect(resolveBoundedMarkdownPlan(hugeTable)).toBeNull();
+    const parsedHugeTable = expectFullParseParity(hugeTable);
+    expect(parsedHugeTable.plainText).not.toContain("|");
+  });
+
+  test("[Fix 1-1] P2 differential parity: Setext headings, escaped link-ref labels, destination validation", () => {
+    // P2-1: Setext headings crossing 64 KiB stay intact or fall back whole-document.
+    const setextDoc = `${"x\n".repeat(32_762)}SetextTitle\n====\n${"body\n".repeat(15_000)}`;
+    expect(resolveBoundedMarkdownPlan(setextDoc)).toBeNull();
+    expectFullParseParity(setextDoc);
+    const smallSetextDoc = `${"x".repeat(65_530)}\nSmallTitle\n---\n\n${FIX_SUFFIX}`;
+    expect(resolveBoundedMarkdownPlan(smallSetextDoc)).not.toBeNull();
+    expectFullParseParity(smallSetextDoc);
+    const crlfSetextDoc = `${"x\r\n".repeat(32_762)}SetextTitle\r\n====\r\n${"body\r\n".repeat(15_000)}`;
+    expect(resolveBoundedMarkdownPlan(crlfSetextDoc)).toBeNull();
+    expectFullParseParity(crlfSetextDoc);
+
+    // P2-2: escaped link-ref label candidate detection + conservative fallback parity.
+    expect(hasCandidateLinkRefDef("[a\\]b]: https://example.com")).toBe(true);
+    const escapedLabelDoc = `Use [click][a\\]b] here near start.\n\n${FIX_PREFIX}${FIX_SUFFIX}\n[a\\]b]: https://example.com/x\n`;
+    expect(resolveBoundedMarkdownPlan(escapedLabelDoc)).toBeNull();
+    const parsedEscaped = expectFullParseParity(escapedLabelDoc);
+    expect(parsedEscaped.plainText).toContain("Use click here near start.");
+    expect(parsedEscaped.plainText).not.toContain("[click][a\\]b]");
+
+    // P2-3: invalid destinations bail to full parse; valid balanced destination/title still chunks.
+    const invalidDefs = [
+      "[bad]: https://example.com/(",
+      "[bad]: <",
+      "[bad]: https://example.com/)",
+      "[bad]: <https://example.com/<x>",
+      "[bad]: https://example.com/ \"unclosed",
+    ];
+    for (const def of invalidDefs) {
+      const doc = `Use [click][bad] near start.\n\n${FIX_PREFIX}${FIX_SUFFIX}\n${def}\n`;
+      expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
+      const parsed = expectFullParseParity(doc);
+      expect(parsed.plainText).toContain("[click][bad]");
+    }
+    const validDefDoc = `Use [click][good] near start.\n\n${FIX_PREFIX}${FIX_SUFFIX}\n[good]: https://en.wikipedia.org/wiki/Foo_(bar) "Title"\n`;
+    expect(resolveBoundedMarkdownPlan(validDefDoc)).not.toBeNull();
+    const parsedValidDef = expectFullParseParity(validDefDoc);
+    expect(parsedValidDef.plainText).toContain("Use click near start.");
+    expect(parsedValidDef.plainText).not.toContain("Title");
+  });
+
+  test("[Fix 1-1] P2-4 differential parity: inline cross-line HTML comments bail without leaking signals", () => {
+    const inlineCommentDoc = `${FIX_PREFIX}text before <!-- comment opening\ninside comment [[Wiki]] #tag end\ncomment closes --> after text\n\n${FIX_SUFFIX}`;
+    expect(resolveBoundedMarkdownPlan(inlineCommentDoc)).toBeNull();
+    const parsedInlineComment = expectFullParseParity(inlineCommentDoc);
+    expect(parsedInlineComment.inlineTags).not.toContain("tag");
+    expect(parsedInlineComment.wikilinks).toEqual([]);
+    const closedInlineCommentDoc = `${FIX_PREFIX}text before <!-- closed --> after text\n\n${FIX_SUFFIX}`;
+    expect(resolveBoundedMarkdownPlan(closedInlineCommentDoc)).not.toBeNull();
+    expectFullParseParity(closedInlineCommentDoc);
   });
 });
