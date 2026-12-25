@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unzipSync } from "fflate";
 import {
   asApiTokenId,
   asSpaceId,
@@ -17,7 +19,12 @@ import {
 } from "../../test/harness.ts";
 import { resolveBlobPath } from "../blob-workspace-lock.ts";
 import type { Principal } from "../../types.ts";
-import { buildStandaloneObjectExport } from "./standalone-objects.ts";
+import {
+  buildStandaloneObjectExport,
+  planStandaloneObjectExport,
+  streamStandaloneObjectExport,
+} from "./standalone-objects.ts";
+import { AttachmentStageSession, StreamingZipWriter } from "./streaming-zip-writer.ts";
 
 afterEach(cleanupAllTestServers);
 registerAutoCleanup();
@@ -454,5 +461,160 @@ describe("standalone object export", () => {
       )
       .get(ws);
     expect(auditRow?.summary).toContain("(partial)");
+  });
+
+  test("P1-1 TOCTOU: deleting a standalone object blob between Phase 1 and Phase 2 reports partial in objects.json and backup-manifest.json", async () => {
+    const server = await startTestServer({ prefix: "inkade-obj-toctou-" });
+    const { kernel, services } = server.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+
+    await kernel.object.createObjectType(ws, {
+      typeId: TYPE_ID,
+      name: "TOCTOU object asset",
+      pluralName: "TOCTOU object assets",
+      capabilities: ["attachments"],
+    });
+    const object = await kernel.object.createObject(ws, {
+      typeId: TYPE_ID,
+      title: "TOCTOU standalone host",
+      spaceId: asSpaceId("spc_research"),
+    });
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      filename: "toctou-obj.bin",
+      mimeType: "application/octet-stream",
+      bytes: new Uint8Array([1, 2, 3, 4, 5]),
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      spaceId: asSpaceId("spc_research"),
+      objectType: TYPE_ID,
+      objectId: object.id,
+      blobId: uploaded.attachment.id,
+      role: "primary",
+      source: "explicit",
+    });
+
+    const origGetAttachment = services.attachment.getAttachment.bind(services.attachment);
+    let tombstoned = false;
+    services.attachment.getAttachment = async (principal, attachmentId) => {
+      if (!tombstoned && attachmentId === uploaded.attachment.id) {
+        tombstoned = true;
+        server.instance.sqlite
+          .query("UPDATE blobs SET deleted_at = ? WHERE id = ?")
+          .run(new Date().toISOString(), uploaded.attachment.id);
+      }
+      return await origGetAttachment(principal, attachmentId);
+    };
+
+    try {
+      const exported = await services.export.exportWorkspaceZip(owner);
+      expect(exported.completeness).toBe("partial");
+      const entries = unzipSync(exported.bytes);
+      const objectsManifest = JSON.parse(
+        new TextDecoder().decode(entries["_inkade/objects.json"]),
+      ) as {
+        readonly completeness: string;
+        readonly missingFiles: readonly {
+          readonly objectId: string;
+          readonly blobId: string;
+          readonly reason: string;
+        }[];
+      };
+      const backupManifest = JSON.parse(
+        new TextDecoder().decode(entries["_inkade/backup-manifest.json"]),
+      ) as { readonly completeness: string };
+      expect(objectsManifest.completeness).toBe("partial");
+      expect(objectsManifest.missingFiles).toEqual([
+        { objectId: object.id, blobId: uploaded.attachment.id, reason: "missing_file" },
+      ]);
+      expect(backupManifest.completeness).toBe("partial");
+    } finally {
+      services.attachment.getAttachment = origGetAttachment;
+    }
+  });
+
+  test("P2-3: streamStandaloneObjectExport deduplicates identical SHA-256 across different blobIds without double-charging maxTotalBytes", async () => {
+    const harness = await createTestApp({ prefix: "inkade-obj-dedup-budget-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+    const spaces: readonly Space[] = await kernel.getCachedWorkspaceSpaces(ws);
+
+    await kernel.object.createObjectType(ws, {
+      typeId: TYPE_ID,
+      name: "Dedup budget asset",
+      pluralName: "Dedup budget assets",
+      capabilities: ["attachments"],
+    });
+    const host = await kernel.object.createObject(ws, {
+      typeId: TYPE_ID,
+      title: "Dedup Host",
+      spaceId: asSpaceId("spc_research"),
+    });
+    const payload = new Uint8Array(1000);
+    payload.fill(0x42);
+    const dupA = await services.attachment.uploadAttachment(owner, {
+      filename: "dup-a.bin",
+      mimeType: "application/octet-stream",
+      bytes: payload,
+    });
+    const dupB = await services.attachment.uploadAttachment(owner, {
+      filename: "dup-b.bin",
+      mimeType: "application/octet-stream",
+      bytes: payload,
+    });
+    expect(dupA.attachment.id).not.toBe(dupB.attachment.id);
+    expect(dupA.attachment.sha256).toBe(dupB.attachment.sha256);
+
+    await kernel.blob.bindObjectBlob(ws, {
+      spaceId: asSpaceId("spc_research"),
+      objectType: TYPE_ID,
+      objectId: host.id,
+      blobId: dupA.attachment.id,
+      role: "primary",
+      source: "explicit",
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      spaceId: asSpaceId("spc_research"),
+      objectType: TYPE_ID,
+      objectId: host.id,
+      blobId: dupB.attachment.id,
+      role: "attachment",
+      source: "explicit",
+    });
+
+    const plan = await planStandaloneObjectExport({
+      kernel,
+      principal: owner,
+      attachmentService: services.attachment,
+      allSpaces: spaces,
+      spacePaths: new Map([[asSpaceId("spc_research"), "research"]]),
+      exportedSpaceIds: new Set([asSpaceId("spc_research")]),
+    });
+
+    const tmp = mkdtempSync(join(tmpdir(), "inkade-dedup-zip-"));
+    const writer = await StreamingZipWriter.create({
+      filePath: join(tmp, "dedup.zip"),
+      maxTotalBytes: 1200,
+    });
+    const stageSession = new AttachmentStageSession(tmp);
+    try {
+      const streamed = await streamStandaloneObjectExport({
+        plan,
+        kernel,
+        principal: owner,
+        attachmentService: services.attachment,
+        writer,
+        stageSession,
+      });
+      expect(streamed.manifest.completeness).toBe("complete");
+      expect(streamed.manifest.objects[0]?.files).toHaveLength(2);
+      expect(writer.getUncompressedBytes()).toBe(1000);
+      await writer.finish();
+    } finally {
+      await stageSession.close();
+      await writer.abortAndCleanup();
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

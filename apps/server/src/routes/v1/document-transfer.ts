@@ -146,25 +146,32 @@ export function registerDocumentTransferRoutes(
       c.get("principal"),
       c.get("execCtx"),
     );
+    const headers = buildDownloadHeaders({
+      filename: result.filename,
+      mimeType: "application/zip",
+      byteLength: result.byteLength,
+      disposition: OBJECT_BLOB_ROLES.byKey.Attachment,
+      fallbackFilename: "workspace-export.zip",
+      extraHeaders: {
+        "X-Inkade-Export-Completeness": result.completeness,
+        "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
+        "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
+        "X-Inkade-Export-Documents-Count": String(result.documentCount),
+        "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
+      },
+    });
+    if (c.req.method.toUpperCase() === "HEAD") {
+      // Hono dispatches HEAD to GET handlers and drops the body without calling stream.cancel();
+      // clean up the temp ZIP immediately instead of opening an unconsumed stream.
+      try {
+        return new Response(null, { status: 200, headers });
+      } finally {
+        await result.cleanup();
+      }
+    }
     try {
       const stream = result.openStream();
-      return new Response(stream, {
-        status: 200,
-        headers: buildDownloadHeaders({
-          filename: result.filename,
-          mimeType: "application/zip",
-          byteLength: result.byteLength,
-          disposition: OBJECT_BLOB_ROLES.byKey.Attachment,
-          fallbackFilename: "workspace-export.zip",
-          extraHeaders: {
-            "X-Inkade-Export-Completeness": result.completeness,
-            "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
-            "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
-            "X-Inkade-Export-Documents-Count": String(result.documentCount),
-            "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.values.join(", "),
-          },
-        }),
-      });
+      return new Response(stream, { status: 200, headers });
     } catch (err) {
       await result.cleanup();
       throw err;

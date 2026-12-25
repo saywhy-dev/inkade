@@ -1,35 +1,42 @@
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { describe, expect, spyOn, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import {
+  asAttachmentId,
   asSpaceId,
   DOCX_MIME_TYPE,
   IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
   IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
+  InkadeError,
   type AttachmentId,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeDbKernel, createSqliteDatabase, DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace } from "@inkade/db";
 import { safeUnzipEntries } from "../../lib/safe-unzip.ts";
 import {
   createTestApp,
   makeOwnerPrincipal,
+  makeScopedPrincipal,
   registerAutoCleanup,
   startTestServer,
   TINY_PNG_BYTES,
   waitForCondition,
 } from "../../test/harness.ts";
+import type { ResolvedBlobHandle } from "../blob/object-store.ts";
 import { ComputeJobError } from "../compute/compute-job-runner.ts";
 import { COMPUTE_ERROR_CODES } from "../compute/job-protocol.ts";
-import { StreamingZipWriter } from "./streaming-zip-writer.ts";
+import { AttachmentStageSession, StreamingZipWriter } from "./streaming-zip-writer.ts";
 import {
   createPrivateExportTempPath,
   createTempFileReadableStream,
   resolveExportTempDir,
 } from "./temp-file-stream.ts";
 import { withReadonlyWalSnapshot } from "./wal-snapshot.ts";
+import { rewriteExportedAttachmentUrls } from "./workspace-planner.ts";
 
 registerAutoCleanup();
 
@@ -535,5 +542,474 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     };
     expect(errJson.error?.code).toBe("SERVICE_UNAVAILABLE");
     spy.mockRestore();
+  });
+
+  test("6. HEAD /api/v1/export/zip returns Content-Length + receipt headers with zero temp residue, and raw TCP GET completes or cleans up on destroy", async () => {
+    const server = await startTestServer({ prefix: "inkade-head-zip-" });
+    const owner = makeOwnerPrincipal();
+    const tmpDir = join(server.dataDir, "tmp");
+    const payload = makeIncompressibleBytes(512 * 1024, 0x55aa1234);
+    const upload = await uploadBinaryAttachment(server.baseUrl, "head-probe.png", "image/png", payload);
+    await server.instance.services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "HEAD Probe Doc",
+      contentMarkdown: `# HEAD Probe\n\n![img](${upload.downloadUrl})\n`,
+    });
+
+    const headRes = await fetch(`${server.baseUrl}/api/v1/export/zip`, { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    const headLen = Number(headRes.headers.get("content-length"));
+    expect(headLen).toBeGreaterThan(512 * 1024);
+    expect(headRes.headers.get("x-inkade-export-completeness")).toBe("complete");
+    expect(headRes.headers.get("x-inkade-export-attachments-count")).toBe("1");
+    expect(headRes.headers.get("x-inkade-export-missing-attachments-count")).toBe("0");
+    expect(Number(headRes.headers.get("x-inkade-export-documents-count"))).toBeGreaterThanOrEqual(1);
+    expect(headRes.headers.get("access-control-expose-headers")).toContain("X-Inkade-Export-Completeness");
+    expect((await headRes.arrayBuffer()).byteLength).toBe(0);
+    expect(listFilesInDir(tmpDir)).toEqual([]);
+
+    const getRes = await fetch(`${server.baseUrl}/api/v1/export/zip`);
+    expect(getRes.status).toBe(200);
+    const getBytes = new Uint8Array(await getRes.arrayBuffer());
+    expect(getBytes.byteLength).toBe(headLen);
+    await waitForCondition(() => listFilesInDir(tmpDir).length === 0, {
+      label: "GET cleanup after HEAD",
+    });
+
+    // Raw TCP socket.destroy() mid-transfer also deletes the temp ZIP deterministically.
+    const parsedUrl = new URL(server.baseUrl);
+    await new Promise<void>((resolve, reject) => {
+      const socket = net.connect(
+        { host: parsedUrl.hostname, port: Number(parsedUrl.port) },
+        () => {
+          socket.write(
+            `GET /api/v1/export/zip HTTP/1.1\r\nHost: ${parsedUrl.host}\r\nConnection: close\r\n\r\n`,
+          );
+        },
+      );
+      socket.once("data", () => {
+        socket.destroy();
+        resolve();
+      });
+      socket.once("error", reject);
+    });
+    await waitForCondition(() => listFilesInDir(tmpDir).length === 0, {
+      label: "TCP socket.destroy() deletes temp ZIP",
+    });
+  });
+
+  test("7. WAL snapshot closes all fds (+0 delta across 10 runs, busy=0 checkpoint), handles throw cleanup, and parses file: URIs", async () => {
+    const app = await createTestApp({ prefix: "inkade-wal-fds-", inMemory: false });
+    const owner = makeOwnerPrincipal();
+    const { kernel, services } = app.instance;
+    const dbBase = basename(app.dbPath);
+
+    const doc = await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "WAL FD Probe",
+      contentMarkdown: "WAL body",
+    });
+
+    const listProcessDbFds = (targetBase: string) => {
+      const proc = Bun.spawnSync(["lsof", "-p", String(process.pid)]);
+      return proc.stdout
+        .toString("utf8")
+        .split("\n")
+        .filter((line) => line.includes(targetBase));
+    };
+
+    const runSnapshotPlan = async () =>
+      await withReadonlyWalSnapshot(kernel, app.dbPath, async (snapshotKernel) => {
+        const listed = await snapshotKernel.proseTree.listDocuments(owner.workspaceId, { limit: 20 });
+        return listed.some((item) => item.id === doc.id);
+      });
+
+    // Warm 1st connection slot (SQLite POSIX fcntl lock cache), then assert +0 fd delta over 10 runs without GC.
+    expect(await runSnapshotPlan()).toBe(true);
+    const fdsAfterWarm = listProcessDbFds(dbBase);
+    const walFdsBefore = fdsAfterWarm.filter((line) => line.includes(`${dbBase}-wal`)).length;
+
+    for (let i = 0; i < 10; i += 1) {
+      expect(await runSnapshotPlan()).toBe(true);
+    }
+    const fdsAfter10 = listProcessDbFds(dbBase);
+    const walFdsAfter = fdsAfter10.filter((line) => line.includes(`${dbBase}-wal`)).length;
+    expect(walFdsAfter).toBe(walFdsBefore);
+    expect(fdsAfter10.length).toBe(fdsAfterWarm.length);
+
+    // Phase 2 pause + concurrent write + PRAGMA wal_checkpoint(TRUNCATE) must immediately return busy=0, wal=0.
+    const att = await services.attachment.uploadAttachment(owner, {
+      filename: "wal-ckpt.txt",
+      mimeType: "text/plain",
+      bytes: encoder.encode("checkpoint-payload"),
+    });
+    await kernel.blob.bindEntityAttachment(owner.workspaceId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      entityType: "document",
+      entityId: doc.id,
+      attachmentId: att.attachment.id,
+      role: "inline",
+    });
+    let enterPhase2!: () => void;
+    const phase2Entered = new Promise<void>((resolve) => {
+      enterPhase2 = resolve;
+    });
+    let releasePhase2!: () => void;
+    const phase2Released = new Promise<void>((resolve) => {
+      releasePhase2 = resolve;
+    });
+    const origResolve = services.attachment.resolveDownloadBlob.bind(services.attachment);
+    services.attachment.resolveDownloadBlob = async (principal, attachmentId) => {
+      enterPhase2();
+      await phase2Released;
+      return await origResolve(principal, attachmentId);
+    };
+    const exportPromise = services.export.exportWorkspaceZip(owner);
+    try {
+      await phase2Entered;
+      await services.document.createDocument(owner, {
+        spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+        kind: "article",
+        title: "Concurrent Write Before Truncate",
+        contentMarkdown: "concurrent",
+      });
+      await Promise.all([
+        services.semanticSearch.drainPendingJobs(),
+        services.blobProcessors.drainPendingJobs(),
+      ]);
+      const ckptConn = new Database(app.dbPath);
+      try {
+        ckptConn.exec("PRAGMA busy_timeout = 5000;");
+        const started = performance.now();
+        const ckpt = ckptConn.query("PRAGMA wal_checkpoint(TRUNCATE);").all() as readonly {
+          readonly busy: number;
+          readonly log: number;
+        }[];
+        const elapsedMs = performance.now() - started;
+        expect(ckpt[0]?.busy).toBe(0);
+        expect(ckpt[0]?.log).toBe(0);
+        expect(elapsedMs).toBeLessThan(1_000);
+        expect(statSync(`${app.dbPath}-wal`).size).toBe(0);
+      } finally {
+        ckptConn.close(true);
+      }
+      releasePhase2();
+      await exportPromise;
+    } finally {
+      releasePhase2();
+      services.attachment.resolveDownloadBlob = origResolve;
+    }
+
+    // Throwing buildReadonlyDrizzleDb must not leak roSqlite fds.
+    class BrokenSession {
+      constructor() {
+        throw new Error("simulated drizzle session error");
+      }
+    }
+    const dbProto = Object.getPrototypeOf(kernel.db) as object | null;
+    const brokenFakeDb = Object.create(dbProto) as typeof kernel.db;
+    Object.defineProperty(brokenFakeDb, "dialect", {
+      value: Object.getOwnPropertyDescriptor(kernel.db, "dialect")?.value,
+      enumerable: true,
+    });
+    Object.defineProperty(brokenFakeDb, "session", {
+      value: Object.create(BrokenSession.prototype) as object,
+      enumerable: true,
+    });
+    const brokenKernel = { ...kernel, db: brokenFakeDb };
+    const fdsBeforeThrows = listProcessDbFds(dbBase).length;
+    for (let i = 0; i < 5; i += 1) {
+      let caught: unknown = null;
+      try {
+        await withReadonlyWalSnapshot(brokenKernel, app.dbPath, () => Promise.resolve(true));
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+    }
+    expect(listProcessDbFds(dbBase).length).toBe(fdsBeforeThrows);
+
+    // file: URI DB opens an isolated readonly snapshot while ?mode=memory falls back cleanly.
+    const uriTempDir = mkdtempSync(join(tmpdir(), "inkade-uri-wal-"));
+    try {
+      const uriFilePath = join(uriTempDir, "space name.db");
+      const uriSpec = `file:${encodeURI(uriFilePath)}?mode=rwc`;
+      const uriBundle = createSqliteDatabase(uriSpec, { useInlineMigrations: true });
+      try {
+        const uriKernel = createInkadeDbKernel(uriBundle.sqlite, uriBundle.db);
+        await seedDefaultWorkspace(uriKernel);
+        const isolated = await withReadonlyWalSnapshot(uriKernel, uriSpec, async (snapKernel) => {
+          const created = await uriKernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+            spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+            kind: "article",
+            title: "URI Concurrent Write",
+            contentMarkdown: "after snapshot",
+            tags: [],
+          });
+          return await snapKernel.proseTree.getDocumentById(DEFAULT_WORKSPACE_ID, created.id);
+        });
+        expect(isolated).toBeNull();
+      } finally {
+        uriBundle.sqlite.close();
+      }
+
+      const memUri = `file:${join(uriTempDir, "mem.db")}?mode=memory&cache=shared`;
+      const memBundle = createSqliteDatabase(memUri, { useInlineMigrations: true });
+      try {
+        const memKernel = createInkadeDbKernel(memBundle.sqlite, memBundle.db);
+        const sameKernel = await withReadonlyWalSnapshot(memKernel, memUri, (snap) =>
+          Promise.resolve(snap === memKernel),
+        );
+        expect(sameKernel).toBe(true);
+      } finally {
+        memBundle.sqlite.close();
+      }
+    } finally {
+      rmSync(uriTempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("8. P1-1 TOCTOU: deleting a bound doc attachment between Phase 1 and Phase 2 reports partial while scoped out-of-scope live attachment stays silent", async () => {
+    const server = await startTestServer({ prefix: "inkade-toctou-doc-" });
+    const owner = makeOwnerPrincipal();
+    const { kernel, services } = server.instance;
+
+    const doc = await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "TOCTOU Doc",
+      contentMarkdown: "Initial",
+    });
+    const att = await services.attachment.uploadAttachment(owner, {
+      filename: "toctou.txt",
+      mimeType: "text/plain",
+      bytes: encoder.encode("toctou-bytes"),
+    });
+    await kernel.blob.bindEntityAttachment(owner.workspaceId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      entityType: "document",
+      entityId: doc.id,
+      attachmentId: att.attachment.id,
+      role: "inline",
+    });
+
+    // Trigger Phase 2 after Phase 1 finishes by hooking getAttachment in Phase 2 to tombstone att.
+    const origGetAtt = services.attachment.getAttachment.bind(services.attachment);
+    let deletedInPhase2 = false;
+    services.attachment.getAttachment = async (principal, attachmentId) => {
+      if (!deletedInPhase2 && attachmentId === att.attachment.id) {
+        deletedInPhase2 = true;
+        const db = new Database(server.dbPath);
+        db.query("UPDATE blobs SET deleted_at = ? WHERE id = ?").run(
+          new Date().toISOString(),
+          att.attachment.id,
+        );
+        db.close();
+      }
+      return await origGetAtt(principal, attachmentId);
+    };
+
+    try {
+      const exported = await services.export.exportWorkspaceZip(owner);
+      expect(exported.completeness).toBe("partial");
+      expect(exported.missingAttachmentsCount).toBe(1);
+      const entries = unzipSync(exported.bytes);
+      const attManifest = JSON.parse(strFromU8(entries["_inkade/attachments.json"]!)) as {
+        readonly completeness: string;
+        readonly missingAttachments: readonly { readonly attachmentId: string; readonly reason: string }[];
+      };
+      const backupManifest = JSON.parse(strFromU8(entries["_inkade/backup-manifest.json"]!)) as {
+        readonly completeness: string;
+      };
+      expect(attManifest.completeness).toBe("partial");
+      expect(attManifest.missingAttachments).toEqual([
+        { attachmentId: att.attachment.id, reason: "missing_file" },
+      ]);
+      expect(backupManifest.completeness).toBe("partial");
+    } finally {
+      services.attachment.getAttachment = origGetAtt;
+    }
+
+    // Trash doc from the TOCTOU check so scoped export isolates only the live out-of-scope check.
+    await services.document.trashDocument(owner, doc.id);
+
+    // Live out-of-scope attachment referenced by scoped token stays silently skipped (zero oracle leak).
+    const secretDoc = await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      kind: "article",
+      title: "Secret Inbox Doc",
+      contentMarkdown: "secret",
+    });
+    const secretAtt = await services.attachment.uploadAttachment(owner, {
+      filename: "secret-live.txt",
+      mimeType: "text/plain",
+      bytes: encoder.encode("top-secret-live-bytes"),
+    });
+    await kernel.blob.bindEntityAttachment(owner.workspaceId, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      entityType: "document",
+      entityId: secretDoc.id,
+      attachmentId: secretAtt.attachment.id,
+      role: "inline",
+    });
+    await services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Public Ref To Secret",
+      contentMarkdown: `![ref](/api/v1/attachments/${secretAtt.attachment.id}/download)`,
+    });
+    const scopedReader = makeScopedPrincipal({
+      spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+      allowedEntityTypes: ["space", "document", "attachment_meta"],
+    });
+    const scopedExport = await services.export.exportWorkspaceZip(scopedReader);
+    const scopedEntries = unzipSync(scopedExport.bytes);
+    const scopedAttManifest = JSON.parse(strFromU8(scopedEntries["_inkade/attachments.json"]!)) as {
+      readonly completeness: string;
+      readonly attachments: readonly unknown[];
+      readonly missingAttachments: readonly unknown[];
+    };
+    expect(scopedAttManifest.completeness).toBe("complete");
+    expect(scopedAttManifest.attachments).toEqual([]);
+    expect(scopedAttManifest.missingAttachments).toEqual([]);
+    expect(strFromU8(scopedExport.bytes)).not.toContain("top-secret-live-bytes");
+  });
+
+  test("9. P2 regressions: finish close() EIO cleanup, cancel error isolation, cumulative budget details, URL prefix collision, and isolated temp dir", async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "inkade-p2-unit-"));
+    try {
+      // P2-1: finish() close() error still allows abortAndCleanup() to delete temp ZIP.
+      const finishFailPath = createPrivateExportTempPath(tempRoot, "finish-fail", ".zip");
+      const writer = await StreamingZipWriter.create({ filePath: finishFailPath });
+      await writer.addTextEntry("hello.txt", "world");
+      const handleField = (writer as unknown as { handle: { close: () => Promise<void> } | null }).handle;
+      expect(handleField).not.toBeNull();
+      const origClose = handleField!.close.bind(handleField);
+      handleField!.close = async () => {
+        await origClose();
+        throw new Error("simulated close EIO");
+      };
+      let closeErr: unknown = null;
+      try {
+        await writer.finish();
+      } catch (err) {
+        closeErr = err;
+      }
+      expect(closeErr).toBeInstanceOf(Error);
+      await writer.abortAndCleanup();
+      expect(existsSync(finishFailPath)).toBe(false);
+
+      // P2-2: stream overflow + failing reader.cancel() returns byte_size_mismatch; cumulative budget details.
+      const stageDir = join(tempRoot, "stage");
+      mkdirSync(stageDir, { recursive: true });
+      const stage = new AttachmentStageSession(stageDir);
+      try {
+        const fakeAttachment = {
+          id: asAttachmentId("att_stage_probe"),
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          filename: "probe.bin",
+          mimeType: "application/octet-stream",
+          byteSize: 4,
+          sha256: sha256Hex(new Uint8Array([1, 2, 3, 4])),
+          storageKey: "ws_default/probe",
+          extractedText: null,
+          extractionStatus: "none" as const,
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          deletedAt: null,
+        };
+        const overStreamHandle: ResolvedBlobHandle = {
+          attachment: fakeAttachment,
+          storageKey: fakeAttachment.storageKey,
+          head: { size: 4 },
+          store: {
+            driver: "local",
+            putIfAbsent: () => Promise.resolve(false),
+            getBytes: () => Promise.resolve(null),
+            head: () => Promise.resolve({ size: 4 }),
+            deleteObject: () => Promise.resolve(),
+            openReadStream: () =>
+              Promise.resolve({
+                totalBytes: 4,
+                start: 0,
+                end: 3,
+                stream: new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(new Uint8Array([1, 2, 3, 4, 5, 6]));
+                  },
+                  cancel() {
+                    return Promise.reject(new Error("simulated cancel failure"));
+                  },
+                }),
+              }),
+          },
+        };
+        const overRes = await stage.stageFromBlobHandle(overStreamHandle, {
+          currentUncompressedBytes: 0,
+          maxTotalBytes: 100,
+        });
+        expect(overRes).toEqual({ ok: false, reason: "byte_size_mismatch" });
+
+        // Head mismatch > remaining budget isolates as byte_size_mismatch instead of budget crash.
+        const bloatedRes = await stage.stageFromBlobHandle(
+          { ...overStreamHandle, head: { size: 500 } },
+          { currentUncompressedBytes: 90, maxTotalBytes: 100 },
+        );
+        expect(bloatedRes).toEqual({ ok: false, reason: "byte_size_mismatch" });
+
+        // Exact head === byteSize exceeding remaining budget throws cumulative uncompressedBytes.
+        let budgetErr: unknown = null;
+        try {
+          await stage.stageFromBlobHandle(overStreamHandle, {
+            currentUncompressedBytes: 98,
+            maxTotalBytes: 100,
+          });
+        } catch (err) {
+          budgetErr = err;
+        }
+        expect(budgetErr).toBeInstanceOf(InkadeError);
+        expect((budgetErr as InkadeError).details).toEqual({
+          uncompressedBytes: 102,
+          maxTotalBytes: 100,
+        });
+      } finally {
+        await stage.close();
+      }
+
+      // P2-5: relative + absolute URL prefix collision rewrite.
+      const attId = "att_123";
+      const relUrl = `/api/v1/attachments/${attId}/download`;
+      const absUrl = `https://example.com/api/v1/attachments/${attId}/download`;
+      const rewritten = rewriteExportedAttachmentUrls(
+        `![a](${relUrl}) ![b](${absUrl})`,
+        [
+          { rawUrl: relUrl, normalizedUrl: relUrl, attachmentId: attId },
+          { rawUrl: absUrl, normalizedUrl: relUrl, attachmentId: attId },
+        ],
+        new Map([[attId, "_attachments/att_123-pic.png"]]),
+        "research/doc.md",
+      );
+      expect(rewritten).toBe(
+        "![a](../_attachments/att_123-pic.png) ![b](../_attachments/att_123-pic.png)",
+      );
+
+      // P2-6: resolveExportTempDir() without dataDir returns distinct isolated mkdtemp dirs.
+      const dirA = resolveExportTempDir();
+      const dirB = resolveExportTempDir();
+      try {
+        expect(dirA).not.toBe(dirB);
+        expect(basename(dirA).startsWith("inkade-export-")).toBe(true);
+        expect(basename(dirB).startsWith("inkade-export-")).toBe(true);
+      } finally {
+        rmSync(dirA, { recursive: true, force: true });
+        rmSync(dirB, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

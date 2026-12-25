@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { rm } from "node:fs/promises";
 import {
   asObjectId,
   evaluateScopeAccess,
@@ -27,6 +28,7 @@ import { buildEntityScopePushdown, matchesAnyEntityType } from "../scope-guard.t
 import {
   AttachmentStageSession,
   classifyAttachmentStreamFailure,
+  type ExportTotalByteBudget,
   type StreamingZipWriter,
 } from "./streaming-zip-writer.ts";
 import { resolveExportTempDir } from "./temp-file-stream.ts";
@@ -66,7 +68,6 @@ export interface PlannedStandaloneObjectExport {
   readonly objects: readonly PlannedStandaloneObject[];
   readonly objectLinks: readonly WorkspaceStandaloneObjectManifest["objectLinks"][number][];
   readonly spaceIds: readonly SpaceId[];
-  readonly candidateBlobIds: readonly AttachmentId[];
 }
 
 type StreamBlobOutcome =
@@ -75,7 +76,7 @@ type StreamBlobOutcome =
   | { readonly status: "missing"; readonly reason: StandaloneObjectMissingFile["reason"] };
 
 interface BlobStreamSink {
-  readonly remainingTotalBytes: () => number;
+  readonly totalByteBudget: () => ExportTotalByteBudget;
   readonly writeStaged: (
     archivePath: string,
     staged: Extract<Awaited<ReturnType<AttachmentStageSession["stageFromBlobHandle"]>>, { readonly ok: true }>,
@@ -227,7 +228,6 @@ export async function planStandaloneObjectExport(
   const exportedTypeIds = new Set<string>();
   const authorizedSpaceIds = new Set<string>(deps.exportedSpaceIds);
   const spaceIds = new Set<SpaceId>();
-  const candidateBlobIds = new Set<AttachmentId>();
 
   for (const type of registeredTypes) {
     if (type.deletedAt !== null || !isCustomEntityType(type.typeId)) continue;
@@ -240,9 +240,6 @@ export async function planStandaloneObjectExport(
       if (entry.object.spaceId !== null) {
         authorizedSpaceIds.add(entry.object.spaceId);
         spaceIds.add(entry.object.spaceId);
-      }
-      for (const ref of entry.blobRefs) {
-        candidateBlobIds.add(ref.blobId);
       }
     }
     objects.push(...entries);
@@ -304,15 +301,18 @@ export async function planStandaloneObjectExport(
     objects,
     objectLinks,
     spaceIds: [...spaceIds],
-    candidateBlobIds: [...candidateBlobIds],
   };
 }
+
+const UNBOUNDED_DEDUPED_BUDGET: ExportTotalByteBudget = {
+  currentUncompressedBytes: 0,
+  maxTotalBytes: Number.MAX_SAFE_INTEGER,
+};
 
 async function resolveAndStreamBlob(input: {
   readonly kernel: InkadeDbKernel;
   readonly principal: Principal;
   readonly attachmentService: AttachmentService | undefined;
-  readonly liveAttachmentIds: ReadonlySet<string>;
   readonly stageSession: AttachmentStageSession;
   readonly sink: BlobStreamSink;
   readonly writtenArchivePaths: Set<string>;
@@ -322,7 +322,6 @@ async function resolveAndStreamBlob(input: {
     kernel,
     principal,
     attachmentService,
-    liveAttachmentIds,
     stageSession,
     sink,
     writtenArchivePaths,
@@ -334,15 +333,13 @@ async function resolveAndStreamBlob(input: {
   try {
     await attachmentService.getAttachment(principal, ref.blobId);
   } catch (err) {
-    const denied =
-      err instanceof InkadeError &&
-      (err.code === INKADE_ERROR_CODES.byKey.Forbidden ||
-        err.code === INKADE_ERROR_CODES.byKey.NotFound);
-    if (denied) {
-      const existsInSnapshot =
-        liveAttachmentIds.has(ref.blobId) ||
+    if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.Forbidden) {
+      return { status: "denied" };
+    }
+    if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
+      const existsInLiveDb =
         (await kernel.blob.getAttachmentById(principal.workspaceId, ref.blobId)) !== null;
-      if (existsInSnapshot) return { status: "denied" };
+      if (existsInLiveDb) return { status: "denied" };
     }
     return { status: "missing", reason: classifyAttachmentStreamFailure(err) };
   }
@@ -350,7 +347,12 @@ async function resolveAndStreamBlob(input: {
   try {
     if (typeof attachmentService.resolveDownloadBlob === "function") {
       const resolved = await attachmentService.resolveDownloadBlob(principal, ref.blobId);
-      const staged = await stageSession.stageFromBlobHandle(resolved, sink.remainingTotalBytes());
+      const candidateArchivePath = `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${resolved.attachment.sha256}`;
+      const alreadyWritten = writtenArchivePaths.has(candidateArchivePath);
+      const staged = await stageSession.stageFromBlobHandle(
+        resolved,
+        alreadyWritten ? UNBOUNDED_DEDUPED_BUDGET : sink.totalByteBudget(),
+      );
       if (!staged.ok) {
         return { status: "missing", reason: staged.reason };
       }
@@ -410,7 +412,6 @@ async function materializeStandaloneObjectsWithSink(input: {
   readonly kernel: InkadeDbKernel;
   readonly principal: Principal;
   readonly attachmentService: AttachmentService | undefined;
-  readonly liveAttachmentIds: ReadonlySet<string>;
   readonly stageSession: AttachmentStageSession;
   readonly sink: BlobStreamSink;
 }): Promise<{
@@ -418,7 +419,7 @@ async function materializeStandaloneObjectsWithSink(input: {
   readonly objectCount: number;
   readonly spaceIds: readonly SpaceId[];
 }> {
-  const { plan, kernel, principal, attachmentService, liveAttachmentIds, stageSession, sink } = input;
+  const { plan, kernel, principal, attachmentService, stageSession, sink } = input;
   const missingFiles: StandaloneObjectMissingFile[] = [];
   const exportedEntries: ExportedObjectEntry[] = [];
   const writtenArchivePaths = new Set<string>();
@@ -435,7 +436,6 @@ async function materializeStandaloneObjectsWithSink(input: {
           kernel,
           principal,
           attachmentService,
-          liveAttachmentIds,
           stageSession,
           sink,
           writtenArchivePaths,
@@ -501,7 +501,6 @@ export async function streamStandaloneObjectExport(input: {
   readonly kernel: InkadeDbKernel;
   readonly principal: Principal;
   readonly attachmentService: AttachmentService | undefined;
-  readonly liveAttachmentIds: ReadonlySet<string>;
   readonly writer: StreamingZipWriter;
   readonly stageSession: AttachmentStageSession;
 }): Promise<{
@@ -514,10 +513,9 @@ export async function streamStandaloneObjectExport(input: {
     kernel: input.kernel,
     principal: input.principal,
     attachmentService: input.attachmentService,
-    liveAttachmentIds: input.liveAttachmentIds,
     stageSession: input.stageSession,
     sink: {
-      remainingTotalBytes: () => input.writer.getRemainingTotalBytes(),
+      totalByteBudget: () => input.writer.getTotalByteBudget(),
       writeStaged: async (archivePath, staged) => {
         await input.writer.addFileHandleEntry(archivePath, staged.stageHandle, staged.byteSize, {
           filename: staged.attachment.filename,
@@ -540,17 +538,17 @@ export async function buildStandaloneObjectExport(
 ): Promise<StandaloneObjectExportResult> {
   const plan = await planStandaloneObjectExport(deps);
   const files: Record<string, Uint8Array> = {};
-  const stageSession = new AttachmentStageSession(resolveExportTempDir());
+  const ephemeralTempDir = resolveExportTempDir();
+  const stageSession = new AttachmentStageSession(ephemeralTempDir);
   try {
     const streamed = await materializeStandaloneObjectsWithSink({
       plan,
       kernel: deps.kernel,
       principal: deps.principal,
       attachmentService: deps.attachmentService,
-      liveAttachmentIds: new Set<string>(),
       stageSession,
       sink: {
-        remainingTotalBytes: () => Number.MAX_SAFE_INTEGER,
+        totalByteBudget: () => UNBOUNDED_DEDUPED_BUDGET,
         writeStaged: async (archivePath, staged) => {
           const buf = new Uint8Array(staged.byteSize);
           let pos = 0;
@@ -574,6 +572,10 @@ export async function buildStandaloneObjectExport(
     });
     return { ...streamed, files };
   } finally {
-    await stageSession.close();
+    try {
+      await stageSession.close();
+    } finally {
+      await rm(ephemeralTempDir, { recursive: true, force: true });
+    }
   }
 }

@@ -74,6 +74,11 @@ export interface ZipEntryMetadata {
   readonly mimeType?: string | undefined;
 }
 
+export interface ExportTotalByteBudget {
+  readonly currentUncompressedBytes: number;
+  readonly maxTotalBytes: number;
+}
+
 /**
  * Selects Store-only (level 0 `ZipPassThrough`) for already-compressed binary formats so large
  * media/archives incur zero CPU and deflate-buffer overhead, and `ZipDeflate` for text/JSON.
@@ -176,6 +181,13 @@ export class StreamingZipWriter {
 
   getRemainingTotalBytes(): number {
     return Math.max(0, this.maxTotalBytes - this.uncompressedBytes);
+  }
+
+  getTotalByteBudget(): ExportTotalByteBudget {
+    return {
+      currentUncompressedBytes: this.uncompressedBytes,
+      maxTotalBytes: this.maxTotalBytes,
+    };
   }
 
   private assertCanAddEntry(expectedBytes: number): void {
@@ -301,12 +313,12 @@ export class StreamingZipWriter {
     }
     this.zip.end();
     await this.flushPending();
-    this.finished = true;
     const active = this.handle;
     this.handle = null;
     if (active !== null) {
       await active.close();
     }
+    this.finished = true;
     return { filePath: this.filePath, byteLength: this.compressedBytes };
   }
 
@@ -385,18 +397,29 @@ export class AttachmentStageSession {
 
   async stageFromBlobHandle(
     resolved: ResolvedBlobHandle,
-    maxAllowedTotalBytes: number,
+    budgetOrMaxAllowedBytes: number | ExportTotalByteBudget,
   ): Promise<VerifiedAttachmentStageResult> {
+    const budget: ExportTotalByteBudget =
+      typeof budgetOrMaxAllowedBytes === "number"
+        ? { currentUncompressedBytes: 0, maxTotalBytes: budgetOrMaxAllowedBytes }
+        : budgetOrMaxAllowedBytes;
+    const maxAllowedTotalBytes = Math.max(
+      0,
+      budget.maxTotalBytes - budget.currentUncompressedBytes,
+    );
     const { attachment, storageKey, store, head } = resolved;
+    if (head.size !== attachment.byteSize) {
+      return { ok: false, reason: "byte_size_mismatch" };
+    }
     if (head.size > maxAllowedTotalBytes) {
       throw new InkadeError(
         "VALIDATION_ERROR",
-        `Workspace export exceeds the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_TOTAL_BYTES} uncompressed bytes; use scoped export or SQLite backup.`,
-        { uncompressedBytes: head.size, maxTotalBytes: IMPORT_ARCHIVE_MAX_TOTAL_BYTES },
+        `Workspace export exceeds the single-ZIP import budget of ${budget.maxTotalBytes} uncompressed bytes; use scoped export or SQLite backup.`,
+        {
+          uncompressedBytes: budget.currentUncompressedBytes + head.size,
+          maxTotalBytes: budget.maxTotalBytes,
+        },
       );
-    }
-    if (head.size !== attachment.byteSize) {
-      return { ok: false, reason: "byte_size_mismatch" };
     }
 
     const streamResult = await store.openReadStream(storageKey);
@@ -421,21 +444,7 @@ export class AttachmentStageSession {
         const chunk = next.value;
         if (!chunk || chunk.byteLength === 0) continue;
         if (bytesWritten + chunk.byteLength > attachment.byteSize) {
-          await reader.cancel();
-          reachedEof = true;
           return { ok: false, reason: "byte_size_mismatch" };
-        }
-        if (bytesWritten + chunk.byteLength > maxAllowedTotalBytes) {
-          await reader.cancel();
-          reachedEof = true;
-          throw new InkadeError(
-            "VALIDATION_ERROR",
-            `Workspace export exceeds the single-ZIP import budget of ${IMPORT_ARCHIVE_MAX_TOTAL_BYTES} uncompressed bytes; use scoped export or SQLite backup.`,
-            {
-              uncompressedBytes: bytesWritten + chunk.byteLength,
-              maxTotalBytes: IMPORT_ARCHIVE_MAX_TOTAL_BYTES,
-            },
-          );
         }
         hash.update(chunk);
         let offset = 0;
@@ -460,9 +469,8 @@ export class AttachmentStageSession {
     } finally {
       if (!reachedEof) {
         await reader.cancel().then(undefined, () => undefined);
-      } else {
-        reader.releaseLock();
       }
+      reader.releaseLock();
     }
 
     if (bytesWritten !== attachment.byteSize) {

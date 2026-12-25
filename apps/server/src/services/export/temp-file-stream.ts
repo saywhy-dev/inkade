@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { open, rm, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,15 +7,17 @@ import { join } from "node:path";
 const DEFAULT_STREAM_CHUNK_BYTES = 64 * 1024;
 
 /**
- * Ensures and returns the private directory (`0700`) used for temporary export ZIP and staging
- * files. Prefers `<dataDir>/tmp` when configured so large exports stay off small `/tmp` tmpfs.
+ * Ensures and returns a private directory (`0700`) used for temporary export ZIP and staging
+ * files. Uses `<dataDir>/tmp` when configured so large exports stay off small `/tmp` tmpfs, or
+ * a dedicated `mkdtempSync` directory when `dataDir` is omitted (avoiding shared predictable paths).
  */
 export function resolveExportTempDir(dataDir?: string): string {
-  const dir = dataDir && dataDir.trim().length > 0
-    ? join(dataDir, "tmp")
-    : join(tmpdir(), "inkade-export");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
+  if (dataDir && dataDir.trim().length > 0) {
+    const dir = join(dataDir, "tmp");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+  return mkdtempSync(join(tmpdir(), "inkade-export-"));
 }
 
 /** Creates a unique path inside `tempDir` for a private `0600` export artifact. */
@@ -49,7 +51,10 @@ type SafeReadOutcome =
  */
 export function createTempFileReadableStream(
   filePath: string,
-  options?: { readonly chunkSize?: number | undefined },
+  options?: {
+    readonly chunkSize?: number | undefined;
+    readonly onCleanup?: (() => Promise<void> | void) | undefined;
+  },
 ): ReadableStream<Uint8Array> {
   const chunkSize = Math.max(1024, options?.chunkSize ?? DEFAULT_STREAM_CHUNK_BYTES);
   let handle: FileHandle | null = null;
@@ -74,7 +79,11 @@ export function createTempFileReadableStream(
             await active.close();
           }
         } finally {
-          await rm(filePath, { force: true });
+          try {
+            await rm(filePath, { force: true });
+          } finally {
+            await options?.onCleanup?.();
+          }
         }
       }
     })();

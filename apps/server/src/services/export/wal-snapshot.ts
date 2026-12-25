@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { safeDecodeUriComponent } from "@inkade/core";
 import {
   createInkadeDbKernel,
   type InkadeDbKernel,
@@ -9,13 +10,55 @@ import {
 const MEMORY_DB_PREFIX = "file::memory:";
 
 /**
- * Returns true when `dbPath` identifies an in-memory SQLite database (cannot be reopened via a
- * separate read-only file connection).
+ * Extracts a local filesystem path from a SQLite path or `file:` URI, returning `null` for
+ * in-memory databases (`:memory:`, `file::memory:`, `?mode=memory`), remote authorities, or
+ * non-existent files.
  */
-function isInMemorySqlitePath(dbPath: string | undefined): boolean {
-  if (dbPath === undefined) return true;
+function parseLocalSqliteFileUri(rawUri: string): string | null {
+  if (rawUri.startsWith(MEMORY_DB_PREFIX)) return null;
+  const hashIdx = rawUri.indexOf("#");
+  const withoutFragment = hashIdx >= 0 ? rawUri.slice(0, hashIdx) : rawUri;
+  const queryIdx = withoutFragment.indexOf("?");
+  const pathPart = queryIdx >= 0 ? withoutFragment.slice(0, queryIdx) : withoutFragment;
+  const queryPart = queryIdx >= 0 ? withoutFragment.slice(queryIdx + 1) : "";
+  if (queryPart.length > 0) {
+    const params = new URLSearchParams(queryPart);
+    if (params.get("mode")?.toLowerCase() === "memory") {
+      return null;
+    }
+  }
+  const body = pathPart.slice("file:".length);
+  let rawFsPath: string;
+  if (body.startsWith("//")) {
+    const afterSlashes = body.slice(2);
+    const slashIdx = afterSlashes.indexOf("/");
+    if (slashIdx === -1) return null;
+    const authority = afterSlashes.slice(0, slashIdx);
+    if (authority.length > 0 && authority.toLowerCase() !== "localhost") {
+      return null;
+    }
+    rawFsPath = afterSlashes.slice(slashIdx);
+  } else {
+    rawFsPath = body;
+  }
+  if (rawFsPath.length === 0 || rawFsPath === ":memory:") {
+    return null;
+  }
+  return rawFsPath
+    .split("/")
+    .map((segment) => safeDecodeUriComponent(segment))
+    .join("/");
+}
+
+function resolveLocalSqlitePath(dbPath: string | undefined): string | null {
+  if (dbPath === undefined) return null;
   const trimmed = dbPath.trim();
-  return trimmed.length === 0 || trimmed === ":memory:" || trimmed.startsWith(MEMORY_DB_PREFIX);
+  if (trimmed.length === 0 || trimmed === ":memory:" || trimmed.startsWith(MEMORY_DB_PREFIX)) {
+    return null;
+  }
+  const fsPath = trimmed.startsWith("file:") ? parseLocalSqliteFileUri(trimmed) : trimmed;
+  if (fsPath === null || fsPath.length === 0) return null;
+  return existsSync(fsPath) ? fsPath : null;
 }
 
 function resolveSnapshotDbPath(
@@ -23,15 +66,10 @@ function resolveSnapshotDbPath(
   explicitDbPath: string | undefined,
 ): string | null {
   const kernelFilename = primaryKernel.sqlite?.filename;
-  if (typeof kernelFilename === "string" && kernelFilename.length > 0) {
-    if (isInMemorySqlitePath(kernelFilename)) return null;
-    return existsSync(kernelFilename) ? kernelFilename : null;
+  if (typeof kernelFilename === "string" && kernelFilename.trim().length > 0) {
+    return resolveLocalSqlitePath(kernelFilename);
   }
-  if (isInMemorySqlitePath(explicitDbPath)) return null;
-  if (explicitDbPath !== undefined && existsSync(explicitDbPath)) {
-    return explicitDbPath;
-  }
-  return null;
+  return resolveLocalSqlitePath(explicitDbPath);
 }
 
 type DynamicConstructor = new (...args: readonly unknown[]) => unknown;
@@ -93,9 +131,41 @@ function buildReadonlyDrizzleDb(
 }
 
 /**
+ * Tracks every `bun:sqlite` `Statement` created via `query`/`prepare` so `finally` can finalize
+ * them deterministically before `ROLLBACK` + `close(true)`. Without finalizing Drizzle's cached
+ * statements, `roSqlite.close()` defers releasing OS fds and blocks `PRAGMA wal_checkpoint`.
+ */
+function trackReadonlyStatements(roSqlite: Database): () => void {
+  const tracked = new Set<{ finalize(): void }>();
+  const origQuery = roSqlite.query.bind(roSqlite);
+  const origPrepare = roSqlite.prepare.bind(roSqlite);
+
+  const wrappedQuery = ((...args: Parameters<Database["query"]>) => {
+    const stmt = origQuery(...args);
+    tracked.add(stmt);
+    return stmt;
+  }) as Database["query"];
+
+  const wrappedPrepare = ((...args: Parameters<Database["prepare"]>) => {
+    const stmt = origPrepare(...args);
+    tracked.add(stmt);
+    return stmt;
+  }) as Database["prepare"];
+
+  roSqlite.query = wrappedQuery;
+  roSqlite.prepare = wrappedPrepare;
+  return () => {
+    for (const stmt of tracked) {
+      stmt.finalize();
+    }
+    tracked.clear();
+  };
+}
+
+/**
  * Runs Phase 1 workspace export DB planning inside an isolated read-only SQLite WAL snapshot
- * (`BEGIN DEFERRED` anchored with a read query), closing the snapshot handle immediately in
- * `finally` before Phase 2 streaming attachment/ZIP I/O begins so WAL checkpoints are never held.
+ * (`BEGIN DEFERRED` anchored with a read query), finalizing statements and hard-closing the
+ * snapshot handle immediately in `finally` before Phase 2 streaming I/O so WAL checkpoints never block.
  *
  * Falls back cleanly to `primaryKernel` for `:memory:` databases or active caller transactions.
  */
@@ -112,29 +182,30 @@ export async function withReadonlyWalSnapshot<T>(
     return await fn(primaryKernel);
   }
   const roSqlite = new Database(snapshotPath, { readonly: true });
-  const roDb = buildReadonlyDrizzleDb(primaryKernel.db, roSqlite);
-  if (roDb === null) {
-    roSqlite.close();
-    return await fn(primaryKernel);
-  }
-  let succeeded = false;
+  const finalizeTrackedStatements = trackReadonlyStatements(roSqlite);
   try {
-    roSqlite.exec("PRAGMA busy_timeout = 5000;");
-    roSqlite.exec("PRAGMA foreign_keys = ON;");
-    roSqlite.exec("BEGIN DEFERRED;");
-    // Acquire the SQLite WAL read snapshot immediately before planning queries start.
-    roSqlite.query("SELECT 1 FROM sqlite_master LIMIT 1;").get();
-    const roKernel = createInkadeDbKernel(roSqlite, roDb);
-    const result = await fn(roKernel);
-    succeeded = true;
-    return result;
+    const roDb = buildReadonlyDrizzleDb(primaryKernel.db, roSqlite);
+    if (roDb !== null) {
+      roSqlite.exec("PRAGMA busy_timeout = 5000;");
+      roSqlite.exec("PRAGMA foreign_keys = ON;");
+      roSqlite.exec("BEGIN DEFERRED;");
+      // Acquire the SQLite WAL read snapshot immediately before planning queries start.
+      roSqlite.query("SELECT 1 FROM sqlite_master LIMIT 1;").get();
+      const roKernel = createInkadeDbKernel(roSqlite, roDb);
+      return await fn(roKernel);
+    }
   } finally {
     try {
-      if (roSqlite.inTransaction) {
-        roSqlite.exec(succeeded ? "COMMIT;" : "ROLLBACK;");
-      }
+      finalizeTrackedStatements();
     } finally {
-      roSqlite.close();
+      try {
+        if (roSqlite.inTransaction) {
+          roSqlite.exec("ROLLBACK;");
+        }
+      } finally {
+        roSqlite.close(true);
+      }
     }
   }
+  return await fn(primaryKernel);
 }

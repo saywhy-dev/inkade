@@ -6,6 +6,7 @@ import {
   InkadeError,
   type WorkspaceAttachmentBinding,
   type WorkspaceAttachmentEntry,
+  type WorkspaceAttachmentMissingReason,
   type WorkspaceMissingAttachment,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -47,6 +48,46 @@ function isBudgetError(err: unknown): boolean {
   );
 }
 
+type ExportAttachmentAuthOutcome =
+  | { readonly kind: "authorized" }
+  | { readonly kind: "skip" }
+  | { readonly kind: "missing"; readonly reason: WorkspaceAttachmentMissingReason };
+
+async function authorizeAttachmentForExport(
+  kernel: InkadeDbKernel,
+  principal: Principal,
+  attachmentService: AttachmentService,
+  attachmentId: string,
+  bindings: readonly WorkspaceAttachmentBinding[],
+): Promise<ExportAttachmentAuthOutcome> {
+  const attachmentIdTyped = asAttachmentId(attachmentId);
+  // Fail-closed authorization gate before opening blob streams: out-of-scope ids still present
+  // in the live DB are never packaged, hashed, or exposed in the manifest.
+  try {
+    await attachmentService.getAttachment(principal, attachmentIdTyped);
+    return { kind: "authorized" };
+  } catch (err) {
+    if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.Forbidden) {
+      return { kind: "skip" };
+    }
+    if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
+      const existsInLiveDb =
+        (await kernel.blob.getAttachmentById(principal.workspaceId, attachmentIdTyped)) !== null;
+      if (existsInLiveDb) {
+        return { kind: "skip" };
+      }
+      const ownedByExportedDoc = bindings.some(
+        (b) => b.source === "entity_attachment" || b.source === "document_asset",
+      );
+      if (isUnrestrictedAdmin(principal) || ownedByExportedDoc) {
+        return { kind: "missing", reason: "missing_file" };
+      }
+      return { kind: "skip" };
+    }
+    return { kind: "missing", reason: classifyAttachmentStreamFailure(err) };
+  }
+}
+
 /**
  * Streams each authorized attachment through `resolveDownloadBlob -> openReadStream` into a
  * private staging file with incremental SHA-256 verification before pushing into `writer`.
@@ -58,7 +99,6 @@ export async function streamWorkspaceAttachments(input: {
   readonly principal: Principal;
   readonly attachmentService: AttachmentService | undefined;
   readonly bindingsByAttachmentId: ReadonlyMap<string, readonly WorkspaceAttachmentBinding[]>;
-  readonly liveAttachmentIds: ReadonlySet<string>;
   readonly writer: StreamingZipWriter;
   readonly stageSession: AttachmentStageSession;
 }): Promise<{
@@ -71,7 +111,6 @@ export async function streamWorkspaceAttachments(input: {
     principal,
     attachmentService,
     bindingsByAttachmentId,
-    liveAttachmentIds,
     writer,
     stageSession,
   } = input;
@@ -83,36 +122,26 @@ export async function streamWorkspaceAttachments(input: {
   }
 
   for (const [attachmentId, bindings] of bindingsByAttachmentId) {
-    const attachmentIdTyped = asAttachmentId(attachmentId);
-    // Fail-closed authorization gate before opening blob streams: out-of-scope ids are never
-    // packaged, hashed, or exposed in the manifest.
-    try {
-      await attachmentService.getAttachment(principal, attachmentIdTyped);
-    } catch (err) {
-      if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.Forbidden) continue;
-      if (err instanceof InkadeError && err.code === INKADE_ERROR_CODES.byKey.NotFound) {
-        const existsInSnapshot =
-          liveAttachmentIds.has(attachmentId) ||
-          (await kernel.blob.getAttachmentById(principal.workspaceId, attachmentIdTyped)) !== null;
-        if (existsInSnapshot) continue;
-        const ownedByExportedDoc = bindings.some(
-          (b) => b.source === "entity_attachment" || b.source === "document_asset",
-        );
-        if (isUnrestrictedAdmin(principal) || ownedByExportedDoc) {
-          missingAttachments.push({ attachmentId, reason: "missing_file" });
-        }
-        continue;
-      }
-      missingAttachments.push({ attachmentId, reason: classifyAttachmentStreamFailure(err) });
+    const auth = await authorizeAttachmentForExport(
+      kernel,
+      principal,
+      attachmentService,
+      attachmentId,
+      bindings,
+    );
+    if (auth.kind === "skip") continue;
+    if (auth.kind === "missing") {
+      missingAttachments.push({ attachmentId, reason: auth.reason });
       continue;
     }
 
+    const attachmentIdTyped = asAttachmentId(attachmentId);
     try {
       if (typeof attachmentService.resolveDownloadBlob === "function") {
         const resolved = await attachmentService.resolveDownloadBlob(principal, attachmentIdTyped);
         const staged = await stageSession.stageFromBlobHandle(
           resolved,
-          writer.getRemainingTotalBytes(),
+          writer.getTotalByteBudget(),
         );
         if (!staged.ok) {
           missingAttachments.push({ attachmentId, reason: staged.reason });

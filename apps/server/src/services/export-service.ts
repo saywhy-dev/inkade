@@ -42,7 +42,6 @@ import { streamWorkspaceAttachments } from "./export/workspace-attachments.ts";
 import {
   buildAuthorizedSpaceManifest,
   buildExportedDocumentSchemas,
-  collectLiveAttachmentIds,
   collectWorkspaceExportWarnings,
   groupExportAttachmentBindings,
   INKADE_DOCUMENT_ASSETS_PATH,
@@ -142,11 +141,6 @@ async function planWorkspaceZipExportPhase1(
       allSpaces,
       tasksAndRelations.truncated,
     );
-    const liveAttachmentIds = await collectLiveAttachmentIds(
-      snapshotKernel,
-      principal.workspaceId,
-      [...bindingsByAttachmentId.keys(), ...standalonePlan.candidateBlobIds],
-    );
     return {
       plannedDocs,
       exportedDocumentAssets,
@@ -157,7 +151,6 @@ async function planWorkspaceZipExportPhase1(
       spaceManifest,
       exportedSchemas,
       warningSummary,
-      liveAttachmentIds,
     };
   });
 }
@@ -169,7 +162,6 @@ async function writeWorkspaceManifestEntries(input: {
   readonly plan: PlannedWorkspaceZipSnapshot;
   readonly attachmentManifest: WorkspaceAttachmentManifest;
   readonly standaloneManifest: Awaited<ReturnType<typeof streamStandaloneObjectExport>>["manifest"];
-  readonly isRestrictedScope: boolean;
   readonly exportWarnings: readonly string[];
   readonly overallCompleteness: WorkspaceBackupManifest["completeness"];
 }): Promise<void> {
@@ -314,7 +306,13 @@ export class ExportService {
       principal,
       this.attachmentService,
     );
+    const hasExplicitDataDir = Boolean(this.options?.dataDir && this.options.dataDir.trim().length > 0);
     const tempDir = resolveExportTempDir(this.options?.dataDir);
+    const cleanupEphemeralDir = hasExplicitDataDir
+      ? undefined
+      : async () => {
+          await rm(tempDir, { recursive: true, force: true });
+        };
     const zipFilePath = createPrivateExportTempPath(tempDir, "inkade-export", ".zip");
     const writer = await StreamingZipWriter.create({ filePath: zipFilePath });
     const stageSession = new AttachmentStageSession(tempDir);
@@ -327,7 +325,6 @@ export class ExportService {
           principal,
           attachmentService: this.attachmentService,
           bindingsByAttachmentId: plan.bindingsByAttachmentId,
-          liveAttachmentIds: plan.liveAttachmentIds,
           writer,
           stageSession,
         });
@@ -336,7 +333,6 @@ export class ExportService {
         kernel: this.kernel,
         principal,
         attachmentService: this.attachmentService,
-        liveAttachmentIds: plan.liveAttachmentIds,
         writer,
         stageSession,
       });
@@ -379,7 +375,6 @@ export class ExportService {
         plan,
         attachmentManifest,
         standaloneManifest: standalone.manifest,
-        isRestrictedScope,
         exportWarnings,
         overallCompleteness,
       });
@@ -405,8 +400,15 @@ export class ExportService {
         filename: `inkade-export-${formatUtcIsoDate(new Date())}.zip`,
         filePath,
         byteLength,
-        openStream: () => createTempFileReadableStream(filePath),
-        cleanup: () => rm(filePath, { force: true }),
+        openStream: () =>
+          createTempFileReadableStream(filePath, { onCleanup: cleanupEphemeralDir }),
+        cleanup: async () => {
+          try {
+            await rm(filePath, { force: true });
+          } finally {
+            await cleanupEphemeralDir?.();
+          }
+        },
         completeness: overallCompleteness,
         attachmentsCount: manifestAttachments.length,
         missingAttachmentsCount: missingAttachments.length,
@@ -415,9 +417,16 @@ export class ExportService {
         warnings: exportWarnings,
       };
     } finally {
-      await stageSession.close();
-      if (!finished) {
-        await writer.abortAndCleanup();
+      try {
+        await stageSession.close();
+      } finally {
+        if (!finished) {
+          try {
+            await writer.abortAndCleanup();
+          } finally {
+            await cleanupEphemeralDir?.();
+          }
+        }
       }
     }
   }

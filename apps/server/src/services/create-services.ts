@@ -325,14 +325,36 @@ function createEntityServices(
 
 type EntityServices = ReturnType<typeof createEntityServices>;
 
+function resolveExportDbPath(
+  kernel: CreateInkadeServicesDeps["kernel"],
+  configuredDbPath: string | undefined,
+): string | undefined {
+  const sqliteFilename = kernel.sqlite?.filename;
+  if (
+    sqliteFilename === ":memory:" ||
+    sqliteFilename === "" ||
+    sqliteFilename?.startsWith("file::memory:")
+  ) {
+    return sqliteFilename || ":memory:";
+  }
+  if (typeof sqliteFilename === "string" && sqliteFilename.length > 0) {
+    return sqliteFilename;
+  }
+  return configuredDbPath;
+}
+
 /** Read/export/AI features that need the prose-tree writers but not the sync pipeline. */
 function createContentServices(deps: CreateInkadeServicesDeps, core: CoreServices) {
   const { kernel, sseHub } = deps;
-  const { audit, document, outline, attachment, notifyDocumentChanged, semanticSearch } = core;
+  const { audit, computeJobRunner, document, outline, attachment, notifyDocumentChanged, semanticSearch } = core;
   const viewQuery = new ViewQueryService({ kernel });
   return {
     viewQuery,
-    export: new ExportService(kernel, document, audit, attachment),
+    export: new ExportService(kernel, document, audit, attachment, {
+      computeJobRunner,
+      dataDir: deps.dataDir,
+      dbPath: resolveExportDbPath(kernel, deps.dbPath),
+    }),
     aiRewrite: new AiRewriteService(kernel, audit, deps.aiRewriteTransport),
     template: new TemplateService(kernel, sseHub, document, outline, audit),
     share: new ShareService(kernel, sseHub),

@@ -1,6 +1,5 @@
 import { posix } from "node:path";
 import {
-  asAttachmentId,
   buildDocumentExportFrontmatter,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
@@ -169,8 +168,17 @@ export function rewriteExportedAttachmentUrls(
   entryByAttachmentId: ReadonlyMap<string, string>,
   documentPath: string,
 ): string {
-  let next = markdown;
+  const seenUrls = new Set<string>();
+  const uniqueRefs: ExtractedAttachmentUrlRef[] = [];
   for (const ref of refs) {
+    if (seenUrls.has(ref.rawUrl)) continue;
+    seenUrls.add(ref.rawUrl);
+    uniqueRefs.push(ref);
+  }
+  // Replace longer URLs first so a relative path never corrupts a matching absolute URL suffix.
+  uniqueRefs.sort((a, b) => b.rawUrl.length - a.rawUrl.length);
+  let next = markdown;
+  for (const ref of uniqueRefs) {
     const entryPath = entryByAttachmentId.get(ref.attachmentId);
     if (!entryPath) continue;
     next = next.replaceAll(ref.rawUrl, attachmentRelativeLink(documentPath, entryPath));
@@ -460,22 +468,6 @@ export async function collectWorkspaceExportWarnings(
     );
   }
   return { warnings, hasUnexportedBuiltIns };
-}
-
-export async function collectLiveAttachmentIds(
-  kernel: InkadeDbKernel,
-  workspaceId: Principal["workspaceId"],
-  candidateIds: Iterable<string>,
-): Promise<ReadonlySet<string>> {
-  const liveIds = new Set<string>();
-  const checked = new Set<string>();
-  for (const id of candidateIds) {
-    if (checked.has(id)) continue;
-    checked.add(id);
-    const existing = await kernel.blob.getAttachmentById(workspaceId, asAttachmentId(id));
-    if (existing) liveIds.add(id);
-  }
-  return liveIds;
 }
 
 export async function loadSnapshotSchemasAndSummaries(
