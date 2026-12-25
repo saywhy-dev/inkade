@@ -22,6 +22,8 @@ import { registerAppCoreMiddleware } from "./app-middleware.ts";
 import { bindRequestServerHandle } from "./lib/http-connection-close.ts";
 import { registerAppRoutes } from "./app-routes.ts";
 
+(globalThis as Record<string, unknown>).__INKADE_SERVER_ENTRY_LOADED__ = true;
+
 export interface InkadeAppFetch {
   (req: Request): Promise<Response>;
   (req: Request, _server?: unknown): Promise<Response>;

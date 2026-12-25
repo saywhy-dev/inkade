@@ -1,33 +1,18 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
+  renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  type AppliedMigrationRow,
-  assertMigrationManifestsEqual,
-  loadInlinePackagedMigrationManifest,
-  loadPackagedMigrationManifestFromDisk,
-  type PackagedMigrationManifest,
-  verifyAppliedMigrations,
+  assertMigrationManifestsEqual, loadInlinePackagedMigrationManifest, loadPackagedMigrationManifestFromDisk,
+  verifyAppliedMigrations, type AppliedMigrationRow, type PackagedMigrationManifest,
 } from "./lib/sidecar-migration-manifest.ts";
 
-export interface BuildSidecarOptions {
-  readonly outPath: string;
-  readonly target?: string | undefined;
-}
+export interface BuildSidecarOptions { readonly outPath: string; readonly target?: string | undefined; }
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 export const SIDECAR_SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/sidecar-cli.ts");
@@ -44,30 +29,75 @@ const FORBIDDEN_SIDECAR_STATIC_IMPORT_PATTERNS: readonly RegExp[] = [
   /^drizzle-orm(?:\/|$)/,
 ];
 const BUILTIN_STATIC_IMPORT_PREFIXES = ["node:", "bun:"] as const;
+const ALLOWED_SIDECAR_DYNAMIC_IMPORTS: ReadonlySet<string> = new Set([
+  "./services/compute/job-entry.ts",
+  "./index.ts",
+]);
+
+function assertDynamicImportsAfterComputeJobExit(entryPath: string, source: string): void {
+  const clean = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match, offset: number) => {
+    const prev = offset > 0 ? source[offset - 1] : "";
+    return prev === ":" || prev === '"' || prev === "'" ? match : match.replace(/[^\n]/g, " ");
+  });
+  const branchRe = /\bif\s*\(\s*process\.argv\s*\[\s*2\s*\]\s*===\s*(["'])--compute-job\1\s*\)\s*\{/;
+  const branchMatch = branchRe.exec(clean);
+  if (branchMatch === null) {
+    throw new Error(`Sidecar entry ${entryPath} dynamically imports ./index.ts without a --compute-job early-exit guard`);
+  }
+  let depth = 0;
+  let blockEnd = -1;
+  for (let i = branchMatch.index + branchMatch[0].length - 1; i < clean.length; i += 1) {
+    if (clean[i] === "{") depth += 1;
+    else if (clean[i] === "}" && --depth === 0) { blockEnd = i; break; }
+  }
+  const branchBody = blockEnd > 0 ? clean.slice(branchMatch.index, blockEnd + 1) : "";
+  if (blockEnd < 0 || !/\bprocess\.exit\s*\(/.test(branchBody)) {
+    throw new Error(`Sidecar entry ${entryPath} has an unclosed or non-exiting --compute-job guard`);
+  }
+  for (const match of clean.matchAll(/\bimport\s*\(\s*(["'])([^"']+)\1\s*\)/g)) {
+    const spec = match[2];
+    const idx = match.index ?? 0;
+    if (spec === "./index.ts" && idx <= blockEnd) {
+      throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic import of ./index.ts before the --compute-job exit guard`);
+    }
+    if (spec === "./services/compute/job-entry.ts" && (idx < branchMatch.index || idx > blockEnd)) {
+      throw new Error(`Sidecar entry ${entryPath} imports ./services/compute/job-entry.ts outside the --compute-job guard`);
+    }
+  }
+}
 
 /**
- * Statically scans the entry module's top-level ESM `import`/`export ... from` statements and
- * rejects any static business import. `sidecar-cli.ts` must keep zero top-level static business
- * imports so a `--compute-job` child never evaluates the server entry or its heavy module graph.
+ * Statically scans the entry module's imports (`import`, `export ... from`, `require`, `import()`).
+ * `sidecar-cli.ts` must keep zero top-level static business imports, zero `require-call`s, and only
+ * allowlisted dynamic imports with `./index.ts` strictly after the `--compute-job` early exit.
  */
 export function verifySidecarEntryStaticBoundary(entryPath: string): readonly string[] {
   const source = readFileSync(entryPath, "utf8");
-  const staticImports = new Bun.Transpiler({ loader: "ts" })
-    .scanImports(source)
-    .filter((imp) => imp.kind === "import-statement")
-    .map((imp) => imp.path);
-  const violations = staticImports.filter((specifier) => {
-    if (FORBIDDEN_SIDECAR_STATIC_IMPORT_PATTERNS.some((pattern) => pattern.test(specifier))) {
-      return true;
-    }
-    return !BUILTIN_STATIC_IMPORT_PREFIXES.some((prefix) => specifier.startsWith(prefix));
-  });
+  const scanned = new Bun.Transpiler({ loader: "ts" }).scanImports(source);
+  const staticImports = scanned.filter((imp) => imp.kind === "import-statement").map((imp) => imp.path);
+  const violations = staticImports.filter(
+    (spec) =>
+      FORBIDDEN_SIDECAR_STATIC_IMPORT_PATTERNS.some((pattern) => pattern.test(spec)) ||
+      !BUILTIN_STATIC_IMPORT_PREFIXES.some((prefix) => spec.startsWith(prefix)),
+  );
   if (violations.length > 0) {
     throw new Error(
       `Sidecar entry ${entryPath} has forbidden top-level static imports: ${violations.join(", ")} ` +
         "(expected zero static business imports; index.ts, app.ts, hono, @inkade/db, and drizzle-orm are forbidden)",
     );
   }
+  const requireCalls = scanned
+    .filter((imp) => imp.kind === "require-call" || imp.kind === "require-resolve")
+    .map((imp) => imp.path);
+  if (requireCalls.length > 0) {
+    throw new Error(`Sidecar entry ${entryPath} has forbidden require-call imports: ${requireCalls.join(", ")}`);
+  }
+  const dynamicImports = scanned.filter((imp) => imp.kind === "dynamic-import").map((imp) => imp.path);
+  const forbiddenDynamic = dynamicImports.filter((spec) => !ALLOWED_SIDECAR_DYNAMIC_IMPORTS.has(spec));
+  if (forbiddenDynamic.length > 0) {
+    throw new Error(`Sidecar entry ${entryPath} has forbidden dynamic-import specifiers: ${forbiddenDynamic.join(", ")}`);
+  }
+  if (dynamicImports.includes("./index.ts")) assertDynamicImportsAfterComputeJobExit(entryPath, source);
   return staticImports;
 }
 
@@ -143,14 +173,7 @@ async function compileStandaloneBinary(
 
   const result = await Bun.build({
     entrypoints: [entrypoint],
-    compile: target
-      ? {
-          outfile: resolvedOut,
-          target: target as Bun.Build.CompileTarget,
-        }
-      : {
-          outfile: resolvedOut,
-        },
+    compile: target ? { outfile: resolvedOut, target: target as Bun.Build.CompileTarget } : { outfile: resolvedOut },
     sourcemap: "none",
     minify: false,
   });
@@ -176,13 +199,7 @@ export async function buildSidecarBinary(options: BuildSidecarOptions): Promise<
   return compileStandaloneBinary(SIDECAR_SERVER_ENTRY, options.outPath, options.target, "sidecar");
 }
 
-interface SidecarReadyBeacon {
-  readonly type: string;
-  readonly url: string;
-  readonly port: number;
-  readonly pid: number;
-  readonly serverInstanceId: string;
-}
+interface SidecarReadyBeacon { readonly type: string; readonly url: string; readonly port: number; readonly pid: number; readonly serverInstanceId: string; }
 
 function isSidecarReadyBeacon(value: unknown): value is SidecarReadyBeacon {
   if (!value || typeof value !== "object") return false;
@@ -257,41 +274,11 @@ const SIDECAR_SHUTDOWN_TIMEOUT_MS = 5_000;
 const SIDECAR_PROBE_SPACE_ID = "spc_research";
 const SIDECAR_PROBE_CHINESE_KEYWORD = "离线持久化验证";
 
-interface SidecarPaths {
-  readonly tempRoot: string;
-  readonly dataDir: string;
-  readonly dbPath: string;
-  readonly configDir: string;
-  readonly webDistDir: string;
-}
-
-interface SidecarSession {
-  readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
-  readonly ready: SidecarReadyBeacon;
-  readonly stderrPromise: Promise<string>;
-}
-
-interface SidecarPersistenceFixture {
-  readonly documentId: string;
-  readonly marker: string;
-  readonly tailMarker?: string | undefined;
-  readonly title: string;
-  readonly contentMarkdown: string;
-}
-
-interface SidecarDocumentPayload {
-  readonly document: {
-    readonly id: string;
-    readonly title: string;
-    readonly contentMarkdown: string;
-  };
-}
-
-interface SidecarSearchHit {
-  readonly entityId: string;
-  readonly title: string;
-  readonly snippet: string;
-}
+interface SidecarPaths { readonly tempRoot: string; readonly dataDir: string; readonly dbPath: string; readonly configDir: string; readonly webDistDir: string; }
+interface SidecarSession { readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">; readonly ready: SidecarReadyBeacon; readonly stderrPromise: Promise<string>; }
+interface SidecarPersistenceFixture { readonly documentId: string; readonly marker: string; readonly tailMarker?: string | undefined; readonly title: string; readonly contentMarkdown: string; }
+interface SidecarDocumentPayload { readonly document: { readonly id: string; readonly title: string; readonly contentMarkdown: string }; }
+interface SidecarSearchHit { readonly entityId: string; readonly title: string; readonly snippet: string; }
 
 function sidecarDiscoveryPath(paths: SidecarPaths): string {
   return join(paths.configDir, "local-server.json");
@@ -348,25 +335,16 @@ async function spawnSidecarSession(
 
 function assertDiscoveryFile(paths: SidecarPaths, ready: SidecarReadyBeacon, secret: string): void {
   const discoveryPath = sidecarDiscoveryPath(paths);
-  if (!existsSync(discoveryPath)) {
-    throw new Error(`Missing local-server.json discovery file at ${discoveryPath}`);
-  }
+  if (!existsSync(discoveryPath)) throw new Error(`Missing local-server.json discovery file at ${discoveryPath}`);
   if (process.platform !== "win32") {
     const mode = statSync(discoveryPath).mode & 0o777;
-    if (mode !== 0o600) {
-      throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
-    }
+    if (mode !== 0o600) throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
   }
   const discoveryJson: unknown = JSON.parse(readFileSync(discoveryPath, "utf8"));
   if (
-    typeof discoveryJson !== "object" ||
-    discoveryJson === null ||
-    !("url" in discoveryJson) ||
-    !("port" in discoveryJson) ||
-    !("secret" in discoveryJson) ||
-    discoveryJson.url !== ready.url ||
-    discoveryJson.port !== ready.port ||
-    discoveryJson.secret !== secret
+    typeof discoveryJson !== "object" || discoveryJson === null ||
+    !("url" in discoveryJson) || !("port" in discoveryJson) || !("secret" in discoveryJson) ||
+    discoveryJson.url !== ready.url || discoveryJson.port !== ready.port || discoveryJson.secret !== secret
   ) {
     throw new Error("Discovery file mismatch or missing session secret");
   }
@@ -975,28 +953,16 @@ export async function runSidecarCompileSmoke(
 async function main(): Promise<void> {
   const { values } = parseArgs({
     args: process.argv.slice(2),
-    options: {
-      out: { type: "string" },
-      target: { type: "string" },
-      smoke: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
-    },
+    options: { out: { type: "string" }, target: { type: "string" }, smoke: { type: "boolean" }, help: { type: "boolean", short: "h" } },
     strict: true,
     allowPositionals: false,
   });
-
   if (values.help) {
     console.log("Usage: bun run scripts/build-sidecar.ts [--out <path>] [--target <bun-target>] [--smoke]");
     return;
   }
-
-  if (values.smoke) {
-    await runSidecarCompileSmoke(values.target, values.out);
-    return;
-  }
-
-  const sidecarOutPath = values.out ?? defaultOutPath(values.target);
-  const sidecarPath = await buildSidecarBinary({ outPath: sidecarOutPath, target: values.target });
+  if (values.smoke) { await runSidecarCompileSmoke(values.target, values.out); return; }
+  const sidecarPath = await buildSidecarBinary({ outPath: values.out ?? defaultOutPath(values.target), target: values.target });
   console.log(`Built sidecar binary: ${sidecarPath}`);
 }
 

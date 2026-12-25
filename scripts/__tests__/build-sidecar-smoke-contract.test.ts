@@ -108,9 +108,63 @@ describe("sidecar module boundary positive/negative controls", () => {
         ].join("\n"),
       );
       expect(() => verifySidecarEntryStaticBoundary(fakeEntry)).toThrow(/forbidden top-level static imports/);
+
+      const dynAppEntry = join(root, "fake-dynamic-app.ts");
+      writeFileSync(
+        dynAppEntry,
+        [
+          'await import("./app.ts");',
+          'if (process.argv[2] === "--compute-job") {',
+          '  const { runComputeJobCli } = await import("./services/compute/job-entry.ts");',
+          "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+          "}",
+          'const { startServer } = await import("./index.ts");',
+          "await startServer();",
+          "",
+        ].join("\n"),
+      );
+      expect(() => verifySidecarEntryStaticBoundary(dynAppEntry)).toThrow(/forbidden dynamic-import/);
+
+      const reqAppEntry = join(root, "fake-require-app.ts");
+      writeFileSync(reqAppEntry, 'const app = require("./app.ts");\nvoid app;\n');
+      expect(() => verifySidecarEntryStaticBoundary(reqAppEntry)).toThrow(/forbidden require-call/);
+
+      const earlyIndexEntry = join(root, "fake-early-index.ts");
+      writeFileSync(
+        earlyIndexEntry,
+        [
+          'const early = await import("./index.ts");',
+          'if (process.argv[2] === "--compute-job") {',
+          '  const { runComputeJobCli } = await import("./services/compute/job-entry.ts");',
+          "  process.exit(await runComputeJobCli(process.argv.slice(3)));",
+          "}",
+          "await early.startServer();",
+          "",
+        ].join("\n"),
+      );
+      expect(() => verifySidecarEntryStaticBoundary(earlyIndexEntry)).toThrow(/before the --compute-job exit guard/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("importing apps/server/src/app.ts directly sets __INKADE_SERVER_ENTRY_LOADED__ sentinel", async () => {
+    const appPath = resolve(import.meta.dir, "../../apps/server/src/app.ts");
+    const proc = Bun.spawn(
+      [
+        "bun",
+        "-e",
+        `await import(${JSON.stringify(appPath)}); process.stdout.write(String(Boolean(globalThis.__INKADE_SERVER_ENTRY_LOADED__)));`,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const [exitCode, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout).toBe("true");
   });
 
   test(

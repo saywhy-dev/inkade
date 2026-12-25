@@ -5,6 +5,7 @@ import { parseAst, parseAstWithoutFrontmatter } from "./ast.ts";
 import { stripLeadingDuplicateExcerptTitle } from "./inline-tokenizer.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
 import {
+  assertBoundedMarkdownParseLimit,
   extractExcerpt,
   finalizeExcerptSegments,
   isPlainProseWithoutMarkdownSyntax,
@@ -1026,5 +1027,79 @@ describe("markdown parse-once excerpt separator & FTS5 plainText parity", () => 
     const hugeNoBlankBlock = `<div>${"x".repeat(200 * 1024)}`;
     expect(resolveBoundedMarkdownPlan(hugeNoBlankBlock)).toBeNull();
     expect(() => parseDocumentOnce(hugeNoBlankBlock, { maxUnboundedBytes })).toThrow(MarkdownBoundedParseLimitError);
+  });
+
+  test("[P1-2 v5.2] oversized single closed chunk is rejected by maxUnboundedBytes and assertBoundedMarkdownParseLimit", () => {
+    const maxUnboundedBytes = 512 * 1024;
+    const pad64k = "Paragraph filler text for safe split boundary.\n\n".repeat(1_400);
+    const closedPre600k = `<pre>\n${"pre line content\n".repeat(Math.ceil((600 * 1024) / 17))}</pre>\n\n`;
+    const closedDiv600k = `<div>\n${"div line content\n".repeat(Math.ceil((600 * 1024) / 17))}</div>\n\n`;
+    const cases: ReadonlyArray<{ label: string; doc: string }> = [
+      { label: "closed <pre> flanked by 64KiB", doc: `${pad64k}${closedPre600k}${pad64k}` },
+      { label: "closed <div> flanked by 64KiB", doc: `${pad64k}${closedDiv600k}${pad64k}` },
+      { label: "single heading + closed <pre>", doc: `# Heading\n\n${closedPre600k}` },
+    ];
+    for (const { doc } of cases) {
+      const plan = resolveBoundedMarkdownPlan(doc);
+      expect(plan).not.toBeNull();
+      let parseErr: unknown;
+      try { parseDocumentOnce(doc, { maxUnboundedBytes }); } catch (err) { parseErr = err; }
+      expect(parseErr).toBeInstanceOf(MarkdownBoundedParseLimitError);
+      expect((parseErr as MarkdownBoundedParseLimitError).reason).toBe("chunk-exceeds-unbounded-limit");
+      expect((parseErr as MarkdownBoundedParseLimitError).utf8Bytes).toBeGreaterThan(maxUnboundedBytes);
+
+      let guardErr: unknown;
+      try { assertBoundedMarkdownParseLimit(doc, maxUnboundedBytes); } catch (err) { guardErr = err; }
+      expect(guardErr).toBeInstanceOf(MarkdownBoundedParseLimitError);
+      expect((guardErr as MarkdownBoundedParseLimitError).reason).toBe("chunk-exceeds-unbounded-limit");
+    }
+
+    const segmentableLarge = `${pad64k}`.repeat(10);
+    expect(computeUtf8ByteLength(segmentableLarge)).toBeGreaterThan(maxUnboundedBytes);
+    expect(() => assertBoundedMarkdownParseLimit(segmentableLarge, maxUnboundedBytes)).not.toThrow();
+  });
+
+  test("[P2-1 v5.2] safe single-line inline/Type-7 HTML tags preserve full parseAst parity without global bail", () => {
+    const inlineAndType7Cases = [
+      "<span>text</span>",
+      "<em>text</em>",
+      '<a href="https://example.com">link</a>',
+      "<code>snippet</code>",
+      "<strong>bold</strong>",
+      '<a title="a>b">quoted gt</a>',
+      "<br>",
+      "<br/>",
+      "<br />",
+      "<custom-tag>",
+      "<br> trailing text",
+      "<span>open\n</span>",
+    ];
+    for (const snippet of inlineAndType7Cases) {
+      const withBlank = `${FIX_PREFIX}${snippet}\n\n${FIX_SUFFIX}`;
+      expect(resolveBoundedMarkdownPlan(withBlank)).not.toBeNull();
+      expectFullParseParity(withBlank);
+      const noBlankHeading = `${FIX_PREFIX}${snippet}\n# Heading no blank\n\n${FIX_SUFFIX}`;
+      expect(resolveBoundedMarkdownPlan(noBlankHeading)).not.toBeNull();
+      expectFullParseParity(noBlankHeading);
+    }
+
+    const bailCases = [
+      '<a\nhref="https://example.com">multiline open</a>',
+      "<span>text</span> <!-- unclosed comment\nstill hidden\n-->",
+    ];
+    for (const snippet of bailCases) {
+      const doc = `${FIX_PREFIX}${snippet}\n\n${FIX_SUFFIX}`;
+      expect(resolveBoundedMarkdownPlan(doc)).toBeNull();
+      expectFullParseParity(doc);
+    }
+
+    const para = "Normal paragraph prose with [[Wiki]] and #tag words.\n\n";
+    const bigWithInline = `${"<span>intro</span>\n\n"}${para.repeat(Math.ceil((600 * 1024) / para.length))}`;
+    const bigWithBr = `${"<br>\n\n"}${para.repeat(Math.ceil((600 * 1024) / para.length))}`;
+    for (const doc of [bigWithInline, bigWithBr]) {
+      expect(computeUtf8ByteLength(doc)).toBeGreaterThan(512 * 1024);
+      expect(resolveBoundedMarkdownPlan(doc)).not.toBeNull();
+      expect(() => assertBoundedMarkdownParseLimit(doc, 512 * 1024)).not.toThrow();
+    }
   });
 });

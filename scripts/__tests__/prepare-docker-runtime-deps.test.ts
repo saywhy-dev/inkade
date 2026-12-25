@@ -216,6 +216,73 @@ describe("prepare-docker-runtime-deps", () => {
         { id: "lightningcss@1.30.2" },
       ]);
       expect(() => verifyRuntimeDepsLockfile(result.outputDir)).toThrow(/unexpected packages: lightningcss/);
+
+      // Root bun.lock integrity verification catches tampered hashes and missing root entries.
+      const rootLockPath = join(root, "bun.lock");
+      const rootPackages: Record<string, unknown> = {};
+      for (const entry of fixtureLockEntries) {
+        const key = entry.id.slice(0, entry.id.lastIndexOf("@"));
+        rootPackages[key] = [entry.id, "https://registry.example/pkg.tgz", {}, `sha512-root-${key}==`];
+      }
+      writeFileSync(rootLockPath, JSON.stringify({ lockfileVersion: 1, configVersion: 1, packages: rootPackages }));
+      writeSyntheticRuntimeLockfile(
+        result.outputDir,
+        fixtureLockEntries.map((entry) => ({
+          id: entry.id,
+          integrity: `sha512-root-${entry.id.slice(0, entry.id.lastIndexOf("@"))}==`,
+        })),
+      );
+      expect(verifyRuntimeDepsLockfile(result.outputDir, { rootLockfilePath: rootLockPath }).packageCount).toBe(5);
+
+      writeSyntheticRuntimeLockfile(
+        result.outputDir,
+        fixtureLockEntries.map((entry) => ({
+          id: entry.id,
+          integrity:
+            entry.id === "shiki@4.6.0"
+              ? "sha512-TAMPERED=="
+              : `sha512-root-${entry.id.slice(0, entry.id.lastIndexOf("@"))}==`,
+        })),
+      );
+      expect(() => verifyRuntimeDepsLockfile(result.outputDir, { rootLockfilePath: rootLockPath })).toThrow(
+        /integrity mismatch for "shiki@4\.6\.0"/,
+      );
+
+      const missingRootLock = { ...rootPackages };
+      delete missingRootLock["@types/hast"];
+      writeFileSync(rootLockPath, JSON.stringify({ lockfileVersion: 1, configVersion: 1, packages: missingRootLock }));
+      writeSyntheticRuntimeLockfile(
+        result.outputDir,
+        fixtureLockEntries.map((entry) => ({
+          id: entry.id,
+          integrity: `sha512-root-${entry.id.slice(0, entry.id.lastIndexOf("@"))}==`,
+        })),
+      );
+      expect(() => verifyRuntimeDepsLockfile(result.outputDir, { rootLockfilePath: rootLockPath })).toThrow(
+        /missing entry for "@types\/hast@3\.0\.5"/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("CLI --verify-lockfile validates without overwriting package.json", async () => {
+    const root = createFixture();
+    try {
+      const outputDir = join(root, "rt");
+      mkdirSync(outputDir, { recursive: true });
+      const sentinelPkg = '{"dependencies":{"shiki":"4.6.0"},"overrides":{},"sentinel":true}\n';
+      const pkgPath = join(outputDir, "package.json");
+      writeFileSync(pkgPath, sentinelPkg);
+      const scriptPath = resolve(import.meta.dir, "../prepare-docker-runtime-deps.ts");
+      const proc = Bun.spawn(["bun", "run", scriptPath, outputDir, "--verify-lockfile"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const exitCode = await proc.exited;
+      expect(exitCode).not.toBe(0);
+      expect(readFileSync(pkgPath, "utf8")).toBe(sentinelPkg);
+      expect(existsSync(join(outputDir, "bun.lock"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

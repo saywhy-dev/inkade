@@ -13,6 +13,7 @@ import {
 } from "@inkade/core";
 import type { SyncClientIdAliasKey } from "@inkade/db";
 import type { Principal } from "../../types.ts";
+import { ComputeJobError, mapComputeJobError } from "../compute/compute-job-runner.ts";
 import { resolvePrincipalActorKey } from "../scope-guard.ts";
 import { SyncRejectedError } from "./sync-push-entity-types.ts";
 
@@ -106,6 +107,10 @@ export function mapMutationErrorToRejectedResult(
   }
   if (isInkadeError(err)) {
     return { ...base, errorCode: mapInkadeErrorCode(err.code), errorMessage: err.message };
+  }
+  if (err instanceof ComputeJobError) {
+    const mapped = mapComputeJobError(err);
+    return { ...base, errorCode: mapped.syncErrorCode, errorMessage: err.message };
   }
   if (isSqlitePrimaryKeyCollision(err)) {
     return {

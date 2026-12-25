@@ -1,6 +1,6 @@
 import { closeSync, writeSync } from "node:fs";
 import {
-  chunkEntityContent, computeUtf8ByteLength, isPlainProseWithoutMarkdownSyntax, MarkdownBoundedParseLimitError,
+  assertBoundedMarkdownParseLimit, chunkEntityContent, computeUtf8ByteLength, MarkdownBoundedParseLimitError,
   parseDocumentOnce, tokenizeForFtsIndex, type ChunkingOptions,
 } from "@inkade/core/compute-lite";
 import { DOCUMENT_KINDS, tokenizeForSearch } from "@inkade/core/pure";
@@ -21,12 +21,36 @@ function resolveMaxUnboundedMarkdownBytes(): number {
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_MAX_UNBOUNDED_MARKDOWN_BYTES;
 }
+function assertTextFieldWithinLimit(text: string | undefined, maxUnboundedBytes: number, reason: string): void {
+  if (text === undefined || text.length === 0) return;
+  const utf8Bytes = computeUtf8ByteLength(text);
+  if (utf8Bytes > maxUnboundedBytes) {
+    throw new MarkdownBoundedParseLimitError({ utf8Bytes, maxUnboundedBytes, reason });
+  }
+}
 function assertChunkInputMarkdownWithinLimit(input: GuardedChunkEntityInput, maxUnboundedBytes: number): void {
-  if (input.kind === DOCUMENT_KINDS.byKey.Outline && input.outlineNodes !== undefined && input.outlineNodes.length > 0) return;
-  const mdSource = input.contentMarkdown.trim() || (input.contentText ?? "").trim();
-  if (mdSource.length === 0 || computeUtf8ByteLength(mdSource) <= maxUnboundedBytes) return;
-  if (isPlainProseWithoutMarkdownSyntax(mdSource)) return;
-  parseDocumentOnce(mdSource, { maxUnboundedBytes });
+  let hasActiveOutlineContent = false;
+  if (input.kind === DOCUMENT_KINDS.byKey.Outline && input.outlineNodes !== undefined && input.outlineNodes.length > 0) {
+    for (const node of input.outlineNodes) {
+      if (node.deletedAt !== null) continue;
+      if ((node.contentText || node.contentMarkdown).trim().length > 0 || (node.noteText || node.noteMarkdown).trim().length > 0) {
+        hasActiveOutlineContent = true;
+      }
+      assertTextFieldWithinLimit(node.contentMarkdown, maxUnboundedBytes, "outline-node-exceeds-unbounded-limit");
+      assertTextFieldWithinLimit(node.contentText, maxUnboundedBytes, "outline-node-exceeds-unbounded-limit");
+      assertTextFieldWithinLimit(node.noteMarkdown, maxUnboundedBytes, "outline-node-exceeds-unbounded-limit");
+      assertTextFieldWithinLimit(node.noteText, maxUnboundedBytes, "outline-node-exceeds-unbounded-limit");
+    }
+  }
+  const trimmedMarkdown = input.contentMarkdown.trim();
+  const trimmedText = (input.contentText ?? "").trim();
+  if (!hasActiveOutlineContent) {
+    const mdSource = trimmedMarkdown || trimmedText;
+    if (mdSource.length > 0) assertBoundedMarkdownParseLimit(mdSource, maxUnboundedBytes);
+  }
+  if (trimmedMarkdown.length > 0 && trimmedText.length > 0 && trimmedText !== trimmedMarkdown) {
+    assertTextFieldWithinLimit(trimmedText, maxUnboundedBytes, "content-text-exceeds-unbounded-limit");
+  }
 }
 const ASCII_WORD_TOKEN_RE = /^[a-z0-9_]+$/;
 function isWhitespaceCode(code: number): boolean {

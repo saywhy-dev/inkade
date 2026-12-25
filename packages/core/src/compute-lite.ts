@@ -27,6 +27,7 @@ export {
   type TokenizeForFtsIndexOptions,
 } from "./cjk.ts";
 export {
+  assertBoundedMarkdownParseLimit,
   extractExcerpt,
   isPlainProseWithoutMarkdownSyntax,
   MarkdownBoundedParseLimitError,

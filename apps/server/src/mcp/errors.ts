@@ -12,6 +12,7 @@ import {
   type InkadeErrorCode,
 } from "@inkade/core";
 import { createServerLogger } from "../logger.ts";
+import { ComputeJobError, mapComputeJobError } from "../services/compute/compute-job-runner.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
 
@@ -23,13 +24,17 @@ export interface McpFailureExtra {
   readonly fix?: string | undefined;
 }
 
+export type McpErrorCode = InkadeErrorCode | "SERVICE_UNAVAILABLE";
+
 export interface McpStructuredErrorPayload {
   readonly error: {
-    readonly code: InkadeErrorCode;
+    readonly code: McpErrorCode;
     readonly message: string;
     readonly fix: string;
+    readonly details?: Readonly<Record<string, unknown>> | undefined;
   };
   readonly executionStatus: McpExecutionStatus;
+  readonly retryable?: boolean | undefined;
   readonly current?: unknown;
 }
 
@@ -126,12 +131,35 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
   },
 } as const satisfies Record<InkadeErrorCode, McpErrorPolicyEntry>;
 
+interface ResolvedMcpError {
+  readonly code: McpErrorCode;
+  readonly message: string;
+  readonly executionStatus?: McpExecutionStatus | undefined;
+  readonly fix?: string | undefined;
+  readonly retryable?: boolean | undefined;
+  readonly details?: Readonly<Record<string, unknown>> | undefined;
+}
+
 function resolveMcpErrorCodeAndMessage(
   error: unknown,
   hidden: boolean,
-): { readonly code: InkadeErrorCode; readonly message: string } {
+): ResolvedMcpError {
   if (hidden) {
     return { code: INKADE_ERROR_CODES.byKey.NotFound, message: "Resource not found" };
+  }
+  if (error instanceof ComputeJobError) {
+    const mapped = mapComputeJobError(error);
+    return {
+      code: mapped.code,
+      message: error.message,
+      executionStatus: "not_executed",
+      fix: mapped.fix,
+      retryable: mapped.retryable,
+      details: {
+        computeErrorCode: error.code,
+        retryable: mapped.retryable,
+      },
+    };
   }
   if (isInkadeError(error)) {
     return { code: error.code, message: error.message };
@@ -147,18 +175,20 @@ function formatMcpErrorPayload(
   extra?: McpFailureExtra,
 ): McpStructuredErrorPayload {
   const hidden = isHiddenResourceNotFoundError(error);
-  const { code, message } = resolveMcpErrorCodeAndMessage(error, hidden);
-  const policy = MCP_ERROR_POLICY[code];
-  const executionStatus = extra?.executionStatus ?? policy.executionStatus;
-  const fix = extra?.fix ?? policy.fix;
+  const resolved = resolveMcpErrorCodeAndMessage(error, hidden);
+  const policy = resolved.code === "SERVICE_UNAVAILABLE" ? undefined : MCP_ERROR_POLICY[resolved.code];
+  const executionStatus = extra?.executionStatus ?? resolved.executionStatus ?? policy?.executionStatus ?? "unknown";
+  const fix = extra?.fix ?? resolved.fix ?? policy?.fix ?? "";
 
   return {
     error: {
-      code,
-      message,
+      code: resolved.code,
+      message: resolved.message,
       fix,
+      ...(resolved.details ? { details: resolved.details } : {}),
     },
     executionStatus,
+    ...(resolved.retryable !== undefined ? { retryable: resolved.retryable } : {}),
     ...(!hidden && extra?.current !== undefined ? { current: extra.current } : {}),
   };
 }

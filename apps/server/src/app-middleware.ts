@@ -28,6 +28,7 @@ import {
 } from "./routes/internal-shutdown.ts";
 import { createSandboxIsolationMiddleware } from "./routes/sandbox-host.ts";
 import type { SandboxRuntimeConfig } from "./services/artifact-service.ts";
+import { ComputeJobError, mapComputeJobError } from "./services/compute/compute-job-runner.ts";
 import type { InkadeAppEnv } from "./types.ts";
 import type { AppLifecycleController } from "./app-lifecycle.ts";
 
@@ -147,6 +148,27 @@ function registerAppErrorHandler(app: Hono<InkadeAppEnv>, logger: ServerLogger):
           },
         },
         err.httpStatus as ContentfulStatusCode,
+      );
+    }
+
+    if (err instanceof ComputeJobError) {
+      const mapped = mapComputeJobError(err);
+      logger.warn(
+        { err, computeErrorCode: err.code, retryable: mapped.retryable },
+        "Compute job rejected request",
+      );
+      return c.json(
+        {
+          error: {
+            code: mapped.code,
+            message: err.message,
+            details: {
+              computeErrorCode: err.code,
+              retryable: mapped.retryable,
+            },
+          },
+        },
+        mapped.httpStatus,
       );
     }
 

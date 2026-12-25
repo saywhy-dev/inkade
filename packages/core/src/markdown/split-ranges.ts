@@ -141,6 +141,67 @@ function hasUnclosedInlineComment(line: string): boolean {
   return false;
 }
 
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+function isAsciiDigit(code: number): boolean { return code >= 0x30 && code <= 0x39; }
+function isTagNameChar(code: number): boolean { return isAsciiAlpha(code) || isAsciiDigit(code) || code === 0x2d; }
+function isAttrNameStart(code: number): boolean { return isAsciiAlpha(code) || code === 0x5f || code === 0x3a; }
+function isAttrNameChar(code: number): boolean { return isAttrNameStart(code) || isAsciiDigit(code) || code === 0x2e || code === 0x2d; }
+function isUnquotedAttrChar(code: number): boolean {
+  return code > 0x20 && code !== 0x22 && code !== 0x27 && code !== 0x3d && code !== 0x3c && code !== 0x3e && code !== 0x60;
+}
+function skipHorizontalWs(body: string, start: number): number {
+  let pos = start;
+  while (pos < body.length && (body.charCodeAt(pos) === 0x20 || body.charCodeAt(pos) === 0x09)) pos += 1;
+  return pos;
+}
+function readHtmlAttributeEnd(body: string, start: number): number {
+  let pos = start;
+  if (pos >= body.length || !isAttrNameStart(body.charCodeAt(pos))) return -1;
+  pos += 1;
+  while (pos < body.length && isAttrNameChar(body.charCodeAt(pos))) pos += 1;
+  const afterName = skipHorizontalWs(body, pos);
+  if (body.charCodeAt(afterName) !== 0x3d) return afterName;
+  pos = skipHorizontalWs(body, afterName + 1);
+  if (pos >= body.length) return -1;
+  const quote = body.charCodeAt(pos);
+  if (quote === 0x22 || quote === 0x27) {
+    const closeIdx = body.indexOf(quote === 0x22 ? '"' : "'", pos + 1);
+    return closeIdx < 0 ? -1 : closeIdx + 1;
+  }
+  const valueStart = pos;
+  while (pos < body.length && isUnquotedAttrChar(body.charCodeAt(pos))) pos += 1;
+  return pos > valueStart ? pos : -1;
+}
+function findSingleLineHtmlTagEnd(body: string, isClosing: boolean): number {
+  let pos = isClosing ? 2 : 1;
+  if (pos >= body.length || !isAsciiAlpha(body.charCodeAt(pos))) return -1;
+  pos += 1;
+  while (pos < body.length && isTagNameChar(body.charCodeAt(pos))) pos += 1;
+  if (isClosing) {
+    pos = skipHorizontalWs(body, pos);
+    return body.charCodeAt(pos) === 0x3e ? pos + 1 : -1;
+  }
+  while (pos < body.length) {
+    const afterWs = skipHorizontalWs(body, pos);
+    const ch = body.charCodeAt(afterWs);
+    if (ch === 0x3e) return afterWs + 1;
+    if (ch === 0x2f) return body.charCodeAt(afterWs + 1) === 0x3e ? afterWs + 2 : -1;
+    if (afterWs === pos) return -1;
+    pos = readHtmlAttributeEnd(body, afterWs);
+    if (pos < 0) return -1;
+  }
+  return -1;
+}
+function inspectInlineOrType7HtmlLine(line: string, body: string, isClosing: boolean): RawHtmlStart {
+  if (hasUnclosedInlineComment(line)) return RAW_HTML_BAIL;
+  const tagEnd = findSingleLineHtmlTagEnd(body, isClosing);
+  if (tagEnd < 0) return RAW_HTML_BAIL;
+  // Lone complete non-Type-1/6 tags act as CommonMark Type 7 blocks (protected until blank line);
+  // tags followed by inline text on the same line remain ordinary paragraph content.
+  return body.slice(tagEnd).trim().length === 0 ? RAW_HTML_TYPE6 : RAW_HTML_NONE;
+}
 function inspectTopLevelHtmlLine(line: string): RawHtmlStart {
   if (!/^ {0,3}</.test(line)) return RAW_HTML_NONE;
   const body = line.trimStart();
@@ -153,10 +214,12 @@ function inspectTopLevelHtmlLine(line: string): RawHtmlStart {
     return body.toLowerCase().includes(`</${type1Tag}>`) ? RAW_HTML_CLOSED : { kind: "type1", tag: type1Tag };
   }
   const closeTag = HTML_CLOSE_TAG_RE.exec(body)?.[1]?.toLowerCase();
-  if (closeTag !== undefined) return HTML_TYPE6_TAGS.has(closeTag) ? RAW_HTML_TYPE6 : RAW_HTML_BAIL;
+  if (closeTag !== undefined) {
+    return HTML_TYPE6_TAGS.has(closeTag) ? RAW_HTML_TYPE6 : inspectInlineOrType7HtmlLine(line, body, true);
+  }
   const openTag = HTML_TAG_OPEN_RE.exec(body)?.[1]?.toLowerCase();
   if (openTag === undefined) return RAW_HTML_NONE;
-  return HTML_TYPE6_TAGS.has(openTag) ? RAW_HTML_TYPE6 : RAW_HTML_BAIL;
+  return HTML_TYPE6_TAGS.has(openTag) ? RAW_HTML_TYPE6 : inspectInlineOrType7HtmlLine(line, body, false);
 }
 
 function advanceLineBlockState(state: BlockScanState, line: string): LineBlockStep {

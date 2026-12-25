@@ -12,6 +12,8 @@ import {
   resolveMcpConflictContext,
   type McpStructuredErrorPayload,
 } from "./errors.ts";
+import { ComputeJobError } from "../services/compute/compute-job-runner.ts";
+import { COMPUTE_ERROR_CODES } from "../services/compute/job-protocol.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
 
@@ -253,5 +255,35 @@ describe("MCP structured error projection", () => {
     expect(warnings[0]?.msg).toContain("unexpected error");
     expect(warnings[0]?.obj.snapshot).toBe("document");
     expect((warnings[0]?.obj.err as Error).message).toContain("SQLITE_BUSY");
+  });
+
+  test("[P1-1 v5.2] maps ComputeJobError explicitly with executionStatus not_executed and retryable preserved", () => {
+    const retryableCodes = [
+      COMPUTE_ERROR_CODES.ResourceLimit,
+      COMPUTE_ERROR_CODES.Busy,
+      COMPUTE_ERROR_CODES.QueueTimeout,
+      COMPUTE_ERROR_CODES.ExecTimeout,
+      COMPUTE_ERROR_CODES.Aborted,
+    ] as const;
+    for (const code of retryableCodes) {
+      const payload = parsePayload(mcpFailure(new ComputeJobError(code, `detail for ${code}`, { retryable: true })));
+      expect(payload.error.code).toBe("SERVICE_UNAVAILABLE");
+      expect(payload.error.message).toContain(code);
+      expect(payload.error.details).toEqual({ computeErrorCode: code, retryable: true });
+      expect(payload.executionStatus).toBe("not_executed");
+      expect(payload.retryable).toBe(true);
+    }
+
+    const oom = parsePayload(mcpFailure(new ComputeJobError(COMPUTE_ERROR_CODES.Oom, "child oom", { retryable: false, exitCode: 137 })));
+    expect(oom.error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(oom.error.details).toEqual({ computeErrorCode: COMPUTE_ERROR_CODES.Oom, retryable: false });
+    expect(oom.executionStatus).toBe("not_executed");
+    expect(oom.retryable).toBe(false);
+
+    const invalidReq = parsePayload(mcpFailure(new ComputeJobError(COMPUTE_ERROR_CODES.InvalidRequest, "bad req")));
+    expect(invalidReq.error.code).toBe("VALIDATION_ERROR");
+    expect(invalidReq.error.details).toEqual({ computeErrorCode: COMPUTE_ERROR_CODES.InvalidRequest, retryable: false });
+    expect(invalidReq.executionStatus).toBe("not_executed");
+    expect(invalidReq.retryable).toBe(false);
   });
 });

@@ -33,6 +33,73 @@ export {
   resolveComputeInvocation, type ComputeExecutionMode, type ComputeInvocation,
   type ResolveComputeInvocationOptions,
 };
+export interface MappedComputeJobError {
+  readonly httpStatus: 400 | 503;
+  readonly code: "SERVICE_UNAVAILABLE" | "VALIDATION_ERROR";
+  readonly syncErrorCode: "SERVICE_UNAVAILABLE" | "VALIDATION_ERROR" | "PAYLOAD_TOO_LARGE";
+  readonly retryable: boolean;
+  readonly fix: string;
+}
+/** Single source mapping `ComputeJobError` across HTTP, Sync Push, and MCP boundaries. */
+export function mapComputeJobError(err: ComputeJobError): MappedComputeJobError {
+  switch (err.code) {
+    case COMPUTE_ERROR_CODES.ResourceLimit:
+      return {
+        httpStatus: 503,
+        code: "SERVICE_UNAVAILABLE",
+        syncErrorCode: err.retryable ? "SERVICE_UNAVAILABLE" : "PAYLOAD_TOO_LARGE",
+        retryable: err.retryable,
+        fix: "Document requires unbounded Markdown parsing beyond the resource limit. Split large unsegmented HTML/code blocks or retry after reducing complexity.",
+      };
+    case COMPUTE_ERROR_CODES.Busy:
+    case COMPUTE_ERROR_CODES.QueueTimeout:
+    case COMPUTE_ERROR_CODES.ExecTimeout:
+    case COMPUTE_ERROR_CODES.Aborted:
+      return {
+        httpStatus: 503,
+        code: "SERVICE_UNAVAILABLE",
+        syncErrorCode: "SERVICE_UNAVAILABLE",
+        retryable: true,
+        fix: "Compute worker was busy, timed out, or aborted before commit. Retry after a brief backoff.",
+      };
+    case COMPUTE_ERROR_CODES.Oom:
+      return {
+        httpStatus: 503,
+        code: "SERVICE_UNAVAILABLE",
+        syncErrorCode: "PAYLOAD_TOO_LARGE",
+        retryable: false,
+        fix: "Compute job exceeded memory limits and cannot succeed on blind retry. Reduce document or attachment size before retrying.",
+      };
+    case COMPUTE_ERROR_CODES.InvalidRequest:
+      return {
+        httpStatus: 400,
+        code: "VALIDATION_ERROR",
+        syncErrorCode: "VALIDATION_ERROR",
+        retryable: false,
+        fix: "Compute job request was rejected as invalid. Verify input arguments before retrying.",
+      };
+    case COMPUTE_ERROR_CODES.Unavailable:
+      return {
+        httpStatus: 503,
+        code: "SERVICE_UNAVAILABLE",
+        syncErrorCode: "SERVICE_UNAVAILABLE",
+        retryable: true,
+        fix: "Compute runtime is temporarily unavailable. Retry after a brief backoff.",
+      };
+    case COMPUTE_ERROR_CODES.InvalidEnvelope:
+    case COMPUTE_ERROR_CODES.ProcessFailed:
+    case COMPUTE_ERROR_CODES.StagingError:
+      return {
+        httpStatus: 503,
+        code: "SERVICE_UNAVAILABLE",
+        syncErrorCode: err.retryable ? "SERVICE_UNAVAILABLE" : "VALIDATION_ERROR",
+        retryable: err.retryable,
+        fix: err.retryable
+          ? "Isolated compute worker failed before commit. Retry after a brief backoff."
+          : "Isolated compute worker rejected this payload before commit. Reduce or fix input content before retrying.",
+      };
+  }
+}
 /** Isolated short-lived compute subprocess runner (`job-pdf`, `job-parse`, `job-export`). */
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
 const DEFAULT_PDF_EXEC_TIMEOUT_MS = 15_000;

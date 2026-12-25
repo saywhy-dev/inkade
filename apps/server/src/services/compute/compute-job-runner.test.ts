@@ -17,10 +17,18 @@ import {
   parseDocumentOnce,
   tokenizeForFtsIndex,
 } from "@inkade/core/compute-lite";
-import { asDocumentId, DEFAULT_LOCAL_EMBEDDING_DIMENSIONS } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asUserId,
+  DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+  isPermanentSyncRejectionCode,
+  type SyncMutationOp,
+} from "@inkade/core";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
-import { buildMinimalPdfBytes } from "../../test/harness.ts";
+import { mapMutationErrorToRejectedResult } from "../sync/sync-push-aliases.ts";
+import { buildMinimalPdfBytes, createTestApp } from "../../test/harness.ts";
 import {
   buildCleanChildEnv,
   BUN_JSC_STRIPPED_VARS,
@@ -30,6 +38,7 @@ import {
   COMPUTE_STRUCTURED_PARSE_MIN_BYTES,
   ComputeJobError,
   ComputeJobRunner,
+  mapComputeJobError,
   resolveComputeInvocation,
 } from "./compute-job-runner.ts";
 import { runComputeJobCli } from "./job-entry.ts";
@@ -456,6 +465,141 @@ process.exit(code);
     expect(chunkErr).toBeInstanceOf(ComputeJobError);
     expect((chunkErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
     expect((chunkErr as ComputeJobError).retryable).toBe(true);
+
+    const oversizedChunkErr = await envRunner.chunkAndEmbedEntity({
+      entityType: "document",
+      entityId: asDocumentId("doc_chunk_single_limit"),
+      scopeRootType: "document",
+      scopeRootId: "doc_chunk_single_limit",
+      trustTier: "owner_authored",
+      title: "Single Chunk Limit",
+      kind: "article",
+      contentMarkdown: `${"Paragraph filler.\n\n".repeat(4_000)}<pre>\n${"x".repeat(80 * 1024)}\n</pre>\n\n${"Tail filler.\n\n".repeat(4_000)}`,
+    }, { embedLocal: false, dimensions: 0 }).catch((e: unknown) => e);
+    expect(oversizedChunkErr).toBeInstanceOf(ComputeJobError);
+    expect((oversizedChunkErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((oversizedChunkErr as ComputeJobError).message).toContain("chunk-exceeds-unbounded-limit");
+
+    const nowIso = "2026-12-25T00:00:00.000Z";
+    const oversizedOutlineErr = await envRunner.chunkAndEmbedEntity({
+      entityType: "document",
+      entityId: asDocumentId("doc_outline_limit"),
+      scopeRootType: "document",
+      scopeRootId: "doc_outline_limit",
+      trustTier: "owner_authored",
+      title: "Outline Limit",
+      kind: "outline",
+      contentMarkdown: "",
+      outlineNodes: [{
+        id: asOutlineNodeId("on_big"),
+        documentId: asDocumentId("doc_outline_limit"),
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "n".repeat(140 * 1024),
+        contentText: "n".repeat(140 * 1024),
+        noteMarkdown: "",
+        noteText: "",
+        checked: null,
+        collapsed: false,
+        authorType: "human",
+        authorId: asUserId("usr_1"),
+        sourceBindingId: null,
+        mirrorOfNodeId: null,
+        mirrorCount: null,
+        rolledOverToDocId: null,
+        embeddedEntity: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deletedAt: null,
+      }],
+    }, { embedLocal: false, dimensions: 0 }).catch((e: unknown) => e);
+    expect(oversizedOutlineErr).toBeInstanceOf(ComputeJobError);
+    expect((oversizedOutlineErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((oversizedOutlineErr as ComputeJobError).message).toContain("outline-node-exceeds-unbounded-limit");
+
+    const oversizedContentTextErr = await envRunner.chunkAndEmbedEntity({
+      entityType: "document",
+      entityId: asDocumentId("doc_content_text_limit"),
+      scopeRootType: "document",
+      scopeRootId: "doc_content_text_limit",
+      trustTier: "owner_authored",
+      title: "Content Text Limit",
+      kind: "article",
+      contentMarkdown: "# Small heading",
+      contentText: "t".repeat(140 * 1024),
+    }, { embedLocal: false, dimensions: 0 }).catch((e: unknown) => e);
+    expect(oversizedContentTextErr).toBeInstanceOf(ComputeJobError);
+    expect((oversizedContentTextErr as ComputeJobError).code).toBe(COMPUTE_ERROR_CODES.ResourceLimit);
+    expect((oversizedContentTextErr as ComputeJobError).message).toContain("content-text-exceeds-unbounded-limit");
+  });
+
+  test("[P1-1 v5.2] maps ComputeJobError across HTTP and Sync Push boundaries without 500 INTERNAL_ERROR", async () => {
+    const syncOp: SyncMutationOp = {
+      op: "object.lifecycle",
+      entityType: "document",
+      entityId: asDocumentId("doc_compute_err_map"),
+      transition: "trash",
+    };
+    const retryableCodes = [
+      COMPUTE_ERROR_CODES.ResourceLimit,
+      COMPUTE_ERROR_CODES.Busy,
+      COMPUTE_ERROR_CODES.QueueTimeout,
+      COMPUTE_ERROR_CODES.ExecTimeout,
+      COMPUTE_ERROR_CODES.Aborted,
+    ] as const;
+    for (const code of retryableCodes) {
+      const err = new ComputeJobError(code, `detail for ${code}`, { retryable: true });
+      expect(mapComputeJobError(err)).toMatchObject({ httpStatus: 503, code: "SERVICE_UNAVAILABLE", retryable: true });
+      const syncRes = mapMutationErrorToRejectedResult("mut_retry", syncOp, err);
+      expect(syncRes.status).toBe("rejected");
+      if (syncRes.status === "rejected") {
+        expect(syncRes.errorCode).toBe("SERVICE_UNAVAILABLE");
+        expect(isPermanentSyncRejectionCode(syncRes.errorCode)).toBe(false);
+        expect(syncRes.errorMessage).toContain(code);
+      }
+    }
+
+    const oomErr = new ComputeJobError(COMPUTE_ERROR_CODES.Oom, "child oom", { retryable: false, exitCode: 137 });
+    expect(mapComputeJobError(oomErr)).toMatchObject({ httpStatus: 503, code: "SERVICE_UNAVAILABLE", retryable: false });
+    const oomSync = mapMutationErrorToRejectedResult("mut_oom", syncOp, oomErr);
+    expect(oomSync.status).toBe("rejected");
+    if (oomSync.status === "rejected") {
+      expect(oomSync.errorCode).toBe("PAYLOAD_TOO_LARGE");
+      expect(isPermanentSyncRejectionCode(oomSync.errorCode)).toBe(true);
+    }
+
+    // End-to-end HTTP check: POST /api/v1/documents with 630 KiB unclosed <pre> returns 503 SERVICE_UNAVAILABLE.
+    const harness = await createTestApp({ prefix: "inkade-compute-http-limit-" });
+    try {
+      const unclosedPre = `<pre>\n${"x".repeat(630_000)}`;
+      expect(computeUtf8ByteLength(unclosedPre)).toBe(630_006);
+      const res = await harness.instance.app.request("/api/v1/documents", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: "spc_research",
+          kind: "article",
+          title: "Unclosed Pre 630K",
+          contentMarkdown: unclosedPre,
+        }),
+      });
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as {
+        readonly error: {
+          readonly code: string;
+          readonly message: string;
+          readonly details?: { readonly computeErrorCode?: string; readonly retryable?: boolean };
+        };
+      };
+      expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+      expect(body.error.message).toContain("Unbounded Markdown parse required");
+      expect(body.error.details).toEqual({
+        computeErrorCode: COMPUTE_ERROR_CODES.ResourceLimit,
+        retryable: true,
+      });
+    } finally {
+      await harness.cleanup();
+    }
   });
 
   test("job-export runs noop and docx in isolated subprocess", async () => {

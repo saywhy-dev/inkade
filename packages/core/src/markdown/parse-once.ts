@@ -213,6 +213,11 @@ function parseChunkSliceForPlan(
   return { chunkText, tree: parse(parseInput) };
 }
 
+function normalizeMarkdownInput(markdown: string): string {
+  if (typeof markdown !== "string") return "";
+  return markdown;
+}
+
 /**
  * Converts Markdown into clean plain text suitable for FTS5 indexing.
  */
@@ -220,7 +225,7 @@ export function markdownToPlainText(
   markdown: string,
   options?: { readonly skipCodeBlocks?: boolean | undefined },
 ): string {
-  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeMarkdown = normalizeMarkdownInput(markdown);
   if (!safeMarkdown.trim()) return "";
   const segments: string[] = [];
   const plan = resolveBoundedMarkdownPlan(safeMarkdown);
@@ -242,7 +247,7 @@ export function markdownToPlainText(
  * Extracts a concise plain-text excerpt from Markdown content (excluding code/query blocks).
  */
 export function extractExcerpt(markdown: string, maxLength = 200): string {
-  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeMarkdown = normalizeMarkdownInput(markdown);
   if (!safeMarkdown.trim()) return "";
   const segments: string[] = [];
   const plan = resolveBoundedMarkdownPlan(safeMarkdown);
@@ -524,17 +529,58 @@ function parseChunkedStructuredDocument(
   };
 }
 
+function assertChunkPlanWithinUnboundedLimit(
+  markdown: string,
+  chunkPlan: BoundedMarkdownPlan,
+  maxUnboundedBytes: number,
+): void {
+  for (const range of chunkPlan.ranges) {
+    // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes (BMP: <=3, surrogate pairs: 2/unit).
+    if ((range.end - range.start) * 3 <= maxUnboundedBytes) continue;
+    const chunkUtf8Bytes = computeUtf8ByteLength(markdown.slice(range.start, range.end));
+    if (chunkUtf8Bytes > maxUnboundedBytes) {
+      throw new MarkdownBoundedParseLimitError({
+        utf8Bytes: chunkUtf8Bytes,
+        maxUnboundedBytes,
+        reason: "chunk-exceeds-unbounded-limit",
+      });
+    }
+  }
+}
+
+/**
+ * Plan-only guard that verifies `markdown` can be parsed without exceeding `maxUnboundedBytes`
+ * for either the full unsegmented document or any single chunk slice.
+ */
+export function assertBoundedMarkdownParseLimit(markdown: string, maxUnboundedBytes: number): void {
+  const safeMarkdown = normalizeMarkdownInput(markdown);
+  if (!safeMarkdown.trim()) return;
+  const totalUtf8Bytes = computeUtf8ByteLength(safeMarkdown);
+  if (totalUtf8Bytes <= maxUnboundedBytes) return;
+  if (isPlainProseWithoutMarkdownSyntax(safeMarkdown)) return;
+  const chunkPlan = resolveBoundedMarkdownPlan(safeMarkdown);
+  if (chunkPlan !== null) {
+    assertChunkPlanWithinUnboundedLimit(safeMarkdown, chunkPlan, maxUnboundedBytes);
+    return;
+  }
+  throw new MarkdownBoundedParseLimitError({
+    utf8Bytes: totalUtf8Bytes,
+    maxUnboundedBytes,
+    reason: "bounded-plan-unavailable",
+  });
+}
+
 /**
  * Parses Markdown into a single remark AST and synchronously derives plainText,
  * excerpt, inlineTags, wikilinks, and section TOC entries in one pass. When
- * `maxUnboundedBytes` is set, documents that cannot be safely chunked and exceed the
- * UTF-8 byte ceiling fail explicitly with {@link MarkdownBoundedParseLimitError}.
+ * `maxUnboundedBytes` is set, documents that cannot be safely chunked (or contain any single
+ * chunk) exceeding the UTF-8 byte ceiling fail explicitly with {@link MarkdownBoundedParseLimitError}.
  */
 export function parseDocumentOnce(
   markdown: string,
   options?: { readonly excerptMaxLength?: number | undefined; readonly maxUnboundedBytes?: number | undefined },
 ): ParsedMarkdownDocument {
-  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeMarkdown = normalizeMarkdownInput(markdown);
   const maxLength = options?.excerptMaxLength ?? 200;
   if (!safeMarkdown.trim()) {
     return {
@@ -552,6 +598,9 @@ export function parseDocumentOnce(
 
   const chunkPlan = resolveBoundedMarkdownPlan(safeMarkdown);
   if (chunkPlan) {
+    if (options?.maxUnboundedBytes !== undefined) {
+      assertChunkPlanWithinUnboundedLimit(safeMarkdown, chunkPlan, options.maxUnboundedBytes);
+    }
     return parseChunkedStructuredDocument(safeMarkdown, chunkPlan, maxLength);
   }
 
@@ -596,7 +645,7 @@ const recentParseCache = new Map<string, ParsedMarkdownDocument>();
  * scope validation and repo persistence inspect the exact same Markdown payload.
  */
 export function parseDocumentOnceCached(markdown: string): ParsedMarkdownDocument {
-  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeMarkdown = normalizeMarkdownInput(markdown);
   if (!safeMarkdown.trim() || safeMarkdown.length > RECENT_PARSE_CACHE_MAX_INPUT_CHARS) {
     return parseDocumentOnce(safeMarkdown);
   }
