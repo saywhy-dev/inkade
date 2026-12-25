@@ -1,4 +1,5 @@
-import { countBpeTokens, truncateToTokenBudget } from "./token-counting.ts";
+import { countBpeTokens } from "./token-counting.ts";
+import { settleBudgetedDocument } from "./token-budget-ledger.ts";
 import type { DocumentId } from "./ids.ts";
 import { sha256Hex } from "./sync/hash.ts";
 import type { DocumentKind } from "./types/common.ts";
@@ -148,34 +149,6 @@ export function validateGuidanceAttestation(
   return null;
 }
 
-function fitLayerContentToBudget(
-  rawMarkdown: string,
-  maxTokens: number,
-): { readonly contentMarkdown: string; readonly tokens: number; readonly truncated: boolean } {
-  const trimmed = rawMarkdown.trim();
-  if (!trimmed) {
-    return { contentMarkdown: "", tokens: 0, truncated: false };
-  }
-  const fullTokens = countBpeTokens(trimmed);
-  if (fullTokens <= maxTokens) {
-    return { contentMarkdown: trimmed, tokens: fullTokens, truncated: false };
-  }
-  let sliced = truncateToTokenBudget(trimmed, maxTokens);
-  let tokens = countBpeTokens(sliced);
-  while (sliced && tokens > maxTokens) {
-    const next = truncateToTokenBudget(sliced, Math.max(0, maxTokens - 1));
-    const nextTokens = countBpeTokens(next);
-    if (nextTokens >= tokens) {
-      sliced = "";
-      tokens = 0;
-      break;
-    }
-    sliced = next;
-    tokens = nextTokens;
-  }
-  return { contentMarkdown: sliced, tokens, truncated: true };
-}
-
 function toDropped(
   layer: Pick<NormalizedAttestedLayer, "layerKind" | "scopeId" | "docId" | "title" | "tokens">,
   reason: GuidanceDropReason,
@@ -222,53 +195,76 @@ function selectSpaceLayers(
   return kept.reverse();
 }
 
-function enforceTotalBudget(
-  orderedBaseToSpecific: NormalizedAttestedLayer[],
-  maxTotalTokens: number,
-  dropped: DroppedGuidanceLayer[],
-): NormalizedAttestedLayer[] {
-  if (maxTotalTokens <= 0) {
-    for (const layer of orderedBaseToSpecific) {
-      dropped.push(toDropped(layer, "total_budget_exceeded"));
-    }
-    return [];
-  }
-
-  let total = orderedBaseToSpecific.reduce((sum, layer) => sum + layer.tokens, 0);
-  while (total > maxTotalTokens && orderedBaseToSpecific.length > 1) {
-    const farthest = orderedBaseToSpecific.shift();
-    if (!farthest) break;
-    total -= farthest.tokens;
-    dropped.push(toDropped(farthest, "total_budget_exceeded"));
-  }
-
-  const single = orderedBaseToSpecific[0];
-  if (total > maxTotalTokens && single) {
-    const fitted = fitLayerContentToBudget(single.contentMarkdown, maxTotalTokens);
-    orderedBaseToSpecific[0] = {
-      ...single,
-      contentMarkdown: fitted.contentMarkdown,
-      tokens: fitted.tokens,
-      truncated: single.truncated || fitted.truncated,
-    };
-  }
-
-  return orderedBaseToSpecific;
+function formatGuidanceLayerHeader(layer: NormalizedAttestedLayer, precedence: number): string {
+  const scopeTag = layer.scopeName ? `${layer.scopeName} (${layer.scopeId})` : layer.scopeId;
+  return `### [${layer.layerKind.toUpperCase()} · P${precedence}] ${layer.title} — ${scopeTag}`;
 }
 
-function renderGuidanceMarkdown(layers: readonly ResolvedGuidanceLayer[]): string {
-  if (layers.length === 0) return "";
-  return layers
-    .map((layer) => {
-      const scopeTag = layer.scopeName ? `${layer.scopeName} (${layer.scopeId})` : layer.scopeId;
-      return [
-        `### [${layer.layerKind.toUpperCase()} · P${layer.precedence}] ${layer.title} — ${scopeTag}`,
-        layer.contentMarkdown,
-      ]
-        .filter((part) => part.length > 0)
-        .join("\n");
-    })
-    .join("\n\n");
+function settleGuidanceLayers(
+  ordered: readonly NormalizedAttestedLayer[],
+  maxTokensPerLayer: number,
+  maxTotalTokens: number,
+  dropped: DroppedGuidanceLayer[],
+): {
+  readonly layers: ResolvedGuidanceLayer[];
+  readonly totalTokens: number;
+  readonly renderedMarkdown: string;
+} {
+  if (ordered.length === 0) return { layers: [], totalTokens: 0, renderedMarkdown: "" };
+  let current = ordered.map((layer, originalIndex) => ({ layer, originalIndex }));
+  const recordedDrops = new Set<number>();
+  let final: { layers: ResolvedGuidanceLayer[]; totalTokens: number; renderedMarkdown: string } = {
+    layers: [],
+    totalTokens: 0,
+    renderedMarkdown: "",
+  };
+  for (let pass = 0; pass < ordered.length + 2 && current.length > 0; pass += 1) {
+    const items = current.map(({ layer }, index) => {
+      const header = formatGuidanceLayerHeader(layer, index + 1);
+      return {
+        prefix: layer.contentMarkdown.length > 0 ? `${header}\n` : header,
+        content: layer.contentMarkdown,
+      };
+    });
+    const settled = settleBudgetedDocument({
+      tokenBudget: maxTotalTokens,
+      maxItemTokens: maxTokensPerLayer,
+      separator: "\n\n",
+      selection: "drop_from_start",
+      items,
+    });
+    for (let idx = 0; idx < current.length; idx += 1) {
+      if (settled.items[idx]?.status !== "omitted") continue;
+      const entry = current[idx]!;
+      if (recordedDrops.has(entry.originalIndex)) continue;
+      recordedDrops.add(entry.originalIndex);
+      dropped.push(toDropped(entry.layer, "total_budget_exceeded"));
+    }
+    const layers: ResolvedGuidanceLayer[] = [];
+    for (let idx = 0; idx < current.length; idx += 1) {
+      const item = settled.items[idx];
+      if (!item || item.status === "omitted") continue;
+      const { layer } = current[idx]!;
+      layers.push({
+        layerKind: layer.layerKind,
+        scopeId: layer.scopeId,
+        ...(layer.scopeName !== undefined ? { scopeName: layer.scopeName } : {}),
+        docId: layer.docId,
+        title: layer.title,
+        contentMarkdown: item.content,
+        contentHash: layer.contentHash,
+        tokens: item.tokens,
+        truncated: item.status === "truncated",
+        precedence: layers.length + 1,
+        depth: layer.depth,
+      });
+    }
+    final = { layers, totalTokens: settled.totalTokens, renderedMarkdown: settled.renderedText };
+    const survivors = current.filter((_, idx) => settled.items[idx]?.status !== "omitted");
+    if (survivors.length === current.length) break;
+    current = survivors;
+  }
+  return final;
 }
 
 function resolveSpaceDepth(
@@ -288,7 +284,6 @@ function resolveSpaceDepth(
 
 function collectAttestedBuckets(
   candidates: readonly GuidanceLayerCandidate[],
-  maxTokensPerLayer: number,
 ): {
   readonly rejections: GuidanceRejection[];
   readonly dropped: DroppedGuidanceLayer[];
@@ -311,18 +306,18 @@ function collectAttestedBuckets(
       continue;
     }
 
-    const fitted = fitLayerContentToBudget(candidate.contentMarkdown, maxTokensPerLayer);
     const key = `${candidate.layerKind}:${candidate.scopeId}`;
+    const trimmed = candidate.contentMarkdown.trim();
     const normalized: NormalizedAttestedLayer = {
       layerKind: candidate.layerKind,
       scopeId: candidate.scopeId,
       scopeName: candidate.scopeName,
       docId: candidate.docId,
       title: candidate.title,
-      contentMarkdown: fitted.contentMarkdown,
+      contentMarkdown: trimmed,
       contentHash: candidate.contentHash,
-      tokens: fitted.tokens,
-      truncated: fitted.truncated,
+      tokens: countBpeTokens(trimmed),
+      truncated: false,
       depth: resolveSpaceDepth(candidate, () => implicitSpaceDepth++),
       orderIndex: idx,
     };
@@ -360,10 +355,7 @@ export function resolveHierarchicalGuidance(
     Math.floor(options?.maxTotalTokens ?? GUIDANCE_DEFAULT_MAX_TOTAL_TOKENS),
   );
 
-  const { rejections, dropped, workspaces, spaces, projects } = collectAttestedBuckets(
-    candidates,
-    maxTokensPerLayer,
-  );
+  const { rejections, dropped, workspaces, spaces, projects } = collectAttestedBuckets(candidates);
 
   const ordered: NormalizedAttestedLayer[] = [];
   const selectedWorkspace = selectSingleLayerBucket(workspaces, dropped);
@@ -372,28 +364,14 @@ export function resolveHierarchicalGuidance(
   const selectedProject = selectSingleLayerBucket(projects, dropped);
   if (selectedProject) ordered.push(selectedProject);
 
-  const budgeted = enforceTotalBudget(ordered, maxTotalTokens, dropped);
-  const layers: ResolvedGuidanceLayer[] = budgeted.map((item, idx) => ({
-    layerKind: item.layerKind,
-    scopeId: item.scopeId,
-    ...(item.scopeName !== undefined ? { scopeName: item.scopeName } : {}),
-    docId: item.docId,
-    title: item.title,
-    contentMarkdown: item.contentMarkdown,
-    contentHash: item.contentHash,
-    tokens: item.tokens,
-    truncated: item.truncated,
-    precedence: idx + 1,
-    depth: item.depth,
-  }));
-
+  const settled = settleGuidanceLayers(ordered, maxTokensPerLayer, maxTotalTokens, dropped);
   return {
-    layers,
+    layers: settled.layers,
     rejections,
     dropped,
-    totalTokens: layers.reduce((sum, layer) => sum + layer.tokens, 0),
+    totalTokens: settled.totalTokens,
     maxTokensPerLayer,
     maxTotalTokens,
-    renderedMarkdown: renderGuidanceMarkdown(layers),
+    renderedMarkdown: settled.renderedMarkdown,
   };
 }

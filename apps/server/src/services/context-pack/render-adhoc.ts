@@ -28,7 +28,6 @@ import type { ContextPackServiceDeps } from "./types.ts";
 
 const ADHOC_PACK_NAME = "Ad-hoc context";
 const ADHOC_PACK_SLUG = "adhoc";
-const ADHOC_PACK_HEADER = `# Context Pack: ${ADHOC_PACK_NAME}\nURI: inkade://pack/${ADHOC_PACK_SLUG}\n`;
 
 interface AdhocCandidates {
   readonly candidates: AssembleContextPackCandidate[];
@@ -211,10 +210,11 @@ export async function renderAdhocContextPack(
   const rendered = assembleContextPack({
     pack: { ...pack, rules: { ...rules, pinnedEntities: [] } },
     candidates: deduped,
+    // Ad-hoc output is emitted without the persisted pack envelope header, so settle the exact
+    // emitted Markdown text under the unified ledger instead of budgeting an invisible header.
+    headerText: "",
   });
-  const markdown = rendered.renderedMarkdown.startsWith(ADHOC_PACK_HEADER)
-    ? rendered.renderedMarkdown.slice(ADHOC_PACK_HEADER.length).trim()
-    : rendered.renderedMarkdown.trim();
+  const markdown = rendered.renderedMarkdown;
   const included = rendered.items;
   const countByType = (type: EntityType): number =>
     included.filter((item) => item.target.entityType === type).length;

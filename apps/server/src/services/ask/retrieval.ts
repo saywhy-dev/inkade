@@ -3,10 +3,10 @@ import {
   ASK_SYNTHESIS_DEPTHS,
   CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
-  countBpeTokens,
   evaluateScopeAccess,
   intersectEntityTypePatterns,
   resolveAllowedSpaceIds,
+  settleBudgetedDocument,
   truncateToTokenBudget,
   type AgentStepSource,
   type AskCitation,
@@ -15,6 +15,7 @@ import {
   type AskRequestInput,
   type AskSynthesisDepth,
   type AskTextCitation,
+  type BudgetTruncationReason,
   type ContentTrustTier,
   type DocumentId,
   type DocumentRecord,
@@ -108,9 +109,23 @@ export async function resolveAskContextScopeOp(params: {
 
 type AskCitationDraft = Omit<AskTextCitation, "index"> | Omit<AskRecordCitation, "index">;
 
-interface AskEvidenceEntry {
+export interface AskEvidenceEntry {
   readonly citation: AskCitationDraft;
   readonly fullBody: string;
+}
+
+export interface AskEvidencePromptBudget {
+  readonly maxContextTokens?: number | undefined;
+  readonly maxUtf8Bytes?: number | undefined;
+  readonly perBlockCap?: number | undefined;
+}
+
+export interface BuiltAskEvidencePrompt {
+  readonly evidencePrompt: string;
+  readonly citations: readonly AskCitation[];
+  readonly totalTokens: number;
+  readonly totalUtf8Bytes: number;
+  readonly truncationReason: BudgetTruncationReason;
 }
 
 function buildRecordEntryForTask(task: TaskRecord, score: number): AskEvidenceEntry {
@@ -304,39 +319,84 @@ async function appendExplicitDocEntries(
   }
 }
 
-function buildAskEvidencePrompt(question: string, entries: readonly AskEvidenceEntry[], depth: AskSynthesisDepth): string {
-  const contextBlocks: string[] = [];
-  let runningTokens = 0;
-  const maxContextTokens = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 10_000 : 6000;
-  const perBlockCap = depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 1100 : 750;
-  for (const [i, entry] of entries.entries()) {
-    const remaining = maxContextTokens - runningTokens;
-    if (remaining <= 64) break;
-    const citeNum = i + 1;
+export function settleAskEvidencePrompt(
+  question: string,
+  entries: readonly AskEvidenceEntry[],
+  depth: AskSynthesisDepth,
+  budget?: AskEvidencePromptBudget,
+): BuiltAskEvidencePrompt {
+  const maxContextTokens = Math.max(
+    0,
+    Math.floor(
+      budget?.maxContextTokens ??
+        (depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 10_000 : 6000),
+    ),
+  );
+  const perBlockCap = Math.max(
+    0,
+    Math.floor(
+      budget?.perBlockCap ?? (depth === ASK_SYNTHESIS_DEPTHS.byKey.Detailed ? 1100 : 750),
+    ),
+  );
+  const items = entries.map((entry, index) => {
+    const citeNum = index + 1;
     const trust: ContentTrustTier = entry.citation.trustTier;
     const notice = buildUntrustedDataNotice(trust);
     const meta = [
       `[${citeNum}] [${entry.citation.target.entityType}] ${entry.citation.title} (${entry.citation.target.entityId})`,
-      entry.citation.kind === "text" && entry.citation.headingPath ? `Section: ${entry.citation.headingPath}` : null,
+      entry.citation.kind === "text" && entry.citation.headingPath
+        ? `Section: ${entry.citation.headingPath}`
+        : null,
       notice ? `Trust: ${trust}` : null,
     ]
       .filter(Boolean)
       .join(" | ");
-    const rawSnippet = truncateToTokenBudget(entry.fullBody, Math.min(perBlockCap, remaining - 32));
-    const isolatedBody =
-      trust === CONTENT_TRUST_TIERS.byKey.OwnerAuthored
-        ? rawSnippet
-        : `${notice ? `${notice}\n` : ""}${wrapUntrustedDataBlock(`ask_untrusted_source_${citeNum}`, rawSnippet)}`;
-    const block = `${meta}\n${isolatedBody}`;
-    runningTokens += countBpeTokens(block);
-    contextBlocks.push(block);
+    if (trust === CONTENT_TRUST_TIERS.byKey.OwnerAuthored) {
+      return { prefix: `${meta}\n`, content: entry.fullBody, meta: entry };
+    }
+    const tag = `ask_untrusted_source_${citeNum}`;
+    const open = `<${tag}>\n`;
+    const close = `\n</${tag}>`;
+    const wrapped = wrapUntrustedDataBlock(tag, entry.fullBody);
+    const escapedBody = wrapped.slice(open.length, wrapped.length - close.length);
+    return {
+      prefix: `${meta}\n${notice ? `${notice}\n` : ""}${open}`,
+      content: escapedBody,
+      suffix: close,
+      meta: entry,
+    };
+  });
+  const settled = settleBudgetedDocument<AskEvidenceEntry>({
+    tokenBudget: maxContextTokens,
+    ...(budget?.maxUtf8Bytes !== undefined ? { maxUtf8Bytes: budget.maxUtf8Bytes } : {}),
+    header: `Question: ${question}\n\nAuthorized Knowledge Excerpts:\n`,
+    emptyText: "(No relevant excerpts found)",
+    separator: "\n\n---\n\n",
+    maxItemTokens: perBlockCap,
+    stopOnOmission: true,
+    items,
+  });
+  const citations: AskCitation[] = [];
+  for (const item of settled.items) {
+    if (item.status === "omitted" || !item.meta) continue;
+    citations.push({ ...item.meta.citation, index: citations.length + 1 });
   }
-  return [
-    `Question: ${question}`,
-    "",
-    "Authorized Knowledge Excerpts:",
-    contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(No relevant excerpts found)",
-  ].join("\n");
+  return {
+    evidencePrompt: settled.renderedText,
+    citations,
+    totalTokens: settled.totalTokens,
+    totalUtf8Bytes: settled.totalUtf8Bytes,
+    truncationReason: settled.truncationReason,
+  };
+}
+
+export function buildAskEvidencePrompt(
+  question: string,
+  entries: readonly AskEvidenceEntry[],
+  depth: AskSynthesisDepth,
+  budget?: AskEvidencePromptBudget,
+): string {
+  return settleAskEvidencePrompt(question, entries, depth, budget).evidencePrompt;
 }
 
 export async function retrieveAskEvidenceOp(
@@ -376,6 +436,6 @@ export async function retrieveAskEvidenceOp(
   await appendTaskFallbackEntries(deps, validated, limit, coveredKeys, entries);
   await appendExplicitDocEntries(deps, validated, limit, coveredKeys, entries);
 
-  const citations: AskCitation[] = entries.map((e, i) => ({ ...e.citation, index: i + 1 }));
-  return { citations, evidencePrompt: buildAskEvidencePrompt(validated.input.question, entries, depth) };
+  const built = settleAskEvidencePrompt(validated.input.question, entries, depth);
+  return { citations: built.citations, evidencePrompt: built.evidencePrompt };
 }

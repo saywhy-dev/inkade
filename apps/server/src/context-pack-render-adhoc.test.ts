@@ -189,7 +189,9 @@ describe("POST /api/v1/context-packs/render-adhoc", () => {
     expect(rendered.budgetTokens).toBe(120);
     expect(rendered.truncated).toBe(true);
     expect(rendered.omittedCount).toBeGreaterThan(0);
+    expect(rendered.totalTokens).toBe(countBpeTokens(rendered.markdown));
     expect(rendered.totalTokens).toBeLessThanOrEqual(120);
     expect(rendered.totalTokens).toBeGreaterThanOrEqual(90);
+    expect(rendered.markdown).not.toContain("inkade://pack/");
   });
 });

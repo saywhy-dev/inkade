@@ -307,7 +307,9 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
 
   test("enforces exact per-layer/total boundaries, blank bodies, and 0-token budgets cleanly", () => {
     const body = "Alpha beta gamma delta.";
-    const exactTokens = countBpeTokens(body);
+    // v5.2 unified budget: the rendered layer block (header + body) is the settled unit.
+    const header = "### [PROJECT · P1] Space Procedural Memory — prj_exact";
+    const exactTokens = countBpeTokens(`${header}\n${body}`);
 
     const exactLayer = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_exact", contentMarkdown: body })],
@@ -315,6 +317,9 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     );
     expect(exactLayer.layers[0]?.truncated).toBe(false);
     expect(exactLayer.totalTokens).toBe(exactTokens);
+    expect(exactLayer.totalTokens).toBe(countBpeTokens(exactLayer.renderedMarkdown));
+    expect(exactLayer.layers[0]?.tokens).toBe(exactTokens);
+    expect(exactLayer.renderedMarkdown).toBe(`${header}\n${body}`);
 
     // High-entropy alternating text must still truncate under default estimate mode.
     const adversarial = "a1".repeat(500);
@@ -323,28 +328,34 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
       { maxTokensPerLayer: 500, maxTotalTokens: 500 },
     );
     expect(advLayer.layers[0]?.truncated).toBe(true);
+    expect(advLayer.totalTokens).toBe(countBpeTokens(advLayer.renderedMarkdown));
+    expect(advLayer.totalTokens).toBeLessThanOrEqual(500);
 
     const blankBody = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_blank", contentMarkdown: "   " })],
       { maxTokensPerLayer: 100, maxTotalTokens: 100 },
     );
     expect(blankBody.layers[0]?.truncated).toBe(false);
-    expect(blankBody.layers[0]?.tokens).toBe(0);
+    expect(blankBody.layers[0]?.tokens).toBeGreaterThan(0);
+    expect(blankBody.layers[0]?.tokens).toBe(countBpeTokens(blankBody.renderedMarkdown));
     expect(blankBody.renderedMarkdown.endsWith("\n")).toBe(false);
 
+    // With maxTokensPerLayer counting the header too, a 0-token layer cannot include any header.
     const blankWithZeroPerLayer = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_blank0", contentMarkdown: "   " })],
       { maxTokensPerLayer: 0, maxTotalTokens: 100 },
     );
-    expect(blankWithZeroPerLayer.layers[0]?.truncated).toBe(false);
+    expect(blankWithZeroPerLayer.layers).toEqual([]);
+    expect(blankWithZeroPerLayer.totalTokens).toBe(0);
+    expect(blankWithZeroPerLayer.dropped[0]?.reason).toBe("total_budget_exceeded");
 
     const nonEmptyWithZeroPerLayer = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_zero", contentMarkdown: body })],
       { maxTokensPerLayer: 0, maxTotalTokens: 100 },
     );
-    expect(nonEmptyWithZeroPerLayer.layers[0]?.truncated).toBe(true);
-    expect(nonEmptyWithZeroPerLayer.layers[0]?.tokens).toBe(0);
-    expect(nonEmptyWithZeroPerLayer.renderedMarkdown.endsWith("\n")).toBe(false);
+    expect(nonEmptyWithZeroPerLayer.layers).toEqual([]);
+    expect(nonEmptyWithZeroPerLayer.totalTokens).toBe(0);
+    expect(nonEmptyWithZeroPerLayer.renderedMarkdown).toBe("");
   });
 
   test("enforces per-layer token cap and drops farthest ancestors first when maxTotalTokens is exceeded", () => {
@@ -363,22 +374,29 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(resPerLayer.layers[0]?.tokens).toBeLessThanOrEqual(25);
     expect(resPerLayer.maxTokensPerLayer).toBe(25);
 
-    const wsTokens = countBpeTokens(wsBody);
-    const parentTokens = countBpeTokens(parentBody);
-    const childTokens = countBpeTokens(childBody);
-    const projectTokens = countBpeTokens(projectBody);
-    const budgetForChildAndProject = childTokens + projectTokens;
+    const childCandidate = makeCandidate({
+      layerKind: "space", scopeId: "spc_c", docId: asDocumentId("doc_sc"), depth: 0, contentMarkdown: childBody,
+    });
+    const projectCandidate = makeCandidate({
+      layerKind: "project", scopeId: "prj_1", docId: asDocumentId("doc_pr"), contentMarkdown: projectBody,
+    });
+    // Probe the exact settled token count (headers + bodies + separator) for the two surviving layers.
+    const budgetForChildAndProject = resolveHierarchicalGuidance(
+      [childCandidate, projectCandidate],
+      { maxTokensPerLayer: 100, maxTotalTokens: 1000 },
+    ).totalTokens;
 
     const budgeted = resolveHierarchicalGuidance(
       [
         makeCandidate({ layerKind: "workspace", scopeId: "ws_1", docId: asDocumentId("doc_ws"), contentMarkdown: wsBody }),
         makeCandidate({ layerKind: "space", scopeId: "spc_p", docId: asDocumentId("doc_sp"), depth: 1, contentMarkdown: parentBody }),
-        makeCandidate({ layerKind: "space", scopeId: "spc_c", docId: asDocumentId("doc_sc"), depth: 0, contentMarkdown: childBody }),
-        makeCandidate({ layerKind: "project", scopeId: "prj_1", docId: asDocumentId("doc_pr"), contentMarkdown: projectBody }),
+        childCandidate,
+        projectCandidate,
       ],
       { maxTokensPerLayer: 100, maxTotalTokens: budgetForChildAndProject },
     );
     expect(budgeted.totalTokens).toBe(budgetForChildAndProject);
+    expect(budgeted.totalTokens).toBe(countBpeTokens(budgeted.renderedMarkdown));
     expect(budgeted.layers.map((l) => l.scopeId)).toEqual(["spc_c", "prj_1"]);
     expect(budgeted.dropped.map((d) => [d.scopeId, d.reason])).toEqual([
       ["ws_1", "total_budget_exceeded"],
@@ -386,27 +404,42 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     ]);
 
     // Exact boundary: total equals maxTotalTokens -> keeps everything
-    const exactSum = wsTokens + parentTokens + childTokens + projectTokens;
+    const exactSum = resolveHierarchicalGuidance(
+      [
+        makeCandidate({ layerKind: "workspace", scopeId: "ws_1", docId: asDocumentId("doc_ws"), contentMarkdown: wsBody }),
+        makeCandidate({ layerKind: "space", scopeId: "spc_p", docId: asDocumentId("doc_sp"), depth: 1, contentMarkdown: parentBody }),
+        childCandidate,
+        projectCandidate,
+      ],
+      { maxTotalTokens: 10_000 },
+    ).totalTokens;
     const exactRes = resolveHierarchicalGuidance(
       [
         makeCandidate({ layerKind: "workspace", scopeId: "ws_1", docId: asDocumentId("doc_ws"), contentMarkdown: wsBody }),
         makeCandidate({ layerKind: "space", scopeId: "spc_p", docId: asDocumentId("doc_sp"), depth: 1, contentMarkdown: parentBody }),
-        makeCandidate({ layerKind: "space", scopeId: "spc_c", docId: asDocumentId("doc_sc"), depth: 0, contentMarkdown: childBody }),
-        makeCandidate({ layerKind: "project", scopeId: "prj_1", docId: asDocumentId("doc_pr"), contentMarkdown: projectBody }),
+        childCandidate,
+        projectCandidate,
       ],
       { maxTotalTokens: exactSum },
     );
     expect(exactRes.layers).toHaveLength(4);
     expect(exactRes.dropped).toEqual([]);
+    expect(exactRes.totalTokens).toBe(exactSum);
+    expect(countBpeTokens(exactRes.renderedMarkdown)).toBeLessThanOrEqual(exactSum);
 
-    // Single remaining layer exceeding maxTotalTokens truncates to total budget; zero budget drops all
+    // Single remaining layer exceeding maxTotalTokens truncates to total budget (header included);
+    // zero budget drops all.
+    const singleHeader = "### [PROJECT · P1] Space Procedural Memory — prj_1";
+    const singleBudget = countBpeTokens(singleHeader) + 12;
     const singleTrunc = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_1", contentMarkdown: longBody })],
-      { maxTokensPerLayer: 1500, maxTotalTokens: 12 },
+      { maxTokensPerLayer: 1500, maxTotalTokens: singleBudget },
     );
     expect(singleTrunc.layers).toHaveLength(1);
     expect(singleTrunc.layers[0]?.truncated).toBe(true);
-    expect(singleTrunc.totalTokens).toBeLessThanOrEqual(12);
+    expect(singleTrunc.totalTokens).toBeLessThanOrEqual(singleBudget);
+    expect(singleTrunc.totalTokens).toBe(countBpeTokens(singleTrunc.renderedMarkdown));
+    expect(singleTrunc.renderedMarkdown.startsWith(singleHeader)).toBe(true);
 
     const zeroBudget = resolveHierarchicalGuidance(
       [makeCandidate({ layerKind: "project", scopeId: "prj_1", contentMarkdown: projectBody })],
@@ -551,15 +584,89 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
         contentHash: hash,
         ownerAttestedHash: hash,
       });
-      const res = resolveHierarchicalGuidance([candidate], {
+      // A 1-token budget cannot even fit the layer header, so settlement drops the layer fail-closed.
+      const dropped = resolveHierarchicalGuidance([candidate], {
         maxTokensPerLayer: 1,
         maxTotalTokens: 1,
       });
-      expect(res.layers[0]?.tokens).toBeLessThanOrEqual(1);
-      expect(res.totalTokens).toBeLessThanOrEqual(1);
-      expect(countBpeTokens(res.layers[0]?.contentMarkdown ?? "")).toBeLessThanOrEqual(1);
+      expect(dropped.layers).toEqual([]);
+      expect(dropped.totalTokens).toBe(0);
+      expect(dropped.renderedMarkdown).toBe("");
+      expect(dropped.dropped[0]?.reason).toBe("total_budget_exceeded");
+
+      // With room for the header plus a tiny body slice, re-tokenizing prefixes must stay <= cap.
+      const header = "### [PROJECT · P1] Guidance — prj_bpe";
+      const cap = countBpeTokens(header) + 4;
+      const longBody = body.repeat(20);
+      const longHash = computeGuidanceContentHash("Guidance", longBody);
+      const res = resolveHierarchicalGuidance(
+        [{
+          ...candidate,
+          contentMarkdown: longBody,
+          contentHash: longHash,
+          ownerAttestedHash: longHash,
+        }],
+        { maxTokensPerLayer: cap, maxTotalTokens: cap },
+      );
+      expect(res.layers).toHaveLength(1);
+      expect(res.layers[0]?.truncated).toBe(true);
+      expect(res.layers[0]?.tokens).toBeLessThanOrEqual(cap);
+      expect(res.totalTokens).toBeLessThanOrEqual(cap);
+      expect(res.totalTokens).toBe(countBpeTokens(res.renderedMarkdown));
+      expect(countBpeTokens(res.renderedMarkdown)).toBeLessThanOrEqual(cap);
     } finally {
       resetTokenCountingForTests();
     }
+  });
+
+  test("v5.2 unified ledger counts layer headers and separators inside maxTotalTokens in estimate and bpe modes", () => {
+    const wsBody = "Directive alpha beta gamma delta epsilon zeta eta theta. ".repeat(4);
+    const childBody = "Directive iota kappa lambda mu nu xi omicron pi rho. ".repeat(4);
+    const wsCandidate = makeCandidate({
+      layerKind: "workspace",
+      scopeId: "ws_budget",
+      docId: asDocumentId("doc_ws_budget"),
+      title: "Workspace Budget",
+      contentMarkdown: wsBody,
+    });
+    const childCandidate = makeCandidate({
+      layerKind: "space",
+      scopeId: "spc_budget",
+      docId: asDocumentId("doc_sp_budget"),
+      depth: 0,
+      title: "Child Budget",
+      contentMarkdown: childBody,
+    });
+
+    for (const mode of ["estimate", "bpe"] as const) {
+      resetTokenCountingForTests();
+      configureTokenCountingMode(mode);
+      const wsHeader = "### [WORKSPACE · P1] Workspace Budget — ws_budget";
+      const childHeader = "### [SPACE · P2] Child Budget — spc_budget";
+      const fullRendered = `${wsHeader}\n${wsBody}\n\n${childHeader}\n${childBody}`;
+      const contentOnlySum = countBpeTokens(wsBody) + countBpeTokens(childBody);
+      // Old accounting would keep both bodies (contentOnlySum <= budget) while emitting headers
+      // that push the actual rendered text over maxTotalTokens.
+      const maxTotalTokens = contentOnlySum + 2;
+      expect(countBpeTokens(fullRendered)).toBeGreaterThan(maxTotalTokens);
+
+      const res = resolveHierarchicalGuidance([wsCandidate, childCandidate], {
+        maxTokensPerLayer: 500,
+        maxTotalTokens,
+      });
+      expect(res.totalTokens).toBe(countBpeTokens(res.renderedMarkdown));
+      expect(res.totalTokens).toBeLessThanOrEqual(maxTotalTokens);
+      expect(countBpeTokens(res.renderedMarkdown)).toBeLessThanOrEqual(maxTotalTokens);
+      expect(res.layers.length < 2 || res.dropped.length > 0 || res.layers.some((layer) => layer.truncated)).toBe(true);
+      for (const layer of res.layers) {
+        expect(layer.tokens).toBeLessThanOrEqual(500);
+        const header = `### [${layer.layerKind.toUpperCase()} · P${layer.precedence}] ${layer.title} — ${layer.scopeId}`;
+        const block = layer.contentMarkdown
+          ? `${header}\n${layer.contentMarkdown}`
+          : header;
+        expect(countBpeTokens(block)).toBeLessThanOrEqual(500);
+      }
+    }
+    resetTokenCountingForTests();
   });
 });

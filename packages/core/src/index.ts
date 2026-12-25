@@ -215,6 +215,7 @@ export {
   type BpeCodecApi,
   type TokenCountingMode,
 } from "./token-counting.ts";
+export * from "./token-budget-ledger.ts";
 export * from "./context-packs.ts";
 export * from "./host-connect.ts";
 export * from "./clipper/index.ts";

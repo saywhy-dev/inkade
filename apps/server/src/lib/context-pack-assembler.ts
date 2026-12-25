@@ -1,9 +1,8 @@
 import {
   clamp,
   CONTENT_TRUST_TIERS,
-  countBpeTokens,
   formatContextPackEntityKey,
-  truncateToTokenBudget,
+  settleBudgetedDocument,
   type ContentTrustTier,
   type ContextPack,
   type ContextPackBreakdownItem,
@@ -85,8 +84,8 @@ export interface AssembleContextPackCandidate {
 /**
  * Prioritizes pinned entities first, then direct matches (`hop=0`) before 1-hop links (`hop=1`),
  * then most recently updated, packing within `maxTokens` under the active token counting mode
- * (`"estimate"` calibrated against `cl100k_base`, or exact `"bpe"`) with one unified accounting
- * ruler (`countBpeTokens` + `truncateToTokenBudget`), producing a full per-entity breakdown.
+ * (`"estimate"` calibrated against `cl100k_base`, or exact `"bpe"`) settled by the unified
+ * `token-budget-ledger` over the actual emitted Markdown, producing a full per-entity breakdown.
  */
 function pushBreakdownEntry(
   breakdown: ContextPackBreakdownItem[],
@@ -132,85 +131,6 @@ function buildContextPackItem(
   };
 }
 
-type FittedCandidateBlock =
-  | { readonly kind: "omit" }
-  | {
-      readonly kind: "include";
-      readonly block: string;
-      readonly tokens: number;
-      readonly content: string;
-      readonly itemTruncated: boolean;
-      readonly status: ContextPackBreakdownItem["status"];
-      readonly packTruncated: boolean;
-    };
-
-function tryFitCandidateBlock(params: {
-  readonly candidate: AssembleContextPackCandidate;
-  readonly isSummaryOnly: boolean;
-  readonly budgetTokens: number;
-  readonly usedTokens: number;
-}): FittedCandidateBlock {
-  const { candidate, isSummaryOnly, budgetTokens, usedTokens } = params;
-  const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
-  const sectionHeaderTokens = countBpeTokens(sectionHeader);
-  const remaining = budgetTokens - usedTokens;
-  if (remaining <= sectionHeaderTokens) return { kind: "omit" };
-
-  const cleanBody = candidate.bodyText.trim();
-  const fullBlock = `${sectionHeader}${cleanBody}\n\n`;
-  const fullBlockTokens = countBpeTokens(fullBlock);
-  if (usedTokens + fullBlockTokens <= budgetTokens) {
-    return {
-      kind: "include",
-      block: fullBlock,
-      tokens: fullBlockTokens,
-      content: cleanBody,
-      itemTruncated: false,
-      status: isSummaryOnly ? "summary_only" : "included",
-      packTruncated: false,
-    };
-  }
-
-  const tightBlock = `${sectionHeader}${cleanBody}\n`;
-  const tightTokens = countBpeTokens(tightBlock);
-  if (usedTokens + tightTokens <= budgetTokens) {
-    return {
-      kind: "include",
-      block: tightBlock,
-      tokens: tightTokens,
-      content: cleanBody,
-      itemTruncated: true,
-      status: "truncated",
-      packTruncated: true,
-    };
-  }
-
-  const bodyBudget = remaining - sectionHeaderTokens - 2;
-  if (bodyBudget <= 0) return { kind: "omit" };
-  let finalBody = truncateToTokenBudget(cleanBody, bodyBudget);
-  if (!finalBody) return { kind: "omit" };
-  finalBody = `${finalBody}\n…`;
-  let block = `${sectionHeader}${finalBody}\n`;
-  let tokens = countBpeTokens(block);
-  if (usedTokens + tokens > budgetTokens) {
-    const tighter = truncateToTokenBudget(finalBody, Math.max(0, bodyBudget - 2));
-    if (!tighter) return { kind: "omit" };
-    finalBody = tighter;
-    block = `${sectionHeader}${finalBody}\n`;
-    tokens = countBpeTokens(block);
-    if (usedTokens + tokens > budgetTokens) return { kind: "omit" };
-  }
-  return {
-    kind: "include",
-    block,
-    tokens,
-    content: finalBody,
-    itemTruncated: true,
-    status: "truncated",
-    packTruncated: true,
-  };
-}
-
 function resolveCandidateFlags(
   candidate: AssembleContextPackCandidate,
   pinnedKeySet: ReadonlySet<string>,
@@ -238,62 +158,21 @@ function resolveCandidateFlags(
   return { isPinned, isSummaryOnly, exclusionReason, baseReason };
 }
 
-function buildContextPackHeader(pack: ContextPack, budgetTokens: number): string {
-  const build = (name: string, slug: string, description: string): string =>
-    [
-      `# Context Pack: ${name}`,
-      `URI: inkade://pack/${slug}`,
-      ...(description ? [description] : []),
-      "",
-    ].join("\n");
-  const full = build(pack.name, pack.slug, pack.description);
-  if (countBpeTokens(full) <= budgetTokens) return full;
-
-  if (pack.description) {
-    const base = build(pack.name, pack.slug, "");
-    const baseTokens = countBpeTokens(base);
-    if (baseTokens < budgetTokens) {
-      let descBudget = budgetTokens - baseTokens;
-      let fitted = truncateToTokenBudget(pack.description, descBudget);
-      let header = build(pack.name, pack.slug, fitted);
-      while (fitted && countBpeTokens(header) > budgetTokens) {
-        descBudget -= 1;
-        if (descBudget <= 0) {
-          fitted = "";
-          break;
-        }
-        fitted = truncateToTokenBudget(pack.description, descBudget);
-        header = build(pack.name, pack.slug, fitted);
-      }
-      if (countBpeTokens(header) <= budgetTokens) return header;
-    }
-  }
-
-  const baseNoName = build("", pack.slug, "");
-  const baseNoNameTokens = countBpeTokens(baseNoName);
-  if (baseNoNameTokens < budgetTokens) {
-    let nameBudget = budgetTokens - baseNoNameTokens;
-    let fitted = truncateToTokenBudget(pack.name, nameBudget);
-    let header = build(fitted, pack.slug, "");
-    while (fitted && countBpeTokens(header) > budgetTokens) {
-      nameBudget -= 1;
-      if (nameBudget <= 0) {
-        fitted = "";
-        break;
-      }
-      fitted = truncateToTokenBudget(pack.name, nameBudget);
-      header = build(fitted, pack.slug, "");
-    }
-    if (countBpeTokens(header) <= budgetTokens) return header;
-  }
-
-  return truncateToTokenBudget(baseNoName, budgetTokens);
+function buildContextPackHeader(pack: ContextPack): string {
+  return [
+    `# Context Pack: ${pack.name}`,
+    `URI: inkade://pack/${pack.slug}`,
+    ...(pack.description ? [pack.description] : []),
+    "",
+  ].join("\n");
 }
 
 export function assembleContextPack(options: {
   readonly pack: ContextPack;
   readonly candidates: readonly AssembleContextPackCandidate[];
   readonly maxTokensOverride?: number | undefined;
+  /** Optional top-level prefix override (e.g. ad-hoc render omits the pack envelope header). */
+  readonly headerText?: string | undefined;
 }): RenderedContextPack {
   const budgetTokens = clamp(
     options.maxTokensOverride ?? options.pack.maxTokens,
@@ -316,111 +195,77 @@ export function assembleContextPack(options: {
     return b.updatedAt.localeCompare(a.updatedAt);
   });
 
-  const headerText = buildContextPackHeader(options.pack, budgetTokens);
-  let usedTokens = countBpeTokens(headerText);
+  const ordered = sorted.map((candidate) => ({
+    candidate,
+    ...resolveCandidateFlags(candidate, pinnedKeySet, summaryOnlyKeySet, excludedKeySet),
+  }));
+  const ledgerItems = ordered
+    .filter((entry) => !entry.exclusionReason)
+    .map((entry) => ({
+      prefix: formatContextSectionHeader(entry.candidate, { summaryOnly: entry.isSummaryOnly }),
+      content: entry.candidate.bodyText.trim(),
+      meta: entry,
+    }));
+  const settled = settleBudgetedDocument({
+    tokenBudget: budgetTokens,
+    header: options.headerText ?? buildContextPackHeader(options.pack),
+    separator: "\n\n",
+    truncationSuffix: "\n…",
+    items: ledgerItems,
+  });
 
   const items: ContextPackItem[] = [];
   const breakdown: ContextPackBreakdownItem[] = [];
-  const itemBlockLengths: number[] = [];
-  const itemBreakdownIndices: number[] = [];
-  const markdownBlocks: string[] = [headerText];
-  let truncated = false;
   let omittedCount = 0;
-
-  for (const candidate of sorted) {
-    const { isPinned, isSummaryOnly, exclusionReason, baseReason } = resolveCandidateFlags(
-      candidate,
-      pinnedKeySet,
-      summaryOnlyKeySet,
-      excludedKeySet,
-    );
-    if (exclusionReason) {
-      pushBreakdownEntry(breakdown, candidate, 0, exclusionReason, exclusionReason);
+  let ledgerCursor = 0;
+  for (const entry of ordered) {
+    if (entry.exclusionReason) {
+      pushBreakdownEntry(
+        breakdown,
+        entry.candidate,
+        0,
+        entry.exclusionReason,
+        entry.exclusionReason,
+      );
       continue;
     }
-
-    const fitted = tryFitCandidateBlock({ candidate, isSummaryOnly, budgetTokens, usedTokens });
-    if (fitted.kind === "omit") {
+    const settledItem = settled.items[ledgerCursor];
+    ledgerCursor += 1;
+    if (!settledItem || settledItem.status === "omitted") {
       omittedCount += 1;
-      truncated = true;
-      pushBreakdownEntry(breakdown, candidate, 0, "truncated_budget", "truncated");
+      pushBreakdownEntry(breakdown, entry.candidate, 0, "truncated_budget", "truncated");
       continue;
     }
-
-    usedTokens += fitted.tokens;
-    markdownBlocks.push(fitted.block);
-    itemBlockLengths.push(fitted.block.length);
+    const itemTruncated = settledItem.status === "truncated";
     items.push(
-      buildContextPackItem(candidate, isPinned, fitted.itemTruncated, fitted.tokens, fitted.content),
+      buildContextPackItem(
+        entry.candidate,
+        entry.isPinned,
+        itemTruncated,
+        settledItem.tokens,
+        settledItem.content,
+      ),
     );
-    const breakdownIndex = breakdown.length;
-    pushBreakdownEntry(breakdown, candidate, fitted.tokens, baseReason, fitted.status);
-    itemBreakdownIndices.push(breakdownIndex);
-    if (fitted.packTruncated) truncated = true;
+    const status: ContextPackBreakdownItem["status"] = itemTruncated
+      ? "truncated"
+      : entry.isSummaryOnly
+        ? "summary_only"
+        : "included";
+    pushBreakdownEntry(breakdown, entry.candidate, settledItem.tokens, entry.baseReason, status);
   }
 
-  let renderedMarkdown = markdownBlocks.join("");
-  let totalTokens = countBpeTokens(renderedMarkdown);
-
-  // Boundary tokenization can differ by a token from the per-block sum; drop the trailing
-  // block(s) fail-closed so the assembled pack never exceeds its budget.
-  while (totalTokens > budgetTokens && items.length > 0) {
-    items.pop();
-    markdownBlocks.pop();
-    itemBlockLengths.pop();
-    const droppedBreakdownIndex = itemBreakdownIndices.pop();
-    if (droppedBreakdownIndex !== undefined) {
-      const entry = breakdown[droppedBreakdownIndex];
-      if (entry) {
-        breakdown[droppedBreakdownIndex] = {
-          ...entry,
-          tokens: 0,
-          inclusionReason: "truncated_budget",
-          status: "truncated",
-        };
-      }
-    }
-    omittedCount += 1;
-    truncated = true;
-    renderedMarkdown = markdownBlocks.join("");
-    totalTokens = countBpeTokens(renderedMarkdown);
-  }
-
-  // Guarantee `sum(items[].tokens) <= totalTokens` even when header rounding or cross-block
-  // tokenization compresses the whole below the sum of per-block counts.
-  const sumItemTokens = items.reduce((sum, item) => sum + item.tokens, 0);
-  if (sumItemTokens > totalTokens) {
-    let offset = headerText.length;
-    let prevPrefixTokens = countBpeTokens(headerText);
-    for (let i = 0; i < items.length; i += 1) {
-      offset += itemBlockLengths[i] ?? 0;
-      const prefixTokens = countBpeTokens(renderedMarkdown.slice(0, offset));
-      const delta = Math.max(0, prefixTokens - prevPrefixTokens);
-      prevPrefixTokens = prefixTokens;
-      const item = items[i];
-      if (item) {
-        items[i] = { ...item, tokens: delta };
-        const breakdownIndex = itemBreakdownIndices[i];
-        if (breakdownIndex !== undefined) {
-          const entry = breakdown[breakdownIndex];
-          if (entry) breakdown[breakdownIndex] = { ...entry, tokens: delta };
-        }
-      }
-    }
-  }
-
+  const truncated = settled.truncationReason !== "none" || omittedCount > 0;
   const truncatedCount = breakdown.filter((b) => b.status === "truncated").length;
-
   return {
     pack: options.pack,
     uri: `inkade://pack/${options.pack.slug}`,
-    totalTokens,
+    totalTokens: settled.totalTokens,
     budgetTokens,
     truncated,
     omittedCount,
     truncatedCount,
     breakdown,
     items,
-    renderedMarkdown,
+    renderedMarkdown: settled.renderedText,
   };
 }

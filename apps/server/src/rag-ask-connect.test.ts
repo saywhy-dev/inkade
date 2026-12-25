@@ -261,6 +261,10 @@ describe("Phase 43 — CompactVectorIndex Hybrid Vector RAG, Ask Inkade, Connect
       ),
     ).toBe(true);
     expect(offlineRes.citations.some((c) => c.target.entityId === docPrivate.id)).toBe(false);
+    expect(offlineRes.citations.length).toBeGreaterThan(0);
+    expect(offlineRes.citations.map((c) => c.index)).toEqual(
+      offlineRes.citations.map((_, i) => i + 1),
+    );
     expect(offlineRes.fullText).toContain("[1]");
     expect(offlineDeltas.length).toBeGreaterThan(0);
     expect(offlineStages.map((s) => `${s.id}:${s.status}`)).toEqual([
