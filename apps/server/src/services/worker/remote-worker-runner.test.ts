@@ -119,6 +119,20 @@ describe("worker process bootstrap config", () => {
     expect(config.leaseMs).toBe(30_000);
     expect(config.claimWaitMs).toBe(15_000);
     expect(config.workerId).toMatch(/^worker-/);
+    expect(config.maxConcurrentBackgroundCompute).toBeGreaterThanOrEqual(1);
+
+    expect(
+      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "micro" })
+        .maxConcurrentBackgroundCompute,
+    ).toBe(1);
+    expect(
+      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "standard" })
+        .maxConcurrentBackgroundCompute,
+    ).toBe(1);
+    expect(
+      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "large" })
+        .maxConcurrentBackgroundCompute,
+    ).toBe(3);
 
     const narrowed = resolveWorkerBootstrapConfig({
       ...baseEnv,
@@ -159,6 +173,9 @@ describe("worker process bootstrap config", () => {
     expect(() =>
       resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_WORKER_CLAIM_WAIT_MS: "20000" }),
     ).toThrow(/INKADE_WORKER_CLAIM_WAIT_MS/);
+    expect(() =>
+      resolveWorkerBootstrapConfig({ ...baseEnv, INKADE_MEMORY_PROFILE: "huge" }),
+    ).toThrow(/Invalid INKADE_MEMORY_PROFILE/);
   });
 });
 

@@ -539,8 +539,11 @@ export class ComputeJobRunner {
       });
       return envelope;
     } finally {
-      removeStagingJobDirSafe(this.stagingDir, jobDir);
-      this.priorityQueue.release(options.priority);
+      try {
+        removeStagingJobDirSafe(this.stagingDir, jobDir);
+      } finally {
+        this.priorityQueue.release(options.priority);
+      }
     }
   }
 

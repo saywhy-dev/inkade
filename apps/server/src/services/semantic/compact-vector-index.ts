@@ -123,6 +123,29 @@ export class CompactVectorIndex {
     return total;
   }
 
+  /**
+   * Projects the post-swap memory total across all slots: a slot rebuilding concurrently counts
+   * only its final generation (staging once populated, otherwise its retained live bucket), never
+   * both generations at once.
+   */
+  private getProjectedTotalEstimatedBytes(
+    overrideSlotKey?: string,
+    overrideBytes?: number,
+  ): number {
+    let total = 0;
+    for (const slot of this.slots.values()) {
+      if (slot.key === overrideSlotKey) {
+        total += overrideBytes ?? 0;
+      } else if (slot.activeRebuildBuffers.size > 0) {
+        total +=
+          slot.stagingBytes > 0 ? slot.stagingBytes : (slot.liveBucket?.estBytes ?? 0);
+      } else {
+        total += slot.liveBucket?.estBytes ?? 0;
+      }
+    }
+    return total;
+  }
+
   getStats(): VectorIndexStats {
     let chunks = 0;
     let estBytes = 0;
@@ -306,7 +329,7 @@ export class CompactVectorIndex {
   ): Promise<boolean> {
     while (
       this.getTotalIndexedChunks() > this.maxTotalChunks ||
-      this.getTotalEstimatedBytes() > this.maxBudgetBytes
+      this.getProjectedTotalEstimatedBytes() > this.maxBudgetBytes
     ) {
       let oldestKey: string | null = null;
       let oldestUsedAt = Number.POSITIVE_INFINITY;
@@ -328,7 +351,7 @@ export class CompactVectorIndex {
         continue;
       }
 
-      const totalBytes = this.getTotalEstimatedBytes();
+      const totalBytes = this.getProjectedTotalEstimatedBytes();
       if (totalBytes > this.maxBudgetBytes) {
         if (protectedBucket && (protectedBucket.estBytes > this.maxBudgetBytes || totalBytes > this.maxBudgetBytes)) {
           this.markSlotDegraded(protectedSlot, "write_over_budget", totalBytes);
@@ -531,10 +554,12 @@ export class CompactVectorIndex {
             else stagingBucket.entityChunkIds.set(stored.entityKey, [stored.id]);
           }
           slot.stagingBytes = stagingBucket.estBytes;
-          // The staging bucket atomically replaces this slot's live bucket, so exclude the old
-          // live bucket to avoid double-counting both generations of the same slot against budget.
-          const projectedTotalBytes =
-            this.getTotalEstimatedBytes() - (slot.liveBucket?.estBytes ?? 0);
+          // Project every slot's final generation so a concurrent rebuild elsewhere does not
+          // double-count old live + new staging and degrade a healthy slot.
+          const projectedTotalBytes = this.getProjectedTotalEstimatedBytes(
+            slot.key,
+            stagingBucket.estBytes,
+          );
           if (
             stagingBucket.estBytes > this.maxBudgetBytes ||
             projectedTotalBytes > this.maxBudgetBytes
@@ -561,9 +586,21 @@ export class CompactVectorIndex {
                 this.applyUpsertToBucket(stagingBucket, op.entityKey, op.entries ?? []);
               }
             }
+            slot.stagingBytes = stagingBucket.estBytes;
           }
-          if (stagingBucket.estBytes > this.maxBudgetBytes) {
-            this.markSlotDegraded(slot, "rebuild_over_budget", stagingBucket.estBytes);
+          const projectedTotalBytes = this.getProjectedTotalEstimatedBytes(
+            slot.key,
+            stagingBucket.estBytes,
+          );
+          if (
+            stagingBucket.estBytes > this.maxBudgetBytes ||
+            projectedTotalBytes > this.maxBudgetBytes
+          ) {
+            this.markSlotDegraded(
+              slot,
+              "rebuild_over_budget",
+              Math.max(stagingBucket.estBytes, projectedTotalBytes),
+            );
             return false;
           }
           stagingBucket.hydrated = true;
@@ -624,7 +661,11 @@ export class CompactVectorIndex {
         slot.liveBucket ??
         (slot.liveBucket = this.createEmptyBucket(workspaceId, modelKey, dim));
       this.applyUpsertToBucket(bucket, entityKey, entries);
-      await this.enforceGlobalBudget(slot, bucket);
+      // While a rebuild owns a staging generation, the live bucket is transient; the post-swap
+      // enforceGlobalBudget pass converges final-generation budget instead of double-counting.
+      if (slot.activeRebuildBuffers.size === 0) {
+        await this.enforceGlobalBudget(slot, bucket);
+      }
     });
   }
 
@@ -666,7 +707,10 @@ export class CompactVectorIndex {
       }
       if (slot.liveBucket?.hydrated) {
         this.applyUpsertToBucket(slot.liveBucket, entityKey, entries);
-        return this.enforceGlobalBudget(slot, slot.liveBucket);
+        if (!hasRebuild) {
+          return this.enforceGlobalBudget(slot, slot.liveBucket);
+        }
+        return true;
       }
       return true;
     });

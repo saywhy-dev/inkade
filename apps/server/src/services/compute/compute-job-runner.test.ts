@@ -816,6 +816,56 @@ process.exit(0);
     expect(checkLink.exitCode).not.toBe(0);
   });
 
+  test("releases the priority slot even when staging cleanup throws in finally", async () => {
+    const dir = makeTempDir("inkade-compute-release-finally-");
+    const sabotageMarker = join(dir, "sabotage-once.marker");
+    writeFileSync(
+      join(dir, "job-export.ts"),
+      `
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { writeEnvelopeFdOrFallback, readPeakRssBytes } from ${JSON.stringify(join(import.meta.dir, "job-protocol.ts"))};
+writeEnvelopeFdOrFallback({
+  v: 1,
+  ok: true,
+  jobId: "cleanup-throw",
+  kind: "export",
+  op: "noop",
+  summary: { probe: "ok" },
+  peakRssBytes: readPeakRssBytes(),
+  durationMs: 1,
+});
+// Make the parent staging root unsearchable so finally's cleanup throws while the job itself succeeded.
+if (!existsSync(${JSON.stringify(sabotageMarker)})) {
+  writeFileSync(${JSON.stringify(sabotageMarker)}, "1");
+  chmodSync("..", 0o400);
+}
+process.exit(0);
+`,
+    );
+    const runner = makeRunner(dir, {
+      scriptDir: dir,
+      mode: "script",
+      maxConcurrentComputeTotal: 1,
+      reservedInteractiveComputeSlots: 0,
+      maxQueueLength: 1,
+      queueTimeoutMs: 200,
+      execTimeoutMs: 2_000,
+    });
+    const stagingDir = runner.getStagingDir();
+    try {
+      const cleanupErr = await runner.probeExportHealth().catch((e: unknown) => e);
+      expect(cleanupErr).toBeInstanceOf(Error);
+      expect(runner.getDiagnostics()).toMatchObject({ active: 0, queueDepth: 0 });
+    } finally {
+      chmodSync(stagingDir, 0o700);
+    }
+
+    // If release had been skipped, the single-slot queue would time out instead of running.
+    const recovered = await runner.probeExportHealth();
+    expect(recovered.ok).toBe(true);
+    expect(runner.getDiagnostics()).toMatchObject({ active: 0, queueDepth: 0 });
+  });
+
   test("invalid JSON artifacts and missing FTS output converge to retryable COMPUTE_INVALID_ENVELOPE", async () => {
     const dir = makeTempDir("inkade-compute-badart-");
     const parseScript = join(dir, "job-parse.ts");

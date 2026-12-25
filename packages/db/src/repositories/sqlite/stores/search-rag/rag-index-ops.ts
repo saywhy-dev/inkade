@@ -431,6 +431,9 @@ export function createRagIndexOps(ctx: SqliteRepoContext) {
         "d.workspace_id = ?",
         "d.trashed_at IS NULL",
         "d.visibility = 'user'",
+        // Legitimately chunkless empty non-outline documents always re-index to zero chunks;
+        // exclude them so startup repair does not reschedule them forever.
+        "NOT (d.kind <> 'outline' AND trim(d.title) = '' AND trim(d.content_markdown) = '' AND trim(d.content_text) = '')",
       ];
       const params: Array<string | number> = [workspaceId];
       if (options.afterDocumentId) {

@@ -620,6 +620,136 @@ describe("CompactVectorIndex ported concurrency, recovery & LRU budget guarantee
       }),
     ).toHaveLength(chunkCount);
   });
+
+  test("10) concurrent rebuilds across workspaces project final generations without cross-slot double-counting", async () => {
+    const perChunkBytes = estimateVectorEntryBytes(dim * 4);
+    const index = new CompactVectorIndex({ maxBudgetBytes: perChunkBytes * 100 });
+    const wsA = "ws_concurrent_rebuild_a" as typeof DEFAULT_WORKSPACE_ID;
+    const wsB = "ws_concurrent_rebuild_b" as typeof DEFAULT_WORKSPACE_ID;
+    const entriesFor = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) =>
+        makeEntry({ chunkId: `chk_${prefix}_${i}`, entityId: `doc_${prefix}_${i}` }),
+      );
+
+    expect(
+      await index.replaceWorkspaceIndex(wsA, modelKey, dim, entriesFor(60, "a_old")),
+    ).toBe(true);
+    expect(
+      await index.replaceWorkspaceIndex(wsB, modelKey, dim, entriesFor(30, "b_old")),
+    ).toBe(true);
+
+    const [rA, rB] = await Promise.all([
+      index.replaceWorkspaceIndex(wsA, modelKey, dim, entriesFor(60, "a_new")),
+      index.replaceWorkspaceIndex(wsB, modelKey, dim, entriesFor(30, "b_new")),
+    ]);
+
+    expect(rA).toBe(true);
+    expect(rB).toBe(true);
+    expect(index.isOverBudgetDegraded(wsA, modelKey, dim)).toBe(false);
+    expect(index.isOverBudgetDegraded(wsB, modelKey, dim)).toBe(false);
+    expect(index.getStats()).toMatchObject({ slots: 2, chunks: 90, degradedCount: 0 });
+    expect(index.hasAnyHydratedForModel(wsA, modelKey)).toBe(true);
+    expect(index.hasAnyHydratedForModel(wsB, modelKey)).toBe(true);
+  });
+
+  test("11) concurrent upserts during a rebuild do not double-count live+staging, degrade the slot, or evict healthy peers", async () => {
+    const perChunkBytes = estimateVectorEntryBytes(dim * 4);
+    const index = new CompactVectorIndex({ maxBudgetBytes: perChunkBytes * 100 });
+    const wsA = "ws_rebuild_upsert_a" as typeof DEFAULT_WORKSPACE_ID;
+    const wsB = "ws_rebuild_upsert_b" as typeof DEFAULT_WORKSPACE_ID;
+    const entriesFor = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) =>
+        makeEntry({ chunkId: `chk_${prefix}_${i}`, entityId: `doc_${prefix}_${i}` }),
+      );
+
+    expect(
+      await index.replaceWorkspaceIndex(wsA, modelKey, dim, entriesFor(60, "a_old")),
+    ).toBe(true);
+    expect(
+      await index.replaceWorkspaceIndex(wsB, modelKey, dim, entriesFor(20, "b_seed")),
+    ).toBe(true);
+
+    const replacePromise = index.replaceWorkspaceIndex(
+      wsA,
+      modelKey,
+      dim,
+      entriesFor(60, "a_new"),
+    );
+    const slotA = getInternalSlots(index).get(`${wsA}::${modelKey}::${dim}`)!;
+    while (slotA.stagingBytes === 0) await Bun.sleep(0);
+
+    const activeEntries = Array.from({ length: 10 }, (_, i) =>
+      makeEntry({ chunkId: `chk_a_extra_if_active_${i}`, entityId: "doc_a_extra_if_active" }),
+    );
+    const activeWrite = await index.upsertEntityEntriesIfActive(
+      wsA,
+      modelKey,
+      dim,
+      { entityType: "document", entityId: "doc_a_extra_if_active" },
+      activeEntries,
+    );
+    expect(activeWrite).toBe(true);
+    await index.upsertEntityEntries(
+      wsA,
+      modelKey,
+      dim,
+      { entityType: "document", entityId: "doc_a_extra_always_0" },
+      entriesFor(10, "a_extra_always"),
+    );
+
+    expect(await replacePromise).toBe(true);
+    expect(index.isOverBudgetDegraded(wsA, modelKey, dim)).toBe(false);
+    expect(index.isOverBudgetDegraded(wsB, modelKey, dim)).toBe(false);
+    expect(index.hasAnyHydratedForModel(wsA, modelKey)).toBe(true);
+    expect(index.hasAnyHydratedForModel(wsB, modelKey)).toBe(true);
+    expect(index.getStats()).toMatchObject({ slots: 2, chunks: 100, degradedCount: 0 });
+  });
+
+  test("12) replaying buffered writes over budget degrades the rebuilding slot instead of evicting healthy peers", async () => {
+    const perChunkBytes = estimateVectorEntryBytes(dim * 4);
+    const index = new CompactVectorIndex({ maxBudgetBytes: perChunkBytes * 100 });
+    const wsA = "ws_replay_over_budget_a" as typeof DEFAULT_WORKSPACE_ID;
+    const wsB = "ws_replay_over_budget_b" as typeof DEFAULT_WORKSPACE_ID;
+    const entriesFor = (count: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) =>
+        makeEntry({ chunkId: `chk_${prefix}_${i}`, entityId: `doc_${prefix}_${i}` }),
+      );
+
+    expect(
+      await index.replaceWorkspaceIndex(wsB, modelKey, dim, entriesFor(20, "b_healthy")),
+    ).toBe(true);
+
+    const replacePromise = index.replaceWorkspaceIndex(
+      wsA,
+      modelKey,
+      dim,
+      entriesFor(60, "a_staging"),
+    );
+    const slotA = getInternalSlots(index).get(`${wsA}::${modelKey}::${dim}`)!;
+    while (slotA.stagingBytes === 0) await Bun.sleep(0);
+
+    const buffered = entriesFor(30, "a_buffered");
+    for (const entry of buffered) {
+      await index.upsertEntityEntriesIfActive(
+        wsA,
+        modelKey,
+        dim,
+        { entityType: "document", entityId: entry.chunk.entityId },
+        [entry],
+      );
+    }
+
+    expect(await replacePromise).toBe(false);
+    expect(index.isOverBudgetDegraded(wsA, modelKey, dim)).toBe(true);
+    expect(
+      index
+        .getDegradedSlotsForWorkspace(wsA)
+        .some((slot) => slot.reason === "rebuild_over_budget"),
+    ).toBe(true);
+    expect(index.isOverBudgetDegraded(wsB, modelKey, dim)).toBe(false);
+    expect(index.hasAnyHydratedForModel(wsB, modelKey)).toBe(true);
+    expect(index.getStats()).toMatchObject({ slots: 2, chunks: 20, degradedCount: 1 });
+  });
 });
 
 describe("CompactVectorIndex budget calibration, hysteresis, snapshot, NaN & golden parity", () => {

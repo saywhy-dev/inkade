@@ -175,6 +175,8 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
     try {
       seedDoc(bundle, { id: "doc_complete", visibility: "user" });
       seedDoc(bundle, { id: "doc_no_chunks", visibility: "user" });
+      seedDoc(bundle, { id: "doc_empty_article", visibility: "user", title: "", contentMarkdown: "" });
+      seedDoc(bundle, { id: "doc_whitespace_article", visibility: "user", title: "  ", contentMarkdown: "   " });
       seedDoc(bundle, { id: "doc_missing_embedding", visibility: "user" });
       seedDoc(bundle, { id: "doc_partial_embedding", visibility: "user" });
       seedDoc(bundle, { id: "doc_old_model", visibility: "user" });
@@ -289,8 +291,10 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       }
 
       expect(capturedSql.length).toBeGreaterThan(0);
+      // Only identifiers are projected: no document text columns or vectors are returned.
       for (const sql of capturedSql) {
-        expect(sql).not.toContain("content_text");
+        expect(sql).not.toContain("AS contentText");
+        expect(sql).not.toContain("AS contentMarkdown");
         expect(sql).not.toContain("vector_blob");
       }
     } finally {

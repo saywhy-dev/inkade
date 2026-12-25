@@ -1,4 +1,5 @@
 import { tokenizeForFtsIndex } from "@inkade/core/worker-safe";
+import { resolveMemoryProfile } from "./lib/memory-profile.ts";
 import { createServerLogger } from "./logger.ts";
 import { WORKER_TASK_KINDS, type WorkerJobType } from "./services/worker/task-kinds-pure.ts";
 import { MIN_WORKER_SECRET_LENGTH } from "./services/worker/worker-mode.ts";
@@ -31,6 +32,7 @@ export interface WorkerBootstrapConfig {
   readonly kinds: readonly WorkerJobType[];
   readonly leaseMs: number;
   readonly claimWaitMs: number;
+  readonly maxConcurrentBackgroundCompute: number;
 }
 
 function parseBoundedInteger(
@@ -108,6 +110,7 @@ export function resolveWorkerBootstrapConfig(
       0,
       MAX_CLAIM_WAIT_MS,
     ),
+    maxConcurrentBackgroundCompute: resolveMemoryProfile({ env }).maxConcurrentBackgroundCompute,
   };
 }
 
@@ -125,6 +128,7 @@ function createRunnerFromConfig(
     kinds: config.kinds,
     leaseMs: config.leaseMs,
     claimWaitMs: config.claimWaitMs,
+    maxConcurrentBackgroundCompute: config.maxConcurrentBackgroundCompute,
     logger,
     deps: {
       // The worker process is dedicated compute: no Bun Worker thread is needed to stay responsive.
@@ -145,6 +149,7 @@ function main(): void {
       kinds: config.kinds,
       leaseMs: config.leaseMs,
       claimWaitMs: config.claimWaitMs,
+      maxConcurrentBackgroundCompute: config.maxConcurrentBackgroundCompute,
     },
     "inkade-worker starting",
   );
