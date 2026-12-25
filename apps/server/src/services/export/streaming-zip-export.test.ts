@@ -572,7 +572,15 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
     const getRes = await fetch(`${server.baseUrl}/api/v1/export/zip`);
     expect(getRes.status).toBe(200);
     const getBytes = new Uint8Array(await getRes.arrayBuffer());
-    expect(getBytes.byteLength).toBe(headLen);
+    // Independent HEAD and GET exports carry distinct `exportedAt` timestamps whose deflated
+    // `_inkade/backup-manifest.json` entry can differ by a few bytes.
+    expect(Math.abs(getBytes.byteLength - headLen)).toBeLessThanOrEqual(16);
+    const unpackedGet = unzipSync(getBytes);
+    const extractedEntry = Object.entries(unpackedGet).find(([key]) =>
+      key.startsWith("_attachments/") && key.endsWith("-head-probe.png"),
+    );
+    expect(extractedEntry).toBeDefined();
+    expect(sha256Hex(extractedEntry![1])).toBe(sha256Hex(payload));
     await waitForCondition(() => listFilesInDir(tmpDir).length === 0, {
       label: "GET cleanup after HEAD",
     });
@@ -854,7 +862,12 @@ describe("Phase 2 Lane 2B: streaming ZIP export, WAL snapshot, cancel cleanup & 
       attachmentId: secretAtt.attachment.id,
       role: "inline",
     });
-    await services.document.createDocument(owner, {
+    const scopedWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+      allowedEntityTypes: ["space", "document", "attachment_meta"],
+    });
+    await services.document.createDocument(scopedWriter, {
       spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
       kind: "article",
       title: "Public Ref To Secret",
