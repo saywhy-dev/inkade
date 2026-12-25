@@ -515,12 +515,74 @@ describe("HTTP response compression middleware", () => {
     expect(cancelReason).toBe("downstream-aborted");
 
     setTimeout(() => abortController.abort("client-gone"), 20);
-    await Promise.resolve(
-      app.request("http://127.0.0.1/abort-mid-buffer", {
-        headers: { "accept-encoding": "gzip" },
-        signal: abortController.signal,
-      }),
-    ).catch(() => undefined);
+    const abortedRes = await app.request("http://127.0.0.1/abort-mid-buffer", {
+      headers: { "accept-encoding": "gzip" },
+      signal: abortController.signal,
+    });
+    expect(abortedRes.status).toBe(499);
+    expect(abortedRes.body?.locked).not.toBe(true);
+    await abortedRes.body?.cancel();
     expect(abortedUpstreamCancelled).toBe(true);
+  });
+
+  test("handles interleaved empty 0-byte chunks in overflow passthrough stream without hanging", async () => {
+    const app = new Hono();
+    app.use("*", createBunCompressMiddleware({ maxBytes: 1024, threshold: 64 }));
+
+    const sequence = [
+      new Uint8Array(600).fill(0x41),
+      new Uint8Array(0),
+      new Uint8Array(600).fill(0x42),
+      new Uint8Array(0),
+      new Uint8Array(0),
+      new Uint8Array(300).fill(0x43),
+      new Uint8Array(0),
+      new Uint8Array(200).fill(0x44),
+    ];
+    const expected = new TextDecoder().decode(
+      sequence.reduce((acc, c) => {
+        const next = new Uint8Array(acc.byteLength + c.byteLength);
+        next.set(acc, 0);
+        next.set(c, acc.byteLength);
+        return next;
+      }, new Uint8Array(0)),
+    );
+
+    app.get("/empty-chunks", () => {
+      let idx = 0;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (idx >= sequence.length) {
+              controller.close();
+              return;
+            }
+            const chunk = sequence[idx++];
+            if (chunk !== undefined) controller.enqueue(chunk);
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      );
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    });
+
+    const outcome = await Promise.race([
+      (async () => {
+        const res = await app.request("http://127.0.0.1/empty-chunks", {
+          headers: { "accept-encoding": "gzip" },
+        });
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-encoding")).toBeNull();
+        return await res.text();
+      })(),
+      new Promise<never>((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Overflow stream hung on 0-byte chunk")), 1500);
+        timer.unref?.();
+      }),
+    ]);
+    expect(outcome).toBe(expected);
   });
 });

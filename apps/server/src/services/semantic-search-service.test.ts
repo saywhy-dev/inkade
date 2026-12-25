@@ -213,7 +213,7 @@ describe("SemanticSearchService.getRelatedDocuments (Lane 2C)", () => {
     };
 
     try {
-      // Cold call populates source, valid candidates, and caches null for the corrupt doc.
+      // Cold call populates valid entries and intentionally does NOT cache null for docCorrupt.
       const coldHits = await instance.services.semanticSearch.getRelatedDocuments(
         principal,
         source.id,
@@ -222,22 +222,36 @@ describe("SemanticSearchService.getRelatedDocuments (Lane 2C)", () => {
       expect(embedCounter.embedManyCalls).toBe(0);
       expect(queriedEntityBatches.length).toBeGreaterThan(0);
       expect(coldHits.map((h) => h.documentId)).toEqual([docClose.id, docFlip.id]);
-      expect(cache.size).toBe(4);
-      expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, docCorrupt.id)).toEqual({
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        vector: null,
-      });
+      expect(cache.size).toBe(3);
+      expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, docCorrupt.id)).toBeUndefined();
 
-      // Warm call hits CentroidLruCache for every doc (including cached null) with zero vector reads.
+      // Warm call hits CentroidLruCache for all valid docs and re-checks only uncached docCorrupt.
       queriedEntityBatches.length = 0;
       const warmHits = await instance.services.semanticSearch.getRelatedDocuments(
         principal,
         source.id,
         10,
       );
-      expect(queriedEntityBatches.length).toBe(0);
+      expect(queriedEntityBatches).toEqual([[docCorrupt.id]]);
       expect(embedCounter.embedManyCalls).toBe(0);
       expect(warmHits.map((h) => h.documentId)).toEqual([docClose.id, docFlip.id]);
+
+      // Out-of-band chunk repair without bumping updatedAt becomes visible immediately.
+      await instance.kernel.searchRag.upsertChunkEmbeddings(DEFAULT_WORKSPACE_ID, [
+        {
+          chunkId: docCorrupt.chunkId,
+          modelKey: TEST_MODEL_KEY,
+          dimensions: 4,
+          vector: [0.99, 0.05, 0, 0],
+        },
+      ]);
+      const repairedHits = await instance.services.semanticSearch.getRelatedDocuments(
+        principal,
+        source.id,
+        10,
+      );
+      expect(repairedHits[0]?.documentId).toBe(docCorrupt.id);
+      expect(cache.size).toBe(4);
 
       // Updating docFlip's updatedAt and embedding refreshes only docFlip.
       await instance.kernel.proseTree.restoreDocumentUpdatedAt(
@@ -260,7 +274,11 @@ describe("SemanticSearchService.getRelatedDocuments (Lane 2C)", () => {
         10,
       );
       expect(queriedEntityBatches).toEqual([[docFlip.id]]);
-      expect(refreshedHits.map((h) => h.documentId)).toEqual([docFlip.id, docClose.id]);
+      expect(refreshedHits.map((h) => h.documentId)).toEqual([
+        docFlip.id,
+        docCorrupt.id,
+        docClose.id,
+      ]);
       expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, docFlip.id)?.updatedAt).toBe(
         "2026-01-02T00:00:00.000Z",
       );
@@ -380,9 +398,9 @@ describe("SemanticSearchService.getRelatedDocuments (Lane 2C)", () => {
     expect(ownerInitial.some((h) => h.documentId === dimMismatchDoc.id)).toBe(false);
     expect(ownerInitial.some((h) => h.documentId === nanDoc.id)).toBe(false);
     expect(ownerInitial.some((h) => h.documentId === infDoc.id)).toBe(false);
-    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, zeroDoc.id)?.vector).toBeNull();
-    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, nanDoc.id)?.vector).toBeNull();
-    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, infDoc.id)?.vector).toBeNull();
+    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, zeroDoc.id)).toBeUndefined();
+    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, nanDoc.id)).toBeUndefined();
+    expect(cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, infDoc.id)).toBeUndefined();
 
     // Trash trashedDoc after it was already cached; it must disappear from results.
     await instance.kernel.proseTree.trashDocument(DEFAULT_WORKSPACE_ID, trashedDoc.id);
@@ -461,6 +479,111 @@ describe("SemanticSearchService.getRelatedDocuments (Lane 2C)", () => {
       expect(embedCounter.embedManyCalls).toBe(0);
     } finally {
       instance.close();
+    }
+  });
+
+  test("does not overwrite newer T2 centroid during concurrent T1 getRelatedDocuments read", async () => {
+    const embedCounter = { embedManyCalls: 0 };
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-lane2c-race-",
+      embeddingProvider: makeStaticEmbedder(embedCounter),
+    });
+    await resetSeededEmbeddings(instance, embedCounter);
+    const owner = makeOwnerPrincipal();
+    const cache = getCentroidCache(instance);
+
+    const source = await seedIndexedDoc({
+      app: instance,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Race Source",
+      vector: [1, 0, 0, 0],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const candidate = await seedIndexedDoc({
+      app: instance,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Race Candidate",
+      vector: [0.8, 0.2, 0, 0],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    const t2Vector = new Float32Array([0, 1, 0, 0]);
+    let injected = false;
+    const origListVectors = instance.kernel.searchRag.listEntityChunkVectorsTyped.bind(
+      instance.kernel.searchRag,
+    );
+    instance.kernel.searchRag.listEntityChunkVectorsTyped = async (wsId, filter) => {
+      const rows = await origListVectors(wsId, filter);
+      if (!injected && filter.entityIds?.includes(candidate.id)) {
+        injected = true;
+        cache.updateTypedVectorIfFresh(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, candidate.id, {
+          updatedAt: "2026-01-02T00:00:00.000Z",
+          vector: t2Vector,
+        });
+      }
+      return rows;
+    };
+    try {
+      await instance.services.semanticSearch.getRelatedDocuments(owner, source.id, 10);
+      expect(injected).toBe(true);
+      const cached = cache.peekTypedVector(DEFAULT_WORKSPACE_ID, TEST_MODEL_KEY, candidate.id);
+      expect(cached?.updatedAt).toBe("2026-01-02T00:00:00.000Z");
+      expect(cached?.vector).toBe(t2Vector);
+    } finally {
+      instance.kernel.searchRag.listEntityChunkVectorsTyped = origListVectors;
+    }
+  });
+
+  test("recomputes zero-norm existing chunks instead of endlessly re-scheduling indexDocument", async () => {
+    const embedCounter = { embedManyCalls: 0 };
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-lane2c-zeronorm-",
+      embeddingProvider: makeStaticEmbedder(embedCounter),
+    });
+    await resetSeededEmbeddings(instance, embedCounter);
+    const owner = makeOwnerPrincipal();
+
+    const zeroSource = await seedIndexedDoc({
+      app: instance,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Zero Source",
+      vector: [0, 0, 0, 0],
+    });
+    await seedIndexedDoc({
+      app: instance,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Healthy Target",
+      vector: [0, 0, 0, 1],
+    });
+
+    let scheduledCount = 0;
+    const origSchedule = instance.services.semanticSearch.scheduleIndexDocument.bind(
+      instance.services.semanticSearch,
+    );
+    instance.services.semanticSearch.scheduleIndexDocument = (wsId, docId) => {
+      scheduledCount += 1;
+      origSchedule(wsId, docId);
+    };
+    try {
+      expect(
+        await instance.services.semanticSearch.getRelatedDocuments(owner, zeroSource.id, 10),
+      ).toEqual([]);
+      expect(scheduledCount).toBe(1);
+      await instance.services.semanticSearch.drainPendingJobs();
+
+      // After self-heal, zero-norm chunk was recomputed to [0,0,0,1] and no loop occurs.
+      const healedHits = await instance.services.semanticSearch.getRelatedDocuments(
+        owner,
+        zeroSource.id,
+        10,
+      );
+      expect(healedHits.length).toBe(1);
+      expect(scheduledCount).toBe(1);
+      expect(embedCounter.embedManyCalls).toBe(1);
+    } finally {
+      instance.services.semanticSearch.scheduleIndexDocument = origSchedule;
     }
   });
 });

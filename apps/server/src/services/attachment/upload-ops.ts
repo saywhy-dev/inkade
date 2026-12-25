@@ -52,6 +52,50 @@ import {
 } from "./types.ts";
 
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const MAX_ATTACHMENT_FILENAME_CHARS = 255;
+const MAX_ATTACHMENT_MIME_TYPE_CHARS = 160;
+const SAFE_MIME_TYPE_RE =
+  /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}(?:\s*;\s*[A-Za-z0-9!#$&^_.+-]+=(?:[A-Za-z0-9!#$&^_.+-]+|"[^"\\\x00-\x1f\x7f]*"))*$/;
+
+/** Validates attachment filenames before storage or header serialization (rejects control chars and oversize values). */
+export function validateAttachmentFilename(raw: string): string {
+  if (CONTROL_CHAR_RE.test(raw)) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment filename contains invalid control characters");
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment filename cannot be empty");
+  }
+  if (trimmed.length > MAX_ATTACHMENT_FILENAME_CHARS) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Attachment filename exceeds max length of ${MAX_ATTACHMENT_FILENAME_CHARS} characters`,
+    );
+  }
+  return trimmed;
+}
+
+/** Validates attachment MIME types against a safe RFC-style `type/subtype` syntax with optional compliant parameters. */
+export function validateAttachmentMimeType(raw: string): string {
+  if (CONTROL_CHAR_RE.test(raw)) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment mimeType contains invalid control characters");
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment mimeType cannot be empty");
+  }
+  if (trimmed.length > MAX_ATTACHMENT_MIME_TYPE_CHARS) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Attachment mimeType exceeds max length of ${MAX_ATTACHMENT_MIME_TYPE_CHARS} characters`,
+    );
+  }
+  if (!SAFE_MIME_TYPE_RE.test(trimmed)) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment mimeType is invalid");
+  }
+  return trimmed;
+}
 
 type BlobWriteSource =
   | { readonly kind: "bytes"; readonly bytes: Uint8Array }
@@ -392,6 +436,8 @@ export async function uploadAttachmentFromFileOp(
   },
 ): Promise<UploadAttachmentResult> {
   const maxBytes = options?.maxBytes ?? ops.maxBytes;
+  const validatedFilename = validateAttachmentFilename(input.filename);
+  const validatedMimeType = validateAttachmentMimeType(input.mimeType);
   const { computedSha, bindTargetAuth } = await validateUploadFromFile(
     ops,
     principal,
@@ -404,8 +450,8 @@ export async function uploadAttachmentFromFileOp(
     principal,
     {
       ...(input.id !== undefined ? { id: input.id } : {}),
-      filename: normalizeAttachmentFilename(input.filename),
-      mimeType: input.mimeType.trim() || "application/octet-stream",
+      filename: normalizeAttachmentFilename(validatedFilename),
+      mimeType: validatedMimeType,
       byteSize: input.byteSize,
       computedSha,
       ...(input.extractedText !== undefined ? { extractedText: input.extractedText } : {}),

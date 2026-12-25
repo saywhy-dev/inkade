@@ -30,7 +30,7 @@ import {
   type CompactVectorIndex,
   type VectorChunkEntry,
 } from "./compact-vector-index.ts";
-import type { CentroidLruCache } from "./centroid-cache.ts";
+import { computeFloat32VectorNorm, type CentroidLruCache } from "./centroid-cache.ts";
 import { embedTextsWithFallback, type LocalEmbeddingProvider } from "./embedding-providers.ts";
 import {
   buildDocumentHydrationPayload,
@@ -40,6 +40,21 @@ import {
   type EntityHydrationPayload,
 } from "./entity-payload.ts";
 import type { EmbeddingProvider, SemanticSearchKernel } from "./types.ts";
+
+function hasPositiveFloat32Norm(vector: readonly number[]): boolean {
+  if (vector.length === 0) return false;
+  let normSq = 0;
+  for (let i = 0; i < vector.length; i += 1) {
+    const v = vector[i];
+    if (v === undefined || !Number.isFinite(v)) return false;
+    const f = Math.fround(v);
+    if (!Number.isFinite(f)) return false;
+    normSq += f * f;
+  }
+  if (!Number.isFinite(normSq) || normSq <= 0) return false;
+  const norm = Math.sqrt(normSq);
+  return Number.isFinite(norm) && norm > 0;
+}
 
 async function resolveMissingChunkEmbeddings(params: {
   readonly kernel: SemanticSearchKernel;
@@ -82,7 +97,7 @@ async function resolveMissingChunkEmbeddings(params: {
 
   const missingChunks = persistedChunks.filter((c) => {
     const existing = embByChunkId.get(c.id);
-    return !existing || existing.vector.length === 0;
+    return !existing || !hasPositiveFloat32Norm(existing.vector);
   });
   if (missingChunks.length === 0) {
     return { effectiveModelKey: preferredModelKey, changedEmbeddings: false, embByChunkId };
@@ -95,7 +110,12 @@ async function resolveMissingChunkEmbeddings(params: {
     missingChunks.every((chunk) => {
       const draft = drafts[chunk.chunkIndex];
       const vec = precomputedLocalVectors[chunk.chunkIndex];
-      return draft !== undefined && draft.contentHash === chunk.contentHash && vec !== undefined && vec.length > 0;
+      return (
+        draft !== undefined &&
+        draft.contentHash === chunk.contentHash &&
+        vec !== undefined &&
+        hasPositiveFloat32Norm(vec)
+      );
     });
 
   let embedded: { readonly vectors: readonly (readonly number[])[]; readonly modelKey: string };
@@ -141,7 +161,10 @@ async function resolveMissingChunkEmbeddings(params: {
     embByChunkId.set(item.chunkId, item);
   }
 
-  const missingUnderFallback = persistedChunks.filter((c) => !embByChunkId.has(c.id));
+  const missingUnderFallback = persistedChunks.filter((c) => {
+    const existing = embByChunkId.get(c.id);
+    return !existing || !hasPositiveFloat32Norm(existing.vector);
+  });
   if (missingUnderFallback.length > 0) {
     const fallbackVecs = await fallbackProvider.embedMany(
       missingUnderFallback.map((c) => c.contentText),
@@ -433,7 +456,7 @@ async function indexEntityPayload(params: {
     const centroidVectors: (readonly number[])[] = [];
     for (const chunk of persistedChunks) {
       const emb = embByChunkId.get(chunk.id);
-      if (!emb || emb.vector.length === 0) continue;
+      if (!emb || !hasPositiveFloat32Norm(emb.vector)) continue;
       vectorEntries.push({
         chunk,
         projectId: currentPayload.projectId ?? null,
@@ -454,11 +477,20 @@ async function indexEntityPayload(params: {
         vectorEntries,
       );
       if (target.entityType === CORE_ENTITY_TYPES.byKey.Document) {
-        const centroid = averageVectors(centroidVectors);
-        centroidCache.updateEntry(workspaceId, effectiveModelKey, asDocumentId(target.entityId), {
-          updatedAt: currentPayload.updatedAt,
-          vector: centroid.length > 0 ? centroid : null,
-        });
+        const centroid = Float32Array.from(averageVectors(centroidVectors));
+        if (computeFloat32VectorNorm(centroid) > 0) {
+          centroidCache.updateTypedVectorIfFresh(
+            workspaceId,
+            effectiveModelKey,
+            asDocumentId(target.entityId),
+            {
+              updatedAt: currentPayload.updatedAt,
+              vector: centroid,
+            },
+          );
+        } else {
+          centroidCache.evictDocument(workspaceId, asDocumentId(target.entityId));
+        }
       }
     } else {
       await vectorIndex.removeEntity(workspaceId, target);

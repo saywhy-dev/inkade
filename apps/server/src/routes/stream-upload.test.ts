@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { InkadeError, sha256Hex } from "@inkade/core";
+import { bindRequestServerHandle } from "../lib/http-connection-close.ts";
+import { MAX_ATTACHMENT_BYTES } from "../services/blob/blob-limits.ts";
 import { createTestApp, registerAutoCleanup } from "../test/harness.ts";
 import {
   streamMultipartToTempFile,
@@ -184,18 +187,73 @@ describe("stream-upload helpers", () => {
     await result.cleanup();
   });
 
-  test("streams 60 MiB multipart/form-data via @mjackson/multipart-parser to 0600 temp file and cleans up", async () => {
+  test("streams 60 MiB multipart/form-data via @fastify/busboy incrementally to disk before closing boundary with bounded memory", async () => {
+    const beforeTemps = listInkadeUploadTemps();
     const boundary = "----inkadeStreamBoundary60M";
-    const { stream, expectedSha256 } = createMultipartStream(
-      boundary,
-      { format: "obsidian", conflictPolicy: "rename" },
+    const encoder = new TextEncoder();
+    const preamble = encoder.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="format"\r\n\r\nobsidian\r\n` +
+        `--${boundary}\r\nContent-Disposition: form-data; name="conflictPolicy"\r\n\r\nrename\r\n` +
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="archive.zip"\r\nContent-Type: application/zip\r\n\r\n`,
+    );
+    const epilogue = encoder.encode(`\r\n--${boundary}--\r\n`);
+    const totalChunks = 60;
+    const hasher = createHash("sha256");
+    for (let i = 0; i < totalChunks; i += 1) {
+      hasher.update(makePatternChunk(CHUNK_SIZE, i + 17));
+    }
+    const expectedSha256 = hasher.digest("hex");
+
+    let chunkIdx = 0;
+    let sentPreamble = false;
+    let sentEpilogue = false;
+    let diskBytesBeforeBoundary = 0;
+    Bun.gc(true);
+    const baseMem = process.memoryUsage();
+    let peakExtDelta = 0;
+    let peakArrBufDelta = 0;
+
+    const sampleMemory = (): void => {
+      const m = process.memoryUsage();
+      peakExtDelta = Math.max(peakExtDelta, m.external - baseMem.external);
+      peakArrBufDelta = Math.max(peakArrBufDelta, m.arrayBuffers - baseMem.arrayBuffers);
+    };
+
+    const stream = new ReadableStream<Uint8Array>(
       {
-        name: "file",
-        filename: "archive.zip",
-        contentType: "application/zip",
-        totalBytes: SIXTY_MIB,
-        chunkSize: CHUNK_SIZE,
+        async pull(controller) {
+          if (!sentPreamble) {
+            sentPreamble = true;
+            controller.enqueue(preamble);
+            return;
+          }
+          if (chunkIdx < totalChunks) {
+            if (chunkIdx === 40) {
+              // Give the disk consumer a beat to flush in-flight chunks before probing disk size.
+              await new Promise((resolve) => setTimeout(resolve, 25));
+              const created = [...listInkadeUploadTemps()].filter((n) => !beforeTemps.has(n));
+              if (created.length === 1) {
+                const st = await lstat(`${tmpdir()}/${created[0]}`);
+                diskBytesBeforeBoundary = st.size;
+              }
+            }
+            controller.enqueue(makePatternChunk(CHUNK_SIZE, chunkIdx + 17));
+            chunkIdx += 1;
+            if (chunkIdx % 4 === 0) {
+              Bun.gc(true);
+            }
+            sampleMemory();
+            return;
+          }
+          if (!sentEpilogue) {
+            sentEpilogue = true;
+            controller.enqueue(epilogue);
+            return;
+          }
+          controller.close();
+        },
       },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
     );
     const req = new Request("http://127.0.0.1/upload", {
       method: "POST",
@@ -216,6 +274,9 @@ describe("stream-upload helpers", () => {
       expect(result.file!.mimeType).toBe("application/zip");
       expect(result.fields.get("format")).toBe("obsidian");
       expect(result.fields.get("conflictPolicy")).toBe("rename");
+      expect(diskBytesBeforeBoundary).toBeGreaterThan(20 * 1024 * 1024);
+      expect(peakExtDelta).toBeLessThanOrEqual(12 * 1024 * 1024);
+      expect(peakArrBufDelta).toBeLessThanOrEqual(12 * 1024 * 1024);
       const stat = await lstat(result.file!.filePath);
       expect(stat.mode & 0o777).toBe(0o600);
     } finally {
@@ -462,5 +523,249 @@ describe("stream-upload helpers", () => {
 
     const after = listInkadeUploadTemps();
     expect([...after].filter((name) => !before.has(name))).toEqual([]);
+  });
+
+  test("enforces independent non-file overhead cap, rejects duplicate file fields, malformed boundaries, and truncated streams", async () => {
+    const before = listInkadeUploadTemps();
+    const encoder = new TextEncoder();
+
+    // 1. Multiple text fields totaling > maxFieldsOverheadBytes reject well before maxBytes.
+    const boundary = "----inkadeOverhead";
+    const bigField = "a".repeat(600 * 1024);
+    const fieldsBody =
+      `--${boundary}\r\nContent-Disposition: form-data; name="f1"\r\n\r\n${bigField}\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="f2"\r\n\r\n${bigField}\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="f3"\r\n\r\n${bigField}\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="f4"\r\n\r\n${bigField}\r\n` +
+      `--${boundary}--\r\n`;
+    let overheadErr: unknown;
+    try {
+      await streamMultipartToTempFile(
+        new Request("http://127.0.0.1/upload", {
+          method: "POST",
+          headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+          body: encoder.encode(fieldsBody),
+        }),
+        {
+          maxBytes: 25 * 1024 * 1024,
+          maxFieldsOverheadBytes: 1024 * 1024,
+          maxTextFieldBytes: 700 * 1024,
+          defaultFilename: "fallback.bin",
+          defaultMimeType: "application/octet-stream",
+        },
+      );
+    } catch (err) {
+      overheadErr = err;
+    }
+    expect(overheadErr).toBeInstanceOf(InkadeError);
+    expect((overheadErr as InkadeError).code).toBe("VALIDATION_ERROR");
+
+    // 2. Unexpected non-target file part > maxFieldsOverheadBytes aborts immediately without buffering 25 MiB.
+    const junkStream = createMultipartStream(
+      "----inkadeJunkFile",
+      {},
+      {
+        name: "junk",
+        filename: "junk.bin",
+        contentType: "application/octet-stream",
+        totalBytes: 3 * 1024 * 1024,
+        chunkSize: 256 * 1024,
+      },
+    );
+    let junkErr: unknown;
+    try {
+      await streamMultipartToTempFile(
+        new Request("http://127.0.0.1/upload", {
+          method: "POST",
+          headers: { "content-type": "multipart/form-data; boundary=----inkadeJunkFile" },
+          body: junkStream.stream,
+        }),
+        {
+          maxBytes: 25 * 1024 * 1024,
+          maxFieldsOverheadBytes: 2 * 1024 * 1024,
+          defaultFilename: "fallback.bin",
+          defaultMimeType: "application/octet-stream",
+        },
+      );
+    } catch (err) {
+      junkErr = err;
+    }
+    expect(junkErr).toBeInstanceOf(InkadeError);
+    expect((junkErr as InkadeError).code).toBe("VALIDATION_ERROR");
+
+    // 3. Duplicate target file field rejects cleanly with zero temp residue.
+    const dupBody =
+      `--dup\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n` +
+      `--dup\r\nContent-Disposition: form-data; name="file"; filename="b.txt"\r\nContent-Type: text/plain\r\n\r\nworld\r\n` +
+      `--dup--\r\n`;
+    let dupErr: unknown;
+    try {
+      await streamMultipartToTempFile(
+        new Request("http://127.0.0.1/upload", {
+          method: "POST",
+          headers: { "content-type": "multipart/form-data; boundary=dup" },
+          body: dupBody,
+        }),
+        { maxBytes: 1024, defaultFilename: "fallback.bin", defaultMimeType: "application/octet-stream" },
+      );
+    } catch (err) {
+      dupErr = err;
+    }
+    expect(dupErr).toBeInstanceOf(InkadeError);
+    expect((dupErr as InkadeError).code).toBe("VALIDATION_ERROR");
+
+    // 4. Missing boundary and truncated stream reject with VALIDATION_ERROR.
+    for (const [ct, body] of [
+      ["multipart/form-data", "hello"],
+      ["multipart/form-data; boundary=", "hello"],
+      [
+        "multipart/form-data; boundary=trunc",
+        `--trunc\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\npartial`,
+      ],
+    ] as const) {
+      let badErr: unknown;
+      try {
+        await streamMultipartToTempFile(
+          new Request("http://127.0.0.1/upload", {
+            method: "POST",
+            headers: { "content-type": ct },
+            body,
+          }),
+          { maxBytes: 1024, defaultFilename: "fallback.bin", defaultMimeType: "application/octet-stream" },
+        );
+      } catch (err) {
+        badErr = err;
+      }
+      expect(badErr).toBeInstanceOf(InkadeError);
+      expect((badErr as InkadeError).code).toBe("VALIDATION_ERROR");
+    }
+
+    const after = listInkadeUploadTemps();
+    expect([...after].filter((name) => !before.has(name))).toEqual([]);
+  });
+
+  test("rejects invalid filename, mimeType, CRLF headers, and File-typed filename/mimeType fields with 400 VALIDATION_ERROR", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-att-meta-validation-",
+      inMemory: true,
+    });
+    const payload = new TextEncoder().encode("safe-bytes");
+
+    // 1. 5,000-char mimeType override in multipart -> 400
+    const longMimeFd = new FormData();
+    longMimeFd.set("file", new File([payload], "ok.txt", { type: "text/plain" }));
+    longMimeFd.set("mimeType", `text/${"a".repeat(5000)}`);
+    const longMimeRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      body: longMimeFd,
+    });
+    expect(longMimeRes.status).toBe(400);
+    expect(((await longMimeRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    // 2. File-typed filename and mimeType fields -> 400
+    const fileFilenameFd = new FormData();
+    fileFilenameFd.set("file", new File([payload], "ok.txt", { type: "text/plain" }));
+    fileFilenameFd.set("filename", new File(["evil.txt"], "evil.txt", { type: "text/plain" }));
+    const fileFilenameRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      body: fileFilenameFd,
+    });
+    expect(fileFilenameRes.status).toBe(400);
+
+    const fileMimeFd = new FormData();
+    fileMimeFd.set("file", new File([payload], "ok.txt", { type: "text/plain" }));
+    fileMimeFd.set("mimeType", new File(["text/plain"], "m.txt", { type: "text/plain" }));
+    const fileMimeRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      body: fileMimeFd,
+    });
+    expect(fileMimeRes.status).toBe(400);
+
+    // 3. CRLF percent-encoded x-inkade-mime-type and x-inkade-filename -> 400
+    const crlfMimeRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-inkade-filename": "ok.txt",
+        "x-inkade-mime-type": "text/plain%0d%0aX-Injected:%20evil",
+      },
+      body: payload,
+    });
+    expect(crlfMimeRes.status).toBe(400);
+
+    const crlfFilenameRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-inkade-filename": "evil%0d%0aSet-Cookie:%20pwn=1.txt",
+        "x-inkade-mime-type": "text/plain",
+      },
+      body: payload,
+    });
+    expect(crlfFilenameRes.status).toBe(400);
+
+    const onlyCrlfRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-inkade-filename": "%0d%0a",
+        "x-inkade-mime-type": "text/plain",
+      },
+      body: payload,
+    });
+    expect(onlyCrlfRes.status).toBe(400);
+  });
+
+  test("marks oversize streaming upload rejections with Connection: close and closes HTTP/1.1 socket", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-att-conn-close-",
+      inMemory: true,
+    });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, srv) {
+        bindRequestServerHandle(req, srv);
+        return instance.fetch(req);
+      },
+    });
+    try {
+      const port = server.port;
+      if (port === undefined) throw new Error("Expected ephemeral Bun.serve port");
+      const responseHead = await new Promise<string>((resolve, reject) => {
+        const socket = net.createConnection({ host: "127.0.0.1", port });
+        let data = "";
+        const timer = setTimeout(() => {
+          socket.destroy();
+          reject(new Error("Timed out waiting for Connection: close response"));
+        }, 3000);
+        socket.on("error", (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+        socket.on("connect", () => {
+          socket.write(
+            `POST /api/v1/attachments HTTP/1.1\r\n` +
+              `Host: 127.0.0.1:${port}\r\n` +
+              `Content-Type: application/octet-stream\r\n` +
+              `Content-Length: ${MAX_ATTACHMENT_BYTES + 1024}\r\n` +
+              `Connection: keep-alive\r\n\r\n`,
+          );
+        });
+        socket.on("data", (chunk) => {
+          data += chunk.toString("latin1");
+        });
+        socket.on("end", () => {
+          clearTimeout(timer);
+          resolve(data);
+        });
+      });
+      expect(responseHead).toMatch(/^HTTP\/1\.1 400 /);
+      expect(responseHead.toLowerCase()).toContain("\r\nconnection: close\r\n");
+    } finally {
+      await server.stop(true);
+    }
   });
 });

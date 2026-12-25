@@ -134,33 +134,38 @@ function createPrefixPassthroughStream(
   };
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (prefixIndex < prefixChunks.length) {
-        const chunk = prefixChunks[prefixIndex];
-        prefixChunks[prefixIndex] = new Uint8Array(0);
-        prefixIndex += 1;
-        if (prefixIndex >= prefixChunks.length) {
+      for (;;) {
+        if (prefixIndex < prefixChunks.length) {
+          const chunk = prefixChunks[prefixIndex];
+          prefixChunks[prefixIndex] = new Uint8Array(0);
+          prefixIndex += 1;
+          if (prefixIndex >= prefixChunks.length) {
+            prefixChunks.length = 0;
+          }
+          if (chunk && chunk.byteLength > 0) {
+            controller.enqueue(chunk);
+            return;
+          }
+          continue;
+        }
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            releaseReader();
+            controller.close();
+            return;
+          }
+          if (value && value.byteLength > 0) {
+            controller.enqueue(value);
+            return;
+          }
+        } catch (err) {
           prefixChunks.length = 0;
-        }
-        if (chunk && chunk.byteLength > 0) {
-          controller.enqueue(chunk);
-          return;
-        }
-      }
-      try {
-        const { done, value } = await reader.read();
-        if (done) {
+          await reader.cancel(err).then(undefined, () => undefined);
           releaseReader();
-          controller.close();
+          controller.error(err);
           return;
         }
-        if (value && value.byteLength > 0) {
-          controller.enqueue(value);
-        }
-      } catch (err) {
-        prefixChunks.length = 0;
-        await reader.cancel(err).then(undefined, () => undefined);
-        releaseReader();
-        controller.error(err);
       }
     },
     async cancel(reason) {
@@ -184,28 +189,46 @@ async function readBoundedBody(
   const chunks: Uint8Array[] = [];
   let total = 0;
   let aborted = false;
+  let handedOff = false;
+  let released = false;
+  let cancelPromise: Promise<void> | null = null;
+  const releaseReader = (): void => {
+    if (released) return;
+    released = true;
+    reader.releaseLock();
+  };
+  const cancelReader = (reason: unknown): Promise<void> => {
+    if (cancelPromise === null) {
+      cancelPromise = reader.cancel(reason).then(undefined, () => undefined);
+    }
+    return cancelPromise;
+  };
   const onAbort = (): void => {
     aborted = true;
     chunks.length = 0;
-    void reader.cancel(signal?.reason).then(undefined, () => undefined);
+    void cancelReader(signal?.reason);
   };
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (aborted) return { kind: "aborted" };
+      if (aborted) {
+        await cancelReader(signal?.reason);
+        return { kind: "aborted" };
+      }
       if (done) break;
       if (!value || value.byteLength === 0) continue;
       chunks.push(value);
       total += value.byteLength;
       if (total > maxBytes) {
+        handedOff = true;
         return {
           kind: "overflow",
           stream: createPrefixPassthroughStream(chunks, reader),
         };
       }
     }
-    reader.releaseLock();
+    releaseReader();
     if (total === 0) {
       return { kind: "buffered", bytes: new Uint8Array(0) };
     }
@@ -225,11 +248,14 @@ async function readBoundedBody(
     return { kind: "buffered", bytes: merged };
   } catch (err) {
     chunks.length = 0;
-    await reader.cancel(err).then(undefined, () => undefined);
+    await cancelReader(err);
     if (aborted) return { kind: "aborted" };
     throw err;
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    if (!handedOff) {
+      releaseReader();
+    }
   }
 }
 
@@ -278,6 +304,7 @@ export function createBunCompressMiddleware(
 
     const bounded = await readBoundedBody(res.body, maxBytes, c.req.raw.signal);
     if (bounded.kind === "aborted") {
+      c.res = new Response(null, { status: 499 });
       return;
     }
     if (bounded.kind === "overflow") {

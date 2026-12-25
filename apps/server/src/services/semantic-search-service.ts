@@ -575,10 +575,12 @@ export class SemanticSearchService {
       const updatedAt = updatedAtByDocId.get(docId);
       if (updatedAt === undefined) continue;
       const centroid = finalizeTypedCentroid(accumulators.get(docId));
-      this.centroidCache.updateTypedVector(workspaceId, modelKey, docId, {
-        updatedAt,
-        vector: centroid,
-      });
+      if (centroid !== null) {
+        this.centroidCache.updateTypedVectorIfFresh(workspaceId, modelKey, docId, {
+          updatedAt,
+          vector: centroid,
+        });
+      }
       onCentroid(docId, centroid);
     }
   }
@@ -592,10 +594,9 @@ export class SemanticSearchService {
   }): Promise<{ readonly vector: Float32Array; readonly norm: number } | null> {
     const { workspaceId, modelKey, scopeFilter, sourceDocId, sourceUpdatedAt } = params;
     const cached = this.centroidCache.getTypedVector(workspaceId, modelKey, sourceDocId);
-    if (cached && cached.updatedAt === sourceUpdatedAt) {
-      if (!cached.vector) return null;
+    if (cached && cached.updatedAt === sourceUpdatedAt && cached.vector !== null) {
       const norm = computeFloat32VectorNorm(cached.vector);
-      return norm > 0 ? { vector: cached.vector, norm } : null;
+      if (norm > 0) return { vector: cached.vector, norm };
     }
 
     let resolved: Float32Array | null = null;
@@ -693,13 +694,11 @@ export class SemanticSearchService {
         continue;
       }
       const cached = this.centroidCache.peekTypedVector(principal.workspaceId, modelKey, docId);
-      if (cached && cached.updatedAt === doc.updatedAt) {
-        if (cached.vector !== null) {
-          topK.offer(
-            docId,
-            computeFloat32CosineSimilarity(source.vector, cached.vector, source.norm),
-          );
-        }
+      if (cached && cached.updatedAt === doc.updatedAt && cached.vector !== null) {
+        topK.offer(
+          docId,
+          computeFloat32CosineSimilarity(source.vector, cached.vector, source.norm),
+        );
         continue;
       }
       staleOrMissingDocIds.push(docId);

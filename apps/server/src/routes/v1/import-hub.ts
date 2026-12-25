@@ -126,7 +126,6 @@ async function withParsedImportInput<TInput extends InternalImportPreviewInput, 
   if (isMultipartContentType(contentType)) {
     const streamed = await streamMultipartToTempFile(c.req.raw, {
       maxBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
-      maxTextFieldBytes: IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
       defaultFilename: "upload",
       defaultMimeType: "application/octet-stream",
       exceedErrorCode: "VALIDATION_ERROR",
@@ -161,6 +160,9 @@ async function withParsedImportInput<TInput extends InternalImportPreviewInput, 
         return await handler(input);
       }
 
+      if (streamed.fileFieldNames.has("payloadText")) {
+        throw new InkadeError("VALIDATION_ERROR", 'Multipart field "payloadText" must be text');
+      }
       const payloadTextEntry = streamed.fields.get("payloadText");
       if (typeof payloadTextEntry === "string" && payloadTextEntry.trim()) {
         const input = parseMultipart({

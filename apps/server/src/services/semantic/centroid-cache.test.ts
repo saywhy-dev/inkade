@@ -253,4 +253,59 @@ describe("CentroidLruCache Float32Array shared byte budget", () => {
       asDocumentId("doc_r_0003"),
     ]);
   });
+
+  test("updateTypedVectorIfFresh rejects stale updatedAt overwrites and same-generation non-null to null downgrades", () => {
+    const cache = new CentroidLruCache();
+    const v1 = new Float32Array([1, 0, 0, 0]);
+    const v2 = new Float32Array([0, 1, 0, 0]);
+
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_1, {
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        vector: v2,
+      }),
+    ).toBe(true);
+    // Older updatedAt rejected.
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_1, {
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        vector: v1,
+      }),
+    ).toBe(false);
+    expect(cache.peekTypedVector(WS_A, MODEL_A, DOC_1)?.updatedAt).toBe("2026-01-02T00:00:00.000Z");
+    expect(cache.peekTypedVector(WS_A, MODEL_A, DOC_1)?.vector).toBe(v2);
+
+    // Same-generation downgrade to null rejected.
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_1, {
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        vector: null,
+      }),
+    ).toBe(false);
+    expect(cache.peekTypedVector(WS_A, MODEL_A, DOC_1)?.vector).toBe(v2);
+
+    // Same-generation upgrade from null to non-null allowed.
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_2, {
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        vector: null,
+      }),
+    ).toBe(true);
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_2, {
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        vector: v1,
+      }),
+    ).toBe(true);
+    expect(cache.peekTypedVector(WS_A, MODEL_A, DOC_2)?.vector).toBe(v1);
+
+    // Newer updatedAt allowed.
+    expect(
+      cache.updateTypedVectorIfFresh(WS_A, MODEL_A, DOC_1, {
+        updatedAt: "2026-01-03T00:00:00.000Z",
+        vector: v1,
+      }),
+    ).toBe(true);
+    expect(cache.peekTypedVector(WS_A, MODEL_A, DOC_1)?.vector).toBe(v1);
+  });
 });

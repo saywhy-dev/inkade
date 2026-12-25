@@ -40,6 +40,10 @@ import {
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../services/blob/blob-limits.ts";
+import {
+  validateAttachmentFilename,
+  validateAttachmentMimeType,
+} from "../../services/attachment/upload-ops.ts";
 import { isUnrestrictedAdmin } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
 import {
@@ -744,12 +748,24 @@ export function registerAttachmentRoutes(
           documentId: pickField("documentId"),
           extractedText: pickField("extractedText"),
         });
-        const filenameOverride = streamed.fields.get("filename")?.trim();
-        const mimeTypeOverride = streamed.fields.get("mimeType")?.trim();
+        if (streamed.fileFieldNames.has("filename")) {
+          throw new InkadeError("VALIDATION_ERROR", 'Multipart field "filename" must be text');
+        }
+        if (streamed.fileFieldNames.has("mimeType")) {
+          throw new InkadeError("VALIDATION_ERROR", 'Multipart field "mimeType" must be text');
+        }
+        const rawFilenameOverride = streamed.fields.get("filename");
+        const rawMimeTypeOverride = streamed.fields.get("mimeType");
         const resolvedFile: StreamedTempFile = {
           ...streamed.file,
-          filename: filenameOverride || streamed.file.filename,
-          mimeType: mimeTypeOverride || streamed.file.mimeType,
+          filename:
+            rawFilenameOverride !== undefined && rawFilenameOverride !== ""
+              ? validateAttachmentFilename(rawFilenameOverride)
+              : streamed.file.filename,
+          mimeType:
+            rawMimeTypeOverride !== undefined && rawMimeTypeOverride !== ""
+              ? validateAttachmentMimeType(rawMimeTypeOverride)
+              : streamed.file.mimeType,
         };
         return await handleStreamedAttachmentUpload(c, services, resolvedFile, metadata);
       } finally {

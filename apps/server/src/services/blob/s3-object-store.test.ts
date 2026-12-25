@@ -1092,4 +1092,116 @@ describe("S3ObjectStore putFileIfAbsent streaming and adaptive timeout", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("streams putFileIfAbsent over real Bun.serve with explicit Content-Length, UNSIGNED-PAYLOAD, SigV4, and 0-byte support", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-putfile-real-"));
+    const payload = new Uint8Array(256 * 1024);
+    for (let i = 0; i < payload.byteLength; i += 1) payload[i] = i & 0xff;
+    const filePath = join(dir, "real.bin");
+    const emptyPath = join(dir, "empty.bin");
+    writeFileSync(filePath, payload, { mode: 0o600 });
+    writeFileSync(emptyPath, new Uint8Array(0), { mode: 0o600 });
+
+    const seen: Array<{
+      readonly cl: string | null;
+      readonly te: string | null;
+      readonly sha: string | null;
+      readonly inm: string | null;
+      readonly auth: string | null;
+      readonly bytes: Uint8Array;
+    }> = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const bytes = new Uint8Array(await req.arrayBuffer());
+        seen.push({
+          cl: req.headers.get("content-length"),
+          te: req.headers.get("transfer-encoding"),
+          sha: req.headers.get("x-amz-content-sha256"),
+          inm: req.headers.get("if-none-match"),
+          auth: req.headers.get("authorization"),
+          bytes,
+        });
+        return new Response(null, { status: 200 });
+      },
+    });
+    try {
+      const store = createS3BlobObjectStore({
+        ...BASE_OPTIONS,
+        endpoint: `http://127.0.0.1:${server.port}`,
+        timeoutMs: 2_000,
+      });
+      expect(await store.putFileIfAbsent!(keyFor("real-put"), filePath, payload.byteLength, "application/octet-stream")).toBe(true);
+      expect(await store.putFileIfAbsent!(keyFor("real-zero"), emptyPath, 0, "application/octet-stream")).toBe(true);
+      expect(seen).toHaveLength(2);
+      expect(seen[0]?.cl).toBe(String(payload.byteLength));
+      expect(seen[0]?.te).toBeNull();
+      expect(seen[0]?.sha).toBe("UNSIGNED-PAYLOAD");
+      expect(seen[0]?.inm).toBe("*");
+      expect(seen[0]?.auth).toContain("AWS4-HMAC-SHA256");
+      expect(seen[0]?.bytes).toEqual(payload);
+      expect(seen[1]?.cl).toBe("0");
+      expect(seen[1]?.te).toBeNull();
+      expect(seen[1]?.bytes.byteLength).toBe(0);
+    } finally {
+      await server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("putFileIfAbsent uses per-chunk idle timeout so byte-0 stalls abort fast while steady multi-chunk uploads finish", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-s3-putfile-idle-"));
+    const oneMib = new Uint8Array(1024 * 1024).fill(0x5a);
+    const filePath = join(dir, "stall.bin");
+    writeFileSync(filePath, oneMib, { mode: 0o600 });
+
+    const stallServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        return new Promise<Response>(() => undefined);
+      },
+    });
+    try {
+      // Old adaptive timeout for 1 MiB would be 150 + 4000 = 4150ms; idle watchdog aborts near 150ms.
+      const stallStore = createS3BlobObjectStore({
+        ...BASE_OPTIONS,
+        endpoint: `http://127.0.0.1:${stallServer.port}`,
+        timeoutMs: 150,
+      });
+      const start = Date.now();
+      const err = await expectRejects(
+        stallStore.putFileIfAbsent!(keyFor("putfile-stall"), filePath, oneMib.byteLength),
+      );
+      const elapsed = Date.now() - start;
+      expect(elapsed).toBeLessThan(1200);
+      expect(isInkadeError(err)).toBe(true);
+      expect((err as InkadeError).code).toBe("INTERNAL_ERROR");
+      expect((err as InkadeError).message).toContain("timed out");
+
+      // Steady multi-chunk upload exceeding 150ms total finishes because each chunk resets idle timer.
+      const slowStore = createS3BlobObjectStore(
+        { ...BASE_OPTIONS, timeoutMs: 150 },
+        {
+          fetchFn: async (req) => {
+            const reader = req.body!.getReader();
+            let total = 0;
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              total += value.byteLength;
+              await new Promise((resolve) => setTimeout(resolve, 40));
+            }
+            expect(total).toBe(oneMib.byteLength);
+            return new Response(null, { status: 200 });
+          },
+        },
+      );
+      expect(await slowStore.putFileIfAbsent!(keyFor("putfile-slow"), filePath, oneMib.byteLength)).toBe(true);
+    } finally {
+      await stallServer.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

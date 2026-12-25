@@ -598,5 +598,34 @@ describe("AttachmentService upload transaction boundary & rollback", () => {
       rmSync(badStage, { force: true });
     }
     expect(checksumErr).toBeInstanceOf(InkadeError);
+
+    // Invalid CRLF / oversize filename and mimeType reject with 400 VALIDATION_ERROR before DB write.
+    const metaStage = `${harness.dataDir}/staged-meta.bin`;
+    writeFileSync(metaStage, payload, { mode: 0o600 });
+    try {
+      for (const bad of [
+        { filename: "evil\r\nX-Test: 1.txt", mimeType: "text/plain" },
+        { filename: `${"a".repeat(256)}.txt`, mimeType: "text/plain" },
+        { filename: "ok.txt", mimeType: "text/plain\r\nX-Injected: evil" },
+        { filename: "ok.txt", mimeType: `text/${"b".repeat(200)}` },
+      ]) {
+        let metaErr: unknown;
+        try {
+          await services.attachment.uploadAttachmentFromFile(owner, {
+            filename: bad.filename,
+            mimeType: bad.mimeType,
+            filePath: metaStage,
+            byteSize: payload.byteLength,
+            sha256: sha,
+          });
+        } catch (err) {
+          metaErr = err;
+        }
+        expect(metaErr).toBeInstanceOf(InkadeError);
+        expect((metaErr as InkadeError).code).toBe("VALIDATION_ERROR");
+      }
+    } finally {
+      rmSync(metaStage, { force: true });
+    }
   });
 });

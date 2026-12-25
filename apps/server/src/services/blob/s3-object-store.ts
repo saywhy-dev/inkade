@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises";
+import { lstat, open, type FileHandle } from "node:fs/promises";
 import { AwsClient } from "aws4fetch";
 import { ignoreExpectedError, InkadeError, isInkadeError } from "@inkade/core";
 import { redactSensitiveSecrets } from "../../lib/redact-secrets.ts";
@@ -32,16 +32,108 @@ interface S3ObjectStoreDeps {
   readonly fetchFn?: S3FetchFn | undefined;
 }
 
+interface S3StreamingBodyFactory {
+  readonly create: (onProgress: () => void, signal: AbortSignal) => ReadableStream<Uint8Array>;
+}
+
 interface S3RequestSpec {
   readonly method: "GET" | "HEAD" | "PUT" | "DELETE";
   readonly key: string;
   readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly body?: Uint8Array | Blob | undefined;
+  readonly bodyFactory?: S3StreamingBodyFactory | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly idleTimeoutMs?: number | undefined;
+  readonly maxTotalTimeoutMs?: number | undefined;
 }
 
 const S3_UPLOAD_TIMEOUT_BYTES_PER_SECOND = 256 * 1024;
 const MAX_S3_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const S3_UPLOAD_STREAM_CHUNK_BYTES = 64 * 1024;
+
+function createProgressFileStream(
+  filePath: string,
+  byteSize: number,
+  onProgress: () => void,
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> {
+  if (byteSize === 0) return createEmptyStream();
+  let handle: FileHandle | null = null;
+  let offset = 0;
+  let closed = false;
+  let inFlight: Promise<void> | null = null;
+  let closePromise: Promise<void> | null = null;
+
+  const closeActiveHandle = async (): Promise<void> => {
+    const active = handle;
+    handle = null;
+    signal.removeEventListener("abort", onAbort);
+    await active?.close().then(undefined, () => undefined);
+  };
+  const closeHandle = (): Promise<void> => {
+    closed = true;
+    signal.removeEventListener("abort", onAbort);
+    if (closePromise === null) {
+      closePromise = (inFlight ?? Promise.resolve()).then(
+        () => closeActiveHandle(),
+        () => closeActiveHandle(),
+      );
+    }
+    return closePromise;
+  };
+  const onAbort = (): void => {
+    void closeHandle();
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (closed || signal.aborted) {
+        await closeHandle();
+        return;
+      }
+      const op = (async () => {
+        if (handle === null) handle = await open(filePath, "r");
+        if (closed || signal.aborted) return;
+        const remaining = byteSize - offset;
+        if (remaining <= 0) {
+          closed = true;
+          await closeActiveHandle();
+          controller.close();
+          return;
+        }
+        const buf = new Uint8Array(Math.min(S3_UPLOAD_STREAM_CHUNK_BYTES, remaining));
+        const { bytesRead } = await handle.read(buf, 0, buf.byteLength, offset);
+        if (closed || signal.aborted) return;
+        if (bytesRead === 0) {
+          closed = true;
+          await closeActiveHandle();
+          controller.error(new InkadeError("VALIDATION_ERROR", "Upload source byte size mismatch"));
+          return;
+        }
+        offset += bytesRead;
+        onProgress();
+        controller.enqueue(bytesRead === buf.byteLength ? buf : buf.subarray(0, bytesRead));
+        if (offset >= byteSize) {
+          closed = true;
+          await closeActiveHandle();
+          controller.close();
+        }
+      })();
+      inFlight = op;
+      await op.then(
+        () => undefined,
+        async (err: unknown) => {
+          closed = true;
+          await closeActiveHandle();
+          controller.error(err);
+        },
+      );
+      if (inFlight === op) inFlight = null;
+    },
+    cancel: () => closeHandle(),
+  });
+}
 
 /**
  * Scales upload timeouts with payload size (assuming a conservative 256 KiB/s floor) while
@@ -521,23 +613,42 @@ export function createS3BlobObjectStore(
       }
     }
     const controller = new AbortController();
-    const requestTimeoutMs = spec.timeoutMs ?? options.timeoutMs;
-    const headerTimer =
-      Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0
+    const idleTimeoutMs = spec.idleTimeoutMs ?? spec.timeoutMs ?? options.timeoutMs;
+    const totalTimeoutMs = spec.maxTotalTimeoutMs;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const armIdleTimer = (): void => {
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+        idleTimer = null;
+        return;
+      }
+      idleTimer = setTimeout(() => {
+        if (!controller.signal.aborted) {
+          controller.abort(createTimeoutError(idleTimeoutMs));
+        }
+      }, idleTimeoutMs);
+      idleTimer.unref?.();
+    };
+    const totalTimer =
+      totalTimeoutMs !== undefined && Number.isFinite(totalTimeoutMs) && totalTimeoutMs > 0
         ? setTimeout(() => {
             if (!controller.signal.aborted) {
-              controller.abort(createTimeoutError(requestTimeoutMs));
+              controller.abort(createTimeoutError(totalTimeoutMs));
             }
-          }, requestTimeoutMs)
+          }, totalTimeoutMs)
         : null;
-    headerTimer?.unref?.();
-    const init: RequestInit = {
+    totalTimer?.unref?.();
+    armIdleTimer();
+    const init: RequestInit & { duplex?: "half" } = {
       method: spec.method,
       headers,
       redirect: "manual",
       signal: controller.signal,
     };
-    if (spec.body !== undefined) {
+    if (spec.bodyFactory !== undefined) {
+      init.body = spec.bodyFactory.create(armIdleTimer, controller.signal);
+      init.duplex = "half";
+    } else if (spec.body !== undefined) {
       if (spec.body instanceof Uint8Array) {
         const rawBuffer = spec.body.buffer;
         init.body =
@@ -569,7 +680,8 @@ export function createS3BlobObjectStore(
       }
       return response;
     } finally {
-      if (headerTimer !== null) clearTimeout(headerTimer);
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      if (totalTimer !== null) clearTimeout(totalTimer);
     }
   };
 
@@ -594,52 +706,42 @@ export function createS3BlobObjectStore(
     }
   };
 
-  const putConditional = async (
+  const sendPut = async (
     key: string,
-    body: Uint8Array | Blob,
+    body: Uint8Array | Blob | undefined,
     contentType: string | undefined,
     extraHeaders?: Readonly<Record<string, string>>,
-    timeoutMs?: number,
+    streaming?: {
+      readonly bodyFactory: S3StreamingBodyFactory;
+      readonly idleTimeoutMs: number;
+      readonly maxTotalTimeoutMs: number;
+    },
   ): Promise<boolean> => {
+    if (options.conditionalPut === "head-fallback") {
+      const headResponse = await send({ method: "HEAD", key });
+      const headStatus = headResponse.status;
+      await cancelResponseBody(headResponse);
+      if (isSuccessStatus(headStatus)) return false;
+      if (headStatus !== 404) {
+        throw new InkadeError("INTERNAL_ERROR", `S3 HEAD failed with status ${headStatus}`);
+      }
+    }
     const headers: Record<string, string> = {
       ...(extraHeaders ?? {}),
-      "If-None-Match": "*",
+      ...(options.conditionalPut === "if-none-match" ? { "If-None-Match": "*" } : {}),
+      ...(contentType !== undefined && contentType.length > 0 ? { "Content-Type": contentType } : {}),
     };
-    if (contentType !== undefined && contentType.length > 0) {
-      headers["Content-Type"] = contentType;
-    }
-    const response = await send({ method: "PUT", key, headers, body, timeoutMs });
+    const response = await send({
+      method: "PUT",
+      key,
+      headers,
+      ...(streaming !== undefined ? streaming : { body }),
+    });
     const status = response.status;
     await cancelResponseBody(response);
     if (status === 412 || status === 409) return false;
     if (isSuccessStatus(status)) return true;
     throw new InkadeError("INTERNAL_ERROR", `S3 PUT failed with status ${status}`);
-  };
-
-  const putHeadFallback = async (
-    key: string,
-    body: Uint8Array | Blob,
-    contentType: string | undefined,
-    extraHeaders?: Readonly<Record<string, string>>,
-    timeoutMs?: number,
-  ): Promise<boolean> => {
-    const headResponse = await send({ method: "HEAD", key });
-    const headStatus = headResponse.status;
-    await cancelResponseBody(headResponse);
-    if (isSuccessStatus(headStatus)) return false;
-    if (headStatus !== 404) {
-      throw new InkadeError("INTERNAL_ERROR", `S3 HEAD failed with status ${headStatus}`);
-    }
-    const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
-    if (contentType !== undefined && contentType.length > 0) {
-      headers["Content-Type"] = contentType;
-    }
-    const putResponse = await send({ method: "PUT", key, headers, body, timeoutMs });
-    const putStatus = putResponse.status;
-    await cancelResponseBody(putResponse);
-    if (isSuccessStatus(putStatus)) return true;
-    if (putStatus === 409 || putStatus === 412) return false;
-    throw new InkadeError("INTERNAL_ERROR", `S3 PUT failed with status ${putStatus}`);
   };
 
   const openFullStream = async (key: string): Promise<BlobReadStreamResult | null> => {
@@ -759,10 +861,7 @@ export function createS3BlobObjectStore(
     putIfAbsent(storageKey, bytes, contentType) {
       return run(async () => {
         const key = normalizeAndValidateStorageKey(storageKey);
-        if (options.conditionalPut === "head-fallback") {
-          return await putHeadFallback(key, bytes, contentType);
-        }
-        return await putConditional(key, bytes, contentType);
+        return await sendPut(key, bytes, contentType);
       });
     },
 
@@ -777,16 +876,19 @@ export function createS3BlobObjectStore(
         if (fileStat.size !== byteSize) {
           throw new InkadeError("VALIDATION_ERROR", "Upload source byte size mismatch");
         }
-        const fileBody = Bun.file(filePath);
-        const timeoutMs = computeS3UploadTimeoutMs(options.timeoutMs, byteSize);
-        const streamHeaders: Record<string, string> = {
+        const streaming = {
+          bodyFactory: {
+            create: (onProgress: () => void, signal: AbortSignal) =>
+              createProgressFileStream(filePath, byteSize, onProgress, signal),
+          },
+          idleTimeoutMs: options.timeoutMs,
+          maxTotalTimeoutMs: Math.max(options.timeoutMs, MAX_S3_UPLOAD_TIMEOUT_MS),
+        };
+        const streamHeaders = {
           "Content-Length": String(byteSize),
           "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
         };
-        if (options.conditionalPut === "head-fallback") {
-          return await putHeadFallback(key, fileBody, contentType, streamHeaders, timeoutMs);
-        }
-        return await putConditional(key, fileBody, contentType, streamHeaders, timeoutMs);
+        return await sendPut(key, undefined, contentType, streamHeaders, streaming);
       });
     },
 

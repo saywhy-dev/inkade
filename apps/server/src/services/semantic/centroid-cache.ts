@@ -169,6 +169,34 @@ export class CentroidLruCache {
     }
   }
 
+  /**
+   * Monotonically stores a centroid without overwriting a newer `updatedAt` generation or
+   * downgrading a non-null vector of the same generation to `null`.
+   */
+  updateTypedVectorIfFresh(
+    workspaceId: WorkspaceId,
+    modelKey: string,
+    docId: DocumentId,
+    entry: CachedTypedDocCentroid,
+  ): boolean {
+    const cacheKey = buildCentroidCacheKey(workspaceId, modelKey, docId);
+    const existing = this.entries.get(cacheKey, { touchLru: false });
+    if (existing !== undefined) {
+      if (existing.updatedAt > entry.updatedAt) {
+        return false;
+      }
+      if (
+        existing.updatedAt === entry.updatedAt &&
+        existing.vector !== null &&
+        entry.vector === null
+      ) {
+        return false;
+      }
+    }
+    this.updateTypedVector(workspaceId, modelKey, docId, entry);
+    return true;
+  }
+
   getEntry(
     workspaceId: WorkspaceId,
     modelKey: string,
