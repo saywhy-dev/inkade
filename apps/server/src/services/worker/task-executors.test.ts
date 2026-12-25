@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { ATTACHMENT_EXTRACTION_STATUSES } from "@inkade/core";
 import { BlobProcessorError } from "../blob/processor-errors.ts";
-import {
-  createAudioProcessor,
-  extractPdfDerivatives,
-} from "../blob/processor-types.ts";
+import { extractPdfDerivatives } from "../blob/pdf-extract.ts";
+import { createAudioProcessor } from "../blob/processor-types.ts";
 import { decodePdfPagesPayload } from "../pdf/page-payload.ts";
 import { assertWorkerTaskResultWithinBudget, MAX_PDF_DERIVATIVE_COUNT, PDF_PAGES_PAYLOAD_MAX_BYTES, WORKER_TASK_RESULT_MAX_BYTES } from "./task-specs.ts";
-import { extractPdfTaskResult, toPdfExtractionTaskResult } from "./task-executors.ts";
+import { extractPdfTaskResult } from "./task-executors-pdf.ts";
+import { toPdfExtractionTaskResult } from "./task-executors.ts";
 
 const MIB = 1024 * 1024;
 

@@ -17,6 +17,7 @@ import {
   type BlobProcessorRegistry,
 } from "./processor-registry.ts";
 import { isClosedExtractionCode } from "./processor-errors.ts";
+import { extractPdfDerivatives } from "./pdf-extract.ts";
 import {
   createAudioProcessor,
   createImageProcessor,
@@ -748,6 +749,33 @@ describe("G6 image OCR primitives, async scheduling, and coalescing", () => {
     const pdfProc = createPdfProcessor({
       extract: () => Promise.resolve({ text: ["", "Alpha", "", "Beta"], totalPages: 4 }),
     });
+    const noSeamPdf = createPdfProcessor();
+    let noSeamErr: unknown = null;
+    try {
+      await noSeamPdf.process({
+        workspaceId: WS,
+        blobId: "att_pdf_no_seam",
+        mimeType: "application/pdf",
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+    } catch (err) {
+      noSeamErr = err;
+    }
+    expect(noSeamErr).toMatchObject({ code: "EXTRACTION_UNSUPPORTED" });
+    const runnerPdf = createPdfProcessor({
+      extractViaRunner: (bytes, opts) =>
+        extractPdfDerivatives(bytes, {
+          ...opts,
+          extract: () => Promise.resolve({ text: ["Runner page"], totalPages: 1 }),
+        }),
+    });
+    const runnerRes = await runnerPdf.process({
+      workspaceId: WS,
+      blobId: "att_pdf_runner",
+      mimeType: "application/pdf",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(runnerRes.indexText).toBe("Runner page");
     const pdfRes = await pdfProc.process({
       workspaceId: WS,
       blobId: "att_pdf_edges",

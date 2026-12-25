@@ -434,7 +434,7 @@ async function resolvePreparedStagedBody(
 
 async function prepareDailyRedirectMarkdown(
   kernel: SyncPushServiceDeps["kernel"],
-  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  computeJobRunner: NonNullable<SyncPushServiceDeps["computeJobRunner"]>,
   workspaceId: WorkspaceId,
   op: Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>,
   incomingContent: string,
@@ -450,7 +450,7 @@ async function prepareDailyRedirectMarkdown(
     canonicalDoc.contentMarkdown.trim().length > 0
       ? `${canonicalDoc.contentMarkdown}\n\n${incomingContent}`
       : incomingContent;
-  const parsedNext = await largeDocWorker.parseDocument(nextArticleContent);
+  const parsedNext = await computeJobRunner.parseDocument(nextArticleContent);
   return {
     canonicalDocumentId: canonicalDoc.id,
     baseVersion: canonicalDoc.version,
@@ -461,7 +461,7 @@ async function prepareDailyRedirectMarkdown(
 
 async function prepareMergeMarkdown(
   kernel: SyncPushServiceDeps["kernel"],
-  largeDocWorker: NonNullable<SyncPushServiceDeps["largeDocWorker"]>,
+  computeJobRunner: NonNullable<SyncPushServiceDeps["computeJobRunner"]>,
   workspaceId: WorkspaceId,
   op: Extract<SyncMutationOp, { op: "prose.patch" }>,
   localMarkdown: string,
@@ -481,7 +481,7 @@ async function prepareMergeMarkdown(
   );
   const parsedMerged =
     mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Merged && mergeRes.mergedMarkdown !== localMarkdown
-      ? await largeDocWorker.parseDocument(mergeRes.mergedMarkdown)
+      ? await computeJobRunner.parseDocument(mergeRes.mergedMarkdown)
       : undefined;
   return {
     documentId: serverDoc.id,
@@ -497,11 +497,11 @@ async function prepareMergeMarkdown(
 async function prepareSyncDocumentMarkdown(
   kernel: SyncPushServiceDeps["kernel"],
   workspaceId: WorkspaceId,
-  largeDocWorker: SyncPushServiceDeps["largeDocWorker"],
+  computeJobRunner: SyncPushServiceDeps["computeJobRunner"],
   op: SyncMutationOp,
   stagedBody: PreparedStagedBody,
 ): Promise<PreparedParsedMarkdown | undefined> {
-  if (!largeDocWorker) return undefined;
+  if (!computeJobRunner) return undefined;
   const isDocUpsert = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document;
   const isProsePatch = op.op === SYNC_OP_NAMES.byKey.ProsePatch;
   if (!isDocUpsert && !isProsePatch) return undefined;
@@ -512,14 +512,14 @@ async function prepareSyncDocumentMarkdown(
     markdown = op.op === SYNC_OP_NAMES.byKey.ObjectUpsert ? op.payload.contentMarkdown : op.contentMarkdown;
   }
   if (typeof markdown !== "string" || markdown.length === 0) return undefined;
-  const parsed = await largeDocWorker.parseDocument(markdown);
+  const parsed = await computeJobRunner.parseDocument(markdown);
   const dailyRedirect =
     op.op === SYNC_OP_NAMES.byKey.ObjectUpsert
-      ? await prepareDailyRedirectMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      ? await prepareDailyRedirectMarkdown(kernel, computeJobRunner, workspaceId, op, markdown)
       : undefined;
   const mergePreview =
     op.op === SYNC_OP_NAMES.byKey.ProsePatch
-      ? await prepareMergeMarkdown(kernel, largeDocWorker, workspaceId, op, markdown)
+      ? await prepareMergeMarkdown(kernel, computeJobRunner, workspaceId, op, markdown)
       : undefined;
   return {
     markdown,
@@ -602,7 +602,7 @@ export function createSyncMutationCommand(runtime: SyncPushCommandRuntime) {
       const parsedMarkdown = await prepareSyncDocumentMarkdown(
         kernel,
         principal.workspaceId,
-        runtime.deps.largeDocWorker,
+        runtime.deps.computeJobRunner,
         rewrittenOp,
         stagedBody,
       );

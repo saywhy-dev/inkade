@@ -42,6 +42,7 @@ import {
   type BlobDerivativePayload,
   type BlobProcessor,
   type BlobProcessorContext,
+  type PdfViaRunnerExtractor,
   type WorkspaceImageOcrSettings,
 } from "./processor-types.ts";
 
@@ -91,11 +92,13 @@ export interface BlobProcessorRegistryDeps {
   readonly kernel: InkadeDbKernel;
   readonly commandPipeline: CommandPipeline;
   readonly logger?: ServerLogger | undefined;
-  /** Injectable PDF seam for bounded-page tests; production uses `unpdf`. */
+  /** Injectable PDF seam for bounded-page tests (never imports `unpdf`). */
   readonly pdfExtract?: ((bytes: Uint8Array) => Promise<{
     readonly text: string[];
     readonly totalPages: number;
   }>) | undefined;
+  /** Isolated subprocess PDF extraction seam (`ComputeJobRunner.extractPdf`). */
+  readonly extractPdfViaRunner?: PdfViaRunnerExtractor | undefined;
   /** Network-free by default; hosts may inject a metadata/transcript seam. */
   readonly audioHook?: AudioProcessorHook | undefined;
   /** Optional custom vision/OCR seam; when absent, uses workspace AI settings. */
@@ -202,7 +205,10 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
       hook: deps.imageOcrHook,
     });
     this.processors = [
-      createPdfProcessor(deps.pdfExtract ? { extract: deps.pdfExtract } : {}),
+      createPdfProcessor({
+        ...(deps.pdfExtract ? { extract: deps.pdfExtract } : {}),
+        ...(deps.extractPdfViaRunner ? { extractViaRunner: deps.extractPdfViaRunner } : {}),
+      }),
       createTextProcessor(),
       createImageProcessor({ ocrExtract }),
       createAudioProcessor(deps.audioHook),

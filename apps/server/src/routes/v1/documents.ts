@@ -95,14 +95,14 @@ interface DocumentCreateRestInput {
 
 /**
  * Parses document Markdown in the lock-free `prepare` phase. Large payloads run inside the
- * bounded `LargeDocWorkerService` so the HTTP event loop (and `/health`) stays responsive.
+ * bounded `ComputeJobRunner` so the HTTP event loop (and `/health`) stays responsive.
  */
 async function prepareDocumentBody(
   services: InkadeServices,
   contentMarkdown: string | undefined,
 ): Promise<VerifiedParsedDocument | undefined> {
   if (contentMarkdown === undefined) return undefined;
-  const parsed = await services.largeDocWorker.parseDocument(contentMarkdown);
+  const parsed = await services.computeJobRunner.parseDocument(contentMarkdown);
   return { markdown: contentMarkdown, parsed };
 }
 

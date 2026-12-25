@@ -56,15 +56,15 @@ function isRestoreRevisionOptions(
 
 /**
  * Lock-free preparation for `restore_revision`: parses target revision Markdown off the write lock
- * via `LargeDocWorkerService` for non-outline documents.
+ * via `ComputeJobRunner` for non-outline documents.
  */
 export async function prepareRestoreRevisionOp(
-  deps: Pick<DocumentServiceDeps, "kernel" | "largeDocWorker">,
+  deps: Pick<DocumentServiceDeps, "kernel" | "computeJobRunner">,
   principal: Principal,
   documentId: DocumentId,
   targetVersion: number,
 ): Promise<PreparedRestoreRevision | undefined> {
-  if (!deps.largeDocWorker) return undefined;
+  if (!deps.computeJobRunner) return undefined;
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current || current.trashedAt !== null || current.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
@@ -85,7 +85,7 @@ export async function prepareRestoreRevisionOp(
   }
   const rev = await deps.kernel.proseTree.getRevision(documentId, targetVersion);
   if (!rev) return undefined;
-  const parsed = await deps.largeDocWorker.parseDocument(rev.contentMarkdown);
+  const parsed = await deps.computeJobRunner.parseDocument(rev.contentMarkdown);
   return { revisionId: rev.id, version: rev.version, markdown: rev.contentMarkdown, parsed };
 }
 

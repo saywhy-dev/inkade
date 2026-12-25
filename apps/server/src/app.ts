@@ -166,6 +166,7 @@ export function createInkadeApp(
     syncBlobPruneIntervalMs: config.syncBlobPruneIntervalMs,
     enableBriefingScheduler: options.enableBriefingScheduler,
     enableCalendarRefreshScheduler: options.enableCalendarRefreshScheduler,
+    computeJobRunner: services.computeJobRunner,
   });
 
   const embedTickets = new EmbedTicketManager({ now: options.now });

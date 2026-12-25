@@ -15,7 +15,10 @@ import {
   DOCUMENT_KINDS,
   INKADE_PENDING_STATUSES,
 } from "@inkade/core";
-import { scaffoldDocumentInputSchema } from "@inkade/core/validators";
+import {
+  assertDocumentFinalStateLimits,
+  scaffoldDocumentInputSchema,
+} from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { applyInlineBlobRefs, prepareInlineBlobRefs } from "../inline-blob-refs.ts";
@@ -45,7 +48,14 @@ export async function createDocumentInternalOp(
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   let parsedDocument = auditMeta?.parsedDocument;
   if (parsedDocument === undefined && typeof input.contentMarkdown === "string" && input.contentMarkdown.length > 0) {
-    parsedDocument = parseDocumentOnceCached(input.contentMarkdown);
+    assertDocumentFinalStateLimits({
+      title: input.title,
+      contentMarkdown: input.contentMarkdown,
+    });
+    parsedDocument =
+      deps.computeJobRunner && !deps.kernel.tx.isInTransaction()
+        ? await deps.computeJobRunner.parseDocument(input.contentMarkdown)
+        : parseDocumentOnceCached(input.contentMarkdown);
   }
   const { properties, sourceMeta, trustTier } = await planDocumentCreateWrite(
     deps.kernel,

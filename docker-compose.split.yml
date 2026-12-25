@@ -91,7 +91,7 @@ services:
       dockerfile: Dockerfile
     image: inkade:latest
     restart: unless-stopped
-    command: ["bun", "apps/server/src/worker.ts"]
+    command: ["bun", "apps/server/dist/worker.js"]
     environment:
       NODE_ENV: production
       INKADE_API_BASE_URL: http://inkade-api:3456

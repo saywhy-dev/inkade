@@ -29,7 +29,7 @@ import type {
   RemoteWorkerFailRequest,
 } from "./remote-worker-client.ts";
 import type { WorkerClaimedJob, WorkerDocumentPayload } from "./task-specs.ts";
-import { extractPdfTaskResult } from "./task-executors.ts";
+import { extractPdfTaskResult } from "./task-executors-pdf.ts";
 import { resolveWorkerBootstrapConfig } from "../../worker.ts";
 
 afterEach(cleanupAllTestServers);

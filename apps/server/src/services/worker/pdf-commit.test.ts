@@ -22,7 +22,7 @@ import type { Principal } from "../../types.ts";
 import { attachPdfAssetCommand } from "../pdf/commands.ts";
 import { createSqliteJobQueuePort } from "./job-queue-port.ts";
 import { commitPdfExtractionResult } from "./pdf-commit.ts";
-import { extractPdfTaskResult } from "./task-executors.ts";
+import { extractPdfTaskResult } from "./task-executors-pdf.ts";
 
 afterEach(cleanupAllTestServers);
 

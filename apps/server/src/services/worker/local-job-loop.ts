@@ -57,7 +57,7 @@ export interface LocalJobLoopOptions {
   readonly notifier: JobActivityNotifier;
   /** Bounded byte loader for `blob_extract_pdf`; production is `BlobObjectStore`. */
   readonly blobStore: Pick<BlobObjectStore, "getBytes">;
-  /** `LargeDocWorkerService.extractPdf` / `ComputeJobRunner.extractPdf` or a deterministic test seam. */
+  /** `ComputeJobRunner.extractPdf` or a deterministic test seam. */
   readonly pdfExtract: (
     bytes: Uint8Array,
     options?: { readonly signal?: AbortSignal | undefined },

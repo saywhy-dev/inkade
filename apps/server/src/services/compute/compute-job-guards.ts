@@ -6,7 +6,7 @@ import {
   type PdfDerivativeKind,
   type PdfDerivativeOutput,
   type PdfExtractionWireResult,
-} from "../blob/pdf-extract.ts";
+} from "../blob/pdf-extract-pure.ts";
 import { isPlainRecord } from "./job-protocol.ts";
 
 /**

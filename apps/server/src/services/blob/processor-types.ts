@@ -1,20 +1,20 @@
 import {
   type BlobDerivativeKind,
   type BlobExtractionErrorCode,
-  type PdfExtractedPage,
   BLOB_DERIVATIVE_KINDS,
 } from "@inkade/core";
 import type { AiSettingsSecretRecord } from "@inkade/db";
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_AUDIO_PROCESSOR_BYTES,
-  MAX_PDF_BYTES,
 } from "./blob-limits.ts";
-import { BlobProcessorError } from "./processor-errors.ts";
 import {
-  PDF_PAGES_PAYLOAD_MAX_BYTES,
-  WORKER_TASK_RESULT_MAX_BYTES,
-} from "../worker/task-kinds-pure.ts";
+  extractPdfDerivativesWith,
+  PDF_MAX_BYTES,
+  type ExtractedPdfDerivatives,
+  type PdfTextExtractor,
+} from "./pdf-extract-pure.ts";
+import { BlobProcessorError } from "./processor-errors.ts";
 
 export type WorkspaceImageOcrSettings = Pick<
   AiSettingsSecretRecord,
@@ -72,191 +72,26 @@ function assertDeadline(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) fail("EXTRACTION_TIMEOUT");
 }
 
-const PDF_MAX_BYTES = MAX_PDF_BYTES;
-const PDF_MAX_PAGES = 500;
 const PDF_TIMEOUT_MS = 15_000;
-const PDF_EXTRACTED_TEXT_MAX_CHARS = 500_000;
-/** Smallest `pdf_pages` budget we are still willing to shrink to before failing closed. */
-const PDF_PAGES_PAYLOAD_MIN_BYTES = 64 * 1024;
 
-interface PdfProcessorOptions {
-  /** Injectable extraction seam; production uses `unpdf`. */
-  readonly extract?: PdfTextExtractor | undefined;
+export interface PdfExtractionDerivativeSummary {
+  readonly derivatives: ExtractedPdfDerivatives["derivatives"];
+  readonly indexText?: string | undefined;
 }
 
-export interface PdfTextExtraction {
-  readonly text: readonly string[];
-  readonly totalPages: number;
-}
-
-export type PdfTextExtractor = (bytes: Uint8Array) => Promise<PdfTextExtraction>;
-
-export interface ExtractPdfDerivativesOptions {
-  /** Injectable extraction seam; production uses `unpdf`. */
-  readonly extract?: PdfTextExtractor | undefined;
-  readonly signal?: AbortSignal | undefined;
-  /** Recorded in the `metadata` derivative; the worker lane has no request context. */
-  readonly mimeType?: string | undefined;
-}
-
-/**
- * Pure PDF extraction shared by `BlobProcessorRegistry` and the isolated `pdfLane` worker:
- * no DB handle, no transaction, no principal. Byte payloads are never copied — the caller owns
- * the buffer and both `unpdf` and this function only read it.
- */
-export interface ExtractedPdfDerivatives {
-  readonly totalPages: number;
-  readonly pages: readonly PdfExtractedPage[];
-  readonly derivatives: readonly BlobDerivativePayload[];
-  readonly indexText: string | undefined;
-}
-
-/** UTF-8 byte length of a JSON-encoded string without its surrounding quotes. */
-function encodedTextBytes(text: string): number {
-  return Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
-}
-
-/** Largest code-point prefix whose JSON-escaped UTF-8 length fits `maxBytes`. */
-function truncateToEncodedBudget(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return "";
-  if (encodedTextBytes(text) <= maxBytes) return text;
-  const points = Array.from(text);
-  let low = 0;
-  let high = points.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (encodedTextBytes(points.slice(0, mid).join("")) <= maxBytes) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return points.slice(0, low).join("");
-}
-
-/**
- * Cuts `text` to at most `maxUnits` UTF-16 units without splitting a surrogate pair: an odd cut
- * would leave a lone high surrogate, which `JSON.stringify` silently rewrites as `\udXXX`.
- */
-function truncateAtCodePointBoundary(text: string, maxUnits: number): string {
-  if (text.length <= maxUnits) return text;
-  let end = Math.max(0, maxUnits);
-  const last = text.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return text.slice(0, end);
-}
-
-/**
- * Serializes `pdf_pages` under a hard byte budget. Trailing page text is truncated (page numbers
- * are always preserved so citations and `pdf:<asset>:p<n>` FTS keys stay valid) instead of the
- * whole extraction being discarded; only a pathological page shell count fails closed.
- */
-function fitPdfPagesPayload(
-  totalPages: number,
-  pages: readonly PdfExtractedPage[],
-  budgetBytes: number,
-): { readonly payloadJson: string; readonly pages: readonly PdfExtractedPage[] } {
-  const skeletonBytes = Buffer.byteLength(
-    JSON.stringify({ totalPages, pages: pages.map((page) => ({ page: page.page, text: "" })) }),
-    "utf8",
-  );
-  if (skeletonBytes > budgetBytes) fail("EXTRACTION_LIMIT_EXCEEDED");
-  const remaining = budgetBytes - skeletonBytes;
-  const texts = pages.map((page) => page.text);
-  let used = 0;
-  for (let index = 0; index < texts.length; index += 1) {
-    const encoded = encodedTextBytes(texts[index] ?? "");
-    if (used + encoded <= remaining) {
-      used += encoded;
-      continue;
-    }
-    texts[index] = truncateToEncodedBudget(texts[index] ?? "", remaining - used);
-    used += encodedTextBytes(texts[index] ?? "");
-    for (let tail = index + 1; tail < texts.length; tail += 1) texts[tail] = "";
-    break;
-  }
-  const fitted = pages.map((page, index) => ({ page: page.page, text: texts[index] ?? "" }));
-  const payloadJson = JSON.stringify({ totalPages, pages: fitted });
-  if (Buffer.byteLength(payloadJson, "utf8") > budgetBytes) fail("EXTRACTION_LIMIT_EXCEEDED");
-  return { payloadJson, pages: fitted };
-}
-
-/**
- * Extracts PDF page text and derivative payloads under both budgets: `pdf_pages` <= 4 MiB and the
- * whole ready result <= 8 MiB. The outer budget still has to be checked because every derivative
- * payload is re-escaped into the wire envelope, so an inner 4 MiB payload can double.
- */
-export async function extractPdfDerivatives(
+export type PdfViaRunnerExtractor = (
   bytes: Uint8Array,
-  options: ExtractPdfDerivativesOptions = {},
-): Promise<ExtractedPdfDerivatives> {
-  if (bytes.byteLength === 0 || bytes.byteLength > PDF_MAX_BYTES) {
-    fail("EXTRACTION_LIMIT_EXCEEDED");
-  }
-  assertDeadline(options.signal);
-  let raw: PdfTextExtraction;
-  try {
-    let extracted: PdfTextExtraction;
-    if (options.extract) {
-      extracted = await options.extract(bytes);
-    } else {
-      const { extractText } = await import("unpdf");
-      extracted = await extractText(bytes, { mergePages: false });
-    }
-    raw = {
-      text: Array.isArray(extracted.text) ? extracted.text : [String(extracted.text ?? "")],
-      totalPages: extracted.totalPages ?? 0,
-    };
-  } catch (err) {
-    if (err instanceof BlobProcessorError) throw err;
-    fail("EXTRACTION_FAILED");
-  }
-  assertDeadline(options.signal);
-  const totalPages = Math.max(raw.totalPages, raw.text.length);
-  if (totalPages > PDF_MAX_PAGES || raw.text.length > PDF_MAX_PAGES) {
-    fail("EXTRACTION_LIMIT_EXCEEDED");
-  }
-  const extractedPages: PdfExtractedPage[] = raw.text.map((text, index) => ({
-    page: index + 1,
-    text: String(text ?? "").trim(),
-  }));
-  const metadataPayload = jsonPayload({
-    pageCount: totalPages,
-    byteSize: bytes.byteLength,
-    mimeType: options.mimeType ?? "application/pdf",
-  });
+  options?: {
+    readonly signal?: AbortSignal | undefined;
+    readonly mimeType?: string | undefined;
+  },
+) => Promise<PdfExtractionDerivativeSummary>;
 
-  let pagesBudget = PDF_PAGES_PAYLOAD_MAX_BYTES;
-  for (;;) {
-    const pagePayload = fitPdfPagesPayload(totalPages, extractedPages, pagesBudget);
-    // Derived from the *fitted* pages so `extracted_text`, `pdf_pages` and FTS always agree.
-    const extractedText = truncateAtCodePointBoundary(
-      pagePayload.pages
-        .map((page) => page.text)
-        .filter((text) => text.length > 0)
-        .join("\n\n"),
-      PDF_EXTRACTED_TEXT_MAX_CHARS,
-    );
-    const derivatives: BlobDerivativePayload[] = [
-      {
-        kind: BLOB_DERIVATIVE_KINDS.byKey.PdfPages,
-        payloadJson: pagePayload.payloadJson,
-        byteSize: Buffer.byteLength(pagePayload.payloadJson, "utf8"),
-      },
-      { kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata, ...metadataPayload },
-      { kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText, ...jsonPayload(extractedText) },
-    ];
-    const indexText = extractedText.length > 0 ? extractedText : undefined;
-    const wireBytes = Buffer.byteLength(
-      JSON.stringify({ status: "ready", derivatives, ...(indexText ? { indexText } : {}) }),
-      "utf8",
-    );
-    if (wireBytes <= WORKER_TASK_RESULT_MAX_BYTES) {
-      return { totalPages, pages: pagePayload.pages, derivatives, indexText };
-    }
-    if (pagesBudget <= PDF_PAGES_PAYLOAD_MIN_BYTES) fail("EXTRACTION_LIMIT_EXCEEDED");
-    pagesBudget = Math.max(PDF_PAGES_PAYLOAD_MIN_BYTES, Math.floor(pagesBudget / 2));
-  }
+export interface PdfProcessorOptions {
+  /** Injectable extraction seam for unit tests (never imports `unpdf`). */
+  readonly extract?: PdfTextExtractor | undefined;
+  /** Isolated subprocess extraction seam (`ComputeJobRunner.extractPdf`). */
+  readonly extractViaRunner?: PdfViaRunnerExtractor | undefined;
 }
 
 export function createPdfProcessor(options: PdfProcessorOptions = {}): BlobProcessor {
@@ -266,12 +101,24 @@ export function createPdfProcessor(options: PdfProcessorOptions = {}): BlobProce
     timeoutMs: PDF_TIMEOUT_MS,
     match: (mimeType) => baseMime(mimeType) === "application/pdf",
     async process(ctx) {
+      if (ctx.bytes.byteLength === 0 || ctx.bytes.byteLength > PDF_MAX_BYTES) {
+        fail("EXTRACTION_LIMIT_EXCEEDED");
+      }
       assertDeadline(ctx.signal);
-      const extracted = await extractPdfDerivatives(ctx.bytes, {
-        ...(options.extract ? { extract: options.extract } : {}),
-        ...(ctx.signal ? { signal: ctx.signal } : {}),
-        mimeType: ctx.mimeType,
-      });
+      let extracted: PdfExtractionDerivativeSummary;
+      if (options.extractViaRunner) {
+        extracted = await options.extractViaRunner(ctx.bytes, {
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+          mimeType: ctx.mimeType,
+        });
+      } else if (options.extract) {
+        extracted = await extractPdfDerivativesWith(ctx.bytes, options.extract, {
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+          mimeType: ctx.mimeType,
+        });
+      } else {
+        fail("EXTRACTION_UNSUPPORTED");
+      }
       return {
         derivatives: extracted.derivatives,
         ...(extracted.indexText !== undefined ? { indexText: extracted.indexText } : {}),

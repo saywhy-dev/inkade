@@ -83,10 +83,10 @@ describe("split-plane docker-compose.split.yml contract", () => {
     if (!worker) return;
 
     expect(dockerfile).toContain("WORKDIR /app");
-    expect(dockerfile).toContain('CMD ["bun", "apps/server/src/index.ts"]');
+    expect(dockerfile).toContain('CMD ["bun", "apps/server/dist/index.js"]');
     expect(worker.image).toBe(api?.image);
     expect(worker.build).toEqual(api?.build);
-    expect(worker.command).toEqual(["bun", "apps/server/src/worker.ts"]);
+    expect(worker.command).toEqual(["bun", "apps/server/dist/worker.js"]);
     expect(worker.container_name).toBeUndefined();
     expect(worker.volumes).toBeUndefined();
     expect(worker.ports).toBeUndefined();

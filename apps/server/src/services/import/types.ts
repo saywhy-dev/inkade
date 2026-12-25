@@ -29,6 +29,7 @@ import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { AttachmentService } from "../attachment-service.ts";
 import type { AuditService } from "../audit-service.ts";
+import type { ComputeJobRunner } from "../compute/compute-job-runner.ts";
 import type { DocumentService } from "../document-service.ts";
 
 /** Exactly the collaborators `ImportService` needs; the constructor takes this shape. */
@@ -43,6 +44,7 @@ export interface ImportServiceDeps {
    * import service builds one over the same kernel/sse/audit collaborators.
    */
   readonly commandPipeline?: CommandPipeline | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
   readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
 }
 

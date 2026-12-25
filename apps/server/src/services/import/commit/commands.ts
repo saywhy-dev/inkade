@@ -234,12 +234,13 @@ export function assertImportedCandidateFinalLimits(input: {
   readonly markdown: string;
   readonly explicitTags: readonly string[];
   readonly outline?: readonly ImportedOutlineCreateOp[] | undefined;
+  readonly parsedInlineTags?: readonly string[] | undefined;
 }): void {
   assertDocumentFinalStateLimits(
     {
       title: input.title,
       contentMarkdown: input.markdown,
-      tags: resolveEffectiveDocumentTags(input.explicitTags, input.markdown),
+      tags: resolveEffectiveDocumentTags(input.explicitTags, input.markdown, input.parsedInlineTags),
     },
     "Imported document contentMarkdown",
   );
@@ -301,11 +302,24 @@ async function planImportCreate(
   outline: readonly ImportedOutlineCreateOp[],
 ): Promise<ImportDocumentCreatePlan> {
   const candidate = input.candidate;
+  const previewMarkdown = serializeImportedCreateMarkdown(input.markdownBody, candidate.properties);
+  assertDocumentFinalStateLimits(
+    { title: candidate.title, contentMarkdown: previewMarkdown },
+    "Imported document contentMarkdown",
+  );
+  const parseAsync = async (md: string): Promise<ParsedMarkdownDocument | undefined> =>
+    md.length > 0 && ctx.deps.computeJobRunner && !kernel.tx.isInTransaction()
+      ? await ctx.deps.computeJobRunner.parseDocument(md)
+      : undefined;
+  const preParsedBody = await parseAsync(input.markdownBody);
+  const preParsedPreview =
+    previewMarkdown === input.markdownBody ? preParsedBody : await parseAsync(previewMarkdown);
   assertImportedCandidateFinalLimits({
     title: candidate.title,
-    markdown: serializeImportedCreateMarkdown(input.markdownBody, candidate.properties),
+    markdown: previewMarkdown,
     explicitTags: candidate.tags,
     outline,
+    parsedInlineTags: preParsedPreview?.inlineTags,
   });
   const guarded = await prepareDocumentCreateWrite(kernel, principal, {
     spaceId: input.targetSpaceId,
@@ -316,6 +330,7 @@ async function planImportCreate(
     sourceUrl: candidate.sourceUrl,
     sourceMeta: candidate.sourceMeta,
     allSpaces: ctx.allSpaces,
+    ...(preParsedBody !== undefined ? { parsedDocument: preParsedBody } : {}),
   });
   const trustTier = resolveRestoredDocumentTrustTier(guarded.trustTier, candidate.trustTier);
   if (trustTier !== guarded.trustTier) {
@@ -345,11 +360,20 @@ async function planImportCreate(
           bodyMarkdown: input.markdownBody,
           frontmatter: properties,
         });
+  let parsedDocument: ParsedMarkdownDocument;
+  if (markdown === input.markdownBody) {
+    parsedDocument = guarded.parsedDocument;
+  } else if (markdown === previewMarkdown && preParsedPreview !== undefined) {
+    parsedDocument = preParsedPreview;
+  } else {
+    parsedDocument = (await parseAsync(markdown)) ?? parseDocumentOnceCached(markdown);
+  }
   assertImportedCandidateFinalLimits({
     title: candidate.title,
     markdown,
     explicitTags: candidate.tags,
     outline,
+    parsedInlineTags: parsedDocument.inlineTags,
   });
   // Lock-free pre-authorization of every `att_*` in the imported Markdown.
   const inlineRefs = await prepareInlineBlobRefs(
@@ -364,10 +388,7 @@ async function planImportCreate(
     markdown,
     properties,
     trustTier,
-    parsedDocument:
-      markdown === input.markdownBody
-        ? guarded.parsedDocument
-        : parseDocumentOnceCached(markdown),
+    parsedDocument,
     outline,
     inlineRefs,
   };

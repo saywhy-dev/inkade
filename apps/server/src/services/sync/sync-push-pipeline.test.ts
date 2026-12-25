@@ -1989,8 +1989,8 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     const { kernel, services } = harness.instance;
     const owner = makeOwnerPrincipal();
     const calls: Array<{ readonly len: number; readonly inTx: boolean }> = [];
-    const origParse = services.largeDocWorker.parseDocument.bind(services.largeDocWorker);
-    services.largeDocWorker.parseDocument = async (markdown) => {
+    const origParse = services.computeJobRunner.parseDocument.bind(services.computeJobRunner);
+    services.computeJobRunner.parseDocument = async (markdown) => {
       calls.push({ len: markdown.length, inTx: kernel.tx.isInTransaction() });
       return origParse(markdown);
     };
@@ -2108,7 +2108,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
       expect(conflictRes.results[0]?.status).toBe("conflict");
       expect(calls).toHaveLength(1);
     } finally {
-      services.largeDocWorker.parseDocument = origParse;
+      services.computeJobRunner.parseDocument = origParse;
     }
   });
 

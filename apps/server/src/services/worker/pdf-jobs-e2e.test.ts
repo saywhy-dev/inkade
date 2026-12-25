@@ -21,7 +21,7 @@ import {
 import { MAX_SYNC_PDF_WAITERS } from "./job-notifier.ts";
 import { createSqliteJobQueuePort } from "./job-queue-port.ts";
 import { commitPdfExtractionResult } from "./pdf-commit.ts";
-import { extractPdfTaskResult } from "./task-executors.ts";
+import { extractPdfTaskResult } from "./task-executors-pdf.ts";
 
 afterEach(cleanupAllTestServers);
 

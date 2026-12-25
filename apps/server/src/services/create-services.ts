@@ -33,7 +33,7 @@ import { IdempotencyService } from "./idempotency-service.ts";
 import { ImportService } from "./import-service.ts";
 import { IngestService } from "./ingest-service.ts";
 import { InboxFeedService } from "./inbox-feed-service.ts";
-import { LargeDocWorkerService } from "./large-doc-worker.ts";
+import { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 import { MigrationTargetService } from "./migration-target-service.ts";
 import { createObjectCommands } from "./object/commands.ts";
 import { ObjectService } from "./object/object-service.ts";
@@ -67,6 +67,7 @@ import { ViewerContextStore } from "./viewer-context-store.ts";
 import { WakeService } from "./wake-service.ts";
 import { createJobActivityNotifier } from "./worker/job-notifier.ts";
 import { LocalJobLoop } from "./worker/local-job-loop.ts";
+import { toPdfExtractionTaskResult } from "./worker/task-executors.ts";
 import { WorkflowStateService } from "./workflow-state-service.ts";
 import { WorkspaceHealthService } from "./workspace-health-service.ts";
 import { WorkspaceSaasService } from "./workspace-saas-service.ts";
@@ -116,7 +117,13 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   const vectorIndex = new CompactVectorIndex(
     vectorIndexBudgetBytes !== undefined ? { maxBudgetBytes: vectorIndexBudgetBytes } : undefined,
   );
-  const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
+  const computeJobRunner = new ComputeJobRunner({
+    dataDir: deps.dataDir,
+    logger: deps.logger,
+    ...(deps.memoryProfile?.maxConcurrentHeavyJobs !== undefined
+      ? { maxConcurrentHeavyJobs: deps.memoryProfile.maxConcurrentHeavyJobs }
+      : {}),
+  });
   const jobNotifier = createJobActivityNotifier({
     tx: kernel.tx,
     ...(deps.shutdownSignal !== undefined ? { shutdownSignal: deps.shutdownSignal } : {}),
@@ -124,7 +131,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   });
   const ftsIndexJobRunner = new FtsIndexJobRunner({
     kernel,
-    largeDocWorker,
+    computeJobRunner,
     logger: deps.logger,
   });
   const semanticSearch = new SemanticSearchService(kernel, {
@@ -135,7 +142,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     vectorIndex,
     ...(vectorIndexBudgetBytes !== undefined ? { vectorIndexBudgetBytes } : {}),
     ...(centroidCacheMaxEntries !== undefined ? { centroidCacheMaxEntries } : {}),
-    largeDocWorker,
+    computeJobRunner,
   });
   const documentChangedListeners: Array<
     (workspaceId: WorkspaceId, documentId: DocumentId) => void
@@ -178,6 +185,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     kernel,
     commandPipeline,
     logger: deps.logger,
+    extractPdfViaRunner: (bytes, opts) => computeJobRunner.extractPdf(bytes, opts),
     ...(deps.audioTranscriptHook !== undefined
       ? { audioHook: deps.audioTranscriptHook }
       : {}),
@@ -195,7 +203,11 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     kernel,
     notifier: jobNotifier,
     blobStore: deps.blobStore,
-    pdfExtract: (bytes) => largeDocWorker.extractPdf(bytes),
+    pdfExtract: async (bytes, opts) =>
+      toPdfExtractionTaskResult(await computeJobRunner.extractPdf(bytes, opts)),
+    ...(deps.memoryProfile?.maxConcurrentHeavyJobs !== undefined
+      ? { maxConcurrentHeavyJobs: deps.memoryProfile.maxConcurrentHeavyJobs }
+      : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
     commitSink: { sseHub, onDocumentChanged: notifyDocumentChanged },
     ...(deps.now !== undefined ? { now: deps.now } : {}),
@@ -228,7 +240,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
       deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
     },
     (principal, input, ctx) => outline.createNode(principal, input, ctx),
-    largeDocWorker,
+    computeJobRunner,
   );
   const auditRollback = new AuditRollbackService({
     kernel,
@@ -250,7 +262,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   return {
     audit,
     vectorIndex,
-    largeDocWorker,
+    computeJobRunner,
     jobNotifier,
     localJobLoop,
     ftsIndexJobRunner,
@@ -367,7 +379,7 @@ function createPipelineServices(
   content: ContentServices,
 ) {
   const { kernel, sseHub, logger } = deps;
-  const { audit, commandPipeline, blobProcessors, document, outline, attachment, semanticSearch, largeDocWorker, threadBinding, notifyDocumentChanged } = core;
+  const { audit, commandPipeline, blobProcessors, document, outline, attachment, semanticSearch, computeJobRunner, threadBinding, notifyDocumentChanged } = core;
   const { task, project, workflowState, entityLink, entityComment, objects, objectTypes } = entities;
   const { aiRewrite, viewQuery, contextPack } = content;
   const principalResolver = deps.principalResolver ?? new PrincipalResolver({ kernel });
@@ -387,6 +399,7 @@ function createPipelineServices(
       auditService: audit,
       sseHub,
       commandPipeline,
+      computeJobRunner,
       onDocumentChanged: notifyDocumentChanged,
     }),
     pdf: new PdfService(
@@ -463,7 +476,7 @@ function createPipelineServices(
       objectTypeService: objectTypes,
       threadBindingService: threadBinding,
       blobReader: syncBlobStore,
-      largeDocWorker,
+      computeJobRunner,
       logger,
       onDocumentChanged: notifyDocumentChanged,
     }),

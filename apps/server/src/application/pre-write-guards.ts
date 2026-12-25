@@ -88,6 +88,8 @@ export interface DocumentCreateWriteGuardInput {
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly sourceUrl?: string | null | undefined;
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  /** Optional pre-parsed Markdown document to skip main-thread re-parsing. */
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
   /** Pre-loaded space tree (import/sync reuse theirs); resolved from the kernel cache otherwise. */
   readonly allSpaces?: readonly Space[] | undefined;
   readonly requiredAction?:
@@ -108,6 +110,8 @@ export interface DocumentUpdateWriteGuardInput {
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly sourceUrl?: string | null | undefined;
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  /** Optional pre-parsed Markdown document to skip main-thread re-parsing. */
+  readonly parsedDocument?: ParsedMarkdownDocument | undefined;
   readonly parsedMarkdown?: VerifiedParsedDocument | undefined;
 }
 
@@ -140,7 +144,7 @@ export async function prepareDocumentCreateWrite(
   input: DocumentCreateWriteGuardInput,
 ): Promise<PreparedDocumentWrite> {
   const allSpaces = await resolveWriteSpaces(kernel, principal, input.allSpaces);
-  const parsedDocument = parseDocumentOnceCached(input.contentMarkdown ?? "");
+  const parsedDocument = input.parsedDocument ?? parseDocumentOnceCached(input.contentMarkdown ?? "");
   const properties = await validateAndNormalizeDocumentProperties(
     kernel.object,
     principal.workspaceId,
@@ -173,7 +177,7 @@ export async function prepareDocumentCreateWrite(
     [],
     input.contentMarkdown,
     allSpaces,
-    { trustTier, requiredAction },
+    { trustTier, requiredAction, parsedInlineTags: parsedDocument.inlineTags },
   );
   if (input.skipTrustTierWriteCheck !== true) {
     assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);

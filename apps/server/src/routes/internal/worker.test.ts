@@ -4,7 +4,7 @@ import { asAttachmentId, tokenizeForFtsIndex } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, type InkadeDbKernel } from "@inkade/db";
 import { createInkadeApp } from "../../app.ts";
 import { resolveWorkerRuntimeConfig } from "../../services/worker/worker-mode.ts";
-import { extractPdfTaskResult } from "../../services/worker/task-executors.ts";
+import { extractPdfTaskResult } from "../../services/worker/task-executors-pdf.ts";
 import {
   buildMinimalPdfBytes,
   cleanupAllTestServers,

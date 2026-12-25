@@ -37,7 +37,7 @@ import type { IdempotencyService } from "./idempotency-service.ts";
 import type { ImportService } from "./import-service.ts";
 import type { IngestService, IngestServiceTransport } from "./ingest-service.ts";
 import type { InboxFeedService } from "./inbox-feed-service.ts";
-import type { LargeDocWorkerService } from "./large-doc-worker.ts";
+import type { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 import type { JobActivityNotifier } from "./worker/job-notifier.ts";
 import type { LocalJobLoop } from "./worker/local-job-loop.ts";
 import type { MigrationTargetService } from "./migration-target-service.ts";
@@ -131,7 +131,7 @@ export interface InkadeServices {
   /** `embedded` (`INKADE_WORKER_MODE`) consumer of `worker_jobs`. */
   readonly localJobLoop: LocalJobLoop;
   readonly vectorIndex: CompactVectorIndex;
-  readonly largeDocWorker: LargeDocWorkerService;
+  readonly computeJobRunner: ComputeJobRunner;
   readonly aiRewrite: AiRewriteService;
   readonly ask: AskService;
   readonly contextPack: ContextPackService;

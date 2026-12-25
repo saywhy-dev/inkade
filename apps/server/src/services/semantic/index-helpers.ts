@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  asOutlineNodeId,
   asProjectId,
   asTaskId,
   buildEmbeddingModelKey,
@@ -22,7 +23,8 @@ import {
 } from "@inkade/core";
 import { averageVectors } from "../../lib/rag.ts";
 import type { ServerLogger } from "../../logger.ts";
-import type { LargeDocWorkerService } from "../large-doc-worker.ts";
+import type { ComputeJobRunner } from "../compute/compute-job-runner.ts";
+import type { ChunkJsonlDraftRecord } from "../compute/job-protocol.ts";
 import {
   estimateVectorEntryBytes,
   type CompactVectorIndex,
@@ -280,6 +282,23 @@ async function recheckEntityFreshness(params: {
   return { action: "aborted" };
 }
 
+function toEntityChunkDrafts(drafts: readonly ChunkJsonlDraftRecord[]): EntityChunkDraft[] {
+  return drafts.map((draft) => ({
+    entityType: draft.entityType,
+    entityId: draft.entityId,
+    scopeRootType: draft.scopeRootType,
+    scopeRootId: draft.scopeRootId,
+    trustTier: draft.trustTier,
+    chunkIndex: draft.chunkIndex,
+    headingPath: draft.headingPath,
+    nodeId: draft.nodeId === null ? null : asOutlineNodeId(draft.nodeId),
+    tokenCount: draft.tokenCount,
+    snippet: draft.snippet,
+    contentText: draft.contentText,
+    contentHash: draft.contentHash,
+  }));
+}
+
 async function indexEntityPayload(params: {
   readonly kernel: SemanticSearchKernel;
   readonly vectorIndex: CompactVectorIndex;
@@ -288,7 +307,7 @@ async function indexEntityPayload(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly workspaceId: WorkspaceId;
   readonly payload: EntityHydrationPayload;
-  readonly largeDocWorker?: LargeDocWorkerService | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const {
@@ -298,7 +317,7 @@ async function indexEntityPayload(params: {
     embedder,
     fallbackProvider,
     workspaceId,
-    largeDocWorker,
+    computeJobRunner,
     logger,
   } = params;
   const { target } = params.payload;
@@ -314,14 +333,17 @@ async function indexEntityPayload(params: {
     let drafts: readonly EntityChunkDraft[];
     let precomputedLocalVectors: readonly (readonly number[])[] | null = null;
     let ranAsync = false;
-    if (largeDocWorker) {
-      const workerResult = await largeDocWorker.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
+    if (computeJobRunner) {
+      const workerResult = await computeJobRunner.chunkAndEmbedEntity(toChunkEntityInput(currentPayload), {
         chunkingOptions: { tokenCounter: "estimate" },
         embedLocal: embedder.providerName === EMBEDDING_PROVIDER_PRESETS.byKey.Local,
         dimensions: DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
       });
-      drafts = workerResult.drafts;
-      precomputedLocalVectors = workerResult.localVectors;
+      drafts = toEntityChunkDrafts(workerResult.drafts);
+      precomputedLocalVectors =
+        workerResult.localVectors === null
+          ? null
+          : workerResult.localVectors.map((vec) => Array.from(vec));
       ranAsync = workerResult.ranAsync;
     } else {
       drafts = buildEntityChunkDrafts(currentPayload);
@@ -459,7 +481,7 @@ export async function indexSingleDocument(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly doc: DocumentRecord;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
-  readonly largeDocWorker?: LargeDocWorkerService | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const payload = await buildDocumentHydrationPayload(params.kernel, params.doc, params.outlineNodes);
@@ -478,7 +500,7 @@ export async function loadAndIndexSingleEntity(params: {
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly workspaceId: WorkspaceId;
   readonly target: EntityRef;
-  readonly largeDocWorker?: LargeDocWorkerService | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
   readonly logger?: ServerLogger | undefined;
 }): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
   const { kernel, vectorIndex, centroidCache, workspaceId, target } = params;

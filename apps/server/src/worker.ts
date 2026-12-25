@@ -8,7 +8,7 @@ import {
   createRemoteWorkerRunner,
   type RemoteWorkerRunner,
 } from "./services/worker/remote-worker-runner.ts";
-import { extractPdfTaskResult } from "./services/worker/task-executors.ts";
+import { extractPdfTaskResult } from "./services/worker/task-executors-pdf.ts";
 
 /**
  * `inkade-worker` process entry: one stateless compute replica.

@@ -82,7 +82,7 @@ import type {
 } from "./document/types.ts";
 import { buildScopeFilter, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import { updateDocumentOp, type VerifiedParsedDocument } from "./document/update.ts";
-import type { LargeDocWorkerService } from "./large-doc-worker.ts";
+import type { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 import type { WakeService } from "./wake-service.ts";
 
 export type {
@@ -111,9 +111,9 @@ export class DocumentService {
     wakeService?: WakeService,
     cleanupDeps?: DocumentCleanupDeps,
     createOutlineNode?: CreateOutlineNodeFn,
-    largeDocWorker?: LargeDocWorkerService,
+    computeJobRunner?: ComputeJobRunner,
   ) {
-    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps, createOutlineNode, largeDocWorker };
+    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps, createOutlineNode, computeJobRunner };
   }
 
   getSchemaValidationHints(principal: Principal, spaceId: SpaceId, properties: Readonly<Record<string, unknown>> | null | undefined): Promise<PropertySchemaValidationResult | null> {

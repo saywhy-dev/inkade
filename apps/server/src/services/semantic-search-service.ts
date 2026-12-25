@@ -29,7 +29,7 @@ import {
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import type { LargeDocWorkerService } from "./large-doc-worker.ts";
+import type { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 import {
   CompactVectorIndex,
   estimateVectorEntryBytes,
@@ -91,7 +91,7 @@ export class SemanticSearchService {
   private readonly transport: SemanticRuntimeTransport;
   private readonly auditService: AuditService | undefined;
   private readonly logger: ServerLogger | undefined;
-  private readonly largeDocWorker: LargeDocWorkerService | undefined;
+  private readonly computeJobRunner: ComputeJobRunner | undefined;
   readonly vectorIndex: CompactVectorIndex;
   private readonly bgQueue = new Map<string, { readonly workspaceId: WorkspaceId; readonly target: EntityRef }>();
   private activeBgJobKey: string | null = null;
@@ -114,7 +114,7 @@ export class SemanticSearchService {
     this.envFallbackProvider = createEmbeddingProviderFromEnv(this.transport.fetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
-    this.largeDocWorker = options?.largeDocWorker;
+    this.computeJobRunner = options?.computeJobRunner;
     this.centroidCache = new CentroidLruCache(
       options?.centroidCacheMaxEntries !== undefined
         ? { maxEntries: options.centroidCacheMaxEntries }
@@ -220,7 +220,7 @@ export class SemanticSearchService {
         fallbackProvider: this.fallbackProvider,
         doc,
         outlineNodes,
-        largeDocWorker: this.largeDocWorker,
+        computeJobRunner: this.computeJobRunner,
         logger: this.logger,
       });
     });
@@ -241,7 +241,7 @@ export class SemanticSearchService {
         fallbackProvider: this.fallbackProvider,
         workspaceId,
         target,
-        largeDocWorker: this.largeDocWorker,
+        computeJobRunner: this.computeJobRunner,
         logger: this.logger,
       });
     });

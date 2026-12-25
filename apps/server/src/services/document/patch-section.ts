@@ -186,15 +186,15 @@ export interface PreparedPatchSection {
 
 /**
  * Lock-free preparation for `patch_document_section`: computes the patched Markdown and parses
- * large bodies via `LargeDocWorkerService` outside SQLite's write lock.
+ * large bodies via `ComputeJobRunner` outside SQLite's write lock.
  */
 export async function preparePatchDocumentSectionOp(
-  deps: Pick<DocumentServiceDeps, "kernel" | "largeDocWorker">,
+  deps: Pick<DocumentServiceDeps, "kernel" | "computeJobRunner">,
   principal: Principal,
   documentId: DocumentId,
   input: PatchDocumentSectionInput,
 ): Promise<PreparedPatchSection | undefined> {
-  if (!deps.largeDocWorker) return undefined;
+  if (!deps.computeJobRunner) return undefined;
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current || current.trashedAt !== null || current.kind === DOCUMENT_KINDS.byKey.Outline) return undefined;
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
@@ -220,7 +220,7 @@ export async function preparePatchDocumentSectionOp(
     if (err instanceof InkadeError) return undefined;
     throw err;
   }
-  const parsed = await deps.largeDocWorker.parseDocument(nextMarkdown);
+  const parsed = await deps.computeJobRunner.parseDocument(nextMarkdown);
   return { baseVersion: current.version, markdown: nextMarkdown, parsed };
 }
 

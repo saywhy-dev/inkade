@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tokenizeForFtsIndex } from "@inkade/core";
 import {
   ASYNC_FTS_THRESHOLD_CHARS,
@@ -15,7 +15,7 @@ import {
 import { createInkadeApp } from "../app.ts";
 import { createServerLogger } from "../logger.ts";
 import { FtsIndexJobRunner } from "./fts-index-job-runner.ts";
-import { LargeDocWorkerService } from "./large-doc-worker.ts";
+import { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -50,11 +50,11 @@ describe("FtsIndexJobRunner", () => {
     const kernel = createInkadeDbKernel(bundle.sqlite, bundle.db);
     await seedDefaultWorkspace(kernel, { mode: "structure_only" });
 
-    const worker = new LargeDocWorkerService({ thresholdChars: 128 * 1024 });
+    const worker = new ComputeJobRunner({ dataDir: dirname(dbPath) });
     let yielded = 0;
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: worker,
+      computeJobRunner: worker,
       batchSize: 2,
       pollIntervalMs: 0,
       mergeIdleDelayMs: 15,
@@ -67,7 +67,7 @@ describe("FtsIndexJobRunner", () => {
     });
     cleanups.push(async () => {
       await runner.stop();
-      worker.dispose();
+      await worker.beginShutdown();
       bundle.sqlite.close();
     });
 
@@ -113,7 +113,7 @@ describe("FtsIndexJobRunner", () => {
     let tokenizeCalls = 0;
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: (text) => {
           tokenizeCalls += 1;
           return Promise.resolve(tokenizeForFtsIndex(text));
@@ -178,7 +178,7 @@ describe("FtsIndexJobRunner", () => {
 
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: () => Promise.reject(new Error("worker boom")),
       },
       logger,
@@ -243,7 +243,7 @@ describe("FtsIndexJobRunner", () => {
     let tokenizeCalls = 0;
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: async (text) => {
           tokenizeCalls += 1;
           // 2.5x the lease: without a periodic renewal this claim would always expire.
@@ -287,7 +287,7 @@ describe("FtsIndexJobRunner", () => {
 
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 0,
       enableIdleMerge: true,
       mergeIdleDelayMs: 5,
@@ -341,7 +341,7 @@ describe("FtsIndexJobRunner", () => {
     };
     const busyRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       logger: mergeLogger,
       pollIntervalMs: 0,
       enableIdleMerge: true,
@@ -373,7 +373,7 @@ describe("FtsIndexJobRunner", () => {
     });
     const timerRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       logger: mergeLogger,
       pollIntervalMs: 0,
       enableIdleMerge: true,
@@ -389,7 +389,7 @@ describe("FtsIndexJobRunner", () => {
     // Stopping after countPendingIndexJobs() resolves but before runAtomic body runs skips merge
     const raceRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 0,
     });
     const origRunAtomic = kernel.tx.runAtomic.bind(kernel.tx);
@@ -405,7 +405,7 @@ describe("FtsIndexJobRunner", () => {
     // Error thrown by runAtomic after stop() returns false cleanly instead of throwing
     const throwAfterStopRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 0,
     });
     const throwAfterStopSpy = spyOn(kernel.tx, "runAtomic").mockImplementation(() => {
@@ -478,7 +478,7 @@ describe("FtsIndexJobRunner", () => {
     let tokenCalls = 0;
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: (text) => {
           tokenCalls += 1;
           return Promise.resolve(tokenizeForFtsIndex(text));
@@ -525,7 +525,7 @@ describe("FtsIndexJobRunner", () => {
     const intervalSpy = spyOn(globalThis, "setInterval");
     const stoppedRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 10,
     });
     await stoppedRunner.stop();
@@ -535,7 +535,7 @@ describe("FtsIndexJobRunner", () => {
     // pollIntervalMs: 0 never installs a polling interval
     const noPollRunner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 0,
     });
     noPollRunner.start();
@@ -568,7 +568,7 @@ describe("FtsIndexJobRunner", () => {
 
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: async (text) => {
           callCount += 1;
           activeTokenizers += 1;
@@ -676,7 +676,7 @@ describe("FtsIndexJobRunner", () => {
     let bumped = false;
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: {
+      computeJobRunner: {
         tokenizeForFts: async (text) => {
           if (!bumped) {
             bumped = true;
@@ -714,7 +714,7 @@ describe("FtsIndexJobRunner", () => {
 
     const runner = new FtsIndexJobRunner({
       kernel,
-      largeDocWorker: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
+      computeJobRunner: { tokenizeForFts: (text) => Promise.resolve(tokenizeForFtsIndex(text)) },
       pollIntervalMs: 0,
       enableIdleMerge: true,
     });

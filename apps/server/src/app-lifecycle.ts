@@ -235,7 +235,6 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     services.localJobLoop.dispose();
     services.jobNotifier.dispose();
     services.semanticSearch.dispose();
-    services.largeDocWorker.dispose();
     computeJobRunner?.dispose?.();
     services.wake.stopBackgroundSweep();
     services.wake.dispose();

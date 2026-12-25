@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { InkadeDbKernel, PendingIndexJobRow } from "@inkade/db";
 import type { ServerLogger } from "../logger.ts";
-import type { LargeDocWorkerService } from "./large-doc-worker.ts";
+import type { ComputeJobRunner } from "./compute/compute-job-runner.ts";
 import {
   createSqliteJobQueuePort,
   type FtsJobLease,
@@ -10,7 +10,7 @@ import {
 
 export interface FtsIndexJobRunnerOptions {
   readonly kernel: InkadeDbKernel;
-  readonly largeDocWorker: Pick<LargeDocWorkerService, "tokenizeForFts">;
+  readonly computeJobRunner: Pick<ComputeJobRunner, "tokenizeForFts">;
   readonly logger?: ServerLogger | undefined;
   readonly batchSize?: number | undefined;
   readonly maxAttempts?: number | undefined;
@@ -58,13 +58,13 @@ function isSqliteBusyError(err: unknown): boolean {
 
 /**
  * Background drainer for `pending_index_jobs`: tokenizes large document bodies outside any SQLite
- * write lock (off-thread via `LargeDocWorkerService` for `>= 128 KiB`), atomically swaps `search_fts`
+ * write lock (off-thread via `ComputeJobRunner` for `>= 128 KiB`), atomically swaps `search_fts`
  * only when the live document version still matches `target_version`, and schedules a bounded idle
  * FTS5 `merge(4)` once writes settle.
  */
 export class FtsIndexJobRunner {
   private readonly kernel: InkadeDbKernel;
-  private readonly largeDocWorker: Pick<LargeDocWorkerService, "tokenizeForFts">;
+  private readonly computeJobRunner: Pick<ComputeJobRunner, "tokenizeForFts">;
   private readonly jobQueue: JobQueuePort;
   private readonly logger: ServerLogger | undefined;
   private readonly batchSize: number;
@@ -96,7 +96,7 @@ export class FtsIndexJobRunner {
 
   constructor(options: FtsIndexJobRunnerOptions) {
     this.kernel = options.kernel;
-    this.largeDocWorker = options.largeDocWorker;
+    this.computeJobRunner = options.computeJobRunner;
     this.logger = options.logger;
     this.batchSize = Math.max(1, options.batchSize ?? DEFAULT_BATCH_SIZE);
     this.maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
@@ -341,7 +341,7 @@ export class FtsIndexJobRunner {
         return "stale";
       }
 
-      const tokens = await this.largeDocWorker.tokenizeForFts(`${payload.title} ${payload.body}`);
+      const tokens = await this.computeJobRunner.tokenizeForFts(`${payload.title} ${payload.body}`);
       if (!this.canRun()) {
         await this.releaseClaimedJob(job);
         return "stale";

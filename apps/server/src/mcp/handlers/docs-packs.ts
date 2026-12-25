@@ -113,7 +113,7 @@ export function createUpsertDocumentSplitHandler(deps: McpToolExecutionDeps): {
       if (args.contentMarkdown === undefined) {
         return {};
       }
-      const parsed = await services.largeDocWorker.parseDocument(args.contentMarkdown);
+      const parsed = await services.computeJobRunner.parseDocument(args.contentMarkdown);
       return { preparedMarkdown: { markdown: args.contentMarkdown, parsed } };
     },
     commit: async (principal, args, prepared, ctx) => {

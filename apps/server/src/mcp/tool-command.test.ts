@@ -635,7 +635,7 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     const harness = await createTestApp({ prefix: "inkade-mcp-upsert-split-", inMemory: true });
     const { kernel, services } = harness.instance;
     const owner = makeOwnerPrincipal();
-    const parseSpy = spyOn(services.largeDocWorker, "parseDocument");
+    const parseSpy = spyOn(services.computeJobRunner, "parseDocument");
     const split = createUpsertDocumentSplitHandler({ services, kernel, activeToolsets: [] });
     const args: InkadeToolArgsMap["upsert_document"] = {
       spaceId: DEFAULT_SPACE_IDS.research,

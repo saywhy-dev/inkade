@@ -24,7 +24,7 @@ import type { DocumentService } from "../document-service.ts";
 import type { EntityCommentService } from "../entity-comment-service.ts";
 import type { EntityLinkService } from "../entity-link-service.ts";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
-import type { LargeDocWorkerService } from "../large-doc-worker.ts";
+import type { ComputeJobRunner } from "../compute/compute-job-runner.ts";
 import type { ObjectService } from "../object/object-service.ts";
 import type { ObjectTypeService } from "../object/object-type-service.ts";
 import type { OutlineService } from "../outline-service.ts";
@@ -108,7 +108,7 @@ export interface SyncPushServiceDeps {
   readonly preparedInlineRefs?: ReadonlyMap<string, PreparedInlineBlobRefs> | undefined;
   readonly preparedParsedMarkdown?: PreparedParsedMarkdown | undefined;
   readonly preparedTaskOp?: PreparedSyncTaskOp | undefined;
-  readonly largeDocWorker?: LargeDocWorkerService | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
   readonly clientAliasKey?: SyncClientIdAliasKey | undefined;
   readonly isDailyRedirectSuperseded?: ((documentId: string) => boolean) | undefined;
   readonly blobReader?: SyncBlobReader | undefined;

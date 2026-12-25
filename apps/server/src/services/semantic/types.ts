@@ -15,7 +15,7 @@ import type { InkadeDbKernel, WorkspaceAuthStore } from "@inkade/db";
 import type { DnsResolver, FetchFn, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { AuditService } from "../audit-service.ts";
-import type { LargeDocWorkerService } from "../large-doc-worker.ts";
+import type { ComputeJobRunner } from "../compute/compute-job-runner.ts";
 import type { CompactVectorIndex } from "./compact-vector-index.ts";
 
 export interface EmbeddingProvider {
@@ -57,7 +57,7 @@ export interface SemanticSearchServiceOptions {
   readonly vectorIndex?: CompactVectorIndex | undefined;
   readonly vectorIndexBudgetBytes?: number | undefined;
   readonly centroidCacheMaxEntries?: number | undefined;
-  readonly largeDocWorker?: LargeDocWorkerService | undefined;
+  readonly computeJobRunner?: ComputeJobRunner | undefined;
 }
 
 export interface ChunkSearchHit {
