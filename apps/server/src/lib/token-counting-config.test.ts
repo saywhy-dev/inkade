@@ -155,6 +155,7 @@ describe("server token counting env configuration", () => {
       try {
         mkdirSync(join(dataDir, "sync-blobs"), { recursive: true });
         writeFileSync(join(dataDir, "sync-blobs/legacy.bin"), "legacy", "utf8");
+        const stderrPath = join(dataDir, "stderr.log");
         const proc = Bun.spawn([process.execPath, "apps/server/src/index.ts"], {
           cwd: repoRoot,
           env: {
@@ -167,15 +168,17 @@ describe("server token counting env configuration", () => {
             ...extraEnv,
           },
           stdout: "ignore",
-          stderr: "pipe",
+          // Redirect child stderr to a temp file inside `dataDir` instead of a pipe:
+          // in Bun 1.3.14 on macOS, sharing a test shard with jsdom tests can cause
+          // child pipe reads to observe 0 bytes while direct fd file redirect stays lossless.
+          stderr: Bun.file(stderrPath),
         });
-        const stderrPromise = Bun.readableStreamToText(proc.stderr);
         const timeout = Bun.sleep(10_000).then(() => {
           proc.kill();
           return -1;
         });
         const exitCode = await Promise.race([proc.exited, timeout]);
-        const stderr = await stderrPromise;
+        const stderr = await Bun.file(stderrPath).text();
         return { exitCode, stderr };
       } finally {
         rmSync(dataDir, { recursive: true, force: true });
