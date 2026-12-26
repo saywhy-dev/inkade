@@ -63,6 +63,45 @@ const AGENDA_KERNEL_PLUGINS = [
 ];
 
 const AGENDA_KERNEL_DEFAULT_HEIGHT = 620;
+const AGENDA_DBLCLICK_PAIR_WINDOW_MS = 400;
+const AGENDA_DBLCLICK_PAIR_DISTANCE_PX = 12;
+const BLANK_DBLCLICK_IGNORE_SELECTOR =
+  '.inkade-fc-task-event, .inkade-fc-external-event, .inkade-fc-recurrence-preview, .inkade-fc-more-link, .inkade-fc-slot-header, .fc-col-header-cell, [data-inkade-ui-overlay="true"], button, a, input, textarea, select, [role="checkbox"], [role="button"], [contenteditable="true"]';
+
+interface AgendaClientPoint {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+interface AgendaTimedClientPoint extends AgendaClientPoint {
+  readonly time: number;
+}
+
+function readFiniteClientPoint(ev: unknown): AgendaClientPoint | null {
+  if (ev === null || typeof ev !== "object") return null;
+  const candidate = ev as { readonly clientX?: unknown; readonly clientY?: unknown };
+  if (
+    typeof candidate.clientX !== "number" ||
+    typeof candidate.clientY !== "number" ||
+    !Number.isFinite(candidate.clientX) ||
+    !Number.isFinite(candidate.clientY)
+  ) {
+    return null;
+  }
+  return { clientX: candidate.clientX, clientY: candidate.clientY };
+}
+
+function isWithinDblClickPair(
+  timed: AgendaTimedClientPoint,
+  point: AgendaClientPoint,
+  now: number,
+): boolean {
+  return (
+    now - timed.time <= AGENDA_DBLCLICK_PAIR_WINDOW_MS &&
+    Math.abs(point.clientX - timed.clientX) <= AGENDA_DBLCLICK_PAIR_DISTANCE_PX &&
+    Math.abs(point.clientY - timed.clientY) <= AGENDA_DBLCLICK_PAIR_DISTANCE_PX
+  );
+}
 
 const ALL_DAY_RESIZER_CLASS =
   "inkade-fc-allday-resizer absolute inset-y-0 z-[2] flex w-2 cursor-ew-resize items-center justify-center after:h-3 after:w-[2px] after:rounded-full after:bg-foreground/45 after:opacity-0 after:transition-opacity hover:after:opacity-100";
@@ -119,6 +158,27 @@ export function AgendaCalendarKernel({
   const railDropTaskIdRef = useRef<TaskId | null>(null);
   /** Tracks the last single click on empty grid space to detect intentional double-click creation. */
   const lastBlankClickRef = useRef<AgendaBlankClickState | null>(null);
+  const lastBlankClickInfoRef = useRef<{
+    readonly time: number;
+    readonly point: AgendaClientPoint;
+    readonly info: DateClickInfo;
+  } | null>(null);
+  const pendingNativeDblClickRef = useRef<AgendaTimedClientPoint | null>(null);
+  const lastConsumedCreateRef = useRef<AgendaTimedClientPoint | null>(null);
+
+  const clearBlankClickState = (): void => {
+    lastBlankClickRef.current = null;
+    lastBlankClickInfoRef.current = null;
+    pendingNativeDblClickRef.current = null;
+    lastConsumedCreateRef.current = null;
+  };
+
+  const recordConsumedCreate = (point: AgendaClientPoint | null, now: number): void => {
+    clearBlankClickState();
+    if (point) {
+      lastConsumedCreateRef.current = { time: now, clientX: point.clientX, clientY: point.clientY };
+    }
+  };
   const measuredHeight = useAgendaKernelHeight(containerRef, fallbackHeight);
   /**
    * Cold-load guard: reveal the grid only after two animation frames, once the engine has laid
@@ -178,30 +238,95 @@ export function AgendaCalendarKernel({
   }, [events, measuredHeight, viewType]);
 
   const handleDatesSet = (info: DatesSetInfo): void => {
+    clearBlankClickState();
     onDatesSet?.(info);
     ensureAgendaScrollersFocusable(containerRef.current);
   };
 
   const handleDateClick = (info: DateClickInfo): void => {
+    if (readonly) {
+      clearBlankClickState();
+      onBlankClick?.();
+      return;
+    }
+    const now = Date.now();
+    const point = readFiniteClientPoint(info.jsEvent);
+    const consumed = lastConsumedCreateRef.current;
+    if (consumed) {
+      if (point && isWithinDblClickPair(consumed, point, now)) {
+        lastConsumedCreateRef.current = null;
+        return;
+      }
+      if (now - consumed.time > AGENDA_DBLCLICK_PAIR_WINDOW_MS) {
+        lastConsumedCreateRef.current = null;
+      }
+    }
+    const pendingDbl = pendingNativeDblClickRef.current;
+    const matchesPendingDbl =
+      pendingDbl !== null && point !== null && isWithinDblClickPair(pendingDbl, point, now);
     const decision = resolveAgendaBlankClickAction({
       previous: lastBlankClickRef.current,
       key: `${info.allDay ? "allDay" : "timed"}:${info.dateStr}`,
-      now: Date.now(),
-      readonly,
+      now,
+      readonly: false,
     });
-    lastBlankClickRef.current = decision.nextState;
-    if (decision.action === "create") {
+    if (decision.action === "create" || matchesPendingDbl) {
+      recordConsumedCreate(point, now);
       info.jsEvent.preventDefault();
       info.jsEvent.stopPropagation();
       const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
       onSelectTimeRange?.(resolveAgendaDateClickSelection(info, containerRect));
       return;
     }
+    pendingNativeDblClickRef.current = null;
+    lastBlankClickRef.current = decision.nextState;
+    lastBlankClickInfoRef.current = point ? { time: now, point, info } : null;
     onBlankClick?.();
   };
 
+  /**
+   * FullCalendar v7's FeaturefulElementDragging can defer `dateClick` past the native `dblclick`
+   * event and drop the second `pointerdown` during fast (<16ms) double-clicks, while slower
+   * double-clicks (16ms < Δt <= 400ms) emit both `dblclick` and a trailing `dateClick`.
+   * Pair `dblclick` and `dateClick` in either order and suppress the trailing counterpart after
+   * creation so it neither dismisses the freshly opened popover nor re-arms the next click.
+   */
+  const handleContainerDoubleClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (readonly) {
+      clearBlankClickState();
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(BLANK_DBLCLICK_IGNORE_SELECTOR)) {
+      return;
+    }
+    const point = readFiniteClientPoint(event);
+    if (!point) return;
+    const now = Date.now();
+    const consumed = lastConsumedCreateRef.current;
+    if (consumed) {
+      if (isWithinDblClickPair(consumed, point, now)) {
+        lastConsumedCreateRef.current = null;
+        return;
+      }
+      if (now - consumed.time > AGENDA_DBLCLICK_PAIR_WINDOW_MS) {
+        lastConsumedCreateRef.current = null;
+      }
+    }
+    const prev = lastBlankClickInfoRef.current;
+    if (prev && isWithinDblClickPair({ time: prev.time, ...prev.point }, point, now)) {
+      recordConsumedCreate(point, now);
+      event.preventDefault();
+      event.stopPropagation();
+      const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
+      onSelectTimeRange?.(resolveAgendaDateClickSelection(prev.info, containerRect));
+      return;
+    }
+    pendingNativeDblClickRef.current = { time: now, clientX: point.clientX, clientY: point.clientY };
+  };
+
   const handleSelect = (info: DateSelectInfo): void => {
-    lastBlankClickRef.current = null;
+    clearBlankClickState();
     if (readonly) return;
     info.jsEvent?.preventDefault();
     info.jsEvent?.stopPropagation();
@@ -210,7 +335,7 @@ export function AgendaCalendarKernel({
   };
 
   const handleEventClick = (info: EventClickInfo): void => {
-    lastBlankClickRef.current = null;
+    clearBlankClickState();
     const extended = readAgendaExtendedProps(info.event);
     if (extended.kind === "external" && extended.instance) {
       onEventClick?.({
@@ -252,7 +377,7 @@ export function AgendaCalendarKernel({
   };
 
   const handleEventDragStart = (info: EventDragStartInfo): void => {
-    lastBlankClickRef.current = null;
+    clearBlankClickState();
     const task = readAgendaDraggedTask(info);
     if (!task) return;
     const next = { taskId: task.id, taskTitle: info.event.title };
@@ -295,6 +420,7 @@ export function AgendaCalendarKernel({
       data-agenda-density={density}
       data-agenda-kernel=""
       data-agenda-ready={ready ? "true" : "false"}
+      onDoubleClick={handleContainerDoubleClick}
       ref={containerRef}
     >
       {dragState ? (

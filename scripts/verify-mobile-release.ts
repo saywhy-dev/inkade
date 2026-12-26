@@ -573,6 +573,21 @@ async function ensureInitialConnectedSession(ctx: ScenarioRunContext): Promise<v
   if (!connected) {
     throw new Error("Timed out completing first-bind connect from local_only initial screen");
   }
+  // Explicit MainActivity launch avoids replaying the one-shot `ACTION_VIEW` (`inkade://connect`)
+  // deep link during subsequent configuration-change Activity recreations.
+  actions.forceStopApp();
+  actions.launchApp();
+  const relaunched = await actions.waitForCondition(
+    () =>
+      hasAnyNodeId(actions.dumpUiNodes(), MAIN_NAV_ANCHOR_IDS) &&
+      server.proxy.getStats().activeConnections >= 1,
+    stepTimeoutMs,
+  );
+  if (!relaunched) {
+    throw new Error(
+      "Timed out confirming authenticated main nav and active SSE after clearing connect ACTION_VIEW intent",
+    );
+  }
 }
 
 async function runAllAndroidScenarios(

@@ -440,15 +440,33 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await bulkBar.getByRole("button", { name: "取消选择" }).click();
     await expect(bulkBar).toHaveCount(0);
 
-    // Toggle Display Options via Shift+V and hide excerpts -> persists across reload
+    // Toggle Display Options via Shift+V and hide excerpts -> wait for debounced server PATCH before reload
     await page.keyboard.press("Shift+V");
     const excerptLabel = page.locator("label", { hasText: "显示正文摘要" });
     await expect(excerptLabel).toBeVisible();
-    await excerptLabel.locator('[role="switch"]').click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/preferences") &&
+          res.request().method() === "PATCH" &&
+          (res.request().postData()?.includes('"showExcerpt":false') ?? false) &&
+          res.status() === 200,
+      ),
+      excerptLabel.locator('[role="switch"]').click(),
+    ]);
     await page.keyboard.press("Escape");
 
     await page.reload();
-    await expect(page.getByText("这是一段用于验证 Library 视图配置")).toHaveCount(0);
+    // Scope excerpt assertion to the list pane: split-preview editor on the right renders the full document body.
+    const listPane = page.getByTestId("library-list-virtual");
+    await expect(listPane).toBeVisible();
+    await expect(listPane.getByText(noteTitle).first()).toBeVisible();
+    await expect(listPane.getByText("这是一段用于验证 Library 视图配置")).toHaveCount(0);
+    await page.keyboard.press("Shift+V");
+    await expect(
+      page.locator("label", { hasText: "显示正文摘要" }).locator('[role="switch"]'),
+    ).toHaveAttribute("aria-checked", "false");
+    await page.keyboard.press("Escape");
 
     // Daily Focus Rail: add a todo, assign time block + 30m, verify Serendipity Review Card & Quote to Today
     await page.goto("/daily");

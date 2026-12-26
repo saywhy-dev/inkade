@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { asDocumentAssetId, asDocumentId } from "@inkade/core";
+import { asDocumentAssetId, asDocumentId, parseDocumentOnceCached } from "@inkade/core";
+import { createDocumentInternalOp, scaffoldDocumentOp } from "./document/create.ts";
 import {
   ASYNC_FTS_THRESHOLD_CHARS,
   createInkadeDbKernel,
@@ -515,5 +516,95 @@ describe("PdfService mutation hardening", () => {
       services.pdf.distillPage(owner, orphanAsset.id, { page: 1 }),
       { code: "VALIDATION_ERROR" },
     );
+  });
+});
+
+describe("document/create.ts mutation hardening", () => {
+  test("createDocumentInternalOp & scaffoldDocumentOp cover pre-parsed/empty markdown, computeJobRunner, and pending block counts", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-doc-create-mut-",
+      inMemory: true,
+      seedMode: "structure_only",
+    });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    let parseCalls = 0;
+    const deps = {
+      kernel,
+      auditService: services.audit,
+      sseHub: { publish: () => undefined },
+      computeJobRunner: {
+        parseDocument: (md: string, opts?: { readonly priority?: string }) => {
+          parseCalls += 1;
+          expect(opts?.priority).toBe("interactive");
+          return Promise.resolve(parseDocumentOnceCached(md));
+        },
+        tokenizeForFts: (t: string) => Promise.resolve(t),
+      },
+    };
+
+    // 1. Pre-parsed document skips computeJobRunner.parseDocument even when contentMarkdown is non-empty (kills L50 && -> ||)
+    const preParsed = parseDocumentOnceCached("# Pre\n\nBody");
+    const preDoc = await createDocumentInternalOp(
+      deps as never,
+      owner,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Preparsed",
+        contentMarkdown: "# Pre\n\nBody",
+      },
+      { parsedDocument: preParsed, changeSummary: "preparsed", fallbackAction: "document.custom" },
+    );
+    expect(preDoc.title).toBe("Preparsed");
+    expect(parseCalls).toBe(0);
+
+    // 2. Empty contentMarkdown skips parseDocument too (kills L50 && -> ||)
+    const emptyDoc = await createDocumentInternalOp(
+      deps as never,
+      owner,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Empty",
+        contentMarkdown: "",
+      },
+    );
+    expect(emptyDoc.contentMarkdown).toBe("");
+    expect(parseCalls).toBe(0);
+
+    // 3. Non-empty unparsed markdown invokes computeJobRunner outside transaction
+    const parsedDoc = await createDocumentInternalOp(
+      deps as never,
+      owner,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Parsed",
+        contentMarkdown: "# Parsed\n\nHello",
+      },
+      { requiredAction: "write" },
+    );
+    expect(parsedDoc.title).toBe("Parsed");
+    expect(parseCalls).toBe(1);
+
+    // 4. scaffoldDocumentOp handles singular and plural pending block summaries
+    const oneSection = await scaffoldDocumentOp(deps as never, owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "One Pending",
+      sections: [{ heading: "Overview" }],
+    });
+    expect(oneSection.contentMarkdown).toContain("Overview");
+
+    const twoSections = await scaffoldDocumentOp(deps as never, owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Two Pending",
+      slug: "two-pending",
+      pinned: true,
+      properties: { owner: "alice" },
+      sections: [{ heading: "Part A" }, { heading: "Part B" }],
+    });
+    expect(twoSections.pinned).toBe(true);
+    expect(twoSections.slug).toBe("two-pending");
   });
 });

@@ -216,18 +216,45 @@ test.describe("Enterprise Agenda calendar", () => {
     await expect(pill).toBeVisible();
     await waitForTwoFrames(page);
 
-    // 1. Single-click on empty slot must NOT open the create popover (D5 anti-misclick);
-    // double-click opens the anchored composer at that exact time.
-    const slotLane = page.locator('.inkade-fc-slot-lane[data-time="11:00:00"]').first();
+    // 1. Single-click on empty slot must NOT open the create popover (D5 anti-misclick).
+    const singleClickLane = page.locator('.inkade-fc-slot-lane[data-time="10:00:00"]').first();
+    await expect(singleClickLane).toBeVisible();
+    const singleBox = await singleClickLane.boundingBox();
+    expect(singleBox).not.toBeNull();
+    const singleX = singleBox!.x + Math.round(singleBox!.width * 0.5);
+    const singleY = singleBox!.y + Math.max(2, Math.round(singleBox!.height / 2));
+    await page.mouse.click(singleX, singleY);
+    const composer = page.getByTestId("agenda-create-composer");
+    await expect(composer).toHaveCount(0);
+
+    // Fast native dblclick (<16ms) opens the anchored composer and stays open without trailing dismiss.
+    const fastSlotLane = page.locator('.inkade-fc-slot-lane[data-time="11:00:00"]').first();
+    await expect(fastSlotLane).toBeVisible();
+    const fastBox = await fastSlotLane.boundingBox();
+    expect(fastBox).not.toBeNull();
+    const fastX = fastBox!.x + Math.round(fastBox!.width * 0.5);
+    const fastY = fastBox!.y + Math.max(2, Math.round(fastBox!.height / 2));
+    await page.mouse.dblclick(fastX, fastY);
+    await expect(composer).toBeVisible();
+    await waitForTwoFrames(page);
+    await expect(composer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(composer).toBeHidden();
+
+    // Human-paced double-click (16ms < Δt <= 400ms) opens the composer and keeps it open without
+    // trailing dateClick #2 closing it via onBlankClick().
+    const slotLane = page.locator('.inkade-fc-slot-lane[data-time="12:00:00"]').first();
     await expect(slotLane).toBeVisible();
     const laneBox = await slotLane.boundingBox();
     expect(laneBox).not.toBeNull();
     const slotX = laneBox!.x + Math.round(laneBox!.width * 0.5);
     const slotY = laneBox!.y + Math.max(2, Math.round(laneBox!.height / 2));
     await page.mouse.click(slotX, slotY);
-    const composer = page.getByTestId("agenda-create-composer");
     await expect(composer).toHaveCount(0);
-    await page.mouse.dblclick(slotX, slotY);
+    await waitForTwoFrames(page);
+    await page.mouse.click(slotX, slotY);
+    await expect(composer).toBeVisible();
+    await waitForTwoFrames(page);
     await expect(composer).toBeVisible();
     await composer.locator("input").first().fill(slotTaskTitle);
     await composer.locator("input").first().press("Enter");

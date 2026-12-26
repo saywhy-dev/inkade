@@ -1092,9 +1092,17 @@ describe("mobile-android-proxy and isolated driver end-to-end", () => {
       sleepFn: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 10))),
     });
 
-    expect(
-      mock.state.commands.some((c) => c.includes("inkade://connect")),
-    ).toBe(true);
+    const connectDeepLinkIdx = mock.state.commands.findIndex((c) => c.includes("inkade://connect"));
+    const forceStopAfterConnectIdx = mock.state.commands.findIndex(
+      (c, idx) => idx > connectDeepLinkIdx && c === "shell am force-stop app.inkade.mobile",
+    );
+    const launchAfterForceStopIdx = mock.state.commands.findIndex(
+      (c, idx) =>
+        idx > forceStopAfterConnectIdx && c === "shell am start -W -n app.inkade.mobile/.MainActivity",
+    );
+    expect(connectDeepLinkIdx).toBeGreaterThanOrEqual(0);
+    expect(forceStopAfterConnectIdx).toBeGreaterThan(connectDeepLinkIdx);
+    expect(launchAfterForceStopIdx).toBeGreaterThan(forceStopAfterConnectIdx);
     expect(
       mock.state.commands.some((c) => c === "shell input swipe 540 700 540 1700 260"),
     ).toBe(true);

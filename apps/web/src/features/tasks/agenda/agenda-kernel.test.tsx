@@ -1199,3 +1199,205 @@ describe("Agenda week header vs visible columns parity (M0)", () => {
     }
   });
 });
+
+describe("AgendaCalendarKernel double-click pairing and trailing suppression", () => {
+  let harness: WebDomHarness | null = null;
+  let rendered: RenderedAppHandle | null = null;
+
+  afterEach(async () => {
+    await rendered?.unmount();
+    rendered = null;
+    harness?.cleanup();
+    harness = null;
+  });
+
+  async function mountKernel(options: { readonly readonly?: boolean } = {}) {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let api: import("@fullcalendar/react").CalendarApi | null = null;
+    const blankClicks: number[] = [];
+    const selections: string[] = [];
+    rendered = await renderWithApp(
+      <AgendaCalendarKernel
+        events={[]}
+        initialDate="2026-12-26"
+        locale="en-US"
+        onApiReady={(nextApi) => {
+          api = nextApi;
+        }}
+        onBlankClick={() => blankClicks.push(1)}
+        onSelectTimeRange={(sel) => selections.push(`${sel.scheduledDate}T${sel.scheduledStartMin}`)}
+        readonly={options.readonly}
+        viewType="timeGridDay"
+      />,
+      { container: harness.container },
+    );
+    const container = harness.container.querySelector<HTMLElement>("[data-agenda-kernel]");
+    const cell = harness.container.querySelector<HTMLElement>(".inkade-fc-slot-lane");
+    if (!api || !container || !cell) throw new Error("Expected calendar api, container, and slot lane");
+    const dateClick = (api as import("@fullcalendar/react").CalendarApi).getOption("dateClick") as (
+      info: import("@fullcalendar/react").DateClickInfo,
+    ) => void;
+    const fireDateClick = (dateStr: string, clientX: number, clientY: number) => {
+      act(() => {
+        dateClick({
+          allDay: false,
+          date: new Date(dateStr),
+          dateStr,
+          dayEl: cell,
+          jsEvent: new MouseEvent("mouseup", { bubbles: true, cancelable: true, clientX, clientY }),
+          view: (api as import("@fullcalendar/react").CalendarApi).view,
+        });
+      });
+    };
+    const fireDblClick = (target: Element, clientX: number, clientY: number) => {
+      act(() => {
+        target.dispatchEvent(
+          new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX, clientY }),
+        );
+      });
+    };
+    return {
+      api: api as import("@fullcalendar/react").CalendarApi,
+      container,
+      cell,
+      blankClicks,
+      selections,
+      fireDateClick,
+      fireDblClick,
+    };
+  }
+
+  it("pairs fast dblclick -> dateClick #1 and suppresses trailing dateClick #2 on slow human dblclick", async () => {
+    const k = await mountKernel();
+
+    // 1. Fast (<16ms): native dblclick arrives before FullCalendar deferred dateClick #1
+    k.fireDblClick(k.cell, 200, 300);
+    expect(k.selections).toHaveLength(0);
+    k.fireDateClick("2026-12-26T10:00:00", 200, 300);
+    expect(k.selections).toHaveLength(1);
+    expect(k.blankClicks).toHaveLength(0);
+
+    // 2. Slow human (16ms < dt <= 400ms): dateClick #1 -> dblclick -> trailing dateClick #2
+    k.fireDateClick("2026-12-26T11:00:00", 200, 420);
+    expect(k.blankClicks).toHaveLength(1);
+    k.fireDblClick(k.cell, 200, 420);
+    expect(k.selections).toHaveLength(2);
+    // Trailing dateClick #2 must be swallowed (must NOT call onBlankClick to dismiss popover or double-create)
+    k.fireDateClick("2026-12-26T11:00:00", 200, 420);
+    expect(k.selections).toHaveLength(2);
+    expect(k.blankClicks).toHaveLength(1);
+  });
+
+  it("suppresses trailing native dblclick after dateClick #2 create so immediate single-click stays dismiss-only", async () => {
+    const k = await mountKernel();
+
+    k.fireDateClick("2026-12-26T11:00:00", 220, 400);
+    k.fireDateClick("2026-12-26T11:00:00", 220, 400);
+    expect(k.selections).toHaveLength(1);
+    expect(k.blankClicks).toHaveLength(1);
+
+    // Trailing native dblclick must NOT re-arm pendingNativeDblClickRef
+    k.fireDblClick(k.cell, 220, 400);
+    expect(k.selections).toHaveLength(1);
+
+    // Immediate single click on the same cell after Esc must only dismiss, never open create
+    k.fireDateClick("2026-12-26T11:00:00", 220, 400);
+    expect(k.selections).toHaveLength(1);
+    expect(k.blankClicks).toHaveLength(2);
+  });
+
+  it("ignores dblclick on SVG descendants of interactive controls and clears blank state on datesSet/eventClick/readonly", async () => {
+    const k = await mountKernel();
+    const svgNS = "http://www.w3.org/2000/svg";
+    for (const [className, time] of [
+      ["inkade-fc-task-event", "12:00:00"],
+      ["inkade-fc-slot-header", "12:15:00"],
+      ["fc-col-header-cell", "12:30:00"],
+    ] as const) {
+      const host = document.createElement("div");
+      host.className = className;
+      const svg = document.createElementNS(svgNS, "svg");
+      const path = document.createElementNS(svgNS, "path");
+      svg.appendChild(path);
+      host.appendChild(svg);
+      k.container.appendChild(host);
+      k.fireDblClick(path, 300, 300);
+      k.fireDateClick(`2026-12-26T${time}`, 300, 300);
+    }
+    const checkbox = document.createElement("div");
+    checkbox.setAttribute("role", "checkbox");
+    const cbSvg = document.createElementNS(svgNS, "svg");
+    const cbPath = document.createElementNS(svgNS, "path");
+    cbSvg.appendChild(cbPath);
+    checkbox.appendChild(cbSvg);
+    k.container.appendChild(checkbox);
+    k.fireDblClick(cbPath, 320, 320);
+    k.fireDateClick("2026-12-26T12:45:00", 320, 320);
+    expect(k.selections).toHaveLength(0);
+
+    // Non-finite pointer coords must not pair with native dblclick
+    const dateClick = k.api.getOption("dateClick") as (
+      info: import("@fullcalendar/react").DateClickInfo,
+    ) => void;
+    act(() => {
+      dateClick({
+        allDay: false,
+        date: new Date("2026-12-26T13:00:00"),
+        dateStr: "2026-12-26T13:00:00",
+        dayEl: k.cell,
+        jsEvent: {
+          clientX: Number.NaN,
+          clientY: Number.NaN,
+          preventDefault: () => undefined,
+          stopPropagation: () => undefined,
+        } as unknown as MouseEvent,
+        view: k.api.view,
+      });
+    });
+    k.fireDblClick(k.cell, 0, 0);
+    expect(k.selections).toHaveLength(0);
+
+    // datesSet clears pending blank-click state
+    k.fireDateClick("2026-12-26T14:00:00", 240, 500);
+    const datesSet = k.api.getOption("datesSet") as (info: import("@fullcalendar/react").DatesSetInfo) => void;
+    act(() => {
+      datesSet({
+        start: new Date("2026-12-26T00:00:00"),
+        end: new Date("2026-12-27T00:00:00"),
+        startStr: "2026-12-26T00:00:00",
+        endStr: "2026-12-27T00:00:00",
+        timeZone: "local",
+        view: k.api.view,
+      });
+    });
+    k.fireDblClick(k.cell, 240, 500);
+    expect(k.selections).toHaveLength(0);
+
+    // eventClick clears pending blank-click state
+    k.fireDateClick("2026-12-26T14:30:00", 260, 520);
+    const eventClick = k.api.getOption("eventClick") as (info: import("@fullcalendar/react").EventClickInfo) => void;
+    type EventArg = Parameters<typeof eventClick>[0]["event"];
+    const noopEvent = { id: "evt_noop", extendedProps: {} } as unknown as EventArg;
+    act(() => {
+      eventClick({
+        el: k.cell,
+        event: noopEvent,
+        jsEvent: new MouseEvent("click"),
+        view: k.api.view,
+      });
+    });
+    k.fireDblClick(k.cell, 260, 520);
+    expect(k.selections).toHaveLength(0);
+
+    // readonly never arms or fires double-click creation
+    await rendered!.unmount();
+    rendered = null;
+    harness!.cleanup();
+    harness = null;
+    const ro = await mountKernel({ readonly: true });
+    ro.fireDateClick("2026-12-26T15:00:00", 200, 300);
+    ro.fireDblClick(ro.cell, 200, 300);
+    ro.fireDateClick("2026-12-26T15:00:00", 200, 300);
+    expect(ro.selections).toHaveLength(0);
+  });
+});
