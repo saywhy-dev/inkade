@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { asDocumentAssetId, asDocumentId, parseDocumentOnceCached } from "@inkade/core";
 import { createDocumentInternalOp, scaffoldDocumentOp } from "./document/create.ts";
+import { patchDocumentSectionOp, preparePatchDocumentSectionOp } from "./document/patch-section.ts";
 import {
   ASYNC_FTS_THRESHOLD_CHARS,
   createInkadeDbKernel,
@@ -606,5 +607,290 @@ describe("document/create.ts mutation hardening", () => {
     });
     expect(twoSections.pinned).toBe(true);
     expect(twoSections.slug).toBe("two-pending");
+  });
+});
+
+describe("document/patch-section.ts mutation hardening", () => {
+  test("covers preparePatchDocumentSectionOp guards, preparedPatch validation, fences, typed blocks, and heading paths", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-doc-patch-mut-",
+      inMemory: true,
+      seedMode: "structure_only",
+    });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const research = DEFAULT_SPACE_IDS.research;
+    const inbox = DEFAULT_SPACE_IDS.inbox;
+
+    let parseCalls = 0;
+    const runner = {
+      parseDocument: (md: string, opts?: { readonly priority?: string }) => {
+        parseCalls += 1;
+        expect(opts?.priority).toBe("interactive");
+        return Promise.resolve(parseDocumentOnceCached(md));
+      },
+      tokenizeForFts: (t: string) => Promise.resolve(t),
+    };
+    const deps = {
+      kernel,
+      auditService: services.audit,
+      sseHub: { publish: () => undefined },
+      computeJobRunner: runner,
+    };
+
+    const article = await services.document.createDocument(owner, {
+      spaceId: research,
+      kind: "article",
+      title: "Patch Target",
+      contentMarkdown: [
+        "# Top",
+        "",
+        "Intro with `inline code` span.",
+        "",
+        "```js",
+        "const preserved = 1;",
+        "```",
+        "",
+        "## Sub",
+        "",
+        "Original sub body.",
+        "",
+        "<!-- inkade:pending:p1 -->",
+        "Placeholder",
+        "<!-- /inkade:pending:p1 -->",
+        "",
+        "## Other",
+        "",
+        "Other body.",
+        "",
+      ].join("\n"),
+    });
+    const outline = await services.document.createDocument(owner, {
+      spaceId: research,
+      kind: "outline",
+      title: "Outline Target",
+      contentMarkdown: "",
+    });
+    const trashed = await services.document.createDocument(owner, {
+      spaceId: research,
+      kind: "article",
+      title: "Trashed Target",
+      contentMarkdown: "# Section\n\nBody",
+    });
+    await kernel.proseTree.trashDocument(owner.workspaceId, trashed.id);
+
+    const readerInboxOnly = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [inbox],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+
+    // preparePatchDocumentSectionOp guard branches (L197)
+    expect(
+      await preparePatchDocumentSectionOp(
+        { kernel },
+        owner,
+        article.id,
+        { headingPath: "Sub", markdown: "x" },
+      ),
+    ).toBeUndefined();
+    expect(
+      await preparePatchDocumentSectionOp(deps as never, owner, asDocumentId("doc_missing_patch"), {
+        headingPath: "Sub",
+        markdown: "x",
+      }),
+    ).toBeUndefined();
+    expect(
+      await preparePatchDocumentSectionOp(deps as never, owner, trashed.id, {
+        headingPath: "Section",
+        markdown: "x",
+      }),
+    ).toBeUndefined();
+    expect(
+      await preparePatchDocumentSectionOp(deps as never, owner, outline.id, {
+        headingPath: "Sub",
+        markdown: "x",
+      }),
+    ).toBeUndefined();
+    expect(
+      await preparePatchDocumentSectionOp(deps as never, readerInboxOnly, article.id, {
+        headingPath: "Sub",
+        markdown: "x",
+      }),
+    ).toBeUndefined();
+    expect(
+      await preparePatchDocumentSectionOp(deps as never, owner, article.id, {
+        markdown: "missing target",
+      }),
+    ).toBeUndefined();
+    expect(parseCalls).toBe(0);
+
+    const prepared = await preparePatchDocumentSectionOp(deps as never, owner, article.id, {
+      headingPath: ["Top", "Sub"],
+      mode: "replace",
+      markdown: "Prepared sub body.\n\n```inkade-view\nentity: task\nlayout: list\n```\n",
+    });
+    expect(prepared).toBeDefined();
+    expect(prepared?.baseVersion).toBe(article.version);
+    expect(parseCalls).toBe(1);
+
+    // Mismatched baseVersion or markdown ignores preparedPatch (L279)
+    const updateSpy = spyOn(kernel.proseTree, "updateDocument");
+    const afterStaleVer = await patchDocumentSectionOp(
+      deps as never,
+      owner,
+      article.id,
+      {
+        headingPath: ["Top", "Sub"],
+        mode: "replace",
+        markdown: "Prepared sub body.\n\n```inkade-view\nentity: task\nlayout: list\n```\n",
+      },
+      undefined,
+      { ...prepared!, baseVersion: article.version + 99 },
+    );
+    expect(updateSpy.mock.calls.at(-1)?.[3]).not.toHaveProperty("parsedDocument");
+
+    const preparedV2 = await preparePatchDocumentSectionOp(deps as never, owner, article.id, {
+      headingPath: ["Top", "Sub"],
+      mode: "replace",
+      markdown: "Second sub body.",
+    });
+    expect(preparedV2?.baseVersion).toBe(afterStaleVer.version);
+
+    await patchDocumentSectionOp(
+      deps as never,
+      owner,
+      article.id,
+      {
+        headingPath: ["Top", "Sub"],
+        mode: "replace",
+        markdown: "Different sub body.",
+      },
+      undefined,
+      preparedV2,
+    );
+    expect(updateSpy.mock.calls.at(-1)?.[3]).not.toHaveProperty("parsedDocument");
+
+    const preparedV3 = await preparePatchDocumentSectionOp(deps as never, owner, article.id, {
+      headingPath: ["Top", "Sub"],
+      mode: "replace",
+      markdown: "Final sub body with `code`.",
+    });
+    const afterExactPrepared = await patchDocumentSectionOp(
+      deps as never,
+      owner,
+      article.id,
+      {
+        headingPath: ["Top", "Sub"],
+        mode: "replace",
+        markdown: "Final sub body with `code`.",
+      },
+      undefined,
+      preparedV3,
+    );
+    expect(updateSpy.mock.calls.at(-1)?.[3]).toHaveProperty("parsedDocument", preparedV3!.parsed);
+    updateSpy.mockRestore();
+
+    // Invalid typed fences, blank task id, unclosed fence (L81)
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        headingPath: "Other",
+        markdown: "```inkade-view\nnot valid: [yaml\n```",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        headingPath: "Other",
+        markdown: '```inkade-task\n{"id":"   ","title":"Bad"}\n```',
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        headingPath: "Other",
+        markdown: "```js\nconst unclosed = true;",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    // Non-matching multi-segment path with createIfMissing exercises L117 (path.length < segments.length)
+    const afterMissingCreate = await patchDocumentSectionOp(deps as never, owner, article.id, {
+      headingPath: ["Top", "Sub", "Deep"],
+      mode: "replace",
+      markdown: "Deep body.",
+      createIfMissing: true,
+    });
+    expect(afterMissingCreate.contentMarkdown).toContain("Deep body.");
+
+    // Guard errors on patchDocumentSectionOp
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, asDocumentId("doc_missing_patch"), {
+        headingPath: "Other",
+        markdown: "x",
+      }),
+      { code: "NOT_FOUND" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, trashed.id, {
+        headingPath: "Section",
+        markdown: "x",
+      }),
+      { code: "CONFLICT" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, outline.id, {
+        headingPath: "Other",
+        markdown: "x",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, readerInboxOnly, article.id, {
+        headingPath: "Other",
+        markdown: "x",
+      }),
+      { code: "NOT_FOUND" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        headingPath: "Other",
+        markdown: "x",
+        expectedVersion: afterExactPrepared.version,
+      }),
+      { code: "VERSION_CONFLICT" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        targetPendingId: "p_absent",
+        markdown: "x",
+      }),
+      { code: "CONFLICT" },
+    );
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, article.id, {
+        markdown: "no target",
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    // 4-space indented fence desyncs scanMarkdownCodeStructure vs remark extractToc:
+    // matched.startOffset of `## Inside` falls inside the fence while matched.endOffset is outside,
+    // exercising L41 (!== "fence"), L58 (return true), and L124 (|| vs &&).
+    const desyncDoc = await services.document.createDocument(owner, {
+      spaceId: research,
+      kind: "article",
+      title: "Fence Desync",
+      contentMarkdown: "# Outer\n\n    ```js\n## Inside\n    ```\n\n## After\n\nTail.\n",
+    });
+    await expectInkadeError(
+      patchDocumentSectionOp(deps as never, owner, desyncDoc.id, {
+        headingPath: "Inside",
+        mode: "append",
+        markdown: "blocked",
+      }),
+      { code: "VALIDATION_ERROR", messageIncludes: "intersects a protected fenced code block" },
+    );
   });
 });

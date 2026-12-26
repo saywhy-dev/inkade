@@ -17,6 +17,7 @@ import {
   type InkadeResolvedPortalScope,
   type InkadeSkinScopeAttributes,
   InkadeSkinScopeContext,
+  type InkadeSkinScopeValue,
   MODAL_ANCESTOR_SELECTOR,
   resolveElementTarget,
   type UseSkinScopeAttributesOptions,
@@ -24,6 +25,25 @@ import {
 import { cn } from "./utils.ts";
 
 const DEFAULT_ICON_PACK_ID = "solar-linear";
+
+/**
+ * Reads a nested DOM override (`data-skin` / `data-icon-pack`) on the anchor's ancestor chain,
+ * skipping this portal's own `<InkadeSkinBoundary>` element so dynamic switches read the fresh
+ * React context value instead of a pre-commit stale DOM attribute.
+ */
+function readNestedBoundaryAttr(
+  anchor: HTMLElement | null,
+  attr: "data-skin" | "data-icon-pack",
+  skinScopeCtx: InkadeSkinScopeValue | null,
+): string | undefined {
+  const el = anchor?.closest(`[${attr}]`) ?? null;
+  if (!el) return undefined;
+  const ownBoundary = skinScopeCtx?.boundaryRef?.current;
+  const isOwnBoundary = ownBoundary
+    ? el === ownBoundary
+    : el.hasAttribute("data-inkade-skin-boundary");
+  return isOwnBoundary ? undefined : (el.getAttribute(attr) ?? undefined);
+}
 
 export function useInkadePortalScope(
   options: UseSkinScopeAttributesOptions = {},
@@ -38,14 +58,13 @@ export function useInkadePortalScope(
   const resolvedAnchor =
     resolveElementTarget(options.anchor) ?? rootAnchorCtx?.anchor ?? null;
 
-  const anchorSkin = resolvedAnchor?.closest("[data-skin]")?.getAttribute("data-skin") ?? undefined;
+  const anchorSkin = readNestedBoundaryAttr(resolvedAnchor, "data-skin", skinScopeCtx);
   const skinId = anchorSkin ?? skinScopeCtx?.skinId ?? (skin.id || undefined);
 
   const anchorFixedLightEl = resolvedAnchor?.closest('[data-fixed-light="true"]') ?? null;
   const fixedLight = Boolean(anchorFixedLightEl);
 
-  const anchorIconPack =
-    resolvedAnchor?.closest("[data-icon-pack]")?.getAttribute("data-icon-pack") ?? undefined;
+  const anchorIconPack = readNestedBoundaryAttr(resolvedAnchor, "data-icon-pack", skinScopeCtx);
   const iconPackId =
     anchorIconPack ?? skinScopeCtx?.iconPackId ?? iconPackScopeCtx ?? DEFAULT_ICON_PACK_ID;
 

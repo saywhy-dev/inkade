@@ -7,7 +7,7 @@ import type {
   SkinIcons,
 } from "@ctrl-ui/react/skin";
 import { SkinProvider } from "@ctrl-ui/react/skin-provider";
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -293,10 +293,12 @@ export function InkadeSkinBoundary({
 }): React.ReactElement {
   const { packId } = useIconPack();
   const activeSkinId = useLoadedSkinId(skin.id);
+  const boundaryRef = useRef<HTMLDivElement | null>(null);
   const scopeContextValue = useMemo(
     () => ({
       skinId: activeSkinId,
       iconPackId: packId,
+      boundaryRef,
     }),
     [activeSkinId, packId],
   );
@@ -308,6 +310,7 @@ export function InkadeSkinBoundary({
           data-icon-pack={packId}
           data-inkade-skin-boundary="true"
           data-skin={activeSkinId}
+          ref={boundaryRef}
         >
           {children}
         </div>

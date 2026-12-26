@@ -24,6 +24,8 @@ import {
 import { Tabs, TabsList, TabsTab } from "./adapters/inkade-tabs.tsx";
 import { CopyButton } from "../primitives/copy-button.tsx";
 import { SegmentedControl, SegmentedControlItem } from "../primitives/segmented-control.tsx";
+import { InkadeOverlayAnchorProvider, useRegisterOverlayTriggerRef } from "../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../lib/overlay-scope.tsx";
 import { SEMANTIC_HUES, SEMANTIC_PALETTE } from "../theme/semantic-palette.ts";
 
 const controlUiDir = resolve(import.meta.dir);
@@ -394,6 +396,71 @@ describe("InkadeSkinBoundary DOM scope", () => {
     expect(dom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
     expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("linear");
     expect(container.querySelector('[data-testid="linear-child"]')?.textContent).toBe("linear-ready");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("updates portal scope synchronously on dynamic skin switch while preserving nested DOM overrides", async () => {
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    const root = createRoot(container);
+    await loadControlUiSkinCss("linear");
+
+    function PortalScopeProbe({ testId }: { readonly testId: string }) {
+      const ref = useRegisterOverlayTriggerRef<HTMLButtonElement>();
+      const { scopeAttrs } = useInkadePortalScope();
+      return (
+        <>
+          <button ref={ref} type="button">
+            trigger
+          </button>
+          <span
+            data-icon-pack={scopeAttrs["data-icon-pack"]}
+            data-skin={scopeAttrs["data-skin"]}
+            data-testid={testId}
+          />
+        </>
+      );
+    }
+
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "inkade" })}>
+          <InkadeOverlayAnchorProvider>
+            <PortalScopeProbe testId="boundary-probe" />
+          </InkadeOverlayAnchorProvider>
+          <div data-icon-pack="tabler" data-skin="minimal">
+            <InkadeOverlayAnchorProvider>
+              <PortalScopeProbe testId="nested-probe" />
+            </InkadeOverlayAnchorProvider>
+          </div>
+        </InkadeSkinBoundary>,
+      );
+    });
+    expect(container.querySelector('[data-testid="boundary-probe"]')?.getAttribute("data-skin")).toBe("inkade");
+    expect(container.querySelector('[data-testid="nested-probe"]')?.getAttribute("data-skin")).toBe("minimal");
+    expect(container.querySelector('[data-testid="nested-probe"]')?.getAttribute("data-icon-pack")).toBe("tabler");
+
+    // On the exact same commit switching inkade -> linear, the boundary probe must read "linear" (never lagging on pre-commit DOM "inkade").
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "linear" })}>
+          <InkadeOverlayAnchorProvider>
+            <PortalScopeProbe testId="boundary-probe" />
+          </InkadeOverlayAnchorProvider>
+          <div data-icon-pack="tabler" data-skin="minimal">
+            <InkadeOverlayAnchorProvider>
+              <PortalScopeProbe testId="nested-probe" />
+            </InkadeOverlayAnchorProvider>
+          </div>
+        </InkadeSkinBoundary>,
+      );
+    });
+    expect(container.querySelector("[data-inkade-skin-boundary]")?.getAttribute("data-skin")).toBe("linear");
+    expect(container.querySelector('[data-testid="boundary-probe"]')?.getAttribute("data-skin")).toBe("linear");
+    expect(container.querySelector('[data-testid="nested-probe"]')?.getAttribute("data-skin")).toBe("minimal");
+    expect(container.querySelector('[data-testid="nested-probe"]')?.getAttribute("data-icon-pack")).toBe("tabler");
 
     act(() => {
       root.unmount();

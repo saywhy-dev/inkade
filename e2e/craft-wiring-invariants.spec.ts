@@ -40,6 +40,7 @@ async function setAppearance(page: Page, surface: "亮色" | "深色", skin: "in
 }
 
 async function assertOverlayContrast(loc: Locator, skin: string, fixedLight: boolean, useHost = false) {
+  await expect(loc).toBeVisible();
   const scope = await loc.evaluate((el, h) => {
     const n = h ? el.closest('[data-inkade-portal="true"]') : el;
     return { skin: n?.getAttribute("data-skin") ?? null, fixedLight: n?.getAttribute("data-fixed-light") ?? null, overlay: n?.getAttribute("data-inkade-ui-overlay") ?? null };

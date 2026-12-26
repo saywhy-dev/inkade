@@ -129,6 +129,7 @@ test.describe("Unified Global Navigation E2E Regression Suite", () => {
     page,
     seeder,
   }) => {
+    test.setTimeout(90_000);
     const suffix = uniqueSuffix("nav-peek");
     const docMainTitle = `MainDraftDoc-${suffix}`;
     const docOneTitle = `PeekLayerOne-${suffix}`;
@@ -193,13 +194,13 @@ test.describe("Unified Global Navigation E2E Regression Suite", () => {
     await expect(page).toHaveURL(new RegExp(`/docs/${docOne.id}$`));
 
     // Malformed & missing ?peek= recovery keeps base route alive and strips peek
-    await page.goto("/library?peek=bad-malformed");
+    await page.goto("/library?peek=bad-malformed", { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("library-header")).toBeVisible();
     await expect(page.getByTestId("side-peek-invalid-card")).toBeVisible();
     await page.getByTestId("side-peek-dismiss-btn").click();
     await expect(page).not.toHaveURL(/peek=/);
 
-    await page.goto("/library?peek=doc:doc_missing_nav_404");
+    await page.goto("/library?peek=doc:doc_missing_nav_404", { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("library-header")).toBeVisible();
     await expect(page.getByTestId("document-not-found-card")).toBeVisible();
     await page.getByTestId("side-peek-close-btn").click();

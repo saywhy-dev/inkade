@@ -640,11 +640,13 @@ process.exit(code);
     const coreRootEntry = resolve(import.meta.dir, "../../../../../packages/core/src/index.ts");
     const docxExportEntry = resolve(import.meta.dir, "../../lib/docx/export.ts");
     const jobExportEntry = resolve(import.meta.dir, "./job-export.ts");
+    // Keep zero-dep nanoid external to avoid Bun 1.3.14 concurrent shard EISDIR on nanoid/index.js.
     const result = await Bun.build({
       entrypoints: [jobExportEntry],
       target: "bun",
       splitting: true,
       metafile: true,
+      external: ["nanoid"],
     });
     expect(result.success).toBe(true);
     const inputPaths = Object.keys(result.metafile?.inputs ?? {}).map((p) => resolve(p));

@@ -18,6 +18,7 @@ export const INKADE_PAPER_SEPIA_SURFACE_CLASS = "inkade-paper-sepia";
 export interface InkadeSkinScopeValue {
   readonly skinId: string;
   readonly iconPackId: string;
+  readonly boundaryRef?: React.RefObject<HTMLElement | null> | undefined;
 }
 
 export const InkadeSkinScopeContext = createContext<InkadeSkinScopeValue | null>(null);
